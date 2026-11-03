@@ -43,7 +43,11 @@ describe('plugin package plumbing', () => {
   })
 
   test('requires the Postgres adapter and driver as peers', () => {
-    expect(manifest.peerDependencies['@payloadcms/db-postgres']).toBe('>=3.90.0 <4')
+    for (const name of ['payload', '@payloadcms/db-postgres', '@payloadcms/next', '@payloadcms/ui'] as const) {
+      expect(manifest.peerDependencies[name]).toBe('>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5')
+      expect(manifest.devDependencies[name]).toBe('4.0.0-beta.6')
+    }
+    expect(manifest.engines.node).toBe('>=24.22.1')
     expect(manifest.peerDependencies.pg).toBe('>=8.13.0 <9')
   })
 })

@@ -199,7 +199,8 @@ test.each(unsafeFields)('$name refuses each document without changing published 
 })
 test('evaluates field read access with the manager req even when the fake returns the field', async () => {
   const f = fixture()
-  const read = vi.fn(({ id, req }) => {
+  const read = vi.fn(({ id, req, collection }) => {
+    expect(collection).toBe(f.payload.config.collections[0])
     expect(req).toBe(f.req)
     expect(req.user.id).toBe(42)
     return id !== 3
@@ -217,7 +218,7 @@ test('evaluates field read access with the manager req even when the fake return
 })
 test.each([true, {}])('retry after a failed placement is deleted reports it ok and archives (read=%j)', async access => {
   const f = fixture()
-  Object.assign(f.payload.config.collections[0]!, { access: { read: () => access } })
+  Object.assign(f.payload.config.collections[0]!, { access: { read: ({ slug }: { slug: string }) => { expect(slug).toBe('pages'); return access } } })
   const update = f.payload.update.bind(f.payload)
   vi.spyOn(f.payload, 'update').mockImplementation(async args => {
     if (args.collection === 'pages' && args.id === 3) throw new Error('Update denied')
@@ -319,11 +320,12 @@ test.each(['field', 'tab'] as const)('readable admin-only %s update access refus
   expect(published).toEqual(originalPublished)
   expect(drafts).toEqual(originalDrafts)
 })
-test('nested block update access gets the proposed row and root data with the latest draft as doc', async () => {
+test.each([false, true])('nested block update access receives v4 collection and row data (registered %s)', async registered => {
   const f = fixture()
   const read = f.payload.findByID.bind(f.payload)
   vi.spyOn(f.payload, 'findByID').mockImplementation(async args => ({ ...await read(args), blocks: [{ blockType: 'copy', title: args.draft ? 'Draft-only title' : 'Published title' }] }))
-  const updateAccess = vi.fn(({ req, doc, data, siblingData, blockData }) => {
+  const updateAccess = vi.fn(({ collection, req, doc, data, siblingData, blockData }) => {
+    expect(collection).toBe(f.payload.config.collections[0])
     expect(req).toBe(f.req)
     expect(doc.blocks[0].title).toBe('Draft-only title')
     expect(data.blocks[0].title).toBe('Published title')
@@ -331,7 +333,9 @@ test('nested block update access gets the proposed row and root data with the la
     expect(blockData).toBe(siblingData)
     return false
   })
-  f.payload.config.collections[0]!.fields = [{ name: 'blocks', type: 'blocks', blocks: [{ slug: 'copy', fields: [{ name: 'title', type: 'text', access: { read: () => true, update: updateAccess } }] }] }]
+  const block = { slug: 'copy', fields: [{ name: 'title', type: 'text' as const, access: { read: () => true, update: updateAccess } }] }
+  f.payload.config.blocks = [block] as typeof f.payload.config.blocks
+  f.payload.config.collections[0]!.fields = [{ name: 'blocks', type: 'blocks', blocks: [registered ? 'copy' : block] }]
   const result = await makeContent(f.req, { experimentId: 1, options: f.options })
   expect(result.doc.status).toBe('decided')
   expect(updateAccess).toHaveBeenCalledTimes(2)
@@ -384,5 +388,47 @@ test.each([
   const result = await makeContent(f.req, { experimentId: 1, options: f.options })
   expect(result.doc.status).toBe('decided')
   expect(result.docs.filter(doc => doc.ok)).toEqual([])
+  expect(hostUpdates(f)).toEqual([])
+})
+
+test('an unresolved registered block refuses content changes', async () => {
+  const f = fixture()
+  f.payload.config.collections[0]!.fields = [{ name: 'blocks', type: 'blocks', blocks: ['missing'] }]
+  const result = await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(result.docs.every(doc => !doc.ok && doc.detail?.includes('unavailable block'))).toBe(true)
+  expect(hostUpdates(f)).toEqual([])
+})
+
+
+test('sanitized v4 host authorship is stamped by Payload instead of blocking make-content', async () => {
+  const { default: configPromise } = await import('../_fixtures/schema/config.js')
+  const sanitized = await configPromise
+  const host = sanitized.collections.find(collection => collection.slug === 'users')!
+  const authorship = host.fields.filter(field => 'name' in field && ['createdBy', 'updatedBy'].includes(field.name))
+  expect(authorship).toHaveLength(2)
+  const f = fixture()
+  Object.assign(f.payload.config.collections[0]!, { authorship: host.authorship, fields: authorship })
+  for (const doc of f.payload.documents.pages!) {
+    doc.createdBy = { relationTo: 'users', value: 7 }
+    doc.updatedBy = { relationTo: 'users', value: 8 }
+  }
+  const result = await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(result.docs.every(doc => doc.ok)).toBe(true)
+  expect(result.doc.status).toBe('archived')
+  expect(hostUpdates(f)).toHaveLength(4)
+  for (const call of hostUpdates(f)) {
+    expect(call.args.data).not.toHaveProperty('createdBy')
+    expect(call.args.data).not.toHaveProperty('updatedBy')
+    expect(call.args.overrideAccess).toBe(false)
+  }
+})
+
+test('a host-defined same-name authorship field still enforces update access', async () => {
+  const f = fixture()
+  Object.assign(f.payload.config.collections[0]!, { authorship: { createdBy: true, updatedBy: true }, fields: [
+    { name: 'createdBy', type: 'relationship', relationTo: 'users', access: { update: () => false } },
+  ] })
+  const result = await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(result.docs.every(doc => !doc.ok && doc.detail?.includes('cannot update'))).toBe(true)
   expect(hostUpdates(f)).toEqual([])
 })

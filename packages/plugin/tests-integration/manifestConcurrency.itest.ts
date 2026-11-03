@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { expect, test, vi } from 'vitest'
 import { txExecutor } from '../src/db/executor.js'
 import { buildAndStoreManifest } from '../src/manifest/compile.js'
@@ -9,8 +9,8 @@ import { createIntegrationHarness } from './harness.js'
 test('concurrent manifest builds retain both committed status changes', async () => {
   const harness = await createIntegrationHarness()
   const { payload, pool, schemaName } = harness
-  const firstReq = await createLocalReq({ context: { xpTransition: true } }, payload)
-  const secondReq = await createLocalReq({ context: { xpTransition: true } }, payload)
+  const firstReq = await createPayloadRequest({ payload, context: { xpTransition: true } })
+  const secondReq = await createPayloadRequest({ payload, context: { xpTransition: true } })
   let releaseRead!: () => void
   const continueFirst = new Promise<void>(resolve => { releaseRead = resolve })
   let firstRead!: () => void
@@ -19,7 +19,7 @@ test('concurrent manifest builds retain both committed status changes', async ()
   let secondBuild: ReturnType<typeof buildAndStoreManifest> | undefined
   let restoreFind: (() => void) | undefined
   try {
-    const setupReq = await createLocalReq({ context: { xpTransition: true } }, payload)
+    const setupReq = await createPayloadRequest({ payload, context: { xpTransition: true } })
     const arms = [
       { key: 'control', kind: 'control', label: 'Original', slot: 'control', weight: 50 },
       { key: 'variantA', kind: 'variant', label: 'Variant A', slot: 'variantA', weight: 50 },

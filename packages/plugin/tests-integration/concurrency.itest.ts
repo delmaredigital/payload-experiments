@@ -1,4 +1,4 @@
-import { commitTransaction, createLocalReq, initTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { commitTransaction, createPayloadRequest, initTransaction, killTransaction, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { txExecutor, type Executor } from '../src/db/executor.js'
 import { claimSlices } from '../src/db/slices.js'
@@ -21,7 +21,7 @@ function barrier() {
   return { promise, release }
 }
 async function session() {
-  const req = await createLocalReq({}, harness.payload)
+  const req = await createPayloadRequest({ payload: harness.payload })
   await initTransaction(req)
   const pid = (await txExecutor(req).query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid
   return { req, pid }
@@ -60,7 +60,7 @@ const arms = [
 const seed = '0123456789abcdef0123456789abcdef|'
 let serial = 0
 async function experiment(layerId?: DocId) {
-  const req = await createLocalReq({ context: { xpTransition: true } }, harness.payload)
+  const req = await createPayloadRequest({ payload: harness.payload, context: { xpTransition: true } })
   const slug = `kernel-${++serial}`
   return harness.payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {
     name: slug, slug, kind: 'block', status: 'draft', unitType: 'visitor', exposurePolicy: 'render', arms,
@@ -188,7 +188,7 @@ test('throw after a manifest bump leaves revision and manifest untouched', async
 
 test('kernel opens and commits its own transaction and verifies its exact txid on the pool', async () => {
   const a = await experiment()
-  const req = await createLocalReq({}, harness.payload)
+  const req = await createPayloadRequest({ payload: harness.payload })
   expect(req.transactionID).toBeUndefined()
   const status = vi.spyOn(txids, 'txidStatus')
   try {

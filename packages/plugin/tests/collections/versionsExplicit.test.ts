@@ -10,15 +10,8 @@ const pluginConfigs = [...collections, ...globals]
 
 test.each(pluginConfigs)('$slug states its versions setting explicitly', config => {
   expect(Object.prototype.hasOwnProperty.call(config, 'versions')).toBe(true)
-  expect(config.versions === false || (
-    config.versions !== null && typeof config.versions === 'object'
-  )).toBe(true)
-  if (config.slug !== 'xp-experiments') expect(config.versions).toBe(false)
-})
-
-test('Tests retain their existing version history settings', () => {
-  expect(collections.find(config => config.slug === 'xp-experiments')?.versions)
-    .toEqual({ drafts: false, maxPerDoc: 50 })
+  expect(config.versions).toBe(false)
+  expect(config.authorship).toBe(false)
 })
 
 test.each([false, true])('the versions gate covers every collection and global the plugin adds (puck %s)', async puck => {
@@ -34,7 +27,23 @@ test.each([false, true])('the versions gate covers every collection and global t
   expect(added.map(entry => entry.slug).sort()).toEqual(pluginConfigs.map(entry => entry.slug).sort())
   for (const entry of added) {
     expect(Object.prototype.hasOwnProperty.call(entry, 'versions'), entry.slug).toBe(true)
-    expect(entry.versions, entry.slug).toEqual(entry.slug === 'xp-experiments' ? { drafts: false, maxPerDoc: 50 } : false)
+    expect(entry.versions, entry.slug).toBe(false)
   }
   expect(config.collections!.find(c => c.slug === 'pages')).not.toHaveProperty('versions')
+})
+
+// buildConfig calls sanitizeConfig (payload/dist/config/build.js:44). Collection
+// sanitization deletes disabled versions (collections/config/sanitize.js:278);
+// globals preserve false (globals/config/sanitize.js:115). No generator or DB.
+test('the sanitized schema config disables versions on every plugin collection and global', async () => {
+  const { default: configPromise } = await import('../_fixtures/schema/config.js')
+  const config = await configPromise
+  const collections = config.collections.filter(entry => entry.slug.startsWith('xp-'))
+  const globals = config.globals.filter(entry => entry.slug.startsWith('xp-'))
+  expect([...collections, ...globals].map(entry => entry.slug).sort()).toEqual(pluginConfigs.map(entry => entry.slug).sort())
+  for (const entry of [...collections, ...globals]) {
+    expect(entry.versions, entry.slug).toBeFalsy()
+    expect(entry.authorship, entry.slug).toEqual({ createdBy: false, updatedBy: false })
+    expect(entry.fields.some(field => 'name' in field && ['createdBy', 'updatedBy'].includes(field.name)), entry.slug).toBe(false)
+  }
 })

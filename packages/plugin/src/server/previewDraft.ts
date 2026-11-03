@@ -9,7 +9,7 @@ export async function previewDraft(payload: Payload, user: { id: string | number
   try {
     const doc = await payload.findByID({
       collection: 'xp-experiments', id: token.e, depth: 0, overrideAccess: false,
-      user, req: { user: user as PayloadRequest['user'], headers },
+      req: { user: user as PayloadRequest['user'], headers },
     })
     if ((doc.status !== 'draft' && doc.status !== 'stopped') || doc.phase !== token.p || typeof doc.slug !== 'string' || !Array.isArray(doc.arms)) return
     const arm = doc.arms.find((a: { key?: string }) => a.key === token.a)

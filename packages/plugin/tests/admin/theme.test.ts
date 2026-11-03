@@ -29,13 +29,13 @@ test('theme aliases resolve to installed Payload CSS or SCSS declarations', () =
   const entry = dirname(require.resolve('@payloadcms/ui'))
   const dist = entry.slice(0, entry.lastIndexOf('/dist') + '/dist'.length)
   const defined = new Set(filesUnder(dist, /\.(css|scss)$/).flatMap(path => declarations(readFileSync(path, 'utf8'))))
-  for (const name of ['--theme-text', '--theme-elevation-150', '--base']) expect(defined.has(name), name).toBe(true)
+  for (const name of ['--color-text', '--color-border', '--radius-medium', '--text-body-family']) expect(defined.has(name), name).toBe(true)
   const missing = references(readFileSync(themePath, 'utf8')).filter(name => !defined.has(name))
   expect(missing).toEqual([])
 })
 
 test('only theme.css references Payload tokens directly', () => {
-  const direct = /--(?:theme-|base\b|style-|font-)/g
+  const direct = /var\(\s*--(?:theme-|base\b|style-|font-|color-|field-|radius-|text-|spacer-|ramp-|special-)/g
   const violations = filesUnder(src, /\.(css|ts|tsx)$/).filter(path => path !== themePath).flatMap(path =>
     [...readFileSync(path, 'utf8').matchAll(direct)].map(match => `${path}: ${match[0]}`))
   expect(violations).toEqual([])

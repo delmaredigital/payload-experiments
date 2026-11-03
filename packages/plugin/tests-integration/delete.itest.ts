@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { deleteGuard } from '../src/collections/experiments/deleteGuard.js'
@@ -13,7 +13,7 @@ afterAll(async () => { await harness?.teardown() })
 
 async function fixture(slug: string) {
   const { payload } = harness
-  const req = await createLocalReq({ context: { xpTransition: true } }, payload)
+  const req = await createPayloadRequest({ payload, context: { xpTransition: true } })
   const arms = [
     { key: 'control', label: 'Original', kind: 'control', weight: 50, slot: 'control' },
     { key: 'variantA', label: 'Variant A', kind: 'variant', weight: 50, slot: 'variantA' },
@@ -61,7 +61,7 @@ test('a cascade failure in beforeDelete leaves experiment, phases, events and sn
   try {
     await expect(f.payload.delete({ collection: 'xp-experiments', id: f.experimentId, req: f.req, overrideAccess: false })).rejects.toThrow('injected cascade failure')
   } finally { collection.hooks.beforeDelete = original }
-  const req = await createLocalReq({}, f.payload)
+  const req = await createPayloadRequest({ payload: f.payload })
   expect(await f.payload.findByID({ collection: 'xp-experiments', id: f.experimentId, req, overrideAccess: true })).toMatchObject({ status: 'archived' })
   for (const child of ['xp-phases', 'xp-events', 'xp-results-snapshots'] as const) {
     expect((await f.payload.find({ collection: child, req, overrideAccess: true, where: { experiment: { equals: f.experimentId } } })).totalDocs).toBe(1)

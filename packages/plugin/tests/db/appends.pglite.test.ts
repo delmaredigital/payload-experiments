@@ -1,3 +1,4 @@
+import { setFakeSession } from '../_fakes/executor.js'
 import { sql, type SQL } from '@payloadcms/db-postgres/drizzle'
 import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
 import type { CollectionAfterChangeHook, PayloadRequest } from 'payload'
@@ -97,7 +98,7 @@ test.each(['discovery read', 'locked read', 'append'])('a real SQL failure in th
       const find = vi.spyOn(payload, 'find')
       let reads = 0
       const dialect = new PgDialect()
-      payload.db.sessions.host = { db: {
+      setFakeSession(payload, 'host', {
         async execute(statement: SQL) {
           const text = dialect.sqlToQuery(statement).sql
           if (text.startsWith('SELECT') && text.includes('FROM')) reads++
@@ -108,7 +109,7 @@ test.each(['discovery read', 'locked read', 'append'])('a real SQL failure in th
           }
           return tx.execute(statement)
         },
-      }, resolve: async () => {}, reject: async () => {} }
+      })
       const req = fakeReq({ payload, transactionID: 'host' })
       const data = (text: string) => ({ content: [{ type: 'ExperimentSlot', props: { experiment: experiment!.slug, control: [{ text }] } }] })
       const saved = { ...doc!, puckData: data('New') }
@@ -147,7 +148,7 @@ test.each([false, true])('audit restores lock_timeout after %s (false=release, t
 test('successful audit keeps lock E after RELEASE until the host commits', async () => {
   await database.db.transaction(async tx => {
     const payload = fakePayload()
-    payload.db.sessions.host = { db: tx, resolve: async () => {}, reject: async () => {} }
+    setFakeSession(payload, 'host', tx)
     const req = fakeReq({ payload, transactionID: 'host' })
     await withTransition(req, { experimentId, bump: false, audit: true }, async () => undefined)
     const locks = await txExecutor(req).query<{ count: string }>("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")

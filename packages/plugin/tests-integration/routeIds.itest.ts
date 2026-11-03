@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { sampleOptions } from '../tests/collections/fixtures.js'
@@ -14,7 +14,7 @@ afterAll(async () => { await harness?.teardown() })
 test('HTTP handlers accept string route ids and a re-encoded summary list', async () => {
   const { payload } = harness
   const options = sampleOptions()
-  const req = await createLocalReq({}, payload)
+  const req = await createPayloadRequest({ payload })
   const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
     data: { name: 'HTTP routes', slug: 'http-routes', source: 'binomial', direction: 'increase' } })
   const ids: Array<string | number> = []
@@ -29,7 +29,7 @@ test('HTTP handlers accept string route ids and a re-encoded summary list', asyn
     expect(typeof draft.id).toBe(process.env.XP_IT_ID_TYPE === 'uuid' ? 'string' : 'number')
     ids.push(draft.id)
     // Payload HTTP routing always delivers strings, including on serial-id hosts.
-    const routeReq = await createLocalReq({ req: { routeParams: { id: String(draft.id) }, data: {} } }, payload)
+    const routeReq = await createPayloadRequest({ payload, req: { routeParams: { id: String(draft.id) }, data: {} } })
     const started = await handleStart(routeReq, { options })
     expect(started.status).toBe(200)
     expect(await started.json()).toMatchObject({ doc: { id: draft.id, status: 'running' } })
@@ -43,9 +43,9 @@ test('HTTP handlers accept string route ids and a re-encoded summary list', asyn
     await payload.create({ collection: 'xp-results-snapshots', req, overrideAccess: true,
       data: { experiment: draft.id, phase: 1, computedAt: new Date().toISOString(), window: fixture.window, snapshot: fixture } })
   }
-  const summaryReq = await createLocalReq({ req: {
+  const summaryReq = await createPayloadRequest({ payload, req: {
     url: `http://localhost/api/xp/experiments/summary?ids=${encodeURIComponent([...ids].reverse().join(','))}`,
-  } }, payload)
+  } })
   const response = await handleSummary(summaryReq, { options })
   expect(response.status).toBe(200)
   const summary = await response.json()

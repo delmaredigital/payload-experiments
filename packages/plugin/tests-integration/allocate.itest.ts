@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { sampleOptions } from '../tests/collections/fixtures.js'
@@ -17,7 +17,7 @@ afterAll(async () => { await harness?.teardown() })
 test.each([false, true])('allocate widens assignment without moving enrolled units (layer=%s)', async layered => {
   const { payload } = harness
   const options = sampleOptions()
-  const req = await createLocalReq({}, payload)
+  const req = await createPayloadRequest({ payload })
   const suffix = layered ? 'layer' : 'coverage'
   const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
     data: { name: 'Signups', slug: `allocate-${suffix}`, source: 'binomial', direction: 'increase' } })

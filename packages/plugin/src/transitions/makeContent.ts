@@ -1,4 +1,4 @@
-import { commitTransaction, initTransaction, killTransaction, type PayloadRequest, type Field } from 'payload'
+import { createCreatedByField, createUpdatedByField, commitTransaction, initTransaction, killTransaction, type PayloadRequest, type Field, type SanitizedCollectionConfig } from 'payload'
 import { lockContentDefaults } from '../db/appends.js'
 import { pooledExecutor, txExecutor } from '../db/executor.js'
 import { currentTxid, txidStatus } from '../db/txid.js'
@@ -34,13 +34,26 @@ function unwrap(value: unknown, slug: string, slot: string): unknown {
 /** Payload update merges omissions from the latest version even on publish.
  * Restore each captured document's fields, omitting API/adapter metadata.
  */
-function contentData(doc: Record<string, unknown>, field: string, content: unknown): Record<string, unknown> {
+function contentData(doc: Record<string, unknown>, field: string, content: unknown, collection: SanitizedCollectionConfig): Record<string, unknown> {
   const metadata = new Set(['id', 'createdAt', 'updatedAt', '_isLocked', '_userEditing'])
+  for (const field of collection.fields) if (managedAuthorship(field, collection)) metadata.add(field.name)
   return { ...Object.fromEntries(Object.entries(doc).filter(([key]) => !metadata.has(key))), [field]: content }
 }
 
+// Public v4 field factories retain their stamping hooks when hosts customize
+// authorship. Match those hooks rather than exempting arbitrary same-name fields.
+const authorshipHooks = {
+  createdBy: createCreatedByField().hooks?.beforeChange?.[0],
+  updatedBy: createUpdatedByField().hooks?.beforeChange?.[0],
+}
+function managedAuthorship(field: Field, collection: SanitizedCollectionConfig): field is Field & { name: 'createdBy' | 'updatedBy' } {
+  if (field.type !== 'relationship' || (field.name !== 'createdBy' && field.name !== 'updatedBy') || !collection.authorship?.[field.name]) return false
+  const hook = authorshipHooks[field.name]
+  return Boolean(hook && field.hooks?.beforeChange?.includes(hook))
+}
+
 /** Refuse unsafe collection shapes before rebuilding complete host documents. */
-async function fieldRefusal(fields: Field[], req: PayloadRequest, doc: Record<string, unknown> & { id: DocId },
+async function fieldRefusal(fields: Field[], collection: SanitizedCollectionConfig, req: PayloadRequest, doc: Record<string, unknown> & { id: DocId },
   operation: 'read' | 'update' = 'read', data: Record<string, unknown> = doc,
   siblingData: Record<string, unknown> = data, blockData?: Record<string, unknown>, seen = new Set<Field>()): Promise<string | undefined> {
   for (const field of fields) {
@@ -48,30 +61,36 @@ async function fieldRefusal(fields: Field[], req: PayloadRequest, doc: Record<st
     const branch = new Set(seen).add(field)
     if ('localized' in field && field.localized) return 'This page is localized; update it by hand.'
     if ('hidden' in field && field.hidden === true) return 'This page has hidden fields; update it by hand.'
-    if ('access' in field && field.access?.[operation] && !await field.access[operation]({ id: doc.id, req, doc, data, siblingData, blockData })) {
+    // Authorship values are omitted from the write; Payload stamps the actor.
+    // Read/hidden/localized checks still apply, including host customizations.
+    const stamped = operation === 'update' && fields === collection.fields && managedAuthorship(field, collection)
+    if (!stamped && 'access' in field && field.access?.[operation] && !await field.access[operation]({ id: doc.id, collection, req, doc, data, siblingData, blockData })) {
       return operation === 'read' ? 'This page has fields you cannot read; update it by hand.' : 'This page has fields you cannot update; update it by hand.'
     }
     const value = 'name' in field ? siblingData[field.name] : siblingData
     if ('tabs' in field) for (const tab of field.tabs) {
       if ('localized' in tab && tab.localized) return 'This page is localized; update it by hand.'
       if ('hidden' in tab && tab.hidden === true) return 'This page has hidden fields; update it by hand.'
-      if ('access' in tab && tab.access?.[operation] && !await tab.access[operation]({ id: doc.id, req, doc, data, siblingData, blockData })) {
+      if ('access' in tab && tab.access?.[operation] && !await tab.access[operation]({ id: doc.id, collection, req, doc, data, siblingData, blockData })) {
         return operation === 'read' ? 'This page has fields you cannot read; update it by hand.' : 'This page has fields you cannot update; update it by hand.'
       }
       const tabData = 'name' in tab && tab.name ? siblingData[tab.name] : siblingData
-      const refusal = await fieldRefusal(tab.fields, req, doc, operation, data, object(tabData) ? tabData : {}, blockData, branch)
+      const refusal = await fieldRefusal(tab.fields, collection, req, doc, operation, data, object(tabData) ? tabData : {}, blockData, branch)
       if (refusal) return refusal
     }
     if ('fields' in field) for (const row of Array.isArray(value) && value.length ? value : [value]) {
-      const refusal = await fieldRefusal(field.fields, req, doc, operation, data, object(row) ? row : {}, blockData, branch)
+      const refusal = await fieldRefusal(field.fields, collection, req, doc, operation, data, object(row) ? row : {}, blockData, branch)
       if (refusal) return refusal
     }
     if (field.type === 'blocks') {
-      const blocks = [...field.blocks, ...(field.blockReferences ?? []).map(slug => req.payload.config.blocks?.find(block => block.slug === slug)).filter(block => block !== undefined)]
+      const blocks = field.blocks.map(block => typeof block === 'string'
+        ? req.payload.config.blocks?.find(config => config.slug === block) : block)
+      if (blocks.some(block => !block)) return 'This page has an unavailable block; update it by hand.'
       for (const block of blocks) {
+        if (!block) continue
         const rows = Array.isArray(value) ? value.filter(row => object(row) && row.blockType === block.slug) : []
         for (const row of rows.length ? rows : [{}]) {
-          const refusal = await fieldRefusal(block.fields, req, doc, operation, data, row, row, branch)
+          const refusal = await fieldRefusal(block.fields, collection, req, doc, operation, data, row, row, branch)
           if (refusal) return refusal
         }
       }
@@ -150,7 +169,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
         delete req.transactionID
         try {
           const config = req.payload.config.collections.find(config => config.slug === collection)
-          const access = config?.access?.read ? await config.access.read({ id, req }) : true
+          const access = config?.access?.read ? await config.access.read({ id, req, slug: collection }) : true
           const doc = await req.payload.findByID({ collection, id, req, overrideAccess: false, depth: 0, draft: true, includeLockStatus: true, disableErrors: true })
           if (!doc) {
             // Fail closed (exp-orch 16:20): only an unfiltered read proves the page is gone;
@@ -176,7 +195,8 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
           if (!field) throw new Error('This content collection is no longer configured.')
           const draft = await req.payload.findByID({ collection, id, req, overrideAccess: false, depth: 0, draft: true })
           const config = req.payload.config.collections.find(config => config.slug === collection)
-          const drafts = Boolean(config?.versions && config.versions.drafts)
+          if (!config) throw new Error('This content collection is no longer configured.')
+          const drafts = Boolean(config.versions && config.versions.drafts)
           const published = drafts ? await req.payload.findByID({ collection, id, req, overrideAccess: false, depth: 0, draft: false }) : draft
           const draftContent = unwrap(draft[field], current.slug, winner.slot!)
           const publishedContent = unwrap(published[field], current.slug, winner.slot!)
@@ -190,18 +210,18 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
           const contentReadable = Object.hasOwn(draft, field) && Object.hasOwn(published, field) && !contentField?.localized
           if (contentReadable && !changedDraft && !changedPublished) return
           for (const doc of [draft, published]) {
-            const refusal = await fieldRefusal(config?.fields ?? [], req, doc)
+            const refusal = await fieldRefusal(config.fields, config, req, doc)
             if (refusal) throw new Error(refusal)
           }
-          const publishedData = contentData(published, field, publishedContent)
-          const draftData = { ...contentData(draft, field, draftContent), _status: 'draft' }
+          const publishedData = contentData(published, field, publishedContent, config)
+          const draftData = { ...contentData(draft, field, draftContent, config), _status: 'draft' }
           // Payload beforeValidate receives the latest version as doc, and the
           // proposed write as data/siblingData (blockData is the proposed row).
-          const publicationRefusal = await fieldRefusal(config?.fields ?? [], req, draft, 'update', publishedData)
+          const publicationRefusal = await fieldRefusal(config.fields, config, req, draft, 'update', publishedData)
           if (publicationRefusal) throw new Error(publicationRefusal)
           if (drafts) {
             const draftOriginal = changedPublished ? { ...published, ...publishedData } : draft
-            const draftRefusal = await fieldRefusal(config?.fields ?? [], req, draftOriginal, 'update', draftData)
+            const draftRefusal = await fieldRefusal(config.fields, config, req, draftOriginal, 'update', draftData)
             if (draftRefusal) throw new Error(draftRefusal)
           }
           // Host writes are access checked with the manager's req (§7.8).

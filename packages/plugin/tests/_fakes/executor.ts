@@ -55,8 +55,7 @@ export function createFakeExecutor({ results = [], throwOn }: FakeExecutorOption
     },
     withSession(options: string | FakeSessionOptions = {}): PayloadRequest {
       const { payload = fakePayload({ executor }), transactionID = 'fake-transaction' } = typeof options === 'string' ? { transactionID: options } : options
-      payload.db.sessions ??= {}
-      payload.db.sessions[transactionID] = { db: executor, resolve: async () => {}, reject: async () => {} }
+      setFakeSession(payload, transactionID, executor)
       return fakeReq({ payload, transactionID })
     },
     noSession(): PayloadRequest { return fakeReq() },
@@ -71,4 +70,12 @@ export function withSession({ payload, transactionID, ...options }: FakeExecutor
 export function noSession(options: FakeExecutorOptions = {}) {
   const executor = createFakeExecutor(options)
   return { executor, req: executor.noSession() }
+}
+
+/** Fixture boundary: production uses only execute; these fakes are deliberately
+ * not full node-postgres Drizzle transactions (PGlite uses a different HKT).
+ */
+export function setFakeSession(payload: Payload, id: DocId, db: unknown): void {
+  payload.db.sessions ??= {}
+  payload.db.sessions[id] = { db, resolve: async () => {}, reject: async () => {} } as unknown as Payload['db']['sessions'][string]
 }

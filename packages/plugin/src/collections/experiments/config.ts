@@ -22,7 +22,7 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
     ? { name, type: 'relationship', relationTo: 'xp-metrics', hasMany: true }
     : { name, type: 'relationship', relationTo: 'xp-metrics', hasMany: false }
   return {
-    slug: 'xp-experiments', graphQL: false, disableDuplicate: true, versions: { drafts: false, maxPerDoc: 50 },
+    slug: 'xp-experiments', graphQL: false, authorship: false, disableDuplicate: true, versions: false,
     access: {
       ...managedAccess(options),
       delete: async ({ req }) => (await options.access.manage({ req })) === true

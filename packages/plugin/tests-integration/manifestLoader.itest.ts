@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { expect, test } from 'vitest'
 import { buildAndStoreManifest } from '../src/manifest/compile.js'
 import { createPostgresManifestLoader } from '../src/runtime/loaders.js'
@@ -9,7 +9,7 @@ test('Postgres loader equals builder and observes the next committed revision', 
   const harness = await createIntegrationHarness()
   try {
     const { payload, pool, schemaName } = harness
-    const req = await createLocalReq({ context: { xpTransition: true } }, payload)
+    const req = await createPayloadRequest({ payload, context: { xpTransition: true } })
     const seed = '0123456789abcdef0123456789abcdef|'
     const arms = [
       { key: 'control', kind: 'control', label: 'Original', slot: 'control', weight: 50 },

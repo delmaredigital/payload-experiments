@@ -1,5 +1,7 @@
 # @delmaredigital/payload-experiments
 
+> ⚠️ Upgrading to 0.20? This is the Payload 4 `next` line. Upgrade Node to `>=24.22.1`, install a matching set of Payload 4 packages, regenerate the host import map, and create/review the host migration. Tests version history and Restore are disabled on this line; back up existing history before removing old version tables.
+
 > ⚠️ Upgrading to 0.2? After upgrading, run `payload generate:importmap`: the Tests surface is registered through admin.dependencies, and without it the Tests routes show a 'not installed' message instead of the Tests screen. In 0.2.0-rc.2, the Tests server views moved from `/rsc` to `/admin/rsc`, so the import map must be regenerated when upgrading from rc.1 too. The old experiments edit-form components are gone from `/admin/client`, and the `xp-experiments` admin list and edit views now redirect to the Tests surface.
 
 A/B testing for Payload CMS and Next.js, with results inside the admin and data
@@ -9,18 +11,41 @@ Results count people who actually saw the content, with checks for traffic
 imbalances and metrics that must not get worse. Puck support is optional.
 
 ```sh
-pnpm add @delmaredigital/payload-experiments
+pnpm add @delmaredigital/payload-experiments@next
 ```
+
+## Payload 4
+
+| You run | Install | npm tag |
+| --- | --- | --- |
+| Payload 3 (`>=3.90.0 <4`) | `pnpm add @delmaredigital/payload-experiments@rc` (or `@latest` for stable releases) | `latest` / `rc` (0.2.x) |
+| Payload 4 beta / supported canary | `pnpm add @delmaredigital/payload-experiments@next` | `next` (0.20.x) |
+
+The Payload 4 line is numbered 0.20.x so it cannot collide with the Payload 3
+0.2.x line. Pin the prerelease exactly when testing it:
+
+```sh
+pnpm add @delmaredigital/payload-experiments@0.20.0-next.0 payload@4.0.0-beta.6 @payloadcms/db-postgres@4.0.0-beta.6 @payloadcms/next@4.0.0-beta.6 @payloadcms/ui@4.0.0-beta.6
+```
+
+Install a **matching set** of all four Payload packages: beta packages pin each
+other to the exact same release. Canaries 0–36 are excluded. This line lives
+on `payload-4`; shared fixes flow from main into that branch. Stats is unchanged.
+The admin theme uses v4 tokens, and all plugin collections and globals opt out
+of v4's default versioning. Local API calls keep explicit `overrideAccess`
+values despite v4's new `false` default. Hosts own the migration and import map.
+Payload now peers `graphql ^16.8.1`; the plugin disables GraphQL for its data
+and does not import or peer it. A host using GraphQL must satisfy that peer.
 
 ## Setup
 
-Requires Node.js `>=22.23.4`, Next.js App Router, and Postgres through
+Requires Node.js `>=24.22.1`, Next.js App Router, and Postgres through
 `@payloadcms/db-postgres` with transactions enabled. Other database adapters
 are not supported. Install the peers used by your host:
 
 | Peer | Range |
 | --- | --- |
-| `payload`, `@payloadcms/db-postgres`, `@payloadcms/next`, `@payloadcms/ui` | `>=3.90.0 <4` |
+| `payload`, `@payloadcms/db-postgres`, `@payloadcms/next`, `@payloadcms/ui` | `>=4.0.0-beta.0 <4.0.0-canary.0 \|\| >=4.0.0-canary.37 <5` |
 | `next` | `>=16.4.1 <17` |
 | `react`, `react-dom` | `>=19.2.1 <20` |
 | `pg` | `>=8.13.0 <9` |

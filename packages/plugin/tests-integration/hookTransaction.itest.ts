@@ -1,4 +1,4 @@
-import { commitTransaction, createLocalReq, initTransaction, killTransaction } from 'payload'
+import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Arm, ResolvedOptions } from '../src/types/contracts.js'
 import { createIntegrationHarness } from './harness.js'
@@ -12,7 +12,7 @@ afterAll(async () => { await harness?.teardown() })
 
 test('migration creates keep the caller transaction and registered flag control defaults', async () => {
   const { payload } = harness
-  const req = await createLocalReq({}, payload)
+  const req = await createPayloadRequest({ payload })
   const options = payload.config.custom!.xp as ResolvedOptions
   expect(req.user).toBeFalsy()
   expect(await options.access.manage({ req })).toBe(false)
@@ -43,7 +43,7 @@ test('migration creates keep the caller transaction and registered flag control 
     expect(req.transactionID).toBe(transactionID)
     await commitTransaction(req)
 
-    const freshReq = await createLocalReq({}, payload)
+    const freshReq = await createPayloadRequest({ payload })
     const storedMetric = await payload.findByID({ collection: 'xp-metrics', id: metric.id, req: freshReq, overrideAccess: true, depth: 0 })
     const storedBlock = await payload.findByID({ collection: 'xp-experiments', id: block.id, req: freshReq, overrideAccess: true, depth: 0 })
     const storedFlag = await payload.findByID({ collection: 'xp-experiments', id: flag.id, req: freshReq, overrideAccess: true, depth: 0 })

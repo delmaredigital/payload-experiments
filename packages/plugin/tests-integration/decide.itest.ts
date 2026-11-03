@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { sampleOptions } from '../tests/collections/fixtures.js'
@@ -18,7 +18,7 @@ afterAll(async () => { await harness?.teardown() })
 test.each([false, true])('decide preserves holdout membership, frozen config and stopped slices (layer=%s)', async layered => {
   const { payload } = harness
   const options = sampleOptions()
-  const req = await createLocalReq({}, payload)
+  const req = await createPayloadRequest({ payload })
   const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
     data: { name: 'Decide', slug: `decide-${layered}`, source: 'binomial', direction: 'increase' } })
   const layer = layered ? await payload.create({ collection: 'xp-layers', req, overrideAccess: true,

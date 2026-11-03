@@ -58,7 +58,7 @@ function TextareaInput({ label, path, name, id: _id, Error, showError: _showErro
   const inputId = `field-${path?.replace(/\./g, '__')}`
   return <div><label htmlFor={inputId}>{label}</label>{Error}<textarea {...props} name={name ?? path} id={inputId} /></div>
 }
-// Mirrors @payloadcms/ui 3.90.2: CheckboxInput takes `onToggle` (no `onChange`) and `readOnly` disables it.
+// Mirrors @payloadcms/ui 4.0.0-beta.6: CheckboxInput takes `onToggle` (no `onChange`) and `readOnly` disables it.
 function CheckboxInput({ label, path, name, id, checked, onToggle, readOnly, disabled, required }: {
   label?: ReactNode; path?: string; name?: string; id?: string; checked?: boolean
   onToggle?: (event: ChangeEvent<HTMLInputElement>) => void; readOnly?: boolean; disabled?: boolean; required?: boolean

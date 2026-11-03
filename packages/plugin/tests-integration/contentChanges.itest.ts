@@ -1,4 +1,4 @@
-import { createLocalReq } from 'payload'
+import { createPayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { start } from '../src/transitions/start.js'
@@ -18,7 +18,7 @@ afterAll(async () => { await harness?.teardown() })
 
 async function setup(name: string, initialDraft = false) {
   const { payload } = harness
-  const req = await createLocalReq({}, payload)
+  const req = await createPayloadRequest({ payload })
   const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
     data: { name, slug: name, source: 'binomial', direction: 'increase' } })
   const experiment = await payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {

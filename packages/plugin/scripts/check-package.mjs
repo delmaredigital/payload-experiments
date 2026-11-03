@@ -9,10 +9,10 @@ const releaseVersion = JSON.parse(readFileSync(resolve(packageRoot, 'package.jso
 const packageFiles = Object.freeze(['dist', 'LICENSE', 'README.md'])
 // Release contract: changes require a separately reviewed compatibility decision.
 const peerRanges = Object.freeze({
-  payload: '>=3.90.0 <4',
-  '@payloadcms/next': '>=3.90.0 <4',
-  '@payloadcms/ui': '>=3.90.0 <4',
-  '@payloadcms/db-postgres': '>=3.90.0 <4',
+  payload: '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
+  '@payloadcms/next': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
+  '@payloadcms/ui': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
+  '@payloadcms/db-postgres': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
   next: '>=16.4.1 <17',
   react: '>=19.2.1 <20',
   'react-dom': '>=19.2.1 <20',

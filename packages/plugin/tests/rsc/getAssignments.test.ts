@@ -112,7 +112,7 @@ test('draft preview forces arm with authenticated access checked Local API', asy
   const { rt, payload } = runtime(undefined, {}, { getUser: async () => ({ id: 1 }) })
   vi.mocked(payload.findByID).mockResolvedValue({ id: 99, slug: 'draft', status: 'draft', phase: 0, exposurePolicy: 'render', arms: [{ key: 'variantA', kind: 'variant' }] })
   const result = await getAssignments(rt)
-  expect(payload.findByID).toHaveBeenCalledWith(expect.objectContaining({ collection: 'xp-experiments', id: 99, overrideAccess: false, user: { id: 1 }, req: expect.objectContaining({ user: { id: 1 } }) }))
+  expect(payload.findByID).toHaveBeenCalledWith(expect.objectContaining({ collection: 'xp-experiments', id: 99, overrideAccess: false, req: expect.objectContaining({ user: { id: 1 } }) }))
   expect(result.preview).toBe(true)
   expect(result.bySlug.draft).toMatchObject({ arm: 'variantA', exposable: false, source: 'preview' })
   expect(Object.values(result.bySlug).every(a => !a.exposable)).toBe(true)

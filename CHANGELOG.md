@@ -11,9 +11,22 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Every plugin collection and global now states `versions` explicitly (`false`, except Tests, which keep their version history). No schema change on Payload 3; prevents default versioning tables on Payload 4.
+## [0.20.0-next.0] - 2026-11-03
 
-Migration impact: none.
+### plugin
+
+- Added the Payload 4 prerelease line, published under `next` from `payload-4`. The Payload 3 line remains on 0.2.x (`latest`/`rc`); 0.20.x keeps the release lines distinct. Stats remains unchanged at 0.1.0.
+- Requires Node `>=24.22.1` and a matching set of Payload packages in `>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5` (tested with exactly `4.0.0-beta.6`). Next `>=16.4.1 <17` and React / React DOM `>=19.2.1 <20` retain their existing security floors.
+- Ported admin aliases and the isolated Puck editor palette to Payload 4 semantic color, radius and typography tokens. The established 20px layout spacing remains literal because v4 spacers jump from 16px to 24px.
+- Ported collection/field access arguments, registered block references and draft-preview user forwarding to the v4 API. Payload 4 defaults Local API `overrideAccess` to `false`; all plugin calls already state their access posture explicitly.
+- Disabled Payload 4’s default authorship fields on plugin data to preserve its schema. Making content on host collections recognizes Payload-managed authorship, omits it from copied data and lets Payload stamp the acting user; host-defined field access stays enforced.
+- Disabled versions on every plugin collection and global, including Tests. Payload 4 enables versions by default; the plugin opts out to avoid version tables for its data. The sanitized-config unit gate checks that opt-out without generating a schema or connecting to a database.
+
+### BREAKING
+
+- Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
+- Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. Plugin collections and `xp-state` must have no version tables; Tests version history / Restore is unavailable on this line. Review and back up any existing Tests history before removing its old tables.
+- Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
 
 ## [0.2.0-rc.4] - 2026-11-03
 

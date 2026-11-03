@@ -1,68 +1,68 @@
-/* Payload 3.90 defaults from @payloadcms/ui dist/scss/colors.scss and app.scss,
-   mapped as in admin/theme.css; radii from scss/vars.scss. Literal values keep
-   the editor independent of the parent admin's styles and sizing. */
+/* Payload 4 beta.6 defaults resolved from @payloadcms/ui dist/css: colors,
+   design-tokens, radius and typography. Literals keep the iframe independent
+   of the parent admin; the established 20px spacing unit stays unchanged. */
 .xp-slot-root {
-  --xp-bg: rgb(255, 255, 255);
-  --xp-text: rgb(47, 47, 47);
-  --xp-surface: rgb(245, 245, 245);
-  --xp-surface-raised: rgb(235, 235, 235);
-  --xp-border: rgb(221, 221, 221);
-  --xp-border-strong: rgb(208, 208, 208);
-  --xp-input-border: rgb(181, 181, 181);
-  --xp-border-accent: rgb(154, 154, 154);
-  --xp-text-muted: rgb(101, 101, 101);
-  --xp-text-strong: rgb(47, 47, 47);
-  --xp-text-emphasis: rgb(20, 20, 20);
-  --xp-input-bg: rgb(255, 255, 255);
-  --xp-success-surface: rgb(218, 237, 248);
-  --xp-success: rgb(21, 135, 186);
-  --xp-success-text-strong: rgb(18, 56, 76);
-  --xp-warning-surface: rgb(248, 232, 219);
-  --xp-warning: rgb(185, 108, 13);
-  --xp-warning-text-strong: rgb(73, 47, 21);
-  --xp-error-text: rgb(182, 54, 54);
-  --xp-radius: 3px;
-  --xp-radius-large: 4px;
+  --xp-bg: #ffffff;
+  --xp-text: rgba(0, 0, 0, 0.9);
+  --xp-surface: #f5f5f5;
+  --xp-surface-raised: #e6e6e6;
+  --xp-border: #e6e6e6;
+  --xp-border-strong: rgba(0, 0, 0, 0.1);
+  --xp-input-border: rgba(0, 0, 0, 0.1);
+  --xp-border-accent: rgba(0, 0, 0, 0.2);
+  --xp-text-muted: rgba(0, 0, 0, 0.5);
+  --xp-text-strong: rgba(0, 0, 0, 0.9);
+  --xp-text-emphasis: rgba(0, 0, 0, 0.9);
+  --xp-input-bg: #ffffff;
+  --xp-success-surface: #d5f7da;
+  --xp-success: #14ae5c;
+  --xp-success-text-strong: #009951;
+  --xp-warning-surface: #fff1c2;
+  --xp-warning: #ffcd29;
+  --xp-warning-text-strong: #b86200;
+  --xp-error-text: #dc3412;
+  --xp-radius: 0.3125rem;
+  --xp-radius-large: 0.8125rem;
   --xp-space-1: 5px;
   --xp-space-2: 10px;
   --xp-space-3: 15px;
   --xp-space-4: 20px;
-  --xp-font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --xp-font-size-small: 13px;
-  --xp-font-size-body: 15px;
+  --xp-font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --xp-font-size-small: 0.75rem;
+  --xp-font-size-body: 0.875rem;
 }
 
 /* payload-puck's IframeWrapper sets both class="dark" and data-theme="dark" on the canvas <html>. */
 [data-theme='dark'] .xp-slot-root,
 .dark .xp-slot-root {
-  --xp-bg: rgb(20, 20, 20);
-  --xp-text: rgb(255, 255, 255);
-  --xp-surface: rgb(34, 34, 34);
-  --xp-surface-raised: rgb(47, 47, 47);
-  --xp-border: rgb(60, 60, 60);
-  --xp-border-strong: rgb(74, 74, 74);
-  --xp-input-border: rgb(101, 101, 101);
-  --xp-border-accent: rgb(141, 141, 141);
-  --xp-text-muted: rgb(181, 181, 181);
-  --xp-text-strong: rgb(235, 235, 235);
-  --xp-text-emphasis: rgb(255, 255, 255);
-  --xp-input-bg: rgb(34, 34, 34);
-  --xp-success-surface: rgb(19, 44, 58);
-  --xp-success: rgb(21, 135, 186);
-  --xp-success-text-strong: rgb(188, 225, 248);
-  --xp-warning-surface: rgb(56, 38, 20);
-  --xp-warning: rgb(185, 108, 13);
-  --xp-warning-text-strong: rgb(243, 212, 186);
-  --xp-error-text: rgb(246, 109, 103);
-  --xp-radius: 3px;
-  --xp-radius-large: 4px;
+  --xp-bg: #2c2c2c;
+  --xp-text: #ffffff;
+  --xp-surface: #383838;
+  --xp-surface-raised: #444444;
+  --xp-border: #444444;
+  --xp-border-strong: rgba(255, 255, 255, 0.1);
+  --xp-input-border: rgba(255, 255, 255, 0.1);
+  --xp-border-accent: rgba(255, 255, 255, 0.2);
+  --xp-text-muted: rgba(255, 255, 255, 0.7);
+  --xp-text-strong: #ffffff;
+  --xp-text-emphasis: #ffffff;
+  --xp-input-bg: #2c2c2c;
+  --xp-success-surface: #2f483c;
+  --xp-success: #14ae5c;
+  --xp-success-text-strong: #85e0a3;
+  --xp-warning-surface: #5c4100;
+  --xp-warning: #ffcd29;
+  --xp-warning-text-strong: #ffd966;
+  --xp-error-text: #ffafa3;
+  --xp-radius: 0.3125rem;
+  --xp-radius-large: 0.8125rem;
   --xp-space-1: 5px;
   --xp-space-2: 10px;
   --xp-space-3: 15px;
   --xp-space-4: 20px;
-  --xp-font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --xp-font-size-small: 13px;
-  --xp-font-size-body: 15px;
+  --xp-font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --xp-font-size-small: 0.75rem;
+  --xp-font-size-body: 0.875rem;
 }
 
 /* These controls also render in the host's preflight-reset editor iframe. */
