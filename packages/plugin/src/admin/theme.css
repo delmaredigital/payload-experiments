@@ -38,6 +38,8 @@
   --xp-space-4: calc(1.25rem * 1);
   --xp-space-5: calc(1.25rem * 1.5);
   --xp-space-6: calc(1.25rem * 2);
+  --xp-dash-card-gap: 12px;
+  --xp-dash-card-gap-small: calc(1.25rem * 0.4);
   --xp-font-body: var(--font-body);
   --xp-font-size-small: var(--text-body-medium-font-size);
   --xp-font-size-body: var(--text-body-large-font-size);

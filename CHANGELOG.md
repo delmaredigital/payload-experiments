@@ -15,6 +15,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Includes every Payload 3 line change through 0.2.0-rc.5 (Tests sidebar group and dashboard cards, preview links fix; hosts run `payload generate:importmap`).
 - Added the Payload 4 prerelease line, published under `next` from `payload-4`. The Payload 3 line remains on 0.2.x (`latest`/`rc`); 0.20.x keeps the release lines distinct. Stats remains unchanged at 0.1.0.
 - Requires Node `>=24.22.1` and a matching set of Payload packages in `>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5` (tested with exactly `4.0.0-beta.6`). Next `>=16.4.1 <17` and React / React DOM `>=19.2.1 <20` retain their existing security floors.
 - Ported admin aliases and the isolated Puck editor palette to Payload 4 semantic color, radius and typography tokens. The established 20px layout spacing remains literal because v4 spacers jump from 16px to 24px. `--xp-font-body` uses `--font-body` to retain Payload's loaded font and sans-serif fallback. `--xp-accent` changes from grey (elevation-500) to blue (`--color-border-selected`), including the second version swatch and chart zero line. The fifth version uses `--xp-version-fifth` → `--color-bg-component` (solid purple in both themes), distinct from green, blue, yellow and red; it no longer uses the translucent input border.
@@ -28,6 +29,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
+
+## [0.2.0-rc.5] - 2026-11-03
+
+### plugin
+
+- Changed: the sidebar shows a Tests group (All tests, Goals) to users who can manage tests; the dashboard shows All tests and Goals cards to users who can manage tests. Hosts must run `payload generate:importmap` after upgrading to register the new dashboard component.
+- Every plugin collection and global now states `versions` explicitly (`false`, except Tests, which keep their version history). No schema change on Payload 3; prevents default versioning tables on Payload 4.
+- Fixed: preview links list each page once, even when it has a published version and a newer draft; a page holding the test more than once shows how many times.
 
 ## [0.2.0-rc.4] - 2026-11-03
 
