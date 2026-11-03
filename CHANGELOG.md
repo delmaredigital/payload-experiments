@@ -20,12 +20,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ported admin aliases and the isolated Puck editor palette to Payload 4 semantic color, radius and typography tokens. The established 20px layout spacing remains literal because v4 spacers jump from 16px to 24px.
 - Ported collection/field access arguments, registered block references and draft-preview user forwarding to the v4 API. Payload 4 defaults Local API `overrideAccess` to `false`; all plugin calls already state their access posture explicitly.
 - Disabled Payload 4’s default authorship fields on plugin data to preserve its schema. Making content on host collections recognizes Payload-managed authorship, omits it from copied data and lets Payload stamp the acting user; host-defined field access stays enforced.
-- Disabled versions on every plugin collection and global, including Tests. Payload 4 enables versions by default; the plugin opts out to avoid version tables for its data. The sanitized-config unit gate checks that opt-out without generating a schema or connecting to a database.
+- Disabled versions on every plugin collection and global except Tests, which keep their version history (`maxPerDoc: 50`) and Restore. Payload 4 enables versions by default; the plugin opts out to avoid version tables for its other data. The sanitized-config unit gate checks that opt-out without generating a schema or connecting to a database.
 
 ### BREAKING
 
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
-- Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. Plugin collections and `xp-state` must have no version tables; Tests version history / Restore is unavailable on this line. Review and back up any existing Tests history before removing its old tables.
+- Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
 
 ## [0.2.0-rc.4] - 2026-11-03

@@ -1,6 +1,6 @@
 # @delmaredigital/payload-experiments
 
-> ⚠️ Upgrading to 0.20? This is the Payload 4 `next` line. Upgrade Node to `>=24.22.1`, install a matching set of Payload 4 packages, regenerate the host import map, and create/review the host migration. Tests version history and Restore are disabled on this line; back up existing history before removing old version tables.
+> ⚠️ Upgrading to 0.20? This is the Payload 4 `next` line. Upgrade Node to `>=24.22.1`, install a matching set of Payload 4 packages, regenerate the host import map, and create/review the host migration. Tests keep their version history; other plugin data has no version tables.
 
 > ⚠️ Upgrading to 0.2? After upgrading, run `payload generate:importmap`: the Tests surface is registered through admin.dependencies, and without it the Tests routes show a 'not installed' message instead of the Tests screen. In 0.2.0-rc.2, the Tests server views moved from `/rsc` to `/admin/rsc`, so the import map must be regenerated when upgrading from rc.1 too. The old experiments edit-form components are gone from `/admin/client`, and the `xp-experiments` admin list and edit views now redirect to the Tests surface.
 
@@ -31,8 +31,8 @@ pnpm add @delmaredigital/payload-experiments@0.20.0-next.0 payload@4.0.0-beta.6 
 Install a **matching set** of all four Payload packages: beta packages pin each
 other to the exact same release. Canaries 0–36 are excluded. This line lives
 on `payload-4`; shared fixes flow from main into that branch. Stats is unchanged.
-The admin theme uses v4 tokens, and all plugin collections and globals opt out
-of v4's default versioning. Local API calls keep explicit `overrideAccess`
+The admin theme uses v4 tokens, and every plugin collection and global except
+Tests opts out of v4's default versioning (Tests keep their version history). Local API calls keep explicit `overrideAccess`
 values despite v4's new `false` default. Hosts own the migration and import map.
 Payload now peers `graphql ^16.8.1`; the plugin disables GraphQL for its data
 and does not import or peer it. A host using GraphQL must satisfy that peer.
