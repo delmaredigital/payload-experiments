@@ -1,5 +1,5 @@
 /**
- * Payload 3.90.2 — generated 2026-10-30, without a database connection.
+ * Payload 4.0.0-beta.6 — generated 2026-11-03, without a database connection (payload-4 branch).
  * Built directly from src/collections (including its global factory).
  * Regenerate from packages/plugin:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
@@ -138,6 +138,10 @@ export const enum_xp_events_unit_type = pgEnum("enum_xp_events_unit_type", [
   "visitor",
   "user",
 ]);
+export const enum_payload_llm_instructions_entity_type = pgEnum(
+  "enum_payload_llm_instructions_entity_type",
+  ["collection", "global"],
+);
 
 export const users_sessions = pgTable(
   "users_sessions",
@@ -210,6 +214,155 @@ export const users = pgTable(
     index("users_updated_at_idx").on(columns.updatedAt),
     index("users_created_at_idx").on(columns.createdAt),
     uniqueIndex("users_email_idx").on(columns.email),
+  ],
+);
+
+export const users_rels = pgTable(
+  "users_rels",
+  {
+    id: serial("id").primaryKey(),
+    order: integer("order"),
+    parent: integer("parent_id").notNull(),
+    path: varchar("path").notNull(),
+    usersID: integer("users_id"),
+  },
+  (columns) => [
+    index("users_rels_order_idx").on(columns.order),
+    index("users_rels_parent_idx").on(columns.parent),
+    index("users_rels_path_idx").on(columns.path),
+    index("users_rels_users_id_idx").on(columns.usersID),
+    foreignKey({
+      columns: [columns["parent"]],
+      foreignColumns: [users.id],
+      name: "users_rels_parent_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["usersID"]],
+      foreignColumns: [users.id],
+      name: "users_rels_users_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
+export const _users_v_version_sessions = pgTable(
+  "_users_v_version_sessions",
+  {
+    _order: integer("_order").notNull(),
+    _parentID: integer("_parent_id").notNull(),
+    id: serial("id").primaryKey(),
+    _uuid: varchar("_uuid").notNull(),
+    createdAt: timestamp("created_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    expiresAt: timestamp("expires_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+  },
+  (columns) => [
+    index("_users_v_version_sessions_order_idx").on(columns._order),
+    index("_users_v_version_sessions_parent_id_idx").on(columns._parentID),
+    foreignKey({
+      columns: [columns["_parentID"]],
+      foreignColumns: [_users_v.id],
+      name: "_users_v_version_sessions_parent_id_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
+export const _users_v = pgTable(
+  "_users_v",
+  {
+    id: serial("id").primaryKey(),
+    parent: integer("parent_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    version_updatedAt: timestamp("version_updated_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_createdAt: timestamp("version_created_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_email: varchar("version_email").notNull(),
+    version_resetPasswordToken: varchar("version_reset_password_token"),
+    version_resetPasswordExpiration: timestamp(
+      "version_reset_password_expiration",
+      { mode: "string", withTimezone: true, precision: 3 },
+    ),
+    version_salt: varchar("version_salt"),
+    version_hash: varchar("version_hash"),
+    version_resetPasswordRequestedAt: timestamp(
+      "version_reset_password_requested_at",
+      { mode: "string", withTimezone: true, precision: 3 },
+    ),
+    version_loginAttempts: numeric("version_login_attempts", {
+      mode: "number",
+    }).default(0),
+    version_lockUntil: timestamp("version_lock_until", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    createdAt: timestamp("created_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (columns) => [
+    index("_users_v_parent_idx").on(columns.parent),
+    index("_users_v_version_version_updated_at_idx").on(
+      columns.version_updatedAt,
+    ),
+    index("_users_v_version_version_created_at_idx").on(
+      columns.version_createdAt,
+    ),
+    index("_users_v_version_version_email_idx").on(columns.version_email),
+    index("_users_v_created_at_idx").on(columns.createdAt),
+    index("_users_v_updated_at_idx").on(columns.updatedAt),
+  ],
+);
+
+export const _users_v_rels = pgTable(
+  "_users_v_rels",
+  {
+    id: serial("id").primaryKey(),
+    order: integer("order"),
+    parent: integer("parent_id").notNull(),
+    path: varchar("path").notNull(),
+    usersID: integer("users_id"),
+  },
+  (columns) => [
+    index("_users_v_rels_order_idx").on(columns.order),
+    index("_users_v_rels_parent_idx").on(columns.parent),
+    index("_users_v_rels_path_idx").on(columns.path),
+    index("_users_v_rels_users_id_idx").on(columns.usersID),
+    foreignKey({
+      columns: [columns["parent"]],
+      foreignColumns: [_users_v.id],
+      name: "_users_v_rels_parent_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["usersID"]],
+      foreignColumns: [users.id],
+      name: "_users_v_rels_users_fk",
+    }).onDelete("cascade"),
   ],
 );
 
@@ -1089,6 +1242,63 @@ export const payload_migrations = pgTable(
   ],
 );
 
+export const payload_llm_instructions = pgTable(
+  "payload_llm_instructions",
+  {
+    id: varchar("id").primaryKey(),
+    entitySlug: varchar("entity_slug").notNull(),
+    entityType:
+      enum_payload_llm_instructions_entity_type("entity_type").notNull(),
+    additionalInstructions: varchar("additional_instructions"),
+    updatedAt: timestamp("updated_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    })
+      .defaultNow()
+      .notNull(),
+    createdAt: timestamp("created_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (columns) => [
+    index("payload_llm_instructions_entity_slug_idx").on(columns.entitySlug),
+    index("payload_llm_instructions_updated_at_idx").on(columns.updatedAt),
+    index("payload_llm_instructions_created_at_idx").on(columns.createdAt),
+  ],
+);
+
+export const payload_llm_instructions_rels = pgTable(
+  "payload_llm_instructions_rels",
+  {
+    id: serial("id").primaryKey(),
+    order: integer("order"),
+    parent: varchar("parent_id").notNull(),
+    path: varchar("path").notNull(),
+    usersID: integer("users_id"),
+  },
+  (columns) => [
+    index("payload_llm_instructions_rels_order_idx").on(columns.order),
+    index("payload_llm_instructions_rels_parent_idx").on(columns.parent),
+    index("payload_llm_instructions_rels_path_idx").on(columns.path),
+    index("payload_llm_instructions_rels_users_id_idx").on(columns.usersID),
+    foreignKey({
+      columns: [columns["parent"]],
+      foreignColumns: [payload_llm_instructions.id],
+      name: "payload_llm_instructions_rels_parent_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["usersID"]],
+      foreignColumns: [users.id],
+      name: "payload_llm_instructions_rels_users_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
 export const xp_state = pgTable("xp_state", {
   id: serial("id").primaryKey(),
   revision: numeric("revision", { mode: "number" }).default(0),
@@ -1116,9 +1326,59 @@ export const relations_users_sessions = relations(
     }),
   }),
 );
+export const relations_users_rels = relations(users_rels, ({ one }) => ({
+  parent: one(users, {
+    fields: [users_rels.parent],
+    references: [users.id],
+    relationName: "_rels",
+  }),
+  usersID: one(users, {
+    fields: [users_rels.usersID],
+    references: [users.id],
+    relationName: "users",
+  }),
+}));
 export const relations_users = relations(users, ({ many }) => ({
   sessions: many(users_sessions, {
     relationName: "sessions",
+  }),
+  _rels: many(users_rels, {
+    relationName: "_rels",
+  }),
+}));
+export const relations__users_v_version_sessions = relations(
+  _users_v_version_sessions,
+  ({ one }) => ({
+    _parentID: one(_users_v, {
+      fields: [_users_v_version_sessions._parentID],
+      references: [_users_v.id],
+      relationName: "version_sessions",
+    }),
+  }),
+);
+export const relations__users_v_rels = relations(_users_v_rels, ({ one }) => ({
+  parent: one(_users_v, {
+    fields: [_users_v_rels.parent],
+    references: [_users_v.id],
+    relationName: "_rels",
+  }),
+  usersID: one(users, {
+    fields: [_users_v_rels.usersID],
+    references: [users.id],
+    relationName: "users",
+  }),
+}));
+export const relations__users_v = relations(_users_v, ({ one, many }) => ({
+  parent: one(users, {
+    fields: [_users_v.parent],
+    references: [users.id],
+    relationName: "parent",
+  }),
+  version_sessions: many(_users_v_version_sessions, {
+    relationName: "version_sessions",
+  }),
+  _rels: many(_users_v_rels, {
+    relationName: "_rels",
   }),
 }));
 export const relations_xp_experiments_targeting = relations(
@@ -1357,6 +1617,29 @@ export const relations_payload_migrations = relations(
   payload_migrations,
   () => ({}),
 );
+export const relations_payload_llm_instructions_rels = relations(
+  payload_llm_instructions_rels,
+  ({ one }) => ({
+    parent: one(payload_llm_instructions, {
+      fields: [payload_llm_instructions_rels.parent],
+      references: [payload_llm_instructions.id],
+      relationName: "_rels",
+    }),
+    usersID: one(users, {
+      fields: [payload_llm_instructions_rels.usersID],
+      references: [users.id],
+      relationName: "users",
+    }),
+  }),
+);
+export const relations_payload_llm_instructions = relations(
+  payload_llm_instructions,
+  ({ many }) => ({
+    _rels: many(payload_llm_instructions_rels, {
+      relationName: "_rels",
+    }),
+  }),
+);
 export const relations_xp_state = relations(xp_state, () => ({}));
 
 type DatabaseSchema = {
@@ -1386,8 +1669,13 @@ type DatabaseSchema = {
   enum_xp_metrics_capping_type: typeof enum_xp_metrics_capping_type;
   enum_xp_events_type: typeof enum_xp_events_type;
   enum_xp_events_unit_type: typeof enum_xp_events_unit_type;
+  enum_payload_llm_instructions_entity_type: typeof enum_payload_llm_instructions_entity_type;
   users_sessions: typeof users_sessions;
   users: typeof users;
+  users_rels: typeof users_rels;
+  _users_v_version_sessions: typeof _users_v_version_sessions;
+  _users_v: typeof _users_v;
+  _users_v_rels: typeof _users_v_rels;
   xp_experiments_targeting: typeof xp_experiments_targeting;
   xp_experiments_arms: typeof xp_experiments_arms;
   xp_experiments: typeof xp_experiments;
@@ -1408,9 +1696,15 @@ type DatabaseSchema = {
   payload_preferences: typeof payload_preferences;
   payload_preferences_rels: typeof payload_preferences_rels;
   payload_migrations: typeof payload_migrations;
+  payload_llm_instructions: typeof payload_llm_instructions;
+  payload_llm_instructions_rels: typeof payload_llm_instructions_rels;
   xp_state: typeof xp_state;
   relations_users_sessions: typeof relations_users_sessions;
+  relations_users_rels: typeof relations_users_rels;
   relations_users: typeof relations_users;
+  relations__users_v_version_sessions: typeof relations__users_v_version_sessions;
+  relations__users_v_rels: typeof relations__users_v_rels;
+  relations__users_v: typeof relations__users_v;
   relations_xp_experiments_targeting: typeof relations_xp_experiments_targeting;
   relations_xp_experiments_arms: typeof relations_xp_experiments_arms;
   relations_xp_experiments_rels: typeof relations_xp_experiments_rels;
@@ -1431,6 +1725,8 @@ type DatabaseSchema = {
   relations_payload_preferences_rels: typeof relations_payload_preferences_rels;
   relations_payload_preferences: typeof relations_payload_preferences;
   relations_payload_migrations: typeof relations_payload_migrations;
+  relations_payload_llm_instructions_rels: typeof relations_payload_llm_instructions_rels;
+  relations_payload_llm_instructions: typeof relations_payload_llm_instructions;
   relations_xp_state: typeof relations_xp_state;
 };
 
