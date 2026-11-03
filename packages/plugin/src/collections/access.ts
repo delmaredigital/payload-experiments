@@ -7,9 +7,9 @@ export const deny: Access = () => false
 
 export function managedAccess(options: ResolvedOptions) {
   const manage = isTrue(options.access.manage)
-  return { create: manage, read: manage, update: manage, delete: manage, readVersions: manage, unlock: manage }
+  return { create: manage, read: manage, update: manage, validate: manage, delete: manage, readVersions: manage, unlock: manage }
 }
 
 export function readOnlyAccess(read: ExperimentsAccess) {
-  return { create: deny, read: isTrue(read), update: deny, delete: deny, readVersions: deny, unlock: deny }
+  return { create: deny, read: isTrue(read), update: deny, validate: deny, delete: deny, readVersions: deny, unlock: deny }
 }

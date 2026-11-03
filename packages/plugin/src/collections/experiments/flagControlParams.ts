@@ -5,7 +5,8 @@ import { xpOptionsFromReq } from '../../options/fromReq.js'
 
 export const flagControlParams: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
   const kind = data.kind ?? originalDoc?.kind
-  const status = operation === 'create' ? 'draft' : originalDoc?.status
+  const creating = operation === 'create' || (operation === 'validate' && originalDoc?.id == null)
+  const status = creating ? 'draft' : originalDoc?.status
   if (kind !== 'flag' || (status !== 'draft' && status !== 'stopped')) return data
   const pointId = data.flagPoint ?? originalDoc?.flagPoint
   const point = xpOptionsFromReq(req).flagPoints?.find(point => point.id === pointId)

@@ -11,6 +11,7 @@ export const theme = {
     inputBorder: 'var(--xp-input-border)',
     borderAccent: 'var(--xp-border-accent)',
     accent: 'var(--xp-accent)',
+    versionFifth: 'var(--xp-version-fifth)',
     textMuted: 'var(--xp-text-muted)',
     textStrong: 'var(--xp-text-strong)',
     textEmphasis: 'var(--xp-text-emphasis)',

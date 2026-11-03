@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
+import { theme } from '../../src/admin/theme.js'
 
 const src = fileURLToPath(new URL('../../src/', import.meta.url))
 const themePath = join(src, 'admin/theme.css')
@@ -15,6 +16,22 @@ function filesUnder(directory: string, extension: RegExp): string[] {
 }
 const references = (source: string) => [...source.matchAll(/var\(\s*(--[\w-]+)/g)].map(match => match[1]!)
 const declarations = (source: string) => [...source.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]!)
+
+test('body font retains Payload font loading and fallback', () => {
+  expect(readFileSync(themePath, 'utf8')).toContain('--xp-font-body: var(--font-body);')
+})
+
+test('fifth version uses a solid purple token, separate from the other four colours', () => {
+  expect(readFileSync(themePath, 'utf8')).toContain('--xp-version-fifth: var(--color-bg-component);')
+  expect(theme.color.versionFifth).toBe('var(--xp-version-fifth)')
+  const versions = readFileSync(join(src, 'admin/surface/test/VersionsSection.tsx'), 'utf8')
+  expect(versions).toContain('theme.color.error, theme.color.versionFifth]')
+  const entry = dirname(require.resolve('@payloadcms/ui'))
+  const dist = entry.slice(0, entry.lastIndexOf('/dist') + '/dist'.length)
+  const colors = readFileSync(join(dist, 'css/colors.css'), 'utf8')
+  expect([...colors.matchAll(/--color-bg-component:\s*([^;]+);/g)].map(match => match[1])).toEqual(['var(--ramp-purple-500)'])
+  expect(readFileSync(join(dist, 'css/design-tokens.css'), 'utf8')).toContain('--ramp-purple-500: #9747ff;')
+})
 
 test('every plugin token reference is defined in theme.css', () => {
   const defined = new Set(declarations(readFileSync(themePath, 'utf8')))

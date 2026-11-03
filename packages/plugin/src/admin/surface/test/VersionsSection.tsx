@@ -11,7 +11,7 @@ import { balanceWeight, orderedVersions, trafficShares } from './testPage.model.
 import { FieldErrors, ReadOnly, reasonFor, save, TextEdit } from './fields.js'
 import { Section } from './Section.js'
 
-const COLOURS = [theme.color.success, theme.color.accent, theme.color.warning, theme.color.error, theme.color.inputBorder]
+const COLOURS = [theme.color.success, theme.color.accent, theme.color.warning, theme.color.error, theme.color.versionFifth]
 export function VersionsSection({ test, surface, parts }: SectionProps & { parts: KindParts }) {
   const doc = test.doc!
   const [weightEdit, setWeightEdit] = useState<{ key: Arm['key']; weight: number } | null>(null)

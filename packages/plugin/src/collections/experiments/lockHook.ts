@@ -46,7 +46,9 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
     const options = xpOptionsFromReq(req)
     return await (options.access.admin ?? options.access.manage)({ req }) === true
   }
-  if (operation === 'create') {
+  // Payload's validate lifecycle passes an empty originalDoc for a create,
+  // and the stored document (including id) for an update; hooks receive no id argument.
+  if (operation === 'create' || (operation === 'validate' && originalDoc?.id == null)) {
     const result: Record<string, unknown> = { ...data, status: 'draft', phase: 0 }
     // Timestamps are Payload's: a client-sent value is never stored.
     delete result.createdAt

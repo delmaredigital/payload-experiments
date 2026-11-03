@@ -11,6 +11,7 @@
   --xp-input-border: var(--field-color-border);
   --xp-border-accent: var(--field-color-border-hover);
   --xp-accent: var(--color-border-selected);
+  --xp-version-fifth: var(--color-bg-component);
   --xp-text-muted: var(--color-text-secondary);
   --xp-text-strong: var(--color-text);
   --xp-text-emphasis: var(--color-text);
@@ -37,7 +38,7 @@
   --xp-space-4: calc(1.25rem * 1);
   --xp-space-5: calc(1.25rem * 1.5);
   --xp-space-6: calc(1.25rem * 2);
-  --xp-font-body: var(--text-body-family);
+  --xp-font-body: var(--font-body);
   --xp-font-size-small: var(--text-body-medium-font-size);
   --xp-font-size-body: var(--text-body-large-font-size);
 }
