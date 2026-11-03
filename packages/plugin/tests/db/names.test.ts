@@ -11,6 +11,9 @@ const enumNames = Object.values(schema).flatMap(value => isPgEnum(value) && /^en
 
 describe('SQL identifiers match the generated Payload schema', () => {
   test('every plugin table, column and enum is represented, with no invented identifiers', () => {
+    // The prefix filter must drop only Payload core enums; anything else is a plugin enum the pattern missed.
+    expect(Object.values(schema).flatMap(value => isPgEnum(value) && !/^enum__?xp_/.test(value.enumName) ? [value.enumName] : []))
+      .toEqual(['enum_payload_llm_instructions_entity_type'])
     expect(Object.values(TABLES).sort()).toEqual(pluginTables.map(table => table.name).sort())
     for (const key of Object.keys(TABLES) as Array<keyof typeof TABLES>) {
       const table = pluginTables.find(table => table.name === TABLES[key])

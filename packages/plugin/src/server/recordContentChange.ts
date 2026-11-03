@@ -47,6 +47,8 @@ const baselineKey = (collection: string, id: DocId) => `${collection}:${id}`
 
 /** Paired beforeChange capture: previousDoc may be an autosaved draft. */
 export async function capturePublishedContent({ req, collection, originalDoc, operation }: Parameters<CollectionBeforeChangeHook>[0]): Promise<void> {
+  // Payload 4 validation runs beforeChange on the caller's transaction; it writes nothing, so there is nothing to audit.
+  if (operation === 'validate') return
   if (!collection.versions || !collection.versions.drafts) return
   if (await req.transactionID == null) {
     req.payload.logger?.debug('[payload-experiments] contentChanges baseline skipped without a transaction')

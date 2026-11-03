@@ -263,6 +263,17 @@ test('unpublished main row with a published history uses main content, not versi
   await recordContentChange(args)
   expect(executor.calls.some(call => call.text.startsWith('UPDATE'))).toBe(false)
 })
+test.each([{}, { id: 1 }])('validation (originalDoc %j) captures no baseline and issues no SQL on the host transaction', async originalDoc => {
+  const { args, executor } = setup()
+  const read = vi.fn()
+  Object.assign(args.req.payload.db, { findOne: read })
+  args.collection.versions = { drafts: {} } as typeof args.collection.versions
+  const before = executor.calls.length
+  expect(await contentChangesBeforeHook({ ...args, originalDoc, data: args.doc, operation: 'validate' })).toBe(args.doc)
+  expect(executor.calls.length).toBe(before)
+  expect(read).not.toHaveBeenCalled()
+  expect(args.req.context.xpPublishedContent).toBeUndefined()
+})
 test('publishing an existing document preserves a pending create baseline in the same request', async () => {
   const { args, executor } = setup()
   await publishedBaseline(args, args.previousDoc)
