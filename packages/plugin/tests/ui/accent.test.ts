@@ -99,7 +99,7 @@ beforeAll(() => {
     grid.push({ input, sets, acceptedBefore, validationThrew, validationMessage })
   }
   console.log(`accent grid beforeAll: ${Math.round(performance.now() - started)} ms`)
-}, 120_000) // Measured locally: 7.558 s alone, 11.096 s in the requested plugin set; CI projection at ~2.7× is ~30 s loaded, so the cap is ≥3× that (~90 s).
+}, 120_000) // Measured locally: 7.6 s alone, 11.1 s in the P4-ACCENT verify set, 13.4 s in the full plugin set; CI runners ran ~2.7× slower (~36 s loaded), so the cap is ≥3× that.
 
 // Recomputed against Payload 4 reference surfaces; both modes retain the frozen counts.
 test.each([
@@ -130,6 +130,8 @@ test.each([
   expect(counts).toEqual({ accepted: 3903, refused: 193, preferred: preferredCount, other: otherCount })
 })
 
+// hover/active are recorded for reference only and are not asserted (the test checks two 1.1:1 steps instead);
+// some entries hold the old 12/24% rule's values, others the current derivation's.
 const originalFixtures = {
   "#3377cc": {
     "light": {
