@@ -81,9 +81,10 @@ function set(accent: string, surface: string, dark = false, floors: Floors = FLO
     subtle: mix(surface, accent, 0.08), fg, focus: againstSurface(accent, surface, floors.focus) ?? 'var(--xp-text)',
     accentText: accentText ?? 'var(--xp-text)', accentTextDecoration: accentText ? 'none' : 'underline' }
 }
-/** Pure shared host-accent derivation using theme.css's reference surfaces. */
+export const ACCENT_REFERENCE_SURFACES = { light: '#ffffff', dark: '#2c2c2c' } as const
+/** Pure shared host-accent derivation using Payload 4 reference surfaces. */
 export function deriveAccent(input: string): { light: AccentSet; dark: AccentSet } {
-  return deriveAccentFor(input, { light: '#ffffff', dark: '#222222' })
+  return deriveAccentFor(input, ACCENT_REFERENCE_SURFACES)
 }
 /** Module-only surface injection; not a package API. Dark adjustment raises HSL
  * lightness to 3:1. Interaction steps preserve the foreground and prefer the

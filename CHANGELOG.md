@@ -17,7 +17,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Includes every Payload 3 line change through 0.3.0-rc.4 (see 0.2.0-rc.6 to 0.3.0-rc.4 below), for Payload 4. Hosts upgrading from 0.20.0-next.0 follow those sections: `linkIdentity` callers supply `verified` (0.3.0-rc.1 BREAKING), run `payload migrate:create` for the 0.3.0-rc.1 columns, and run `payload generate:importmap` (the Tests nav slot moves to `/admin/rsc#TestsNavLinkServer`). Migration impact: as in 0.3.0-rc.1; nothing new for Payload 4.
 - Changed for hosts on 0.20.0-next.0: the admin accent returns from blue (`--color-border-selected`) to Payload's neutral inverse (`--color-bg-inverse`), as on the Payload 3 line, and `--xp-version-fifth` is removed; version colours now come from `--xp-series-*`. Hosts that override either token update their overrides.
-- Known on this branch: the host-accent contrast check (`src/ui/accent.ts`) still derives against Payload 3's dark surface `#222222`; Payload 4's is `#2c2c2c`. 0.20.0-next.1 is not tagged until this is fixed.
+- Fixed: a host `theme.accent` is now checked and adjusted against Payload 4's dark surface (`#2c2c2c`), not Payload 3's.
 
 ## [0.20.0-next.0] - 2026-11-03
 

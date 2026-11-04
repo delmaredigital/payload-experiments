@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'vitest'
+import { ACCENT_REFERENCE_SURFACES } from '../../src/ui/accent.js'
 import { generateEditorCss, resolvedTokens } from '../../../../scripts/generate-editor-css.mjs'
 const source = new URL('../../src/', import.meta.url)
 const declarations = (text: string): Record<string, string> => Object.fromEntries([...text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1]!, m[2]!.trim().replace(/\s+/g, ' ')]))
@@ -38,6 +39,7 @@ test('reference generation is pinned independently to Payload UI 4.0.0-beta.6 an
   expect(hex(light['--xp-bg']!)).toBe('#f5f5f5')
   expect(hex(dark['--xp-bg']!)).toBe('#1e1e1e')
   expect(hex(dark['--xp-surface']!)).toBe('#2c2c2c')
+  expect(ACCENT_REFERENCE_SURFACES).toEqual({ light: hex(light['--xp-surface']!), dark: hex(dark['--xp-surface']!) })
   expect(hex(light['--xp-text']!)).toBe('#1a1a1a')
   expect(hex(light['--xp-border-strong']!)).toBe('#cccccc')
   expect(hex(dark['--xp-border-strong']!)).toBe('#565656')

@@ -1,12 +1,12 @@
 import { beforeAll, expect, test } from 'vitest'
-import { accentStyles, contrast, deriveAccent, deriveAccentFor, validateAccent } from '../../src/ui/accent.js'
+import { ACCENT_REFERENCE_SURFACES, accentStyles, contrast, deriveAccent, deriveAccentFor, validateAccent } from '../../src/ui/accent.js'
 import { resolveOptions } from '../../src/options.js'
 import { sampleOptions } from '../collections/fixtures.js'
 test.each(['#1f3a68', '#888888', '#ffffff', '#000000', '#fff', '#000', '#136'])('accepts accessible fill %s in both themes', accent => {
   expect(resolveOptions({ ...sampleOptions(), theme: { accent } }).theme?.accent).toBe(accent)
   for (const [mode, set] of Object.entries(deriveAccent(accent))) {
     for (const fill of [set.accent, set.hover, set.active]) expect(contrast(set.fg, fill), `${mode} ${fill}`).toBeGreaterThanOrEqual(4.5)
-    const surface = mode === 'light' ? '#ffffff' : '#222222'
+    const surface = ACCENT_REFERENCE_SURFACES[mode as keyof typeof ACCENT_REFERENCE_SURFACES]
     expect(contrast(set.focus, surface)).toBeGreaterThanOrEqual(3)
     expect(contrast(set.accentText, surface)).toBeGreaterThanOrEqual(4.5)
     expect(set.accentTextDecoration).toBe('none')
@@ -25,8 +25,8 @@ test.each([null, [], 'bad', { typo: '#fff' }, { accent: 'red' }, { accent: '#123
 test('dark path raises HSL lightness to reach 3:1; derivation is opaque and deterministic', () => {
   const sets = deriveAccent('#000')
   expect(sets.light.accent).toBe('#000000')
+  expect(contrast(sets.dark.accent, ACCENT_REFERENCE_SURFACES.dark)).toBeGreaterThanOrEqual(3)
   expect(sets.dark.accent).not.toBe(sets.light.accent)
-  expect(contrast(sets.dark.accent, '#222222')).toBeGreaterThanOrEqual(3)
   expect(deriveAccent('#000')).toEqual(sets)
   for (const set of Object.values(sets)) {
     const { accentTextDecoration, ...colours } = set
@@ -42,7 +42,8 @@ test('focus darkens on a light surface and lightens on a dark surface', () => {
   expect(contrast(light.focus, '#000')).toBeLessThan(contrast(light.accent, '#000'))
   const dark = deriveAccent('#000').dark
   // The derived fill already reaches 3:1; the ring must preserve it, not darken it.
-  expect(contrast(dark.focus, '#222222')).toBeGreaterThanOrEqual(3)
+  expect(contrast(dark.accent, ACCENT_REFERENCE_SURFACES.dark)).toBeGreaterThanOrEqual(3)
+  expect(contrast(dark.focus, ACCENT_REFERENCE_SURFACES.dark)).toBeGreaterThanOrEqual(3)
   expect(contrast(dark.focus, '#000')).toBeGreaterThanOrEqual(contrast(dark.accent, '#000'))
 })
 test('a light accent with dark foreground visibly lightens on hover and active', () => {
@@ -98,11 +99,12 @@ beforeAll(() => {
     grid.push({ input, sets, acceptedBefore, validationThrew, validationMessage })
   }
   console.log(`accent grid beforeAll: ${Math.round(performance.now() - started)} ms`)
-}, 120_000) // Measured locally: 7.3 s alone, 13.4 s in the full plugin set; CI runners ran ~2.7× slower (~36 s loaded), so the cap is ≥3× that.
+}, 120_000) // Measured locally: 7.558 s alone, 11.096 s in the requested plugin set; CI projection at ~2.7× is ~30 s loaded, so the cap is ≥3× that (~90 s).
 
+// Recomputed against Payload 4 reference surfaces; both modes retain the frozen counts.
 test.each([
   ['light', 3742, 161], ['dark', 2303, 1600],
-] as const)('%s: 16-level RGB grid (17 channel increments), 3903 accepted; preferred %i, other %i, insufficient 0', (mode, preferredCount, otherCount) => {
+] as const)('%s: Payload 4 reference surfaces, 16-level RGB grid (17 channel increments), 3903 accepted; preferred %i, other %i, insufficient 0', (mode, preferredCount, otherCount) => {
   const counts = { accepted: 0, refused: 0, preferred: 0, other: 0 }
   const refusalViolations: string[] = [], unexpectedRefusals: string[] = [], lowContrastFills: string[] = [], insufficient: string[] = []
   for (const { input, sets, acceptedBefore, validationThrew, validationMessage } of grid) {
@@ -144,10 +146,10 @@ const originalFixtures = {
       "accent": "#3377cc",
       "hover": "#3377cc",
       "active": "#3477cc",
-      "subtle": "#232930",
+      "subtle": "#2d3239",
       "fg": "#ffffff",
       "focus": "#3377cc",
-      "accentText": "#508bd3",
+      "accentText": "#6095d7",
       "accentTextDecoration": "none"
     }
   },
@@ -163,13 +165,13 @@ const originalFixtures = {
       "accentTextDecoration": "none"
     },
     "dark": {
-      "accent": "#386abd",
-      "hover": "#4070c0",
-      "active": "#4976c3",
-      "subtle": "#24282e",
+      "accent": "#4374c7",
+      "hover": "#3b66af",
+      "active": "#335897",
+      "subtle": "#2e3238",
       "fg": "#ffffff",
-      "focus": "#386abd",
-      "accentText": "#6189cb",
+      "focus": "#4374c7",
+      "accentText": "#6d93d4",
       "accentTextDecoration": "none"
     }
   },
@@ -188,10 +190,10 @@ const originalFixtures = {
       "accent": "#888888",
       "hover": "#969696",
       "active": "#a5a5a5",
-      "subtle": "#2a2a2a",
+      "subtle": "#333333",
       "fg": "#141414",
       "focus": "#888888",
-      "accentText": "#898989",
+      "accentText": "#939393",
       "accentTextDecoration": "none"
     }
   },
@@ -210,7 +212,7 @@ const originalFixtures = {
       "accent": "#ffffff",
       "hover": "#ffffff",
       "active": "#ffffff",
-      "subtle": "#343434",
+      "subtle": "#3d3d3d",
       "fg": "#141414",
       "focus": "#ffffff",
       "accentText": "#ffffff",
@@ -229,13 +231,13 @@ const originalFixtures = {
       "accentTextDecoration": "none"
     },
     "dark": {
-      "accent": "#6c6c6c",
-      "hover": "#717171",
-      "active": "#767676",
-      "subtle": "#282828",
+      "accent": "#757575",
+      "hover": "#676767",
+      "active": "#595959",
+      "subtle": "#323232",
       "fg": "#ffffff",
-      "focus": "#6c6c6c",
-      "accentText": "#898989",
+      "focus": "#757575",
+      "accentText": "#939393",
       "accentTextDecoration": "none"
     }
   },
@@ -251,13 +253,13 @@ const originalFixtures = {
       "accentTextDecoration": "none"
     },
     "dark": {
-      "accent": "#2368d0",
-      "hover": "#2d6fd2",
-      "active": "#3775d4",
-      "subtle": "#222830",
+      "accent": "#2b72dc",
+      "hover": "#2664c2",
+      "active": "#2157a7",
+      "subtle": "#2c323a",
       "fg": "#ffffff",
-      "focus": "#2368d0",
-      "accentText": "#5389da",
+      "focus": "#2b72dc",
+      "accentText": "#5d94e4",
       "accentTextDecoration": "none"
     }
   }
@@ -273,12 +275,12 @@ test.each(Object.entries(originalFixtures))('%s preserves every original token e
 })
 
 test('injected reference surfaces reproduce the standard derivation', () => {
-  expect(deriveAccentFor('#1f3a68', { light: '#ffffff', dark: '#222222' })).toEqual(deriveAccent('#1f3a68'))
+  expect(deriveAccentFor('#1f3a68', ACCENT_REFERENCE_SURFACES)).toEqual(deriveAccent('#1f3a68'))
 })
 
 test('accent text and focus fall back to the text token when no mix reaches the floor', () => {
   // Black or white always clears 4.5:1 and 3:1 on a real surface, so raise the floors past 21:1.
-  const sets = deriveAccentFor('#3377cc', { light: '#ffffff', dark: '#222222' }, { text: 22, focus: 22 })
+  const sets = deriveAccentFor('#3377cc', ACCENT_REFERENCE_SURFACES, { text: 22, focus: 22 })
   for (const set of [sets.light, sets.dark]) {
     expect(set.accentText).toBe('var(--xp-text)')
     expect(set.accentTextDecoration).toBe('underline')
@@ -286,7 +288,7 @@ test('accent text and focus fall back to the text token when no mix reaches the 
   }
 })
 test('the default floors never take the fallback on the reference surfaces', () => {
-  const sets = deriveAccentFor('#3377cc', { light: '#ffffff', dark: '#222222' })
+  const sets = deriveAccentFor('#3377cc', ACCENT_REFERENCE_SURFACES)
   expect(sets.light.accentTextDecoration).toBe('none')
   expect(sets.dark.focus).not.toBe('var(--xp-text)')
 })
