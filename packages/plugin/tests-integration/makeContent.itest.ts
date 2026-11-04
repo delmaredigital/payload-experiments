@@ -128,8 +128,8 @@ test('a normal update-denied field refuses before either host write and preserve
   expect(versions.totalDocs).toBeGreaterThanOrEqual(2)
 
   const result = await f.ship()
-  const detail = 'This page has fields you cannot update; update it by hand.'
-  expect(result.docs).toEqual([{ collection: 'mc-locked-pages', id: f.page.id, ok: false, detail, error: detail }])
+  // Content reports carry reason codes, not host or refusal messages (main, 0.3.0).
+  expect(result.docs).toEqual([{ collection: 'mc-locked-pages', id: f.page.id, ok: false, detail: 'validation', error: 'validation' }])
   expect(result.doc.status).toBe('decided')
   expect(writes).toEqual([])
   expect((await f.read(false)).updatedAt).toBe(published.updatedAt)

@@ -4,8 +4,10 @@ export default defineConfig({
   test: {
     projects: [
       {
+        // Integration tests run server code, also in jsdom files: Payload 4's
+        // `browser` export (dist/exports/shared.js) has no buildConfig or Local API.
         resolve: {
-          conditions: ['@delmaredigital/source', 'module', 'browser', 'development|production'],
+          conditions: ['@delmaredigital/source', 'module', 'node', 'development|production'],
         },
         ssr: {
           resolve: {
