@@ -1,5 +1,6 @@
 export { createExperimentsPlugin } from '../plugin.js'
 export { defineFlagPoint, defineMetricSource } from '../define.js'
+export { contentDone } from '../contentDone.js'
 export { createArmSelectField } from '../fields/armSelect.js'
 export type {
   SerializedFlagPoint,
@@ -12,6 +13,7 @@ export type {
   ClientAssignments,
   RenderedExposure,
   DocId,
+  PreviewPlacement,
   Attributes,
   ExposurePolicy,
   ExperimentKind,
@@ -27,6 +29,7 @@ export type {
   RateLimiter,
   ExperimentsAccess,
   ExperimentsPluginOptions,
+  ExperimentsPageCollection,
   ArmIssueCode,
   RefusalCode,
   ReadinessCode,
@@ -37,6 +40,11 @@ export type {
   DecideBody,
   ArchiveBody,
   MakeContentResult,
+  DismissContentEntryBody,
+  DismissContentEntryResult,
+  RestoreContentEntryBody,
+  RestoreContentEntryResult,
+  ContentReport,
   PreflightResult,
   PreviewTokenResult,
   PhaseSummary,
@@ -55,4 +63,6 @@ export type {
   ExperimentsServerRuntime,
   VerdictCode,
   Snapshot,
+  MetricUnavailableReason,
+  ContentReportReason,
 } from '../types/index.js'

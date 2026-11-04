@@ -1,5 +1,5 @@
 /**
- * Payload 4.0.0-beta.6 — generated 2026-11-03, without a database connection (payload-4 branch).
+ * Payload 4.0.0-beta.6 — regenerated 2026-11-04, without a database connection (payload-4 branch).
  * Built directly from src/collections (including its global factory).
  * Regenerate from packages/plugin:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
@@ -244,128 +244,6 @@ export const users_rels = pgTable(
   ],
 );
 
-export const _users_v_version_sessions = pgTable(
-  "_users_v_version_sessions",
-  {
-    _order: integer("_order").notNull(),
-    _parentID: integer("_parent_id").notNull(),
-    id: serial("id").primaryKey(),
-    _uuid: varchar("_uuid").notNull(),
-    createdAt: timestamp("created_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    }),
-    expiresAt: timestamp("expires_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    }).notNull(),
-  },
-  (columns) => [
-    index("_users_v_version_sessions_order_idx").on(columns._order),
-    index("_users_v_version_sessions_parent_id_idx").on(columns._parentID),
-    foreignKey({
-      columns: [columns["_parentID"]],
-      foreignColumns: [_users_v.id],
-      name: "_users_v_version_sessions_parent_id_fk",
-    }).onDelete("cascade"),
-  ],
-);
-
-export const _users_v = pgTable(
-  "_users_v",
-  {
-    id: serial("id").primaryKey(),
-    parent: integer("parent_id").references(() => users.id, {
-      onDelete: "set null",
-    }),
-    version_updatedAt: timestamp("version_updated_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    }),
-    version_createdAt: timestamp("version_created_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    }),
-    version_email: varchar("version_email").notNull(),
-    version_resetPasswordToken: varchar("version_reset_password_token"),
-    version_resetPasswordExpiration: timestamp(
-      "version_reset_password_expiration",
-      { mode: "string", withTimezone: true, precision: 3 },
-    ),
-    version_salt: varchar("version_salt"),
-    version_hash: varchar("version_hash"),
-    version_resetPasswordRequestedAt: timestamp(
-      "version_reset_password_requested_at",
-      { mode: "string", withTimezone: true, precision: 3 },
-    ),
-    version_loginAttempts: numeric("version_login_attempts", {
-      mode: "number",
-    }).default(0),
-    version_lockUntil: timestamp("version_lock_until", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    }),
-    createdAt: timestamp("created_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp("updated_at", {
-      mode: "string",
-      withTimezone: true,
-      precision: 3,
-    })
-      .defaultNow()
-      .notNull(),
-  },
-  (columns) => [
-    index("_users_v_parent_idx").on(columns.parent),
-    index("_users_v_version_version_updated_at_idx").on(
-      columns.version_updatedAt,
-    ),
-    index("_users_v_version_version_created_at_idx").on(
-      columns.version_createdAt,
-    ),
-    index("_users_v_version_version_email_idx").on(columns.version_email),
-    index("_users_v_created_at_idx").on(columns.createdAt),
-    index("_users_v_updated_at_idx").on(columns.updatedAt),
-  ],
-);
-
-export const _users_v_rels = pgTable(
-  "_users_v_rels",
-  {
-    id: serial("id").primaryKey(),
-    order: integer("order"),
-    parent: integer("parent_id").notNull(),
-    path: varchar("path").notNull(),
-    usersID: integer("users_id"),
-  },
-  (columns) => [
-    index("_users_v_rels_order_idx").on(columns.order),
-    index("_users_v_rels_parent_idx").on(columns.parent),
-    index("_users_v_rels_path_idx").on(columns.path),
-    index("_users_v_rels_users_id_idx").on(columns.usersID),
-    foreignKey({
-      columns: [columns["parent"]],
-      foreignColumns: [_users_v.id],
-      name: "_users_v_rels_parent_fk",
-    }).onDelete("cascade"),
-    foreignKey({
-      columns: [columns["usersID"]],
-      foreignColumns: [users.id],
-      name: "_users_v_rels_users_fk",
-    }).onDelete("cascade"),
-  ],
-);
-
 export const xp_experiments_targeting = pgTable(
   "xp_experiments_targeting",
   {
@@ -499,6 +377,12 @@ export const xp_experiments = pgTable(
       withTimezone: true,
       precision: 3,
     }),
+    decision_pagesReleasedAt: timestamp("decision_pages_released_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    decision_pagesReleasedBy: varchar("decision_pages_released_by"),
     updatedAt: timestamp("updated_at", {
       mode: "string",
       withTimezone: true,
@@ -699,6 +583,13 @@ export const _xp_experiments_v = pgTable(
     version_decision_holdoutReleasedAt: timestamp(
       "version_decision_holdout_released_at",
       { mode: "string", withTimezone: true, precision: 3 },
+    ),
+    version_decision_pagesReleasedAt: timestamp(
+      "version_decision_pages_released_at",
+      { mode: "string", withTimezone: true, precision: 3 },
+    ),
+    version_decision_pagesReleasedBy: varchar(
+      "version_decision_pages_released_by",
     ),
     version_updatedAt: timestamp("version_updated_at", {
       mode: "string",
@@ -970,6 +861,11 @@ export const xp_identities = pgTable(
       withTimezone: true,
       precision: 3,
     }).notNull(),
+    verifiedAt: timestamp("verified_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
     updatedAt: timestamp("updated_at", {
       mode: "string",
       withTimezone: true,
@@ -987,6 +883,7 @@ export const xp_identities = pgTable(
   },
   (columns) => [
     uniqueIndex("xp_identities_anonymous_id_idx").on(columns.anonymousId),
+    index("xp_identities_user_id_idx").on(columns.userId),
     index("xp_identities_updated_at_idx").on(columns.updatedAt),
     index("xp_identities_created_at_idx").on(columns.createdAt),
   ],
@@ -1346,41 +1243,6 @@ export const relations_users = relations(users, ({ many }) => ({
     relationName: "_rels",
   }),
 }));
-export const relations__users_v_version_sessions = relations(
-  _users_v_version_sessions,
-  ({ one }) => ({
-    _parentID: one(_users_v, {
-      fields: [_users_v_version_sessions._parentID],
-      references: [_users_v.id],
-      relationName: "version_sessions",
-    }),
-  }),
-);
-export const relations__users_v_rels = relations(_users_v_rels, ({ one }) => ({
-  parent: one(_users_v, {
-    fields: [_users_v_rels.parent],
-    references: [_users_v.id],
-    relationName: "_rels",
-  }),
-  usersID: one(users, {
-    fields: [_users_v_rels.usersID],
-    references: [users.id],
-    relationName: "users",
-  }),
-}));
-export const relations__users_v = relations(_users_v, ({ one, many }) => ({
-  parent: one(users, {
-    fields: [_users_v.parent],
-    references: [users.id],
-    relationName: "parent",
-  }),
-  version_sessions: many(_users_v_version_sessions, {
-    relationName: "version_sessions",
-  }),
-  _rels: many(_users_v_rels, {
-    relationName: "_rels",
-  }),
-}));
 export const relations_xp_experiments_targeting = relations(
   xp_experiments_targeting,
   ({ one }) => ({
@@ -1673,9 +1535,6 @@ type DatabaseSchema = {
   users_sessions: typeof users_sessions;
   users: typeof users;
   users_rels: typeof users_rels;
-  _users_v_version_sessions: typeof _users_v_version_sessions;
-  _users_v: typeof _users_v;
-  _users_v_rels: typeof _users_v_rels;
   xp_experiments_targeting: typeof xp_experiments_targeting;
   xp_experiments_arms: typeof xp_experiments_arms;
   xp_experiments: typeof xp_experiments;
@@ -1702,9 +1561,6 @@ type DatabaseSchema = {
   relations_users_sessions: typeof relations_users_sessions;
   relations_users_rels: typeof relations_users_rels;
   relations_users: typeof relations_users;
-  relations__users_v_version_sessions: typeof relations__users_v_version_sessions;
-  relations__users_v_rels: typeof relations__users_v_rels;
-  relations__users_v: typeof relations__users_v;
   relations_xp_experiments_targeting: typeof relations_xp_experiments_targeting;
   relations_xp_experiments_arms: typeof relations_xp_experiments_arms;
   relations_xp_experiments_rels: typeof relations_xp_experiments_rels;

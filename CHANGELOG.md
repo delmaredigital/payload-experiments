@@ -11,6 +11,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.20.0-next.1] - 2026-11-04
+
+### plugin
+
+- Includes every Payload 3 line change through 0.3.0-rc.4 (see 0.2.0-rc.6 to 0.3.0-rc.4 below), for Payload 4. Hosts upgrading from 0.20.0-next.0 follow those sections: `linkIdentity` callers supply `verified` (0.3.0-rc.1 BREAKING), run `payload migrate:create` for the 0.3.0-rc.1 columns, and run `payload generate:importmap` (the Tests nav slot moves to `/admin/rsc#TestsNavLinkServer`). Migration impact: as in 0.3.0-rc.1; nothing new for Payload 4.
+- Changed for hosts on 0.20.0-next.0: the admin accent returns from blue (`--color-border-selected`) to Payload's neutral inverse (`--color-bg-inverse`), as on the Payload 3 line, and `--xp-version-fifth` is removed; version colours now come from `--xp-series-*`. Hosts that override either token update their overrides.
+- Known on this branch: the host-accent contrast check (`src/ui/accent.ts`) still derives against Payload 3's dark surface `#222222`; Payload 4's is `#2c2c2c`. 0.20.0-next.1 is not tagged until this is fixed.
+
 ## [0.20.0-next.0] - 2026-11-03
 
 ### plugin
@@ -30,6 +38,105 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
 
+## [0.3.0-rc.4] - 2026-11-04
+
+### plugin
+
+- Changed: the accent contrast grid tests are restructured to finish within CI's time limit; no runtime change. Migration impact: none.
+
+## [0.3.0-rc.3] - 2026-11-04
+
+### plugin
+
+- Fixed: the Tests group in the admin nav remembers being collapsed. A host nav group must not also be called "Tests" (it would share the group's state). The nav slot moves to `/admin/rsc#TestsNavLinkServer`; regenerate the import map (it adds `/admin/rsc#TestsNavLinkServer`; until then the Tests nav group does not appear). The old `/admin/client#TestsNavLink` export remains available.
+- Fixed: with a custom `theme.accent`, buttons always show a visible hover and pressed state, including accents right at the contrast limit; in dark mode such accents darken on hover so the step stays visible.
+- Added: `@delmaredigital/payload-experiments/admin/theme.css` and `/admin/ui.css` stylesheet exports, for hosts that run Puck outside Payload's admin; such a page also loads Payload's admin styles and sets `data-theme` (see the README). Inside the admin nothing changes.
+- Fixed: the block's test picker in the Puck sidebar renders inside its own field root, styled by the plugin's admin styles.
+- Added: the ExperimentsPageCollection type names one entry of the pages option. Migration impact: none.
+- Changed: page lookups at start stop at the first collection that has the page published, and run per version in parallel. Migration impact: none.
+- Fixed: the Tests home, goal and layer lists, the block's test picker and new-test names read every page, so sites with many tests no longer lose items past the first 100–200 or fail to create a test with a common name.
+- Changed: CI workflows pin every action to a commit and give each job only the permissions it needs; only the publish job can request an npm OIDC token. Migration impact: none.
+
+## [0.3.0-rc.2] - 2026-11-04
+
+### plugin
+
+- Fixed: starting a whole-page test and deleting, renaming or unpublishing one of its pages at the same moment can no longer leave the test running on a page that's gone: one waits for the other, and the later one is refused. A page whose test address was saved with a trailing slash is protected too. Migration impact: none.
+- Added: the Experiment block in the Puck editor is a test builder: add up to three variants, rename, copy the Original into a version, remove a version, and set the traffic split, while the test is a draft or stopped; a running test shows people per version and the current leader.
+- Fixed: publishing a page through the API or "Make it the content" no longer adds a false "content changed" marker to the results chart when only linked images or documents were expanded, including collections without drafts. Migration impact: none.
+- Fixed: a whole-page test can't start while another running or decided test uses one of its pages, so visitors are never counted for a page they didn't see. Deciding a stopped whole-page test is refused the same way if another test has since started on its pages. A page an archived test still sends to its winner counts as in use until you release its pages or discard its result. Migration impact: none; hosts switching exhaustively on ReadinessCode add 'page-in-use'.
+- Fixed: when someone else changed a test while you were editing it, the message is always the admin's own wording.
+- Added: `experimentOutlinePlugin()` (from `/puck/editor`) hides a block's empty version slots that its test doesn't use from the Puck outline; a slot with content that isn't part of the test stays visible with a warning. Add it to your Puck plugins.
+- Fixed: while a whole-page test is live, the Original's URL keeps a canonical to itself even when a visitor is served a version page there, so search engines never treat the Original as a copy of a noindexed version. Hosts merge `experimentMetadata` after their own metadata so its canonical wins. Migration impact: none.
+- Fixed: after a whole-page test is archived, trying to delete, rename or unpublish the Original page now says its address shows the winner, instead of calling the Original the winner. Migration impact: none.
+- Fixed: Preview opens its new tab in Safari and other browsers that block pop-ups opened after a delay; a refused preview shows plain-language copy instead of the server's message.
+- Added: `admin.previewUrl` may be async and receives the placement's title, published state and slug; returning null hides preview for that placement, and the admin never shows "Preview isn't set up". The old `({ collection, id }) => string` form still works, and several slots on one page version share one lookup. Migration impact: none.
+- Fixed: an event recorded in a visitor's own browser is always credited to that visitor when they saw the test, even if their link to a signed-in account can't be used. Migration impact: none.
+- Changed: the Experiment block in the Puck editor uses the new layout: name and status, a tab per version, and clear actions.
+- Added: `createExperimentSlotEditor` / `createExperimentSlot` take the host's admin and API routes (and accent); hosts on non-default routes switch to them.
+
+## [0.3.0-rc.1] - 2026-11-03
+
+### plugin
+
+- Added: a manager can dismiss one failed entry in the "Make it the content" report (for a page deleted or copied by hand), so the test can be archived with its result. In the admin, each page that couldn't be updated has Dismiss (and Undo), Finish archiving appears once every page is updated or dismissed, and a test that archives itself says so. `POST /xp/experiments/:id/content-report/dismiss` dismisses an entry; `POST /xp/experiments/:id/content-report/restore` undoes a dismissal so the entry can be retried; `contentDone(report)` (exported from the package root) returns true when every entry is ok or dismissed (a present but empty report, as for page tests, is done; an absent report is not). Dismiss and restore refuse with `not-decided`, `entry-not-found`, `entry-ok`, `entry-dismissed` or `entry-not-dismissed` (new `RefusalCode` members; hosts switching exhaustively add them). Migration impact: none.
+- Fixed: a registration from someone else's browser no longer receives credit for the account owner's later activity. The identity conflict share now counts only users whose credited events span arms, so it can read lower than in 0.2.x. Migration impact: see BREAKING.
+- Changed: the Goals pages use the new layout; deleting a goal now asks for confirmation; choosing "Use this goal" from a test makes it that test's main goal.
+- Fixed: a decided test's results show the numbers recorded at the decision everywhere on the page; results tables scroll sideways on narrow screens with a visible edge.
+- Added: the results endpoint includes the test's name, kind and status (`experiment`), so people who can read results but not tests see the real title. Migration impact: none.
+- Fixed: a block test can't be given a page-path targeting rule, or started with one; it runs wherever the block is placed. Migration impact: none; hosts switching exhaustively on ReadinessCode add 'block-path-rule'.
+- Changed: the results page leads with the verdict and three key numbers, shows each outcome as a clear table ("Rate" or "Average"), and keeps the confidence chart under Details.
+- Fixed: when something a test refers to was removed, the admin says what is missing (a goal or a round) instead of saying the test no longer exists.
+- Fixed: a goal can't be deleted or have its short name or measurement changed while another save or Start is adding it to a test at the same moment. Migration impact: none.
+- Fixed: Make it the content now works on collections with hidden or restricted fields: it publishes from the live page, so draft edits never leak into the published version. Localized collections are refused with a clear message and flagged before Decide (not supported yet). Migration impact: none.
+- Added: `ContentReportReason` now includes `'localized'` (exported from `/` and `/rsc`), and `ReadinessCode` includes `'make-content-unsupported'`. Migration impact: none; hosts switching exhaustively on these unions add the new member.
+- Changed: test page sections use the new controls: a versions grid with a traffic split bar, rule cards for who takes part, and plain-language advanced settings.
+- Changed: the test page has a step list, numbered sections and a readiness bar with Start at the bottom.
+- Fixed: the retention sweep logs its "made no progress" warning whenever the results budget ends before it deletes anything, including between statements. Migration impact: none.
+- Changed: the Tests home shows tests as compact rows grouped by what needs doing, with a health label and one-line status for each; draft tests name the next step to finish setting them up.
+- Fixed: a test's round records the sequential tuning value it started with (5,000 when left on Automatic), and a rollout round keeps the test round's value, so results never change if the default changes later. Migration impact: none.
+- Added: the tests summary includes each draft or stopped test's next readiness step (`next: { code, detail? }`, ids only), so the home list can say what to do next. Migration impact: none.
+- Added: `compileManifest` and its input/output types are exported from `/rsc`, so host tests can build a manifest without importing from `dist/` (a test helper: pass the same `attributeKeys` as the plugin options; its input shape may change in a pre-1.0 minor). Migration impact: none.
+- Fixed: when the analysis of a test fails, the server log now names the reason (a fixed code and message) instead of only the error type. Migration impact: none.
+- Fixed: a goal used by a test can't be deleted, and its short name and what it measures can't change, through any route (not only the Goals page). Migration impact: none.
+- Changed: an unknown `pages.collections` slug now throws `Unknown experiments page collection` during plugin setup. Register host page collections before this plugin. Migration impact: no database migration; hosts with collections added by later plugins must reorder those plugins.
+- Fixed: whole-page protection includes trash and version restores, with status-specific instructions; unchanged page health no longer creates repeated frozen snapshots, and page health reaches the Tests home. Decided tests check only the winner's and the Original's pages. Migration impact: none.
+- Fixed: pages in a whole-page test can't be deleted, renamed or unpublished while the test runs or while its result stands; the editor is told which test to stop or discard. Migration impact: none.
+- Added: a test whose version page stops resolving shows "Needs attention" after the next results run.
+- Added: optional `theme.accent` plugin option with derived light/dark fills, accessible accent text and focus rings, and foreground contrast validation.
+- Changed: admin design tokens and shared interface components for the 0.3.0 screens; Running and Ready use fixed green status colours, and the Puck editor stylesheet is generated from the same tokens.
+- Fixed: the Original's page is never marked noindex during or after a whole-page test; version pages reached at their own URL are noindex with a canonical to the Original while running or decided. Archived paths keep their canonical to the winner. `experimentMetadata` now reads the signed request context via `headers()`: call it only from a dynamic `generateMetadata`, never inside `'use cache'`.
+- Fixed: a whole-page test cannot start while a version page is unpublished (hosts that set the new `pages` option).
+- Added: optional `pages` option (`pathOf`, `findByPath`) so the plugin can check version pages; see the README option table. Page protection hooks are not included. Migration impact: none.
+- Fixed: readiness checks no longer show raw error text from the site's code.
+- Fixed: results and make-content reports no longer store or show raw error text; they carry a reason code shown as plain copy, and the details go to the server log. Migration impact: none.
+- Added: an archived whole-page test's results offer "Release pages", which lets every address show its own page again; the result stays recorded.
+- Added: Release pages on archived whole-page tests removes their archived routing and page protection, and records who released them and when. Migration impact: four nullable columns: decision_pages_released_at and decision_pages_released_by on xp_experiments, and version_decision_pages_released_at and version_decision_pages_released_by on _xp_experiments_v; run payload migrate:create.
+
+### BREAKING
+
+- `linkIdentity` requires `verified: boolean` and returns `'linked' | 'verified' | 'skipped' | 'failed'`. Pass `true` only from a request that proves account ownership in this browser; registration and session refreshes do not prove ownership.
+- Migration impact: one nullable column `verified_at` and one index on `user_id` in `xp_identities`; run `payload migrate:create` along with the release-pages columns above. Existing rows become unverified, which only narrows crediting. Optional backfill to keep old behaviour for old rows: `UPDATE xp_identities SET verified_at = linked_at WHERE verified_at IS NULL;`.
+
+## [0.2.0-rc.7] - 2026-11-03
+
+### plugin
+
+- Fixed: the test page refuses to overwrite someone else's newer changes; it shows "Someone else changed this test. Reload to see their changes." with a Reload button.
+- Added: edits to a test made from two places at once no longer overwrite each other: a save based on an outdated copy is refused with "Someone else changed this test. Reload to see their changes." (clients opt in with the `x-xp-if-updated-at` header; its name is exported as `XP_IF_UPDATED_AT_HEADER` from `@delmaredigital/payload-experiments/admin/client`).
+- Fixed: while a test is collecting data, results say which group is smallest and which has the fewest conversions, and how many each still needs, instead of counts that read as totals.
+- Fixed: after Recompute, the results page's status line shows the updated number of people.
+- Fixed: plugin logs no longer include error messages or database details; they carry the error name, code and stack frames. Migration impact: none.
+
+## [0.2.0-rc.6] - 2026-11-03
+
+### plugin
+
+- Fixed: the Puck outline names an Experiment block's versions (Original, Variant A, Variant B, Variant C) and lists the Original first.
+- Fixed: "Set up the test" and "View results" in the Puck editor open in a new tab, so the editor keeps unsaved changes and hosts that deny framing no longer break the canvas.
+- Fixed: newly started tests can show collecting results before anyone has seen a version; analysis failures report “Results could not be computed; this has been logged.” instead of “Try again”. Migration impact: none.
+- Added: the public `/rsc` `runResults` summary includes a `failed` count for non-budget errors, including scheduling and retention-sweep failures.
+
 ## [0.2.0-rc.5] - 2026-11-03
 
 ### plugin
@@ -37,6 +144,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changed: the sidebar shows a Tests group (All tests, Goals) to users who can manage tests; the dashboard shows All tests and Goals cards to users who can manage tests. Hosts must run `payload generate:importmap` after upgrading to register the new dashboard component.
 - Every plugin collection and global now states `versions` explicitly (`false`, except Tests, which keep their version history). No schema change on Payload 3; prevents default versioning tables on Payload 4.
 - Fixed: preview links list each page once, even when it has a published version and a newer draft; a page holding the test more than once shows how many times.
+
+Migration impact: none.
 
 ## [0.2.0-rc.4] - 2026-11-03
 

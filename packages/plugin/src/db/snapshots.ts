@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import type { Pool } from 'pg'
-import type { DocId, UnitType } from '../types/contracts.js'
+import type { Arm, DocId, ExperimentKind, Status, UnitType } from '../types/contracts.js'
 import type { Snapshot } from '../types/snapshot.js'
 import type { AnalysisPhase, FrozenMetric } from '../results/analyse.js'
 import { withStatementTimeout, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS, type Executor } from './executor.js'
@@ -8,16 +8,21 @@ import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
 
 export interface ResultsPhase extends AnalysisPhase {
+  arms: Array<AnalysisPhase['arms'][number] & Pick<Arm, 'pageTarget'>>
   seed: string
   allocation: number
   metricDefinitions: Array<FrozenMetric & { source: string; keyedBy?: UnitType; capNotice?: 'no-history' }>
 }
 export interface ResultsCandidate {
   phase: ResultsPhase
+  frozenSnapshot?: Snapshot | null
+  kind?: ExperimentKind
+  currentPhase?: number
+  winnerArm?: string | null
   unitType: UnitType
   status: 'running' | 'stopped' | 'decided' | 'archived'
   latestComputedAt: string | null
-  testArms: Array<{ weight: number }>
+  testArms: Array<{ key: string; weight: number; kind?: string; pageTarget?: string }>
   layerSlug: string | null
   layerSlices: number[] | null
 }
@@ -51,16 +56,33 @@ export async function resultsCandidates(exec: Executor, { cutoff, experimentId }
       'startedAt', p.${q(p.startedAt)}, 'endedAt', p.${q(p.endedAt)}, 'seed', p.${q(p.seed)},
       'arms', p.${q(p.arms)}, 'allocation', p.${q(p.allocation)}, 'metricDefinitions', p.${q(p.metricDefinitions)},
       'analysis', p.${q(p.analysis)}, 'contentChanges', p.${q(p.contentChanges)}) AS "phase",
-    e.${q(e.unitType)} AS "unitType", e.${q(e.status)} AS "status",
-    (SELECT max(s.${q(s.computedAt)}) FROM ${snapshots} s WHERE s.${q(s.experimentId)} = p.${q(p.experimentId)} AND s.${q(s.phase)} = p.${q(p.phase)}) AS "latestComputedAt",
+    e.${q(e.kind)} AS "kind", e.${q(e.phase)} AS "currentPhase", e.${q(e.unitType)} AS "unitType", e.${q(e.status)} AS "status", e.${q(e.decisionWinnerArm)} AS "winnerArm",
+    latest."computedAt" AS "latestComputedAt",
     (SELECT t.${q(p.arms)} FROM ${phases} t WHERE t.${q(p.experimentId)} = p.${q(p.experimentId)} AND t.${q(p.phaseKind)} = 'test' AND t.${q(p.phase)} <= p.${q(p.phase)} ORDER BY t.${q(p.phase)} DESC LIMIT 1) AS "testArms",
+    frozen."snapshot" AS "frozenSnapshot",
     l.${q(l.slug)} AS "layerSlug", e.${q(e.layerSlices)} AS "layerSlices"
     FROM ${phases} p JOIN ${qualifiedTable(exec, TABLES.experiments)} e ON e.${q(e.id)} = p.${q(p.experimentId)}
     LEFT JOIN ${qualifiedTable(exec, TABLES.layers)} l ON l.${q(l.id)} = e.${q(e.layerId)}
-    WHERE (p.${q(p.endedAt)} IS NULL OR p.${q(p.endedAt)} >= $1)
-    AND NOT EXISTS (SELECT 1 FROM ${snapshots} frozen WHERE frozen.${q(s.experimentId)} = p.${q(p.experimentId)} AND frozen.${q(s.phase)} = p.${q(p.phase)}
-      AND frozen.${q(s.computedAt)} > p.${q(p.endedAt)} + $2 * interval '1 millisecond')${experimentId === undefined ? '' : ` AND p.${q(p.experimentId)} = $3`}
-    ORDER BY "latestComputedAt" NULLS FIRST, p.${q(p.experimentId)}, p.${q(p.phase)}`, params)
+    LEFT JOIN LATERAL (SELECT max(s.${q(s.computedAt)}) AS "computedAt" FROM ${snapshots} s
+      WHERE s.${q(s.experimentId)} = p.${q(p.experimentId)} AND s.${q(s.phase)} = p.${q(p.phase)}) latest ON true
+    LEFT JOIN LATERAL (SELECT s.${q(s.snapshot)} AS "snapshot" FROM ${snapshots} s
+      WHERE s.${q(s.experimentId)} = p.${q(p.experimentId)} AND s.${q(s.phase)} = p.${q(p.phase)}
+        AND p.${q(p.endedAt)} IS NOT NULL
+        AND (s.${q(s.computedAt)} > p.${q(p.endedAt)} + $2 * interval '1 millisecond' OR p.${q(p.endedAt)} < $1)
+      ORDER BY s.${q(s.computedAt)} DESC, s.${q(s.id)} DESC LIMIT 1) frozen ON true
+    WHERE ((e.${q(e.kind)} = 'page'
+        AND (p.${q(p.endedAt)} IS NULL OR p.${q(p.endedAt)} >= $1 OR EXISTS
+          (SELECT 1 FROM ${snapshots} existing WHERE existing.${q(s.experimentId)} = p.${q(p.experimentId)} AND existing.${q(s.phase)} = p.${q(p.phase)}))
+        AND e.${q(e.status)} IN ('running', 'decided') AND (p.${q(p.phase)} = e.${q(e.phase)}
+        OR p.${q(p.phase)} = (SELECT max(active.${q(p.phase)}) FROM ${phases} active WHERE active.${q(p.experimentId)} = e.${q(e.id)} AND active.${q(p.phaseKind)} = 'test')))
+      OR ((p.${q(p.endedAt)} IS NULL OR p.${q(p.endedAt)} >= $1)
+        AND NOT EXISTS (SELECT 1 FROM ${snapshots} done WHERE done.${q(s.experimentId)} = p.${q(p.experimentId)} AND done.${q(s.phase)} = p.${q(p.phase)}
+          AND done.${q(s.computedAt)} > p.${q(p.endedAt)} + $2 * interval '1 millisecond')))
+      ${experimentId === undefined ? '' : ` AND p.${q(p.experimentId)} = $3`}
+    ORDER BY (frozen."snapshot" IS NOT NULL),
+      CASE WHEN frozen."snapshot" IS NULL THEN latest."computedAt" END NULLS FIRST,
+      CASE WHEN frozen."snapshot" IS NOT NULL THEN random() END,
+      p.${q(p.experimentId)}, p.${q(p.phase)}`, params)
   return rows
 }
 
@@ -95,10 +117,12 @@ export async function newestSnapshotIds(exec: Executor, ids: DocId[], per: 'phas
   return rows.map(row => row.id)
 }
 
+type ResultsMetadata = { name: string | null; kind: ExperimentKind; status: Status; snapshotId: DocId | null; winnerArm: string | null }
+
 /** Called only behind the endpoint's readResults gate. Experiment collection
- * reads require manage, so read only the decision metadata needed by results. */
-export async function resultsMetadata(exec: Executor, id: DocId): Promise<{ status: string; snapshotId: DocId | null; winnerArm: string | null } | null> {
+ * reads require manage, so read only the identity and decision metadata needed by results. */
+export async function resultsMetadata(exec: Executor, id: DocId): Promise<ResultsMetadata | null> {
   const c = COLUMNS.experiments
-  const { rows } = await exec.query<{ status: string; snapshotId: DocId | null; winnerArm: string | null }>(`SELECT ${q(c.status)} AS "status", ${q(c.decisionSnapshotId)} AS "snapshotId", ${q(c.decisionWinnerArm)} AS "winnerArm" FROM ${qualifiedTable(exec, TABLES.experiments)} WHERE ${q(c.id)} = $1`, [id])
+  const { rows } = await exec.query<ResultsMetadata>(`SELECT ${q(c.name)} AS "name", ${q(c.kind)} AS "kind", ${q(c.status)} AS "status", ${q(c.decisionSnapshotId)} AS "snapshotId", ${q(c.decisionWinnerArm)} AS "winnerArm" FROM ${qualifiedTable(exec, TABLES.experiments)} WHERE ${q(c.id)} = $1`, [id])
   return rows[0] ?? null
 }

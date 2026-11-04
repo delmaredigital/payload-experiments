@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CreateExperimentDrawer } from '../../../src/puck/editor/CreateExperimentDrawer.js'
 
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+})
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const collision = { errors: [{ message: 'That slug is already in use.', data: { errors: [{ path: 'slug', message: 'Value must be unique' }] } }] }
@@ -27,14 +31,18 @@ test('posts the exact complete draft body, without a slug input, and binds the r
   expect(screen.queryByLabelText('Slug')).toBeNull()
   expect(screen.getByRole('heading', { name: 'Test this block' })).toBeTruthy()
   expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).toBe(screen.getByRole('heading').id)
-  expect(screen.getByRole('dialog').classList.contains('xp-slot-root')).toBe(true)
-  expect(screen.getByLabelText('Name').classList.contains('xp-slot-input')).toBe(true)
-  expect(screen.getByRole('button', { name: 'Test this block' }).classList.contains('xp-slot-button-primary')).toBe(true)
-  expect(screen.getByRole('button', { name: 'Cancel' }).classList.contains('xp-slot-button-primary')).toBe(false)
+  expect(screen.getByRole('dialog').tagName).toBe('DIALOG')
+  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  expect(screen.getByLabelText('Name').classList.contains('xp-ui-input')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Test this block' }).classList.contains('xp-ui-button--primary')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Cancel' }).classList.contains('xp-ui-button--primary')).toBe(false)
   create()
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ id: 42, slug: 'new-test' }))
   expect(onClose).toHaveBeenCalledOnce()
-  expect(fetch.mock.calls[0]).toEqual(['/api/xp-experiments?where[slug][like]=new-test&depth=0&limit=200&select[slug]=true', { credentials: 'include' }])
+  const probe = new URL(fetch.mock.calls[0]![0], 'https://example.test')
+  expect(probe.searchParams.get('where[slug][in]')?.split(',')).toHaveLength(50)
+  expect(probe.searchParams.get('where[slug][in]')?.split(',')[0]).toBe('new-test')
+  expect(fetch.mock.calls[0]![1]).toEqual({ credentials: 'include' })
   expect(fetch.mock.calls[1]).toEqual(['/api/xp-experiments', {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(expectedBody),
   }])
@@ -46,7 +54,7 @@ test('a collision re-queries and retries once using the next free slug', async (
   create()
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ id: 43, slug: 'new-test-3' }))
   expect(fetch).toHaveBeenCalledTimes(4)
-  expect(fetch.mock.calls[2]![0]).toBe(fetch.mock.calls[0]![0])
+  expect(new URL(fetch.mock.calls[2]![0], 'https://example.test').searchParams.get('where[slug][in]')?.split(',')[0]).toBe('new-test-2')
   expect(JSON.parse(fetch.mock.calls[3]![1].body)).toEqual({ ...expectedBody, slug: 'new-test-3' })
 })
 test('a second collision stays inline and never retries a third time', async () => {

@@ -1,9 +1,12 @@
+import { XpAnalysisError } from '../errors.js'
 import {
   DEFAULT_GAUSSIAN_PRIOR, bonferroniAlpha, capValues, createThetaAdjustedStatistics,
   effectBayesianABTest, sequentialOneSidedTreatmentGreaterTTest,
   sequentialOneSidedTreatmentLesserTTest, sequentialTwoSidedTTest, statisticMean, statisticVariance,
 } from '@delmaredigital/experiments-stats'
 import type { GaussianPrior, TestStatistic } from '@delmaredigital/experiments-stats'
+import type { MetricUnavailableReason } from '../types/reasons.js'
+import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import type { Arm, DocId, MetricSource } from '../types/contracts.js'
 import type { Snapshot } from '../types/snapshot.js'
 import type { ExposedUnit, Timestamp } from './aggregate.js'
@@ -45,7 +48,7 @@ export interface AnalysisPhase {
   analysis: {
     method: 'sequential' | 'bayesian'
     alpha?: number
-    sequentialTuningParameter: number
+    sequentialTuningParameter?: number | null
     cuped: 'auto' | 'off'
     cupedLookbackDays?: number
     minExposuresPerArm: number
@@ -65,11 +68,13 @@ export interface MetricUnitData {
   values: ReadonlyMap<string, number>
   /** Host pre-period outcomes; absent entries in a supplied map mean zero. */
   covariates?: ReadonlyMap<string, number>
-  unavailable?: string
+  unavailable?: MetricUnavailableReason
 }
 
 export type AnalysePhaseInput = {
   phase: AnalysisPhase
+  /** The runner logs failures; injecting this keeps analysis free of I/O imports. */
+  onMetricError?: (error: unknown, metricId: DocId) => void
   status: 'running' | 'stopped' | 'decided'
   now: Timestamp
   /** CORE-14a firstExposures output; same-unit multi-arm units already excluded. */
@@ -91,13 +96,16 @@ const severity = { ok: 0, insufficient: 1, warning: 2, failing: 3 } as const
 export function analysePhase(input: AnalysePhaseInput): Snapshot {
   const { phase, units } = input
   const { analysis } = phase
+  // Compatibility for phases created before Start froze the effective tuning
+  // value. Record that effective value in every snapshot, including n = 0.
+  const sequentialTuningParameter = analysis.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER
   const alpha = analysis.alpha ?? 0.05
   const prior = analysis.prior ?? DEFAULT_GAUSSIAN_PRIOR
   const bayesian = analysis.bayesian ?? { ctw: 0.95, risk: 0.0125 }
   const rollout = phase.phaseKind === 'rollout'
   const baselineArm = phase.arms.find(arm => arm.kind === (rollout ? 'holdout' : 'control'))
   const winner = rollout ? phase.arms.find(arm => arm.key === input.winnerArm && arm.kind !== 'holdout') : undefined
-  if (!baselineArm || (rollout && (!winner || phase.arms.length !== 2))) throw new RangeError('Phase comparison baseline or shipped arm is missing')
+  if (!baselineArm || (rollout && (!winner || phase.arms.length !== 2))) throw new XpAnalysisError('no-baseline')
   const compared = phase.arms.filter(arm => rollout ? arm.key === winner!.key : arm.kind === 'variant')
   const k = compared.length
   const alphaAdjusted = analysis.method === 'sequential' ? bonferroniAlpha(alpha, k) : alpha
@@ -108,20 +116,20 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
   }))
   const primaryDefinition = definitions.find(metric => metric.role === 'primary')
   if (!primaryDefinition || phase.metricDefinitions.filter(metric => metric.role === 'primary').length !== 1) {
-    throw new RangeError('Phase must have exactly one primary metric')
+    throw new XpAnalysisError('primary-metric-count')
   }
   if (new Set(phase.metricDefinitions.map(metric => String(metric.metricId))).size !== phase.metricDefinitions.length
     || new Set(input.metricData.map(metric => String(metric.metricId))).size !== input.metricData.length) {
-    throw new RangeError('Duplicate metric id')
+    throw new XpAnalysisError('duplicate-metric')
   }
   const from = timestampMs(phase.startedAt)
   const now = timestampMs(input.now)
   const to = Math.min(now, phase.endedAt == null ? now : timestampMs(phase.endedAt))
-  if (to < from) throw new RangeError('Analysis window ends before the phase starts')
+  if (to < from) throw new XpAnalysisError('window-before-start')
   const byArm = new Map(phase.arms.map(arm => [arm.key as string, [] as string[]]))
   for (const [id, unit] of units) {
     const ids = byArm.get(unit.arm)
-    if (!ids) throw new RangeError('Exposed unit has an unknown arm')
+    if (!ids) throw new XpAnalysisError('unknown-arm')
     ids.push(id)
   }
   const perArm = Object.fromEntries([...byArm].map(([arm, ids]) => [arm, ids.length]))
@@ -132,7 +140,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
     armMismatch: input.armMismatch ?? 0, identityConflictShare: input.identityConflictShare ?? 0, capped: {},
   }
   const params: Snapshot['params'] = {
-    sequentialTuningParameter: analysis.sequentialTuningParameter, prior: { ...prior },
+    sequentialTuningParameter, prior: { ...prior },
     cupedLookbackDays: analysis.cupedLookbackDays ?? 14, bayesian: { ...bayesian },
     caps: {}, attributionWindows: {}, guardrailThresholds: {}, minSampleSizes: {},
   }
@@ -156,17 +164,19 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
     let worstArmLabel = compared[0]?.label ?? ''
     let worstArm = compared[0]?.key ?? ''
     try {
-      if (!data || data.unavailable !== undefined) throw new Error(data?.unavailable ?? 'Metric data was not supplied')
+      if (!data || data.unavailable !== undefined) {
+        throw new XpAnalysisError('metric-not-supplied')
+      }
       const stats = new Map<string, TestStatistic>()
       const cap = kind === 'revenue' ? definition.resolvedCap ?? null : null
       const useCovariates = analysis.cuped === 'auto' && data.covariates !== undefined && data.covariates.size > 0
       for (const arm of phase.arms) {
         const ids = byArm.get(arm.key)!
         const values = ids.map(id => data.values.get(id) ?? 0)
-        if (!values.every(Number.isFinite)) throw new RangeError('Metric values must be finite')
+        if (!values.every(Number.isFinite)) throw new XpAnalysisError('non-finite-values')
         const capped = capValues(values, cap)
         const rawPre = useCovariates ? ids.map(id => data.covariates!.get(id) ?? 0) : undefined
-        if (rawPre && !rawPre.every(Number.isFinite)) throw new RangeError('Covariates must be finite')
+        if (rawPre && !rawPre.every(Number.isFinite)) throw new XpAnalysisError('non-finite-covariates')
         const pre = rawPre && capValues(rawPre, cap).values
         const built = outcomeStatistic(kind, capped.values, pre)
         stats.set(arm.key, built.statistic)
@@ -186,7 +196,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
       for (const arm of compared) {
         const [a, b] = createThetaAdjustedStatistics(stats.get(baselineArm.key)!, stats.get(arm.key)!)
         metric.cupedApplied ||= a.type === 'regressionAdjusted' && b.type === 'regressionAdjusted'
-        const config = { alpha, sequentialTuningParameter: analysis.sequentialTuningParameter }
+        const config = { alpha, sequentialTuningParameter }
         const inverse = definition.direction === 'decrease'
         let comparison: Comparison
         let status: Snapshot['guardrails'][number]['status'] = 'insufficient'
@@ -237,7 +247,16 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
         if (severity[status] > severity[worst]) { worst = status; worstArmLabel = arm.label; worstArm = arm.key }
       }
     } catch (error) {
-      metric.unavailable = error instanceof Error ? error.message : 'Metric could not be analysed'
+      input.onMetricError?.(error, metricId)
+      let reason: MetricUnavailableReason = 'analysis-failed'
+      if (error instanceof XpAnalysisError) {
+        switch (error.code) {
+          case 'metric-not-supplied': reason = data?.unavailable ?? 'not-supplied'; break
+          case 'non-finite-values':
+          case 'non-finite-covariates': reason = error.code; break
+        }
+      }
+      metric.unavailable = reason
       metric.perArm = []; metric.comparisons = []; metric.cupedApplied = false
       exposures.capped[metricId] = 0
       if (definition.role === 'primary') primaryStatistics = undefined
@@ -273,7 +292,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
   if (input.status === 'running' && !rollout && (verdict.row === 4 || verdict.row === 9) && primaryStatistics) {
     power = remainingPower({ baseline: primaryStatistics.get(baselineArm.key)!,
       variants: compared.map(arm => primaryStatistics!.get(arm.key)!), elapsedDays: (to - from) / 86_400_000,
-      alpha: alphaAdjusted, method: analysis.method, prior, sequentialTuningParameter: analysis.sequentialTuningParameter })
+      alpha: alphaAdjusted, method: analysis.method, prior, sequentialTuningParameter })
     verdict = computeVerdict({ ...verdictInput, power })
   }
   return assembleSnapshot({ experiment: phase.experiment, phase: phase.phase, phaseKind: phase.phaseKind,

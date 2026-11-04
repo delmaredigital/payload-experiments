@@ -27,7 +27,7 @@ export default buildConfig({
     pool: { connectionString: 'postgres://unused@127.0.0.1:1/none' },
     generateSchemaOutputFile: fileURLToPath(new URL('../generated-schema.ts', import.meta.url)),
   }),
-  collections: [{ slug: 'users', auth: true, fields: [] }, ...collections],
+  collections: [{ slug: 'users', auth: true, versions: false, fields: [] }, ...collections],
   globals,
   typescript: { autoGenerate: false },
 })

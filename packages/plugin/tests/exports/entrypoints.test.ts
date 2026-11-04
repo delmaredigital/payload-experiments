@@ -16,6 +16,7 @@ const required = {
     DEFAULT_MAX_BODY_BYTES: '../constants.js',
   },
   adminClient: {
+    XP_IF_UPDATED_AT_HEADER: '../constants.js',
     TestsSurface: '../admin/surface/TestsSurface.js',
     TestsDashboardCards: '../admin/TestsDashboardCards.js',
     TestsNavLink: '../admin/TestsNavLink.js',
@@ -25,19 +26,23 @@ const required = {
   },
   puck: {
     ExperimentSlot: '../puck/ExperimentSlot.js',
+    createExperimentSlot: '../puck/ExperimentSlot.js',
     createExperimentSlotField: '../puck/experimentSlotField.js',
     EXPERIMENT_SLOT_TYPE: '../types/puck.js',
   },
-  rsc: { captureContentBaseline: '../hooks/contentChanges.js' },
+  rsc: { captureContentBaseline: '../hooks/contentChanges.js', compileManifest: '../manifest/compile.js' },
   adminRsc: {
+    TestsNavLinkServer: '../admin/views/TestsNavLinkServer.js',
     ExperimentsRootView: '../admin/views/ExperimentsRootView.js',
     CollectionListRedirect: '../admin/views/CollectionListRedirect.js',
     CollectionEditRedirect: '../admin/views/CollectionEditRedirect.js',
   },
-  puckEditor: { ExperimentSlotEditor: '../puck/editor/ExperimentSlotEditor.js' },
-  index: { createArmSelectField: '../fields/armSelect.js' },
+  puckEditor: { ExperimentSlotEditor: '../puck/editor/ExperimentSlotEditor.js', createExperimentSlotEditor: '../puck/editor/ExperimentSlotEditor.js', experimentOutlinePlugin: '../puck/editor/experimentOutlinePlugin.js' },
+  index: { createArmSelectField: '../fields/armSelect.js', contentDone: '../contentDone.js' },
 } as const
 const requiredTypes = {
+  rsc: { MetricUnavailableReason: '../types/reasons.js', ContentReportReason: '../types/reasons.js', ManifestInputs: '../manifest/compile.js', ManifestInputExperiment: '../manifest/compile.js', ManifestPhase: '../manifest/compile.js', ManifestCompileOptions: '../manifest/compile.js', Manifest: '../types/manifest.js', ManifestExperiment: '../types/manifest.js' },
+  index: { ExperimentsPageCollection: '../types/index.js', ContentReport: '../types/index.js', RestoreContentEntryBody: '../types/index.js', RestoreContentEntryResult: '../types/index.js', MetricUnavailableReason: '../types/index.js', ContentReportReason: '../types/index.js' },
   client: { ClientAssignments: '../types/assignments.js' },
   puck: {
     ExperimentSlotProps: '../types/puck.js',
@@ -104,4 +109,10 @@ test('captureContentBaseline is the same wrapped hook installed by the plugin', 
   const { captureContentBaseline } = await import('../../src/exports/rsc.js')
   const { contentChangesBeforeHook } = await import('../../src/hooks/contentChanges.js')
   expect(captureContentBaseline).toBe(contentChangesBeforeHook)
+})
+
+test('surface-injected accent derivation stays module-only', () => {
+  for (const file of readdirSync(directory).filter(file => file.endsWith('.ts'))) {
+    expect(namedExports(parse(file), false).has('deriveAccentFor'), file).toBe(false)
+  }
 })

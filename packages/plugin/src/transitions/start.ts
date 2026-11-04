@@ -1,14 +1,18 @@
 import type { PayloadRequest } from 'payload'
+import { lockPagePaths } from '../db/locks.js'
+import { lockMetricsForFreeze } from '../db/metricUsage.js'
+import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import { claimSlices } from '../db/slices.js'
+import { pageInUseCopy, unpublishedPageCopy } from '../admin/copy/readiness.js'
 import { XpRefusal } from '../errors.js'
 import { isOpValid } from '../targeting/ops.js'
 import { newSeed } from '../runtime/seed.js'
 import type { DocId, ResolvedOptions } from '../types/contracts.js'
 import type { RefusalCode } from '../types/endpoints.js'
-import { checkStart, relationshipId, type StartExperiment } from './checkStart.js'
+import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
 import { writePhaseRecord } from './phaseRecord.js'
-import { loadStartInputs } from './preflightData.js'
+import { loadPageTestsInUse, loadStartInputs, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 
 export type TransitionExperiment = StartExperiment & Record<string, unknown> & {
@@ -23,15 +27,22 @@ export async function readExperiment(req: PayloadRequest, id: DocId): Promise<Tr
 }
 export function refuse(code: RefusalCode, detail?: unknown): never {
   const messages: Partial<Record<RefusalCode, string>> = {
+    'page-in-use': pageInUseCopy((detail as { paths?: string[] } | undefined)?.paths?.[0] ?? 'this page'),
+    'page-target-unpublished': unpublishedPageCopy(typeof detail === 'string' ? detail : 'This page'),
     'invalid-status': 'This action is not available in the current status.',
     'stale-draft': 'The experiment changed. Review it again before starting.',
     'flag-point-busy': 'Another experiment is running or decided on this flag point.',
     'layer-full': 'There is not enough room in this layer.',
     'allocation-lower': 'Allocation can only increase while running. Stop and start a new round to lower it.',
     'invalid-body': 'Check the experiment settings and try again.',
+    'not-decided': 'This test has no standing winner.',
+    'entry-not-found': 'That page is not in the report.',
+    'entry-ok': 'That page was already updated.',
+    'entry-dismissed': 'That page was already dismissed.',
+    'entry-not-dismissed': 'That page is not dismissed.',
   }
-  const conflict = ['invalid-status', 'stale-draft', 'flag-point-busy', 'layer-full', 'allocation-lower'].includes(code)
-  throw new XpRefusal(code, messages[code] ?? 'The experiment is not ready to start.', detail, conflict ? 409 : 422)
+  const conflict = ['invalid-status', 'stale-draft', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed'].includes(code)
+  throw new XpRefusal(code, messages[code] ?? 'The experiment is not ready to start.', detail, code === 'entry-not-found' ? 404 : conflict ? 409 : 422)
 }
 export async function updateExperiment(req: PayloadRequest, id: DocId, data: Record<string, unknown>) {
   // §7.8: access-authorised transition writes locked plugin fields.
@@ -48,8 +59,10 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
   if (full.updatedAt !== (input.experiment as TransitionExperiment).updatedAt) refuse('stale-draft')
   // Review reads respect field access; internal writes must preserve hidden config.
   input.experiment = { ...input.experiment, kind: full.kind, analysis: full.analysis }
+  // Warning-only codes always have ok: true. These exclusions narrow
+  // ReadinessCode to RefusalCode, which intentionally excludes warnings.
   const failed = checkStart(input).find(check => !check.ok)
-  if (failed) refuse(failed.code, failed.detail)
+  if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail)
   const before = input.experiment as TransitionExperiment
   const updatedAt = before.updatedAt
   const at = new Date()
@@ -60,6 +73,26 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
     const current = await readExperiment(req, experimentId)
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
+    if (current.kind === 'page') {
+      // Independent experiment/layer locks do not serialize overlapping pages.
+      // Re-read occupancy after acquiring sorted path locks; hold through commit.
+      // A waiting Start then sees the first Start's live test on this transaction.
+      await lockPagePaths(exec, pageTargetPaths(current.arms))
+      const recheck = checkStart({ ...input, experiment: current, pageTestsInUse: await loadPageTestsInUse(req) })
+        .find(check => check.code === 'page-in-use' && !check.ok)
+      if (recheck) refuse('page-in-use', recheck.detail)
+      if (options.pages) {
+        // The page guard takes the same path locks, so a delete, unpublish or rename that committed
+        // while Start waited is visible now. Read it on a detached request (committed state, outside
+        // this transaction): a refused host read must not kill the transition (CORE-21).
+        // (the make-content pattern: drop the transaction id for the reads, restore it after).
+        const transactionID = req.transactionID
+        delete req.transactionID
+        let unpublished: string[]
+        try { unpublished = await unpublishedPageTargets(req, options, current) } finally { req.transactionID = transactionID }
+        if (unpublished.length) refuse('page-target-unpublished', unpublished[0])
+      }
+    }
     if (current.kind === 'flag' && current.flagPoint) {
       const busy = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 2,
         where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: ['running', 'decided'] } }] } })
@@ -69,8 +102,17 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
       const defaults = state.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
       current.arms = current.arms.map(arm => arm.kind === 'control' ? { ...arm, params: defaults?.[point.id]?.params ?? point.defaultParams } : arm)
       const recheck = checkStart({ ...input, experiment: current }).find(check => !check.ok)
-      if (recheck) refuse(recheck.code, recheck.detail)
+      if (recheck && recheck.code !== 'page-targets-unchecked' && recheck.code !== 'make-content-unsupported') refuse(recheck.code, recheck.detail)
     }
+    const lockedMetrics = await lockMetricsForFreeze(exec, caps.definitions.map(metric => metric.id))
+    if (!lockedMetrics) {
+      throw new XpRefusal('stale-draft', 'A goal in this test was deleted. Review the goals before starting.', undefined, 409)
+    }
+    // Reachable: a slug/source change takes FOR NO KEY UPDATE, which a draft's FK check does not wait on.
+    if (caps.definitions.some(metric => {
+      const locked = lockedMetrics.find(row => String(row.id) === String(metric.id))!
+      return locked.slug !== metric.slug || locked.source !== metric.source
+    })) throw new XpRefusal('stale-draft', 'A goal changed. Review it again before starting.', undefined, 409)
     const targeting = (current.targeting ?? []).map(rule => {
       const type = Object.hasOwn(options.attributeKeys ?? {}, rule.attribute) ? options.attributeKeys![rule.attribute]!.type : undefined
       const validValue = type === 'string' && ['in', 'nin'].includes(rule.op)
@@ -92,6 +134,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
     await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'test', seed, startedAt, arms: current.arms,
       allocation: current.allocation, allocationChanges: [], targeting, metricDefinitions: definitions,
       analysis: { ...current.analysis, method: current.analysis?.method ?? 'sequential', alpha: 0.05,
+        sequentialTuningParameter: current.analysis?.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER,
         cupedLookbackDays: 14, layerSlices,
         minSampleSizes: Object.fromEntries(definitions.map(metric => [metric.id, metric.minSampleSize ?? 150])),
         guardrailThresholds: Object.fromEntries(definitions.filter(metric => metric.role === 'guardrail').map(metric => [metric.id, metric.guardrailThreshold ?? 0.05])),

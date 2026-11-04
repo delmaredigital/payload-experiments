@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { fakePayload } from '../_fakes/payload.js'
+import { pageArms, pageOccupancyDb } from '../_helpers/pageOccupancy.js'
 import { fakeReq } from '../_fakes/req.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
 import { sampleOptions } from '../collections/fixtures.js'
@@ -23,11 +24,14 @@ function fixture(status = 'draft', layer = false) {
   })
   let revision = 8
   const manifests: unknown[] = []
+  const occupancy: Array<{ id: number; arms: import('../../src/types/contracts.js').Arm[] }> = []
   executor.query = async <R>(text: string, params: unknown[] = []) => {
     executor.calls.push({ text, params })
     let rows: unknown[] = []
     let rowCount = 1
+    if (text.includes('JOIN LATERAL')) rows = occupancy
     if (text.includes(' AS slices ')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ slices: doc.layerSlices }))
+    if (text.includes('FOR SHARE')) rows = payload.documents['xp-metrics']!.filter(doc => (params[0] as unknown[]).includes(doc.id)).map(doc => ({ id: doc.id, slug: doc.slug, source: doc.source }))
     if (text.includes('txid_current()')) rows = [{ xid: '10' }]
     if (text.includes('txid_status(')) rows = [{ status: 'committed' }]
     if (text.includes('RETURNING "revision"')) rows = [{ revision: ++revision }]
@@ -48,10 +52,43 @@ function fixture(status = 'draft', layer = false) {
   })
   const req = executor.withSession({ payload })
   const experiment = payload.documents['xp-experiments']![0]!
-  return { options, payload, executor, req, experiment, manifests }
+  return { options, payload, executor, req, experiment, manifests, occupancy }
 }
 import { start } from '../../src/transitions/start.js'
 import { stop } from '../../src/transitions/stop.js'
+
+test.each([undefined, null])('blank tuning %s is frozen as 5000 without changing the experiment', async tuning => {
+  const { req, options, payload, experiment } = fixture()
+  const analysis = experiment.analysis as Record<string, unknown>
+  if (tuning === null) analysis.sequentialTuningParameter = null
+  const before = structuredClone(analysis)
+  await start(req, { experimentId: 1, options })
+  expect(payload.documents['xp-phases']![0]).toMatchObject({ analysis: { sequentialTuningParameter: 5000 } })
+  expect(experiment.analysis).toEqual(before)
+})
+
+test('explicit tuning is frozen as 1234 without changing the experiment', async () => {
+  const { req, options, payload, experiment } = fixture()
+  ;(experiment.analysis as Record<string, unknown>).sequentialTuningParameter = 1234
+  await start(req, { experimentId: 1, options })
+  expect(payload.documents['xp-phases']![0]).toMatchObject({ analysis: { sequentialTuningParameter: 1234 } })
+  expect(experiment.analysis).toMatchObject({ sequentialTuningParameter: 1234 })
+})
+
+test('restart from stopped freezes the live tuning without changing the previous round', async () => {
+  const { req, options, payload, experiment } = fixture()
+  await start(req, { experimentId: 1, options })
+  await stop(req, { experimentId: 1 })
+  ;(experiment.analysis as Record<string, unknown>).sequentialTuningParameter = 1234
+  await start(req, { experimentId: 1, options })
+  await stop(req, { experimentId: 1 })
+  ;(experiment.analysis as Record<string, unknown>).sequentialTuningParameter = null
+  await start(req, { experimentId: 1, options })
+  expect(payload.documents['xp-phases']!.map(phase => phase.analysis)).toMatchObject([
+    { sequentialTuningParameter: 5000 }, { sequentialTuningParameter: 1234 }, { sequentialTuningParameter: 5000 },
+  ])
+  expect(experiment.analysis).toMatchObject({ sequentialTuningParameter: null })
+})
 
 test('starts with frozen metrics and typed targeting; retyping the registry does not change the manifest', async () => {
   const { req, options, payload, manifests, executor } = fixture()
@@ -98,7 +135,7 @@ test.each([
   const { req, options, experiment, executor } = fixture()
   Object.assign(experiment, changes)
   await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code })
-  expect(executor.calls).toEqual([])
+  expect(executor.calls.every(call => call.text.includes('JOIN LATERAL'))).toBe(true)
 })
 test.each([
   { attribute: 'age', op: 'eq', value: 'wrong' }, { attribute: 'age', op: 'contains', value: 1 },
@@ -186,3 +223,248 @@ test('manager field access does not strip the frozen analysis method or leak hid
     guardrailThresholds: {}, bayesian: { ctw: 0.95, risk: 0.0125 },
   } })
 })
+
+
+import { preflightData, unpublishedPageTargets } from '../../src/transitions/preflightData.js'
+function pageFixture() {
+  const f = fixture()
+  const arms: import('../../src/types/contracts.js').Arm[] = defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/variant' : '/original' }))
+  const experiment = Object.assign(f.experiment, { kind: 'page', arms })
+  return { ...f, experiment }
+}
+test('page lookups stop after the first collection reports a published page', async () => {
+  const { options, req, experiment } = pageFixture()
+  const first = vi.fn(async (path: string) => ({ id: path, published: true }))
+  const second = vi.fn(async () => null)
+  options.pages = { collections: [
+    { slug: 'first', pathOf: () => null, findByPath: first },
+    { slug: 'second', pathOf: () => null, findByPath: second },
+  ] }
+  expect(await unpublishedPageTargets(req, options, experiment)).toEqual([])
+  expect(first.mock.calls.map(call => call[0])).toEqual(['/original', '/variant'])
+  expect(second).not.toHaveBeenCalled()
+})
+test('a throwing page collection is logged and the next collection can report it published', async () => {
+  const { options, req, experiment, payload } = pageFixture()
+  const first = vi.fn(async () => { throw new Error('secret-value') })
+  const second = vi.fn(async (path: string) => ({ id: path, published: true }))
+  options.pages = { collections: [
+    { slug: 'first', pathOf: () => null, findByPath: first },
+    { slug: 'second', pathOf: () => null, findByPath: second },
+  ] }
+  expect(await unpublishedPageTargets(req, options, experiment)).toEqual([])
+  expect(first).toHaveBeenCalledTimes(2)
+  expect(second.mock.calls.map(call => call[0])).toEqual(['/original', '/variant'])
+  expect(payload.logs).toHaveLength(2)
+  expect(JSON.stringify(payload.logs)).not.toContain('secret-value')
+})
+test('page arms are looked up concurrently and unpublished targets retain arm order', async () => {
+  const { options, req, experiment } = pageFixture()
+  const finish = new Map<string, (page: null) => void>()
+  const findByPath = vi.fn((path: string) => new Promise<null>(resolve => { finish.set(path, resolve) }))
+  options.pages = { collections: [{ slug: 'pages', pathOf: () => null, findByPath }] }
+  const pending = unpublishedPageTargets(req, options, experiment)
+  try {
+    expect(findByPath.mock.calls.map(call => call[0])).toEqual(['/original', '/variant'])
+  } finally {
+    finish.get('/variant')?.(null)
+    finish.get('/original')?.(null)
+  }
+  expect(await pending).toEqual(['/original', '/variant'])
+})
+test.each(['missing', 'draft', 'throws'] as const)('unpublished page target (%s) refuses both preflight and start', async mode => {
+  const { options, req, experiment, executor, payload } = pageFixture()
+  const findByPath = vi.fn(async (path: string, _req: import('payload').PayloadRequest) => {
+    if (path === '/original') return { id: 10, published: true }
+    if (mode === 'throws') throw new Error('secret-value')
+    return mode === 'missing' ? null : { id: 11, published: false }
+  })
+  options.pages = { collections: [{ slug: 'pages', pathOf: doc => `/${doc.slug}`, findByPath }] }
+  const result = await preflightData(req, { experimentId: 1, options })
+  expect(result!.checks).toContainEqual({ code: 'page-target-unpublished', ok: false, detail: '/variant' })
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-target-unpublished', message: "/variant isn't a published page. Publish it, or pick another page." })
+  expect(findByPath.mock.calls.map(call => call[0])).toEqual(['/original', '/variant', '/original', '/variant'])
+  for (const call of findByPath.mock.calls) expect(call[1]).toBe(req)
+  expect(experiment.status).toBe('draft')
+  expect(executor.calls).toHaveLength(2)
+  expect(executor.calls.every(call => call.text.includes('JOIN LATERAL'))).toBe(true)
+  expect(JSON.stringify(payload.logs)).not.toContain('secret-value')
+})
+test('published targets start; holdouts are not looked up, multiple collections resolve paths', async () => {
+  const { options, req, experiment } = pageFixture()
+  const arms = experiment.arms as import('../../src/types/contracts.js').Arm[]
+  arms.forEach(arm => { arm.weight = 45 })
+  arms.push({ key: 'holdout', label: 'Holdout', kind: 'holdout', weight: 10, pageTarget: '/unused' })
+  const seenTransaction: boolean[] = []
+  const findByPath = vi.fn(async (path: string, seen?: import('payload').PayloadRequest) => {
+    seenTransaction.push(seen?.transactionID != null)
+    return { id: path, published: true }
+  })
+  options.pages = { collections: [
+    { slug: 'articles', pathOf: () => null, findByPath: async () => null },
+    { slug: 'pages', pathOf: doc => `/${doc.slug}`, findByPath },
+  ] }
+  expect((await start(req, { experimentId: 1, options })).doc.status).toBe('running')
+  // Preflight, then again under the page-path locks on a detached request (CORE-54).
+  expect(findByPath.mock.calls.map(call => call[0])).toEqual(['/original', '/variant', '/original', '/variant'])
+  // The recheck ran with the transaction id detached, and it is restored afterwards.
+  expect(seenTransaction).toEqual([true, true, false, false])
+})
+test('Start refuses a page unpublished while it waited on the page-path lock', async () => {
+  const { options, req, experiment } = pageFixture()
+  let calls = 0
+  // Published at preflight, gone once the locks are held (a delete committed meanwhile).
+  const findByPath = vi.fn(async (path: string) => (++calls > 2 && path === '/variant') ? null : { id: path, published: true })
+  options.pages = { collections: [{ slug: 'pages', pathOf: doc => `/${doc.slug}`, findByPath }] }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-target-unpublished' })
+  expect(experiment.status).toBe('draft')
+})
+test('without pages, preflight warns without refusing and start preserves existing behaviour', async () => {
+  const { options, req } = pageFixture()
+  const result = await preflightData(req, { experimentId: 1, options })
+  expect(result!.checks).toContainEqual({ code: 'page-targets-unchecked', ok: true, warning: true })
+  expect(result!.checks.every(check => check.ok)).toBe(true)
+  expect((await start(req, { experimentId: 1, options })).doc.status).toBe('running')
+})
+
+test('Start locks every frozen goal in sorted order after advisory locks and before writing the phase', async () => {
+  const { req, options, experiment, executor, payload } = fixture()
+  experiment.metrics = { primary: 4, secondary: [2], guardrails: [4] }
+  const query = executor.query
+  executor.query = async (text, params) => {
+    if (text.includes('FOR SHARE')) {
+      expect(req.context.xpTransition).toBe(true)
+      expect(await req.transactionID).toBeDefined()
+      expect(executor.calls.some(call => call.text.includes("hashtext('xp:experiment')"))).toBe(true)
+      expect(payload.documents['xp-phases']).toEqual([])
+      expect(params).toEqual([[2, 4]])
+    }
+    return query(text, params)
+  }
+  await start(req, { experimentId: 1, options })
+  expect(executor.calls.filter(call => call.text.includes('FOR SHARE'))).toHaveLength(1)
+})
+
+test('Start refuses a goal deleted after preflight without freezing its definition', async () => {
+  const { req, options, executor, payload } = fixture()
+  const query = executor.query
+  executor.query = async (text, params) => text.includes('FOR SHARE') ? { rows: [], rowCount: 0 } : query(text, params)
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'stale-draft', status: 409 })
+  expect(payload.documents['xp-phases']).toEqual([])
+})
+
+test.each(['slug', 'source'])('Start refuses a goal whose %s changed before the freeze lock', async field => {
+  const { req, options, executor, payload } = fixture()
+  const query = executor.query
+  executor.query = async (text, params) => {
+    if (text.includes('FOR SHARE')) payload.documents['xp-metrics']![0]![field] = 'changed'
+    return query(text, params)
+  }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'stale-draft', status: 409 })
+  expect(payload.documents['xp-phases']).toEqual([])
+})
+
+test.each([['running', 0], ['running', 1], ['decided', 0], ['decided', 1]] as const)('a %s page test blocks sharing arm %s in preflight and Start', async (status, peerArm) => {
+  for (const shared of ['/original', '/variant']) {
+    const { options, req, payload, executor, occupancy } = pageFixture()
+    occupancy.push({ id: 8,
+      arms: defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index === peerArm ? shared + '/' : '/elsewhere' })) })
+    const expected = { code: 'page-in-use', ok: false, detail: { paths: [shared] } }
+    expect((await preflightData(req, { experimentId: 1, options }))!.checks).toContainEqual(expected)
+    await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
+      code: 'page-in-use', status: 409, detail: expected.detail,
+      message: `Another running or decided test already uses ${shared}. Choose a different page, or finish that test first.`,
+    })
+    expect(executor.calls).toHaveLength(2)
+    expect(executor.calls.every(call => call.text.includes('JOIN LATERAL'))).toBe(true)
+    expect(payload.documents['xp-phases']).toEqual([])
+  }
+})
+
+test.each([
+  ['page', 'draft'], ['page', 'stopped'], ['page', 'archived'],
+  ['block', 'running'], ['block', 'decided'], ['flag', 'running'], ['flag', 'decided'], ['code', 'running'],
+])('a %s test in %s does not occupy page targets', async (kind, status) => {
+  const { options, req, payload, experiment } = pageFixture()
+  const arms = defaultArms('page').map(arm => ({ ...arm, pageTarget: '/original/' }))
+  payload.documents['xp-experiments']!.push({ ...experiment, id: 8, slug: 'other', kind, status, arms })
+  payload.documents['xp-phases']!.push({ id: 9, experiment: 8, phase: 1, phaseKind: 'test', seed: 'old|', arms, allocation: 100, targeting: [] })
+  expect((await start(req, { experimentId: 1, options })).doc.status).toBe('running')
+})
+
+test.each(['running', 'decided'])('Start rechecks %s page conflicts after sorted path locks and before any phase write', async status => {
+  const { options, req, payload, executor, experiment, occupancy } = pageFixture()
+  experiment.layer = 3
+  experiment.arms = defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/a/' : '/z/' }))
+  const query = executor.query
+  executor.query = async (text, params) => {
+    if (text.includes("hashtext('xp:pagepath')") && params?.[0] === '/z') {
+      occupancy.push({ id: 8,
+        arms: [{ ...defaultArms('page')[0]!, pageTarget: '/z///' }] })
+    }
+    return query(text, params)
+  }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-in-use', detail: { paths: ['/z'] } })
+  expect(executor.calls.filter(call => call.text.includes('advisory')).map(call => call.params)).toEqual([['3'], ['1'], ['/a'], ['/z']])
+  expect(payload.documents['xp-phases']).toEqual([])
+  expect(executor.calls.filter(call => call.text.includes('JOIN LATERAL'))).toHaveLength(2)
+  expect(payload.calls.filter(call => call.args.collection === 'xp-experiments' && JSON.stringify(call.args.where).includes('kind'))).toEqual([])
+})
+
+test('a stopped page test can start a new round using its own previous pages', async () => {
+  const { options, req, experiment } = pageFixture()
+  experiment.status = 'stopped'
+  experiment.phase = 1
+  expect((await start(req, { experimentId: 1, options })).doc).toMatchObject({ status: 'running', phase: 2 })
+})
+
+
+test.each([false, true])('a decided peer occupies frozen /x and leaves edited /y free (rollout=%s)', async rollout => {
+  const database = await pageOccupancyDb()
+  try {
+    const frozen = pageArms('/x')
+    await database.addTest(8, 'decided', '/y', [
+      { phase: 1, kind: 'test', arms: frozen },
+      ...(rollout ? [{ phase: 2, kind: 'rollout' as const, arms: [frozen[1]!] }] : []),
+    ])
+    for (const path of ['/x', '/y']) {
+      const { options, req, executor, experiment, payload } = pageFixture()
+      experiment.arms = pageArms(path)
+      payload.documents['xp-experiments']!.push({ id: 8, slug: 'peer', kind: 'page', status: 'decided',
+        unitType: 'visitor', exposurePolicy: 'pageview', phase: 1, decision: { winnerArm: 'variantA' }, arms: pageArms('/y') })
+      payload.documents['xp-phases']!.push({ id: 9, experiment: 8, phase: 1, phaseKind: 'test', seed: 'peer|', arms: frozen, allocation: 100, targeting: [] })
+      // Exercise the real occupancy SQL while keeping transition writes and locks fake.
+      const query = executor.query
+      executor.query = async (text, params) => text.includes('JOIN LATERAL') ? database.exec.query(text, params) : query(text, params)
+      if (path === '/x') {
+        await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
+          code: 'page-in-use', detail: { paths: ['/x', '/x/variant'] },
+        })
+        expect(experiment.status).toBe('draft')
+      } else {
+        await expect(start(req, { experimentId: 1, options })).resolves.toMatchObject({ doc: { status: 'running' } })
+      }
+    }
+  } finally { await database.close() }
+}, 60_000)
+
+test.each([
+  ['/x', {}, 'refused'],                                           // the archived Original's path is rewritten to the winner
+  ['/x/variant', {}, 'allowed'],                                   // the winner's own path is not rewritten
+  ['/x', { pagesReleasedAt: '2026-11-03T00:00:00Z' }, 'allowed'],  // Release pages frees it
+  ['/x', { discardedAt: '2026-11-03T00:00:00Z' }, 'allowed'],      // so does a discard
+] as const)('a new test on %s next to an archived peer (%j) is %s', async (path, decision, outcome) => {
+  const database = await pageOccupancyDb()
+  try {
+    await database.addTest(8, 'archived', '/x', [{ phase: 1, kind: 'test', arms: pageArms('/x') }], 'page', { winnerArm: 'variantA', ...decision })
+    const { options, req, executor, experiment } = pageFixture()
+    experiment.arms = pageArms(path).map((arm, index) => index ? { ...arm, pageTarget: `${path}-other` } : arm)
+    const query = executor.query
+    executor.query = async (text, params) => text.includes('JOIN LATERAL') ? database.exec.query(text, params) : query(text, params)
+    if (outcome === 'refused') {
+      await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-in-use', detail: { paths: [path] } })
+    } else {
+      await expect(start(req, { experimentId: 1, options })).resolves.toMatchObject({ doc: { status: 'running' } })
+    }
+  } finally { await database.close() }
+}, 60_000)

@@ -1,8 +1,9 @@
 import type { ReadinessCode, PreflightResult } from '../../../types/endpoints.js'
 import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
+import { formatDate } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
-import { READINESS_COPY as C, attributeNext, contentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
+import { unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 
 import { SECTION_ORDER, type SectionId } from '../contracts.js'
 export type ReadinessContext = Pick<TestDocument, 'arms' | 'unitType' | 'flagPoint'> & {
@@ -20,9 +21,10 @@ const row = (section: SectionId | 'header', next: (detail: unknown, ctx: Readine
 const versions = row('versions', detail => versionsNext(detailText(detail, C.versionFallback)))
 
 /** Exhaustive mapping of the checkStart ReadinessCode union, including all ten invariant checks. */
-export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; next(detail: unknown, ctx: ReadinessContext): string | null }> = {
+export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; next(detail: unknown, ctx: ReadinessContext): string | null; nextStep?: string }> = {
+  'make-content-unsupported': row('header', detail => unsupportedContentCopy(text(detail, 'This page'))),
   'invalid-status': row('header', () => null),
-  'no-placements': row('what', () => C.noPlacements),
+  'no-placements': row('what', detail => detail === undefined ? C.noPlacements : placementFailureCopy(detail)),
   'empty-slot': row('versions', (detail, ctx) => {
     const placements = Array.isArray(detail) ? detail : []
     const missing = ctx.arms.find(item => item.kind !== 'holdout' && placements.some(placement => {
@@ -40,6 +42,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   }),
   'flag-point-busy': row('what', () => C.busy),
   'flag-placement-missing': row('versions', (detail, ctx) => {
+    if (typeof detail === 'string') return placementFailureCopy(detail)
     const value = object(detail)
     const placement = first(value.placements)
     const missing = Array.isArray(value.missing) ? value.missing[0] : undefined
@@ -52,8 +55,17 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'no-reach-per-day': row('length', () => C.noReach),
   'layer-full': row('versions', () => C.full),
   'layer-unit-mismatch': row('header', () => C.differentPeople),
+  'page-in-use': { ...row('versions', detail => {
+    const paths = object(detail).paths
+    return pageInUseCopy(text(Array.isArray(paths) ? paths[0] : undefined, 'this page'))
+  }), nextStep: C.chooseDifferentPage },
   'page-no-targets': row('versions', () => C.noTargets),
+  'page-target-unpublished': row('versions', detail => unpublishedPageCopy(text(detail, 'This page'))),
+  'page-targets-unchecked': row('versions', () => C.uncheckedPages),
+  'version-page-unavailable': row('versions', detail => versionPageUnavailableCopy(text(detail, 'This page'))),
+  'version-page-unchecked': row('versions', detail => versionPageUncheckedCopy(text(detail, 'This page'))),
   'page-user-unit': row('header', () => C.pageVisitors),
+  'block-path-rule': { ...row('who', () => C.blockPathRule), nextStep: C.removeRule },
   'invalid-targeting-rule': row('who', detail => {
     const attributes = object(detail).attributes
     return ruleNext(detailText(detail, Array.isArray(attributes) && attributes.length ? attributes.map(String).join(', ') : C.ruleFallback))
@@ -73,7 +85,7 @@ export function nextStep(preflight: PreflightResult | null, ctx: ReadinessContex
       const mapping = READINESS[check.code]
       if (check.ok || mapping.section !== section) continue
       const sentence = mapping.next(check.detail, ctx)
-      if (sentence) return { section, sentence, code: check.code }
+      if (sentence) return { section, sentence, code: check.code, ...(mapping.nextStep ? { nextStep: mapping.nextStep } : {}) }
     }
   }
   return null
@@ -88,7 +100,7 @@ export function sectionDone(test: { preflight: PreflightResult | null }): Record
 
 export function displayDate(value: unknown): string | null {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null
-  return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(value))
+  return formatDate(value)
 }
 
 export function daysRemaining(doc: TestDocument, now: number): number | null {

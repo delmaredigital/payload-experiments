@@ -4,6 +4,7 @@ import { checkStart, type StartExperiment } from '../transitions/checkStart.js'
 import { loadStartInputsBatch } from '../transitions/preflightData.js'
 import { readSnapshots, resultsError } from './results.js'
 import { experimentId } from './routeId.js'
+import { sanitizeReadinessDetail } from './sanitizeReadinessDetail.js'
 export async function handleSummary<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   let ids: string[]
   try {
@@ -27,7 +28,8 @@ export async function handleSummary<TUser extends { id: string | number } = { id
     const snapshot = snapshots.find(row => String(typeof row.experiment === 'object' ? row.experiment.id : row.experiment) === String(id))?.snapshot
     response[key] = snapshot ? { exposures: snapshot.exposures.total,
       days: Math.max(0, (Date.parse(snapshot.window.to) - Date.parse(snapshot.window.from)) / 86_400_000),
-      verdict: { code: snapshot.verdict.code, headline: snapshot.verdict.headline } } : { exposures: 0, days: 0, verdict: null }
+      verdict: { code: snapshot.verdict.code, headline: snapshot.verdict.headline },
+      ...(snapshot.health ? { health: snapshot.health.slice(0, 100).map(({ code, path }) => ({ code, path: path.slice(0, 128) })) } : {}) } : { exposures: 0, days: 0, verdict: null }
   }
   try {
     if (uniqueIds.length && await options.access.manage({ req }) === true) {
@@ -39,7 +41,15 @@ export async function handleSummary<TUser extends { id: string | number } = { id
         const experiment = drafts.find(e => String(e.id) === String(id))
         if (!experiment) continue
         const input = inputs.get(String(experiment.id))
-        try { response[key]!.ready = !!input && checkStart(input).every(check => check.ok) }
+        try {
+          const checks = input ? checkStart(input) : []
+          response[key]!.ready = !!input && checks.every(check => check.ok)
+          const next = checks.find(check => !check.ok && !check.warning)
+          if (next) {
+            const detail = sanitizeReadinessDetail(next.code, next.detail)
+            response[key]!.next = { code: next.code, ...(detail === undefined ? {} : { detail }) }
+          }
+        }
         catch { response[key]!.ready = false }
       }
     }

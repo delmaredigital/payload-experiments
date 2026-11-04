@@ -1,22 +1,24 @@
 import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
+import { READINESS_COPY, versionPageUnavailableCopy, versionPageUncheckedCopy } from '../copy/readiness.js'
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
   RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
   ignoredCopy, metricUnavailable, moreDays, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
+import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
+import { isLegacySnapshot, type DisplaySnapshot } from './snapshot.js'
 
 type Metric = Snapshot['metrics'][number]
 type Arm = Metric['perArm'][number]
 type Decision = { phase: number; winnerArm?: string }
-type DisplaySnapshot = Snapshot
 
 export function defaultRound({ phases, decision, status }: Pick<ResultsResponse, 'phases'> & {
   decision?: Decision | null; status: Status
 }): number | null {
-  if (status === 'decided' && decision) return decision.phase
+  if ((status === 'decided' || status === 'archived') && decision) return decision.phase
   return phases.reduce<number | null>((latest, phase) => latest === null || phase.phase > latest ? phase.phase : latest, null)
 }
 
@@ -29,7 +31,7 @@ export type VerdictCardModel =
   | { headline: string; detail: string; guardrailLine?: string }
 
 export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel }: {
-  snapshot: Snapshot; decisionSnapshot?: Snapshot; isDecidedTestRound: boolean; winnerLabel: string
+  snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
 }): VerdictCardModel {
   if (isDecidedTestRound) return {
     title: decidedTitle(winnerLabel), finding: decisionSnapshot?.verdict.finding ?? null,
@@ -41,11 +43,12 @@ export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, wi
 
 export function rolloutLine(snapshot: DisplaySnapshot, phase: PhaseSummary, phases: PhaseSummary[], decision?: Pick<Decision, 'winnerArm'>): string | null {
   if (snapshot.phaseKind !== 'rollout') return null
-  const newestRollout = phases.filter(phase => phase.phaseKind === 'rollout').reduce<number | null>(
-    (latest, phase) => latest === null || phase.phase > latest ? phase.phase : latest, null,
-  )
-  const winner = snapshot.winnerArm ?? (snapshot.phase === newestRollout ? decision?.winnerArm : undefined)
-  return shippingTitle(winner ? phase.arms.find(arm => arm.key === winner)?.label ?? armLabel(winner) : RESULTS_COPY.shippedGroup)
+  return isLegacySnapshot(snapshot) ? legacyRolloutLine(snapshot, phase, phases, decision) : currentRolloutLine(snapshot, phase)
+}
+
+function currentRolloutLine(snapshot: Snapshot, phase: PhaseSummary): string | null {
+  return snapshot.winnerArm === null ? null
+    : shippingTitle(phase.arms.find(arm => arm.key === snapshot.winnerArm)?.label ?? armLabel(snapshot.winnerArm))
 }
 
 export interface CappedCellModel { statistic: string; totalLine?: string; cappedLine?: string; notice?: string }
@@ -70,21 +73,24 @@ export type ComparisonModel = {
 } | { method: 'bayesian'; chanceToWin: string; ci: string; risk: string; significance: string }
 export interface ArmRow {
   key: string; label: string; n: string; value: string; capped: CappedCellModel
-  baseline?: string; comparison?: ComparisonModel
+  rate?: string; lift?: string; chanceToWin?: string; baseline?: string; comparison?: ComparisonModel
 }
-export function armRows({ snapshot, phase, metricId }: { snapshot: Snapshot; phase: PhaseSummary; metricId: DocId }): ArmRow[] {
+export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapshot; phase: PhaseSummary; metricId: DocId }): ArmRow[] {
   const metric = snapshot.metrics.find(metric => metric.metricId === metricId)
   return phase.arms.map(group => {
     const arm = metric?.perArm.find(arm => arm.arm === group.key)
     const cell = cappedCell({ metric: metric ?? phase.metrics.find(metric => metric.metricId === metricId) ?? { metricId, kind: 'count' }, arm, caps: snapshot.params.caps })
     const row: ArmRow = {
       key: group.key, label: group.label, n: formatCount(arm?.n ?? snapshot.exposures.perArm[group.key]),
+      rate: cell.statistic,
       value: metric?.kind === 'binomial' ? formatCount(arm?.converters) : cell.statistic, capped: cell,
     }
     if (group.kind === 'holdout') return { ...row, baseline: snapshot.phaseKind === 'rollout' ? RESULTS_COPY.holdoutBaseline : RESULTS_COPY.holdout }
     if (group.kind === 'control' && snapshot.phaseKind === 'test') return { ...row, baseline: RESULTS_COPY.original }
     const comparison = metric?.comparisons.find(comparison => comparison.arm === group.key)
     if (!comparison) return row
+    row.lift = formatPercent(comparison.lift, true)
+    row.chanceToWin = snapshot.method === 'bayesian' ? formatPercent(comparison.chanceToWin) : '—'
     const common = { ci: formatCI(comparison.ci), significance: RESULTS_COPY.significance[comparison.significant] }
     row.comparison = snapshot.method === 'bayesian'
       ? { ...common, method: 'bayesian', chanceToWin: formatPercent(comparison.chanceToWin), risk: formatPercent(comparison.risk) }
@@ -98,7 +104,7 @@ export function armRows({ snapshot, phase, metricId }: { snapshot: Snapshot; pha
   })
 }
 
-export function guardrailChips(snapshot: Snapshot) {
+export function guardrailChips(snapshot: DisplaySnapshot) {
   return snapshot.guardrails.map(guardrail => ({
     name: snapshot.metrics.find(metric => metric.metricId === guardrail.metricId)?.name ?? '—',
     status: RESULTS_COPY.guardrails[guardrail.status],
@@ -116,10 +122,10 @@ export function powerLine({ snapshot, phaseKind, status }: RoundLineInput): stri
 }
 
 export interface ResultsContext {
-  phase?: PhaseSummary; minExposuresPerArm?: number
+  status?: string; phase?: PhaseSummary; minExposuresPerArm?: number
   inLayer?: boolean; layerSlices?: number | readonly number[]; allocation?: number
 }
-function comparedKeys(snapshot: Snapshot, phase?: PhaseSummary): string[] {
+function comparedKeys(snapshot: DisplaySnapshot, phase?: PhaseSummary): string[] {
   return phase ? phase.arms.filter(arm => arm.kind !== 'holdout' || snapshot.phaseKind === 'rollout').map(arm => arm.key)
     : Object.keys(snapshot.exposures.perArm).filter(key => key !== 'holdout' || snapshot.phaseKind === 'rollout')
 }
@@ -129,14 +135,13 @@ function smallest(values: Array<number | undefined>): number | undefined {
 }
 
 /** Only selects stored counts; never estimates sample sizes or power in the UI. */
-export function collectingLine({ snapshot, phaseKind, status }: RoundLineInput, ctx: ResultsContext = {}): string | null {
-  if (phaseKind === 'test' && status === 'decided') return null
-  if (snapshot.verdict.code !== (phaseKind === 'rollout' ? 'rollout-collecting' : 'collecting')) return null
+export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: ResultsContext = {}): string | null {
+  if (phaseKind !== 'rollout' || snapshot.verdict.code !== 'rollout-collecting') return null
   const keys = comparedKeys(snapshot, ctx.phase)
   const primary = snapshot.metrics.find(metric => metric.role === 'primary')
   return collectingCopy(
     formatCount(smallest(keys.map(key => snapshot.exposures.perArm[key]))),
-    formatCount(snapshot.minExposuresPerArm ?? ctx.minExposuresPerArm),
+    formatCount(isLegacySnapshot(snapshot) ? legacyMinimum(snapshot, ctx) : snapshot.minExposuresPerArm),
     formatCount(smallest(keys.map(key => primary?.perArm.find(arm => arm.arm === key)?.converters))),
     formatCount(primary ? snapshot.params.minSampleSizes[primary.metricId] : undefined),
   )
@@ -144,7 +149,14 @@ export function collectingLine({ snapshot, phaseKind, status }: RoundLineInput, 
 
 export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; shares?: string[] }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
-  const items: DataQualityItem[] = []
+  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => ({
+    id: `${item.code}:${item.path}`, message: READINESS_COPY.needsAttention,
+    nextStep: item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),
+  }))
+  // Test snapshots store null by design; only rollout snapshots record the shipped winner.
+  if (!isLegacySnapshot(snapshot) && snapshot.phaseKind === 'rollout' && snapshot.winnerArm === null) items.push({
+    id: 'missing-winner', message: RESULTS_COPY.missingWinner, nextStep: RESULTS_COPY.missingWinnerNext,
+  })
   const srmTotal = Object.keys(snapshot.srm.expected).reduce((total, key) => total + (snapshot.exposures.perArm[key] ?? 0), 0)
   if (snapshot.srm.flagged) items.push({
     id: 'srm', message: srmP(formatProbability(snapshot.srm.p)), nextStep: RESULTS_COPY.srm,
@@ -164,7 +176,8 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
   if (exposures.identityConflictShare > 0) items.push({
     id: 'identity', message: RESULTS_COPY.identity, detail: conflictCopy(formatPercent(exposures.identityConflictShare)), nextStep: RESULTS_COPY.identityNext,
   })
-  if (snapshot.verdict.code === 'collecting' || snapshot.verdict.code === 'rollout-collecting') items.push({
+  if (isLegacySnapshot(snapshot) ? legacyTooFew(snapshot)
+    : snapshot.verdict.code === 'collecting' || snapshot.verdict.code === 'rollout-collecting') items.push({
     id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext,
   })
   const slices = typeof ctx.layerSlices === 'number' ? ctx.layerSlices : ctx.layerSlices?.length
@@ -177,4 +190,4 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
   return items
 }
 
-export function verdictLabel(snapshot: Snapshot): string { return verdictCodeLabel(snapshot.verdict.code) }
+export function verdictLabel(snapshot: DisplaySnapshot): string { return verdictCodeLabel(snapshot.verdict.code) }

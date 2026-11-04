@@ -1,8 +1,8 @@
 export const REVIEW_COPY = {
   noBaseline: 'No data yet for this metric.',
   preview: 'Preview',
+  previewBlocked: 'Your browser blocked the preview window. Allow pop-ups for this site, then try again.',
   placedTimes: (n: number) => `(placed ${n} times on this page)`,
-  noPreview: "Preview isn't set up for this page type",
   raise: 'Raise allocation',
   addMetric: 'Add a metric',
   allocationBody: 'Raising allocation adds people; nobody already taking part changes group. Lowering needs a new round.',
@@ -13,5 +13,5 @@ export const REVIEW_COPY = {
   metric: 'Metric',
   chooseMetric: 'Choose a metric',
   loadingMetrics: 'Loading metrics…',
-  noMetrics: 'All available metrics are already on this experiment.',
+  noMetrics: 'All available goals are already on this test.',
 } as const

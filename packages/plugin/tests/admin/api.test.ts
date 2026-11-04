@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest'
 import { createApi } from '../../src/admin/api.js'
-import type { ErrorEnvelope } from '../../src/types/endpoints.js'
+import type { ErrorEnvelope, ResultsResponse } from '../../src/types/endpoints.js'
+import type { ExperimentKind, Status } from '../../src/types/contracts.js'
 
 const fetchMock = vi.fn<typeof fetch>()
 const api = createApi('/custom/api/')
@@ -13,6 +14,15 @@ test('success is typed data', async () => {
   respond(data)
   expect(await api.start(1)).toEqual({ ok: true, data })
 })
+test('results returns the typed experiment identity', async () => {
+  const data = { experiment: { name: 'Signup form', kind: 'flag', status: 'running' }, phases: [], snapshot: null } satisfies ResultsResponse
+  respond(data)
+  const result = await api.results(1)
+  if (!result.ok) throw new Error(result.message)
+  expectTypeOf(result.data).toEqualTypeOf<ResultsResponse | undefined>()
+  expectTypeOf<ResultsResponse['experiment']>().toEqualTypeOf<{ name: string; kind: ExperimentKind; status: Status } | undefined>()
+  expect(result.data).toEqual(data)
+})
 test('the first core refusal supplies the code and message', async () => {
   respond({ errors: [{ code: 'invalid-status', message: 'Stop the test first.' }, { code: 'forbidden', message: 'Ignored' }] } satisfies ErrorEnvelope, 409)
   expect(await api.start(1)).toEqual({ ok: false, status: 409, code: 'invalid-status', message: 'Stop the test first.', retryable: false })
@@ -22,7 +32,7 @@ test('Payload lock errors may omit a code', async () => {
   expect(await api.start(1)).toEqual({ ok: false, status: 400, message: 'This field is locked.', retryable: false })
 })
 test.each([
-  ['not-found', 404, 'This experiment no longer exists.', false],
+  ['not-found', 404, 'This test no longer exists.', false],
   ['commit-unverified', 500, 'The change may not have been saved. Reload and try again.', true],
   ['not-implemented', 422, "This isn't available yet.", false],
   ['unauthenticated', 422, 'Your session has expired. Sign in again.', false],
@@ -37,10 +47,25 @@ test('501 overrides the code', async () => {
   expect(await api.results(1)).toEqual({ ok: false, status: 501, code: 'not-implemented', message: "This isn't available yet.", retryable: false })
 })
 test('HTTP statuses map even without a coded envelope', async () => {
-  for (const [status, message] of [[401, 'Your session has expired. Sign in again.'], [404, 'This experiment no longer exists.'], [403, "You don't have permission to do this."]] as const) {
+  for (const [status, message] of [[401, 'Your session has expired. Sign in again.'], [404, 'This test no longer exists.'], [403, "You don't have permission to do this."]] as const) {
     respond({}, status)
     expect(await api.start(1)).toMatchObject({ ok: false, status, message })
   }
+})
+test.each([true, false])('per-request not-found copy covers JSON and non-JSON errors: %s', async json => {
+  const calls = [
+    () => api.addMetric(1, { metric: 2, role: 'secondary' }, { notFound: 'Goal missing' }),
+    () => api.allocate(1, { allocation: 75 }, { notFound: 'Round changed' }),
+    () => api.results(1, { phase: 2, notFound: 'Round missing' }),
+  ]
+  for (const [index, message] of ['Goal missing', 'Round changed', 'Round missing'].entries()) {
+    fetchMock.mockResolvedValueOnce(json ? Response.json({ errors: [{ code: 'not-found', message: 'Developer text' }] }, { status: 404 }) : new Response('Not found', { status: 404 }))
+    expect(await calls[index]!()).toMatchObject({ ok: false, status: 404, message })
+  }
+  respond({ errors: [{ code: 'not-found', message: 'Experiment not found' }] }, 404)
+  expect(await api.stop(1)).toMatchObject({ ok: false, message: 'This test no longer exists.' })
+  respond({}, 404)
+  expect(await api.results(1)).toMatchObject({ ok: false, message: 'This test no longer exists.' })
 })
 test('network failure resolves, never rejects', async () => {
   fetchMock.mockRejectedValueOnce(new Error('offline'))
@@ -66,7 +91,10 @@ const endpoints = [
   ['stop', () => api.stop('id /?'), undefined],
   ['decide', () => api.decide('id /?', { winnerArm: 'variantA', note: 'Ship', confirmation: 'Variant A' }), { winnerArm: 'variantA', note: 'Ship', confirmation: 'Variant A' }],
   ['release-holdout', () => api.releaseHoldout('id /?'), undefined],
+  ['release-pages', () => api.releasePages('id /?'), undefined],
   ['make-content', () => api.makeContent('id /?'), undefined],
+  ['content-report/restore', () => api.restoreContentEntry('id /?', { collection: 'pages', id: 'page /?' }), { collection: 'pages', id: 'page /?' }],
+  ['content-report/dismiss', () => api.dismissContentEntry('id /?', { collection: 'pages', id: 'page /?' }), { collection: 'pages', id: 'page /?' }],
   ['archive', () => api.archive('id /?', { mode: 'discard', confirmation: 'discard winner' }), { mode: 'discard', confirmation: 'discard winner' }],
   ['recompute', () => api.recompute('id /?'), undefined],
 ] as const
@@ -147,4 +175,14 @@ test('summary returns a failed batch rather than partial success', async () => {
   respond({ errors: [{ code: 'forbidden', message: 'Denied' }] }, 403)
   await expect(api.summary(Array.from({ length: 101 }, (_, index) => index)))
     .resolves.toMatchObject({ ok: false, status: 403 })
+})
+
+test.each(['dismissContentEntry', 'restoreContentEntry'] as const)('%s uses the content-report endpoint and exact body', async method => {
+  const data = { doc: { decision: { contentReport: { docs: [] } } } }
+  respond(data)
+  await expect(api[method]('id /?', { collection: 'pages', id: 12 })).resolves.toEqual({ ok: true, data })
+  const action = method === 'dismissContentEntry' ? 'dismiss' : 'restore'
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/custom/api/xp/experiments/id%20%2F%3F/content-report/${action}`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collection: 'pages', id: 12 }),
+  })
 })

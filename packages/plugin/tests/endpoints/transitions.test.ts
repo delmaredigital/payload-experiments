@@ -1,11 +1,14 @@
 import { expect, test, vi, beforeEach } from 'vitest'
-import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleArchive, handleMakeContent } from '../../src/endpoints/transitions.js'
+import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleArchive, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry } from '../../src/endpoints/transitions.js'
 import * as starts from '../../src/transitions/start.js'
 import * as allocations from '../../src/transitions/allocate.js'
 import * as metrics from '../../src/transitions/addMetric.js'
 import * as stops from '../../src/transitions/stop.js'
 import * as decisions from '../../src/transitions/decide.js'
 import * as releases from '../../src/transitions/releaseHoldout.js'
+import * as pageReleases from '../../src/transitions/releasePages.js'
+import * as dismissals from '../../src/transitions/dismissContentEntry.js'
+import * as restores from '../../src/transitions/restoreContentEntry.js'
 import * as contents from '../../src/transitions/makeContent.js'
 import * as archives from '../../src/transitions/archive.js'
 import { XpRefusal } from '../../src/errors.js'
@@ -21,7 +24,10 @@ const cases = [
   { handler: handleStop, module: stops, name: 'stop', body: {} },
   { handler: handleDecide, module: decisions, name: 'decide', body: { winnerArm: 'variantA' } },
   { handler: handleReleaseHoldout, module: releases, name: 'releaseHoldout', body: {} },
+  { handler: handleReleasePages, module: pageReleases, name: 'releasePages', body: {} },
   { handler: handleMakeContent, module: contents, name: 'makeContent', body: {} },
+  { handler: handleDismissContentEntry, module: dismissals, name: 'dismissContentEntry', body: { collection: 'pages', id: 3 } },
+  { handler: handleRestoreContentEntry, module: restores, name: 'restoreContentEntry', body: { collection: 'pages', id: 3 } },
   { handler: handleArchive, module: archives, name: 'archive', body: { mode: 'discard' } },
 ] as const
 for (const row of cases) {
@@ -57,7 +63,7 @@ test.each([{}, { allocation: 0 }, { allocation: 101 }, { allocation: 1.5 }, { al
 test.each([{}, { metric: 2, role: 'primary' }, { metric: {}, role: 'secondary' }, { metric: '', role: 'guardrail' }])('addMetric validates %j', async body => {
   expect((await handleAddMetric(fakeReq({ body: JSON.stringify(body) }), { options: sampleOptions() })).status).toBe(400)
 })
-test.each([handleStart, handleStop, handleMakeContent])('bodyless request is accepted and missing id returns 404', async handler => {
+test.each([handleStart, handleStop, handleMakeContent, handleReleasePages])('bodyless request is accepted and missing id returns 404', async handler => {
   expect((await handler(fakeReq(), { options: sampleOptions() })).status).toBe(404)
 })
 
@@ -102,5 +108,29 @@ for (const row of cases) {
     expect(response.status).toBe(404)
     expect(await response.json()).toMatchObject({ errors: [{ code: 'not-found' }] })
     expect(spy).not.toHaveBeenCalled()
+  })
+}
+
+
+for (const row of [
+  { handler: handleDismissContentEntry, module: dismissals, name: 'dismissContentEntry' },
+  { handler: handleRestoreContentEntry, module: restores, name: 'restoreContentEntry' },
+] as const) {
+  test.each([{}, { collection: 'pages' }, { id: 3 }, { collection: '', id: 3 }, { collection: '  ', id: 3 },
+    { collection: 3, id: 3 }, { collection: 'pages', id: '' }, { collection: 'pages', id: '  ' },
+    { collection: 'pages', id: null }, { collection: 'pages', id: {} }, { collection: 'pages', id: 1.5 },
+    { collection: 'pages', id: 3, extra: true },
+  ])(`${row.name} validates %j before calling the transition`, async body => {
+    const spy = vi.spyOn(row.module as typeof dismissals, row.name as 'dismissContentEntry')
+    expect((await row.handler(fakeReq({ body: JSON.stringify(body) }), { options: sampleOptions() })).status).toBe(400)
+    expect(spy).not.toHaveBeenCalled()
+  })
+  test.each([3, 'opaque-id'])(`${row.name} passes document id %s unchanged and returns no revision`, async id => {
+    const result = { doc: { id: 1 } }
+    const spy = vi.spyOn(row.module as typeof dismissals, row.name as 'dismissContentEntry').mockResolvedValue(result as never)
+    const req = fakeReq({ body: JSON.stringify({ collection: 'pages', id }), routeParams: { id: '1' } })
+    const response = await row.handler(req, { options: sampleOptions() })
+    expect(await response.json()).toEqual(result)
+    expect(spy).toHaveBeenCalledWith(req, { experimentId: '1', collection: 'pages', id })
   })
 }

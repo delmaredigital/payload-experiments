@@ -32,6 +32,7 @@ const cases: Array<[string, (input: CheckStartInput) => void]> = [
   ['no-primary-metric', i => { i.experiment.metrics = {} }],
   ['no-reach-per-day', i => { i.experiment.exposurePolicy = 'manual' }],
   ['page-no-targets', i => { i.experiment.kind = 'page' }],
+  ['page-in-use', i => { i.experiment.kind = 'page'; i.experiment.arms[0]!.pageTarget = '/shared/'; i.pageTestsInUse = [{ id: 2, arms: [{ ...i.experiment.arms[0]!, pageTarget: '/shared' }] }] }],
   ['page-user-unit', i => { i.experiment.kind = 'page'; i.experiment.unitType = 'user' }],
   ['flag-no-point', i => { i.experiment.kind = 'flag' }],
   ['flag-params-invalid', i => { flag(i); i.experiment.arms[1]!.params = { title: 42 } }],
@@ -45,6 +46,7 @@ const cases: Array<[string, (input: CheckStartInput) => void]> = [
   ['unit-source-mismatch', i => { i.experiment.unitType = 'user'; i.metricSources![0]!.keyedBy = 'visitor' }],
   ['invalid-targeting-rule', i => { i.attributeKeys = { country: { type: 'string' } }; i.experiment.targeting = [{ attribute: 'country', op: 'eq', value: 42 }] }],
   ['undeclared-targeting-key', i => { i.experiment.targeting = [{ attribute: 'country', op: 'eq', value: 'US' }] }],
+  ['block-path-rule', i => { i.experiment.targeting = [{ attribute: 'path', op: 'eq', value: '/home' }] }],
 ]
 describe('checkStart', () => {
   test.each(cases)('refuses %s', (code, mutate) => {
@@ -53,12 +55,27 @@ describe('checkStart', () => {
   })
   test('all checks pass and remain in fixed order even when many checks fail', () => {
     const input = ready()
-    const order = ['invalid-status', ...ARM_CHECK_ORDER, 'no-planned-duration', 'no-primary-metric', 'no-reach-per-day', 'page-no-targets', 'page-user-unit', 'flag-no-point', 'flag-params-invalid', 'flag-point-busy', 'flag-placement-missing', 'no-placements', 'empty-slot', 'layer-unit-mismatch', 'layer-full', 'unknown-metric-source', 'unit-source-mismatch', 'undeclared-targeting-key', 'invalid-targeting-rule']
+    const order = ['invalid-status', ...ARM_CHECK_ORDER, 'no-planned-duration', 'no-primary-metric', 'no-reach-per-day', 'page-no-targets', 'page-in-use', 'page-target-unpublished', 'page-targets-unchecked', 'page-user-unit', 'flag-no-point', 'flag-params-invalid', 'flag-point-busy', 'flag-placement-missing', 'no-placements', 'empty-slot', 'make-content-unsupported', 'layer-unit-mismatch', 'layer-full', 'unknown-metric-source', 'unit-source-mismatch', 'block-path-rule', 'undeclared-targeting-key', 'invalid-targeting-rule']
     expect(checkStart(input)).toEqual(order.map(code => ({ code, ok: true })))
     for (const [, mutate] of cases) {
       const changed = ready(); mutate(changed)
       expect(checkStart(changed).map(check => check.code)).toEqual(order)
     }
+  })
+  test('block path rules report only offending indexes before other targeting failures', () => {
+    const input = ready()
+    input.experiment.targeting = [
+      { attribute: 'country', op: 'eq', value: 'US' },
+      { attribute: 'path', op: 'eq', value: '/private' },
+      { attribute: 'path', op: 'in', value: ['/other'] },
+    ]
+    expect(checkStart(input).filter(check => !check.ok)[0]).toEqual({ code: 'block-path-rule', ok: false, detail: { rules: [1, 2] } })
+  })
+  test.each(['page', 'flag', 'code', 'block'] as const)('%s permits targeting other than block path rules', kind => {
+    const input = ready()
+    input.experiment.kind = kind
+    input.experiment.targeting = [{ attribute: kind === 'block' ? 'country' : 'path', op: 'eq', value: '/home' }]
+    expect(checkStart(input)).toContainEqual({ code: 'block-path-rule', ok: true })
   })
   test('stopped is startable; holdout needs neither page target nor content slot', () => {
     const input = ready(); input.experiment.status = 'stopped'
@@ -99,8 +116,8 @@ describe('checkStart', () => {
   })
   test('hook errors retain detail and failed rows cannot be masked by successful duplicates', () => {
     const input = ready(); flag(input)
-    input.flagPlacementError = 'Host lookup unavailable'
-    expect(checkStart(input)).toContainEqual({ code: 'flag-placement-missing', ok: false, detail: 'Host lookup unavailable' })
+    input.flagPlacementError = 'placements-failed'
+    expect(checkStart(input)).toContainEqual({ code: 'flag-placement-missing', ok: false, detail: 'placements-failed' })
     delete input.flagPlacementError
     input.flagPlacements = [{ arm: 'control', ok: true }, { arm: 'variantA', ok: true }, { arm: 'variantA', ok: false, detail: 'Missing published content' }]
     expect(checkStart(input).find(check => check.code === 'flag-placement-missing')?.ok).toBe(false)
@@ -116,3 +133,40 @@ describe('checkStart', () => {
     expect(checkStart(input).find(check => check.code === 'flag-params-invalid')?.ok).toBe(false)
   })
 })
+
+test('localized placements warn without refusing Start', () => {
+  const input = ready()
+  input.placements![0]!.localized = true
+  expect(checkStart(input)).toContainEqual({ code: 'make-content-unsupported', ok: true, warning: true, detail: 'Home' })
+  expect(checkStart(input).every(check => check.ok)).toBe(true)
+})
+
+test('page conflicts contain only distinct normalised shared paths, excluding self; a holdout target counts as the runtime matches it', () => {
+  const input = ready()
+  input.experiment.kind = 'page'
+  input.experiment.arms = [
+    { ...input.experiment.arms[0]!, pageTarget: '/Original/' },
+    { ...input.experiment.arms[1]!, pageTarget: '/variant///' },
+    { key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0, pageTarget: '/holdout' },
+  ]
+  input.pageTestsInUse = [
+    { id: '1', arms: [{ ...input.experiment.arms[0]!, pageTarget: '/self' }] },
+    { id: 2, arms: ['/Original', '/variant/', '/variant', '/unshared', '/holdout'].map(pageTarget => ({ ...input.experiment.arms[0]!, pageTarget })) },
+  ]
+  expect(checkStart(input)).toContainEqual({ code: 'page-in-use', ok: false, detail: { paths: ['/Original', '/holdout', '/variant'] } })
+  input.pageTestsInUse = [{ id: '1', arms: input.experiment.arms }]
+  expect(checkStart(input)).toContainEqual({ code: 'page-in-use', ok: true })
+  input.pageTestsInUse = [{ id: 2, arms: [{ ...input.experiment.arms[0]!, pageTarget: '/original' }] }]
+  expect(checkStart(input)).toContainEqual({ code: 'page-in-use', ok: true }) // Runtime paths are case-sensitive.
+})
+
+test('pageTargetPaths covers every path the runtime matches, holdout and empty targets included', async () => {
+  const { pageTargetPaths } = await import('../../src/transitions/checkStart.js')
+  expect(pageTargetPaths([
+    { key: 'control', kind: 'control', weight: 50, pageTarget: '/a/' },
+    { key: 'variantA', kind: 'variant', weight: 48, pageTarget: '' },
+    { key: 'holdout', kind: 'holdout', weight: 2, pageTarget: '/h' },
+    { key: 'variantB', kind: 'variant', weight: 0 },
+  ] as never)).toEqual(['/', '/a', '/h'])
+})
+

@@ -18,6 +18,15 @@ function experiment(overrides: Partial<ManifestInputExperiment> = {}): ManifestI
 function inputs(experiments: ManifestInputExperiment[], rest: Partial<ManifestInputs> = {}): ManifestInputs { return { experiments, flagDefaults: {}, ...rest } }
 
 describe('pure manifest compiler', () => {
+  test('running block tests retain existing path targeting until stopped', () => {
+    const targeting = [{ attribute: 'path', op: 'eq' as const, value: '/home', type: 'string' as const }]
+    const active = experiment({ currentPhase: phase({ targeting }) })
+    const compiled = compileManifest(inputs([active]), 1).experiments[0]!
+    expect(compiled.targeting).toEqual(targeting)
+    expect(evaluateTargeting(compiled.targeting, { path: '/home' })).toBe(true)
+    expect(evaluateTargeting(compiled.targeting, { path: '/other' })).toBe(false)
+    expect(compileManifest(inputs([{ ...active, status: 'stopped' }]), 2).experiments).toEqual([])
+  })
   test('includes only running/decided and uses immutable phase config over edited live fields', () => {
     const e = { ...experiment(), allocation: 99, seed: 'edited', phase: 99, targeting: [{ attribute: 'staff', op: 'eq', value: true }], arms: [] }
     const manifest = compileManifest(inputs([e, experiment({ id: 2, status: 'draft' }), experiment({ id: 3, status: 'stopped' }), experiment({ id: 4, status: 'decided', decision: { winnerArm: 'variantA' } })]), 7)
@@ -80,6 +89,21 @@ describe('pure manifest compiler', () => {
     expect(result.archivedWinners).toEqual({ hero: 'variantA' })
     expect(result.archivedPages).toEqual({ '/original': { slug: 'page', winnerPath: '/a' }, '/b': { slug: 'page', winnerPath: '/a' } })
     expect(() => compileManifest(inputs([experiment({ ...archived, lastTestPhase: null })]), 1)).toThrow('Missing last test phase')
+  })
+  test('released page tests contribute no archived routing while block winners and flag defaults remain', () => {
+    const source = inputs([
+      experiment({ kind: 'page', status: 'archived', decision: { winnerArm: 'variantA', pagesReleasedAt: '2026-11-03T00:00:00Z' } }),
+      experiment({ id: 2, slug: 'block', status: 'archived', decision: { winnerArm: 'variantA' } }),
+      experiment({ id: 3, slug: 'other-page', kind: 'page', status: 'archived', decision: { winnerArm: 'variantB' } }),
+    ], { flagDefaults: { cta: { experiment: 4, winnerArm: 'variantA', params: {}, decidedAt: 'now' } } })
+    const result = compileManifest(source, 12)
+    expect(result).toMatchObject({ revision: 12, experiments: [], archivedWinners: { block: 'variantA' }, flagDefaults: source.flagDefaults,
+      archivedPages: { '/original': { slug: 'other-page', winnerPath: '/b' }, '/a': { slug: 'other-page', winnerPath: '/b' } } })
+    expect(Object.values(result.archivedPages).some(entry => entry.slug === 'hero')).toBe(false)
+    expect(result.archivedPages).not.toHaveProperty('/b')
+    // Released pages need no routing phase, even when their old record is gone.
+    source.experiments[0]!.currentPhase = null
+    expect(() => compileManifest(source, 13)).not.toThrow()
   })
   test('compiles legacy rules from declarations, preserving frozen types across registry changes', () => {
     const e = experiment({ currentPhase: phase({ targeting: [

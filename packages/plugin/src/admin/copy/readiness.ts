@@ -1,4 +1,13 @@
+export const PLACEMENT_FAILURE_COPY = {
+  'placements-failed': "Couldn't check where this test is used. Try again.",
+  forbidden: "You don't have permission to check where this test is used.",
+  'not-found': "A page used by this test no longer exists. Choose another page.",
+} as const
+
 export const READINESS_COPY = {
+  label: 'Readiness', addGoal: 'Add a goal',
+  needsAttention: 'Needs attention',
+  missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
   ready: 'Ready to start.', saveFirst: 'Save your changes first.',
   saving: 'Saving…', saved: 'Saved', saveError: "Couldn't save — see the highlighted field",
   checkError: "Couldn't check readiness. Try again.", checking: 'Checking readiness…', retry: 'Try again',
@@ -13,11 +22,22 @@ export const READINESS_COPY = {
   noDuration: 'Choose how long to run it.', noReach: 'Enter how many people reach this per day.',
   full: "This test's group is full. Lower how many people take part, or create the test again without the group.",
   differentPeople: "This test's group counts different people. Create the test again without the group.",
+  uncheckedPages: "Version pages aren't checked; make sure each one is published.",
+  chooseDifferentPage: 'Choose a different page',
   noTargets: 'Add a page address for each version.',
   pageVisitors: 'Whole-page tests count visitors. Create the test again counting visitors.',
+  blockPathRule: 'Remove the page-path rule in Who takes part; page block tests run on their page.',
+  // Next steps repeat the button label verbatim (testPage.ts removeRule).
+  removeRule: 'Remove rule',
   ruleFallback: 'check the value', versionFallback: 'check the group settings',
   groupFallback: 'each version', parameterFallback: 'each setting', attributeFallback: 'this attribute',
 } as const
+
+export const unsupportedContentCopy = (page: string) => `${page} has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.`
+export const pageInUseCopy = (path: string) => `Another running or decided test already uses ${path}. Choose a different page, or finish that test first.`
+export const unpublishedPageCopy = (path: string) => `${path} isn't a published page. Publish it, or pick another page.`
+/** Old responses may include raw host errors; unknown strings use authored copy. */
+export const placementFailureCopy = (reason: unknown) => PLACEMENT_FAILURE_COPY[typeof reason === 'string' && Object.hasOwn(PLACEMENT_FAILURE_COPY, reason) ? reason as keyof typeof PLACEMENT_FAILURE_COPY : 'placements-failed']
 
 const withoutPeriod = (value: string) => value.trim().replace(/[.!?]+$/, '')
 export const nextCopy = (sentence: string) => `Next: ${sentence}`
@@ -35,3 +55,14 @@ export const runningCopy = (date: string | null, people: number | null, days: nu
   people === null ? null : `${people.toLocaleString('en-US')} people so far`,
   days === null ? null : `about ${days} days to go`,
 ].filter(Boolean).join(' · ')
+
+/** After archive the guard protects the winner and the Original; only the winner page is "the winner". */
+export const pageGuardCopy = (name: string, status: 'running' | 'decided' | 'archived', role: 'winner' | 'original' = 'winner') => status === 'archived'
+  ? role === 'original'
+    ? `This page's address now shows the winner of the finished test "${name}". To free it, open the test and choose "Release pages".`
+    : `This page is shown at other addresses because the finished test "${name}" made it the winner. To free it, open the test and choose "Release pages".`
+  : status === 'decided'
+    ? `This page is part of the decided test "${name}". Choose "Make it the content" or "Discard winner" on the test before you delete, rename or unpublish it.`
+    : `This page is part of the running test "${name}". Stop the test before you delete, rename or unpublish it.`
+export const versionPageUnavailableCopy = (path: string, status = 'running') => `${path} isn't published, so visitors assigned to it see an error. Republish it, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
+export const versionPageUncheckedCopy = (path: string, status = 'running') => `Couldn't check whether ${path} is published. Check that it is still published, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`

@@ -8,6 +8,7 @@ import { doc, preflight } from './fixtures.js'
 
 type Fixture = [string, unknown, string | null]
 const fixtures = {
+  'make-content-unsupported': ['header', 'Landing page', "Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand."],
   'invalid-status': ['header', undefined, null],
   'no-placements': ['what', undefined, 'Not on a page yet. Open a page, add an Experiment block and choose this test.'],
   'empty-slot': ['versions', [{ slots: { control: 1, variantA: 0 } }], 'Add content for Short headline on the page.'],
@@ -22,8 +23,14 @@ const fixtures = {
   'no-reach-per-day': ['length', undefined, 'Enter how many people reach this per day.'],
   'layer-full': ['versions', undefined, "This test's group is full. Lower how many people take part, or create the test again without the group."],
   'layer-unit-mismatch': ['header', undefined, "This test's group counts different people. Create the test again without the group."],
+  'page-in-use': ['versions', { paths: ['/original', '/variant'] }, 'Another running or decided test already uses /original. Choose a different page, or finish that test first.'],
   'page-no-targets': ['versions', undefined, 'Add a page address for each version.'],
+  'page-target-unpublished': ['versions', '/variant', "/variant isn't a published page. Publish it, or pick another page."],
+  'page-targets-unchecked': ['versions', undefined, "Version pages aren't checked; make sure each one is published."],
+  'version-page-unavailable': ['versions', '/variant', "/variant isn't published, so visitors assigned to it see an error. Republish it, or stop the test."],
+  'version-page-unchecked': ['versions', '/variant', "Couldn't check whether /variant is published. Check that it is still published, or stop the test."],
   'page-user-unit': ['header', undefined, 'Whole-page tests count visitors. Create the test again counting visitors.'],
+  'block-path-rule': ['who', { rules: [1] }, 'Remove the page-path rule in Who takes part; page block tests run on their page.'],
   'invalid-targeting-rule': ['who', { attributes: ['country'] }, 'Fix the rule: country.'],
   'undeclared-targeting-key': ['who', { attributes: ['country'] }, "Remove the rule on country: it isn't available."],
   'weights-total': ['versions', [{ message: 'Group shares must total 100.' }], 'Fix the versions: Group shares must total 100.'],
@@ -39,19 +46,24 @@ const fixtures = {
 } satisfies Record<ReadinessCode, Fixture>
 const ctx = { ...doc, flagPoint: 'ask', flagPoints: [{ id: 'ask', params: { headline: { type: 'text' as const, label: 'Headline text' } } }] }
 
-test('covers every literal start check and every member of both source unions (28)', () => {
+test('covers every literal start check and every member of both source unions (35 including health)', () => {
   const source = readFileSync(new URL('../../../../src/transitions/checkStart.ts', import.meta.url), 'utf8')
   const endpoints = readFileSync(new URL('../../../../src/types/endpoints.ts', import.meta.url), 'utf8')
   const literals = [...source.matchAll(/add\('([^']+)'/g)].map(match => match[1])
   const readinessUnion = source.split('export type ReadinessCode = ArmIssueCode')[1]!.split('export interface')[0]!
   const armUnion = endpoints.split('export type ArmIssueCode =')[1]!.split('\n')[0]!
   const members = [...`${readinessUnion} ${armUnion}`.matchAll(/'([^']+)'/g)].map(match => match[1])
-  expect(literals).toHaveLength(18)
+  expect(literals).toHaveLength(23)
   expect(ARM_CHECK_ORDER).toHaveLength(10)
-  expect(members).toHaveLength(28)
+  expect(members).toHaveLength(35)
   expect(Object.keys(READINESS).sort()).toEqual(members.sort())
-  expect(Object.keys(READINESS).sort()).toEqual([...literals, ...ARM_CHECK_ORDER].sort())
+  expect(Object.keys(READINESS).sort()).toEqual([...literals, ...ARM_CHECK_ORDER, 'version-page-unavailable', 'version-page-unchecked'].sort())
   expect(Object.keys(fixtures).sort()).toEqual(Object.keys(READINESS).sort())
+})
+test('block path readiness names the removal step', () => {
+  expect(READINESS['block-path-rule'].nextStep).toBe('Remove rule')
+  expect(nextStep(preflight([{ code: 'block-path-rule', ok: false, detail: { rules: [1] } }]), ctx))
+    .toEqual({ section: 'who', code: 'block-path-rule', sentence: fixtures['block-path-rule'][2], nextStep: 'Remove rule' })
 })
 for (const code of Object.keys(fixtures) as ReadinessCode[]) {
   test(`${code} maps to its exact section and sentence`, () => {
@@ -82,12 +94,21 @@ test('fills both people types, direct detail messages, and missing placement gro
   expect(READINESS['unit-source-mismatch'].next(null, { ...ctx, unitType: 'user' })).toBe("This goal can't be measured for signed-in users. Choose another goal.")
   expect(READINESS['flag-placement-missing'].next({ missing: ['control'], placements: [] }, ctx)).toBe('Add content for Original wherever this setting is used.')
   expect(READINESS['flag-placement-missing'].next({ missing: ['variantA'], placements: [{ arm: 'variantA', ok: false }] }, ctx)).toBe('Add content for Short headline wherever this setting is used.')
-  expect(READINESS['flag-placement-missing'].next('Host setup failed.', ctx)).toBe('Add content for each version wherever this setting is used: Host setup failed.')
+  expect(READINESS['flag-placement-missing'].next('Host setup failed.', ctx)).toBe("Couldn't check where this test is used. Try again.")
   expect(READINESS['invalid-targeting-rule'].next({ message: 'Choose a number.' }, ctx)).toBe('Fix the rule: Choose a number.')
 })
 test('status helpers omit unknown dates and duration, clamp a finished duration', () => {
-  expect(displayDate('2026-11-01T10:00:00Z')).toBe('Nov 1, 2026')
+  expect(displayDate('2026-11-01T10:00:00Z')).toBe('1 Nov 2026')
   expect(displayDate('bad')).toBeNull()
   expect(daysRemaining(doc, Date.now())).toBeNull()
   expect(daysRemaining({ ...doc, startedAt: '2026-10-01T00:00:00Z' }, Date.parse('2026-11-02'))).toBe(0)
+})
+
+
+test('page conflict readiness names the next action and tolerates missing path detail', () => {
+  expect(nextStep(preflight([{ code: 'page-in-use', ok: false, detail: { paths: ['/original'] } }]), ctx))
+    .toEqual({ section: 'versions', code: 'page-in-use', sentence: fixtures['page-in-use'][2], nextStep: 'Choose a different page' })
+  for (const detail of [undefined, {}, { paths: [] }, { paths: [null] }]) {
+    expect(READINESS['page-in-use'].next(detail, ctx)).toBe('Another running or decided test already uses this page. Choose a different page, or finish that test first.')
+  }
 })

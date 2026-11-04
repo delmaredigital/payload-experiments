@@ -1,9 +1,15 @@
+import type { ReactElement, ComponentProps } from 'react'
+import { PuckHostProvider } from '../../src/puck/hostContext.js'
 import { renderToString } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import type { ArmSlot } from '../../src/types/puck.js'
 import { ExperimentSlot } from '../../src/puck/ExperimentSlot.js'
 import { createExperimentSlotField } from '../../src/puck/experimentSlotField.js'
 import { ExperimentPicker } from '../../src/puck/ExperimentPicker.js'
+import { slotLabels } from '../../src/puck/copy.js'
+import { GROUP_LABELS } from '../../src/admin/copy/arms.js'
+import { ARM_LABELS as adminArmLabels } from '../../src/admin/labels.js'
+import { ARM_LABELS } from '../../src/labels/arms.js'
 
 type RenderProps = Parameters<typeof ExperimentSlot.render>[0]
 const names: ArmSlot[] = ['control', 'variantA', 'variantB', 'variantC']
@@ -51,12 +57,21 @@ test('a viewport exposure renders the fixed wrapper and sentinel markup', () => 
 })
 
 test('config defines four slots, a custom experiment field, and empty serialized defaults', () => {
-  expect(ExperimentSlot.label).toBe('Experiment')
+  expect(ExperimentSlot.label).toBe('Experiment block')
+  expect(Object.keys(ExperimentSlot.fields!)[0]).toBe('experiment')
   expect(ExperimentSlot.fields).toEqual({
-    experiment: { type: 'custom', label: 'Experiment', render: expect.any(Function) },
-    control: { type: 'slot' }, variantA: { type: 'slot' }, variantB: { type: 'slot' }, variantC: { type: 'slot' },
+    experiment: { type: 'custom', label: 'Test', render: expect.any(Function) },
+    variantC: { type: 'slot', label: 'Variant C' }, variantB: { type: 'slot', label: 'Variant B' },
+    variantA: { type: 'slot', label: 'Variant A' }, control: { type: 'slot', label: 'Original' },
   })
   expect(ExperimentSlot.defaultProps).toEqual({ experiment: null, control: [], variantA: [], variantB: [], variantC: [] })
+})
+
+test('Puck and admin labels use the neutral arm-label map', () => {
+  expect(GROUP_LABELS).toBe(ARM_LABELS)
+  expect(adminArmLabels).toBe(ARM_LABELS)
+  expect(Object.keys(slotLabels)).toEqual(names)
+  for (const key of names) expect(slotLabels[key]).toBe(GROUP_LABELS[key])
 })
 
 test('custom field supports a label and passes the reference and change callback to the picker', () => {
@@ -64,9 +79,14 @@ test('custom field supports a label and passes the reference and change callback
   expect(field.label).toBe('Choose an experiment')
   const value = { id: 'uuid-1', slug: 'example' }
   const onChange = vi.fn()
-  const element = field.render({ field, name: 'experiment', id: 'experiment-1', value, onChange })
-  expect(element.type).toBe(ExperimentPicker)
-  expect(element.props).toEqual({ value, onChange })
+  const element = field.render({ field, name: 'experiment', id: 'experiment-1', value, onChange }) as ReactElement<ComponentProps<typeof PuckHostProvider>>
+  const root = element.props.children as ReactElement<ComponentProps<'div'>>
+  expect(root.type).toBe('div')
+  expect(root.props.className).toBe('xp-puck-field')
+  const picker = root.props.children as ReactElement<ComponentProps<typeof ExperimentPicker>>
+  expect(element.props.routes).toEqual({ admin: '/admin', api: '/api' })
+  expect(picker.type).toBe(ExperimentPicker)
+  expect(picker.props).toEqual({ value, onChange })
 })
 
 test('without xpExpose the slot renders exactly the bare Slot: no wrapper element', () => {

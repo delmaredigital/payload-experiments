@@ -3,6 +3,7 @@ import type { ExperimentsPluginOptions } from './types/contracts.js'
 import { buildCollections } from './collections/index.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { contentChangesBeforeHook, contentChangesHook } from './hooks/contentChanges.js'
+import { pageGuardAfterOperation, pageGuardBeforeChange, pageGuardBeforeDelete, pageGuardBeforeOperation } from './hooks/pageGuard.js'
 import { createOnInit } from './onInit.js'
 import { puckCollections, resolveOptions } from './options.js'
 import * as paths from './admin/paths.js'
@@ -14,6 +15,9 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
     for (const { slug } of registrations) {
       if (!config.collections?.some(collection => collection.slug === slug)) throw new Error(`Unknown experiments puck collection: ${slug}`)
     }
+    for (const { slug } of options.pages?.collections ?? []) {
+      if (!config.collections?.some(collection => collection.slug === slug)) throw new Error(`Unknown experiments page collection: ${slug}`)
+    }
     // The frozen factories consume registration/access metadata, never TUser callbacks.
     // Erase the user subtype only at this non-generic factory boundary.
     const { collections, globals } = buildCollections(options as unknown as Parameters<typeof buildCollections>[0])
@@ -23,7 +27,10 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
     return {
       ...config,
       admin: { ...config.admin,
-        dependencies: { ...config.admin?.dependencies, xpTestsSurface: { path: paths.XP_TESTS_SURFACE, type: 'component' } },
+        dependencies: { ...config.admin?.dependencies,
+          xpTestsSurface: { path: paths.XP_TESTS_SURFACE, type: 'component' },
+          xpTestsNav: { path: paths.XP_TESTS_NAV_CLIENT, type: 'component' },
+        },
         components: { ...config.admin?.components,
         views: { ...config.admin?.components?.views, xpTests: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:segments*' } },
         beforeDashboard: beforeDashboard.includes(paths.XP_TESTS_DASHBOARD_CARDS) ? beforeDashboard : [...beforeDashboard, paths.XP_TESTS_DASHBOARD_CARDS],
@@ -32,9 +39,15 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
       collections: [
         ...(config.collections ?? []).map(collection => {
           const puck = options.puck?.enabled && registrations.some(entry => entry.slug === collection.slug)
-          if (!puck) return collection
+          const page = options.pages?.collections.some(entry => entry.slug === collection.slug)
+          if (!puck && !page) return collection
           return { ...collection, hooks: { ...collection.hooks,
-            beforeChange: [...(collection.hooks?.beforeChange ?? []), contentChangesBeforeHook],
+            beforeChange: [...(collection.hooks?.beforeChange ?? []), ...(page ? [pageGuardBeforeChange] : []), ...(puck ? [contentChangesBeforeHook] : [])],
+            ...(page ? {
+              beforeOperation: [...(collection.hooks?.beforeOperation ?? []), pageGuardBeforeOperation],
+              beforeDelete: [...(collection.hooks?.beforeDelete ?? []), pageGuardBeforeDelete],
+              afterOperation: [pageGuardAfterOperation, ...(collection.hooks?.afterOperation ?? [])],
+            } : {}),
             ...(puck ? { afterChange: [...(collection.hooks?.afterChange ?? []), contentChangesHook] } : {}),
           } }
         }),

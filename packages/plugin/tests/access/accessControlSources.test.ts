@@ -1,20 +1,38 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BasePayload } from 'payload'
 import ts from 'typescript'
 import { describe, expect, test } from 'vitest'
 import { OVERRIDE_ACCESS_ALLOW_LIST } from './allowList.js'
 
 const pluginRoot = fileURLToPath(new URL('../../', import.meta.url))
-// Payload 3.90.2: payload/dist/{collections,globals,auth}/operations/local/*.js.
-// Every overrideAccess reader is covered; auth/verifyEmail are conservative additions.
-const methods = new Set([
+// Local API operations whose callers must state their access posture.
+// auth/verifyEmail remain conservative additions. updateByID/deleteByID are
+// internal operation exports, not BasePayload methods (update/delete dispatch them).
+const operationMethods = [
   'find', 'findByID', 'findDistinct', 'findVersions', 'findVersionByID', 'restoreVersion',
-  'count', 'countVersions', 'create', 'update', 'updateByID', 'delete', 'deleteByID',
+  'count', 'countVersions', 'create', 'update', 'delete',
   'duplicate', 'findGlobal', 'updateGlobal', 'findGlobalVersions',
   'findGlobalVersionByID', 'restoreGlobalVersion', 'countGlobalVersions',
   'login', 'forgotPassword', 'resetPassword', 'unlock', 'verifyEmail', 'auth',
-])
+  // Payload 4: renameFile, validate and validateGlobal take overrideAccess and run access checks.
+  'renameFile', 'validate', 'validateGlobal',
+]
+const nonOperationMethods = [
+  '_initializeCrons', 'bin', 'decrypt', 'destroy', 'encrypt', 'getAdminURL', 'getAPIURL', 'init',
+  // Payload 4: re-encrypts a value from the old secret to the current one (auth/crypto); no collection access.
+  'reencrypt',
+  // Assigned during init rather than by the constructor; no access-controlled operation.
+  'sendEmail',
+]
+const methods = new Set(operationMethods)
+// Construct without init: no config, database connection or server is needed.
+const payloadMethods = (() => {
+  const payload = new BasePayload()
+  const names = new Set([...Object.getOwnPropertyNames(payload), ...Object.getOwnPropertyNames(BasePayload.prototype)])
+  return [...names].filter(name => name !== 'constructor' && typeof Reflect.get(payload, name) === 'function')
+})()
 type Violation = { file: string; line: number; rule: string }
 
 function matchesGlob(file: string, glob: string): boolean {
@@ -337,12 +355,28 @@ function scan(text: string, file: string, allowList = OVERRIDE_ACCESS_ALLOW_LIST
 }
 
 describe('access and SQL source boundaries', () => {
+  test('every BasePayload method is classified as an operation or non-operation', () => {
+    const unclassified = payloadMethods.filter(name => !methods.has(name) && !nonOperationMethods.includes(name))
+    expect(unclassified, `Unclassified BasePayload methods: ${unclassified.join(', ')}`).toEqual([])
+  })
+
+  test('every operation method still exists on BasePayload', () => {
+    const stale = operationMethods.filter(name => !payloadMethods.includes(name))
+    expect(stale, `Stale BasePayload operation methods: ${stale.join(', ')}`).toEqual([])
+  })
+
   test('every src file states its access posture and keeps SQL inside src/db', () => {
     const violations = filesUnder(join(pluginRoot, 'src')).flatMap(path =>
       scan(readFileSync(path, 'utf8'), relative(pluginRoot, path).replaceAll('\\', '/')),
     )
     expect(violations, violations.map(v => `${v.file}:${v.line} ${v.rule}`).join('\n')).toEqual([])
   }, 30_000)
+
+  test('page guard has the named hook exception and requires an explicit posture', () => {
+    const reason = "page guard: the hook must see test placements regardless of the editor's access"
+    expect(OVERRIDE_ACCESS_ALLOW_LIST).toContainEqual({ file: 'src/hooks/pageGuard.ts', reason: `§7.8 ${reason}` })
+    expect(scan(`// ${reason}\npayload.find({ overrideAccess: true })`, 'src/hooks/pageGuard.ts')).toEqual([])
+  })
 
   const fixtures = [
     ['missingOverride.ts', 'local-api-override-required'],
@@ -657,4 +691,16 @@ test('a global carrying copied Local API methods stays flagged (P1)', () => {
   const text = 'declare const payload: any; Object.assign(Object, payload); (Object as any).find({ collection: "a", overrideAccess: true })'
   expect(scan(text, 'src/example.ts').map(v => v.rule).length).toBeGreaterThan(0)
   expect(scan('export const a = Object.create(null)', 'src/example.ts')).toEqual([])
+})
+
+// §7.8 make-content: the published main row, so Payload's draft baseline never fills a field (KI-1).
+test('the published main-row adapter read is an explicit, named exception', () => {
+  expect(OVERRIDE_ACCESS_ALLOW_LIST).toContainEqual({ file: 'src/db/publishedContent.ts',
+    reason: "§7.8 make-content: the published main row, so Payload's draft baseline never fills a field (KI-1)" })
+})
+
+test('the latest draft-version adapter read is an explicit, named exception', () => {
+  const reason = 'make-content: the latest draft version, so restoring the draft never drops fields the manager cannot read (KI-1)'
+  expect(OVERRIDE_ACCESS_ALLOW_LIST).toContainEqual({ file: 'src/db/publishedContent.ts', reason: `§7.8 ${reason}` })
+  expect(readFileSync(join(pluginRoot, 'src/db/publishedContent.ts'), 'utf8')).toContain(reason)
 })

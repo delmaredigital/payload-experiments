@@ -1,17 +1,24 @@
-import type { PayloadRequest } from 'payload'
+import { Forbidden, NotFound, type PayloadRequest } from 'payload'
+import { safeError } from '../log.js'
 import { powerMetricWeeks } from '@delmaredigital/experiments-stats'
 import type { PowerMetricParams, PowerWeeksInput, PowerWeeksResult } from '@delmaredigital/experiments-stats'
 import type { DocId, MetricSource, ResolvedOptions } from '../types/contracts.js'
 import type { PreflightResult } from '../types/endpoints.js'
 import { checkStart, relationshipId } from './checkStart.js'
-import type { CheckStartInput, StartExperiment, StartMetric } from './checkStart.js'
+import type { CheckStartInput, PlacementFailure, StartExperiment, StartMetric } from './checkStart.js'
 import { flagPlacements, scanBlockPlacements, type BlockPlacement } from './placements.js'
+import { routedPageTests } from '../db/pageOccupancy.js'
+import { pooledExecutor, txExecutor } from '../db/executor.js'
 
 export interface PreflightDependencies {
   now?: Date
   estimate?: (input: PowerWeeksInput) => PowerWeeksResult | Promise<PowerWeeksResult>
 }
-const failureDetail = (cause: unknown) => cause instanceof Error ? cause.message : 'Placement lookup failed.'
+const failureDetail = (cause: unknown): PlacementFailure => {
+  const name = cause instanceof Error ? cause.name : undefined
+  return cause instanceof Forbidden || name === 'Forbidden' ? 'forbidden'
+    : cause instanceof NotFound || name === 'NotFound' ? 'not-found' : 'placements-failed'
+}
 
 /** Read-only inputs shared with Start's pre-transaction checks. Start must re-read
  * the document and lock-sensitive facts inside its transition (CORE-10b).
@@ -21,6 +28,30 @@ export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadR
   if (!found.docs[0]) return null
   const experiment = found.docs[0] as unknown as StartExperiment
   return (await loadStartInputsBatch(req, options, [experiment])).get(String(experiment.id)) ?? null
+}
+
+/** Occupancy from the arms the runtime routes on (frozen rounds), shared by preflight and
+ * Start's locked recheck. Raw SQL on the request's transaction when there is one. */
+export async function loadPageTestsInUse(req: PayloadRequest): Promise<NonNullable<CheckStartInput['pageTestsInUse']>> {
+  return routedPageTests(await req.transactionID != null ? txExecutor(req) : pooledExecutor(req.payload))
+}
+
+/** Page targets no registered collection reports as published. A lookup that throws counts as
+ * unpublished (logged). Start calls it again under its page-path locks on a detached request. */
+export async function unpublishedPageTargets<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>,
+  experiment: Pick<StartExperiment, 'id' | 'arms'>): Promise<string[]> {
+  const targets = await Promise.all(experiment.arms.filter(arm => arm.kind !== 'holdout' && arm.pageTarget?.trim()).map(async arm => {
+    for (const collection of options.pages?.collections ?? []) {
+      try {
+        const page = await collection.findByPath(arm.pageTarget!, req)
+        if (page?.published === true) return null
+      } catch (cause) {
+        req.payload.logger.error({ err: safeError(cause), experimentId: experiment.id, collection: collection.slug, id: arm.pageTarget }, 'Experiment page lookup failed')
+      }
+    }
+    return arm.pageTarget!
+  }))
+  return targets.filter((target): target is string => target !== null)
 }
 
 const metricIds = (experiment: StartExperiment) => [experiment.metrics?.primary, ...experiment.metrics?.secondary ?? [], ...experiment.metrics?.guardrails ?? []]
@@ -38,6 +69,7 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
   })()
   const blockSlugs = new Set(experiments.filter(e => e.kind === 'block').map(e => e.slug))
   // Lazy promises prevent unhandled rejections and share failed reads as well as successful ones.
+  let pageTestsInUse: ReturnType<typeof loadPageTestsInUse> | undefined
   let blocks: ReturnType<typeof scanBlockPlacements> | undefined
   let state: Promise<Record<string, { params: Record<string, unknown> }> | undefined> | undefined
   const busyPoints = new Map<string, Promise<Array<{ id: DocId }>>>()
@@ -47,11 +79,22 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
     try {
       const ownIds = new Set(metricIds(experiment).map(String))
       const input: CheckStartInput = { experiment, metrics: (await metrics).filter(metric => ownIds.has(String(metric.id))), metricSources: options.metricSources, flagPoints: options.flagPoints, attributeKeys: options.attributeKeys }
+      const placementFailure = (cause: unknown): PlacementFailure => {
+        const collection = experiment.flagPoint ?? 'xp-experiments'
+        req.payload.logger.error({ err: safeError(cause), experimentId: experiment.id, collection, id: experiment.id }, 'Experiment placement lookup failed')
+        return failureDetail(cause)
+      }
+      if (experiment.kind === 'page') {
+        pageTestsInUse ??= loadPageTestsInUse(req)
+        input.pageTestsInUse = await pageTestsInUse
+        input.pageTargetsUnchecked = options.pages === undefined
+        if (options.pages) input.unpublishedPageTargets = await unpublishedPageTargets(req, options, experiment)
+      }
       if (experiment.kind === 'block') {
         try {
           blocks ??= scanBlockPlacements(req, { slugs: blockSlugs, puckCollections: options.puck?.collections ?? [] })
           input.placements = (await blocks).get(experiment.slug) ?? []
-        } catch (cause) { input.placementError = failureDetail(cause) }
+        } catch (cause) { input.placementError = placementFailure(cause) }
       }
       if (experiment.kind === 'flag') {
         const point = options.flagPoints?.find(point => point.id === experiment.flagPoint)
@@ -74,8 +117,8 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
           try {
             const placements = await flagPlacements(options, experiment, req)
             if (Array.isArray(placements) && placements.every(p => p && typeof p === 'object' && typeof p.arm === 'string')) input.flagPlacements = placements
-            else input.flagPlacementError = 'Placement lookup returned an invalid result.'
-          } catch (cause) { input.flagPlacementError = failureDetail(cause) }
+            else input.flagPlacementError = placementFailure(new Error('Invalid placement result'))
+          } catch (cause) { input.flagPlacementError = placementFailure(cause) }
         }
         if (experiment.flagPoint) {
           const key = experiment.flagPoint
@@ -116,18 +159,51 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
   return inputs
 }
 
-function placementUrls<TUser extends { id: DocId }>(options: ResolvedOptions<TUser>, placement: BlockPlacement): Pick<PreflightResult['placements'][number], 'url' | 'editorUrl'> {
+// Bound each optional host preview lookup so it cannot indefinitely hold preflight open.
+const PREVIEW_URL_TIMEOUT_MS = 2000
+// Resolve host preview lookups in a bounded pool instead of launching one per slot.
+const PREVIEW_URL_CONCURRENCY = 8
+
+async function placementUrls<TUser extends { id: DocId }>(options: ResolvedOptions<TUser>, placement: BlockPlacement, pendingPreviews: { count: number }, onFailure: (cause: unknown, placement: BlockPlacement) => void,
+  previews: Map<string, Promise<string | undefined>>): Promise<Pick<PreflightResult['placements'][number], 'url' | 'editorUrl'>> {
   const result: Pick<PreflightResult['placements'][number], 'url' | 'editorUrl'> = {}
   const { collection, id, published } = placement
-  try {
-    const url = options.admin?.previewUrl?.({ collection, id })
-    if (typeof url === 'string') result.url = url
-  } catch { /* Host links are optional; a broken link adapter must not block preflight. */ }
+  // One host lookup per page version: several slots on a page share it.
+  const key = JSON.stringify([collection, String(id), published])
+  let preview = previews.get(key)
+  if (!preview) previews.set(key, preview = previewLookup(options, placement, pendingPreviews, onFailure))
+  const url = await preview
+  if (url !== undefined) result.url = url
   try {
     const url = options.admin?.editorUrl?.({ collection, id, draft: !published })
     if (typeof url === 'string') result.editorUrl = url
   } catch { /* Keep the client's default editor link available. */ }
   return result
+}
+
+async function previewLookup<TUser extends { id: DocId }>(options: ResolvedOptions<TUser>, placement: BlockPlacement, pendingPreviews: { count: number }, onFailure: (cause: unknown, placement: BlockPlacement) => void): Promise<string | undefined> {
+  const { collection, id, title, published, slug } = placement
+  const previewUrl = options.admin?.previewUrl
+  let found: string | undefined
+  if (previewUrl) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      if (pendingPreviews.count >= PREVIEW_URL_CONCURRENCY) throw new Error('Preview URL lookups at capacity')
+      pendingPreviews.count++
+      // A timeout cannot cancel host work: retain its permit until that work settles.
+      const lookup = Promise.resolve()
+        .then(() => previewUrl({ collection, id, title, published, ...(slug !== undefined ? { slug } : {}) }))
+        .finally(() => { pendingPreviews.count-- })
+      const url = await Promise.race([
+        lookup,
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Preview URL lookup timed out')), PREVIEW_URL_TIMEOUT_MS) }),
+      ])
+      if (typeof url === 'string') found = url
+      else if (url !== null && url !== undefined) throw new TypeError('Invalid preview URL result')
+    } catch (cause) { onFailure(cause, placement) }
+    finally { clearTimeout(timer) }
+  }
+  return found
 }
 
 async function primaryHistory(source: MetricSource | undefined, now: Date) {
@@ -204,11 +280,28 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     }
   }
   const requiredSlots = e.arms.filter(arm => arm.kind !== 'holdout').map(arm => arm.slot)
-  const placements: PreflightResult['placements'] = (input.placements ?? []).map(placement => ({
-    collection: placement.collection, id: placement.id, title: placement.title, slots: placement.slots,
-    ...placementUrls(options, placement),
-    ok: requiredSlots.every(slot => slot && placement.slots[slot] > 0),
-    detail: placement.published ? 'Published' : 'Draft',
+  const blocks = input.placements ?? []
+  const placements: PreflightResult['placements'] = new Array(blocks.length)
+  let nextPlacement = 0
+  const pendingPreviews = { count: 0 }
+  const previews = new Map<string, Promise<string | undefined>>()
+  let loggedPreviewFailure = false
+  const onPreviewFailure = (cause: unknown, placement: BlockPlacement) => {
+    if (loggedPreviewFailure) return
+    loggedPreviewFailure = true
+    req.payload.logger.warn({ err: safeError(cause), experimentId: e.id, collection: placement.collection, id: placement.id }, 'Experiment preview URL lookup failed')
+  }
+  await Promise.all(Array.from({ length: Math.min(PREVIEW_URL_CONCURRENCY, blocks.length) }, async () => {
+    while (nextPlacement < blocks.length) {
+      const index = nextPlacement++
+      const placement = blocks[index]!
+      placements[index] = {
+        collection: placement.collection, id: placement.id, title: placement.title, slots: placement.slots,
+        ...await placementUrls(options, placement, pendingPreviews, onPreviewFailure, previews),
+        ok: requiredSlots.every(slot => slot && placement.slots[slot] > 0),
+        detail: placement.published ? 'Published' : 'Draft',
+      }
+    }
   }))
   for (const placement of input.flagPlacements ?? []) placements.push({ collection: e.flagPoint ?? '', id: placement.arm, title: placement.arm, ok: placement.ok, ...(placement.detail ? { detail: placement.detail } : {}) })
   return { checks: checkStart(input), placements, baseline, trafficPerDay, estimate: power }

@@ -22,7 +22,7 @@ test('keeps first-seen order and titles, merges numeric/string ids, and separate
     { collection: 'articles', id: 1, title: 'Article', ok: true },
     { collection: 'pages', id: '1', title: 'Draft home', ok: false },
   ]
-  expect(previewPages(placements)).toEqual([
+  expect(previewPages(placements)).toMatchObject([
     { key: 'pages\u00002', collection: 'pages', id: 2, title: 'About', slotCount: 1 },
     { key: 'pages\u00001', collection: 'pages', id: 1, title: 'Published home', slotCount: 2 },
     { key: 'articles\u00001', collection: 'articles', id: 1, title: 'Article', slotCount: 1 },
@@ -53,4 +53,16 @@ test('page keys cannot collide across collection/id boundaries', () => {
 
 test('no placements means no preview pages', () => {
   expect(previewPages([])).toEqual([])
+})
+
+test('flag-point placement rows are never grouped or counted as page slots', () => {
+  const placements = [
+    { collection: 'signup-choice', id: 'variantA', title: 'Signup page', ok: true },
+    { collection: 'signup-choice', id: 'variantA', title: 'Another signup page', ok: true },
+  ]
+  const rows = previewPages(placements, 'signup-choice')
+  expect(rows).toHaveLength(2)
+  expect(rows.map(row => row.title)).toEqual(['Signup page', 'Another signup page'])
+  expect(rows.every(row => row.slotCount === 1)).toBe(true)
+  expect(new Set(rows.map(row => row.key)).size).toBe(2)
 })
