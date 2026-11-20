@@ -20,7 +20,7 @@ import { fakeReq } from '../../_fakes/req.js'
 import { sampleOptions } from '../../collections/fixtures.js'
 import { assignments } from '../../rsc/helpers.js'
 
-// payload-puck 0.12.1's public /editor exports hook types, not clipboard operations.
+// payload-puck 0.12.2's public /editor exports hook types, not clipboard operations.
 // Use its internal createEditorClipboard/copyBlock/pasteBlock and test reset to
 // exercise the action bar and keyboard operation with a real Puck API.
 const { createEditorClipboard, copyBlock, pasteBlock, resetClipboardStoresForTests } = await import(
@@ -79,8 +79,8 @@ test('real paste path refuses an Experiment directly inside outer:control', asyn
   const before = structuredClone(getPuck().appState.data)
   act(() => { expect(pasteBlock(getPuck(), 'outer:control', 0, clipboard)).toBe(false) })
   expect(getPuck().appState.data).toEqual(before)
-  // payload-puck checks the slot's disallow before asking component hooks.
-  expect(clipboard.status.read().message).toBe("Experiment block blocks aren't allowed in Original.")
+  // payload-puck 0.12.2 asks canPaste hooks before checking the slot's disallow.
+  expect(clipboard.status.read().message).toBe(editorCopy.nestedPaste)
 })
 test('real paste path permits ordinary content inside an Experiment version', async () => {
   mount({ root: { props: {} }, content: [experiment('outer')] })
