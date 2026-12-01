@@ -722,6 +722,13 @@ test('page path lookups need no privileged access exception', () => {
   expect(scan(readFileSync(join(pluginRoot, file), 'utf8'), file)).toEqual([])
 })
 
+test('system Start names its exceptions for plugin data and host placement reads', () => {
+  expect(OVERRIDE_ACCESS_ALLOW_LIST).toContainEqual({ file: 'src/transitions/startReads.ts',
+    reason: '§7.8 system Start: trusted host code reads plugin readiness data without a manager actor' })
+  expect(OVERRIDE_ACCESS_ALLOW_LIST).toContainEqual({ file: 'src/transitions/placements.ts',
+    reason: '§7.8 system Start: trusted host code checks placements across registered host collections without a manager actor' })
+})
+
 test('only one direct payload.auth call in the collection-list helper may omit overrideAccess', () => {
   expect(AUTHENTICATION_ALLOW_LIST).toEqual([{ file: 'src/admin/views/renderCollectionList.ts', count: 1 }])
   const { file, count } = AUTHENTICATION_ALLOW_LIST[0]!

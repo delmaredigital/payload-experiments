@@ -14,6 +14,10 @@ export class XpNoTransactionError extends Error {
   override name = 'XpNoTransactionError'
   constructor(message = 'An active transaction is required') { super(message) }
 }
+export class XpStartTransactionOpen extends Error {
+  override name = 'XpStartTransactionOpen'
+  constructor() { super('Call startExperiment after your transaction commits.') }
+}
 export class XpRefusal extends Error {
   override name = 'XpRefusal'
   // Payload-compatible marker used by Puck's public-error response mapper.

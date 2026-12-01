@@ -17,6 +17,7 @@ import type { CheckStartInput, PlacementFailure, StartExperiment, StartMetric } 
 import { flagPlacements, scanBlockPlacements, type BlockPlacement } from './placements.js'
 import { routedPageTests } from '../db/pageOccupancy.js'
 import { pooledExecutor, txExecutor } from '../db/executor.js'
+import { findStartDocuments, readStartState } from './startReads.js'
 
 export interface PreflightDependencies {
   now?: Date
@@ -31,11 +32,11 @@ const failureDetail = (cause: unknown): PlacementFailure => {
 /** Read-only inputs shared with Start's pre-transaction checks. Start must re-read
  * the document and lock-sensitive facts inside its transition (CORE-10b).
  */
-export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experimentId: DocId): Promise<CheckStartInput | null> {
-  const found = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 1, where: { id: { equals: experimentId } } })
+export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experimentId: DocId, system = false): Promise<CheckStartInput | null> {
+  const found = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 1, where: { id: { equals: experimentId } } }, system)
   if (!found.docs[0]) return null
   const experiment = found.docs[0] as unknown as StartExperiment
-  return (await loadStartInputsBatch(req, options, [experiment])).get(String(experiment.id)) ?? null
+  return (await loadStartInputsBatch(req, options, [experiment], false, system)).get(String(experiment.id)) ?? null
 }
 
 /** Occupancy from the arms the runtime routes on (frozen rounds), shared by preflight and
@@ -71,11 +72,11 @@ const metricIds = (experiment: StartExperiment) => [experiment.metrics?.primary,
 /** Shared, request-scoped reads for summary; a failed row is null in tolerant mode.
  * Preflight/Start use the same builder and retain their throwing read behaviour.
  */
-export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false): Promise<Map<string, CheckStartInput | null>> {
+export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false, system = false): Promise<Map<string, CheckStartInput | null>> {
   const ids = [...new Set(experiments.flatMap(metricIds))]
   const metrics = (async () => {
     if (!ids.length) return [] as StartMetric[]
-    const result = await req.payload.find({ collection: 'xp-metrics', req, overrideAccess: false, depth: 0, pagination: false, limit: ids.length, where: { id: { in: ids } } })
+    const result = await findStartDocuments(req, { collection: 'xp-metrics', depth: 0, pagination: false, limit: ids.length, where: { id: { in: ids } } }, system)
     return result.docs as unknown as StartMetric[]
   })()
   const blockSlugs = new Set(experiments.filter(e => e.kind === 'block').map(e => e.slug))
@@ -111,10 +112,10 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
       }
       if (experiment.kind === 'block') {
         try {
-          blocks ??= scanBlockPlacements(req, { slugs: blockSlugs, compareVersions: true, puckCollections: options.puck?.collections ?? [], blocksCollections: options.blocks?.collections ?? [] })
+          blocks ??= scanBlockPlacements(req, { slugs: blockSlugs, compareVersions: true, puckCollections: options.puck?.collections ?? [], blocksCollections: options.blocks?.collections ?? [], system })
           input.placements = (await blocks).get(experiment.slug) ?? []
           if (input.placements.some(p => p.nestedTests?.length)) {
-            nestedNames ??= nestedPlacementNames(req, [...(await blocks).values()].flat())
+            nestedNames ??= nestedPlacementNames(req, [...(await blocks).values()].flat(), system)
             input.placements = nameNestedPlacements(input.placements, await nestedNames)
           }
         } catch (cause) { input.placementError = placementFailure(cause) }
@@ -124,7 +125,7 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
         if (point) {
           state ??= (async () => {
             try {
-              const doc = await req.payload.findGlobal({ slug: 'xp-state', req, overrideAccess: false, depth: 0 })
+              const doc = await readStartState(req, system)
               return doc.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
             } catch (cause) {
               const error = cause as { status?: unknown; name?: unknown } | null
@@ -147,8 +148,8 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
           const key = experiment.flagPoint
           if (!busyPoints.has(key)) busyPoints.set(key, (async () => {
             // Two rows suffice to find a peer, including when the batch contains that peer.
-            const busy = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 2,
-              where: { and: [{ flagPoint: { equals: key } }, { status: { in: ['running', 'decided'] } }] } })
+            const busy = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 2,
+              where: { and: [{ flagPoint: { equals: key } }, { status: { in: ['running', 'decided'] } }] } }, system)
             return busy.docs
           })())
           input.flagPointBusy = (await busyPoints.get(key)!).some(doc => String(doc.id) !== String(experiment.id))
@@ -158,13 +159,13 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
       if (layerId !== undefined) {
         const key = String(layerId)
         if (!layers.has(key)) layers.set(key, (async () => {
-          const result = await req.payload.find({ collection: 'xp-layers', req, overrideAccess: false, depth: 0, limit: 1, where: { id: { equals: layerId } } })
+          const result = await findStartDocuments(req, { collection: 'xp-layers', depth: 0, limit: 1, where: { id: { equals: layerId } } }, system)
           const layer = result.docs[0]
           const usedSlices: number[] = []
           let page = 1
           while (true) {
-            const usage = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 100, page,
-              where: { and: [{ layer: { equals: layerId } }, { status: { in: ['running', 'decided'] } }] } })
+            const usage = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 100, page,
+              where: { and: [{ layer: { equals: layerId } }, { status: { in: ['running', 'decided'] } }] } }, system)
             for (const doc of usage.docs) if (Array.isArray(doc.layerSlices)) usedSlices.push(...doc.layerSlices as number[])
             if (!usage.hasNextPage) break
             page++
@@ -175,7 +176,7 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
       }
       if ((experiment.kind === 'page' || experiment.kind === 'block') && options.pages?.collections.length) {
         const paths = experiment.kind === 'page' ? experiment.arms.flatMap(a => typeof a.pageTarget === 'string' ? [a.pageTarget] : []) : await placementPaths(req, options, uniquePlacementDocs(input.placements ?? []))
-        input.interactions = await placementInteractions(req, await req.transactionID != null ? txExecutor(req) : pooledExecutor(req.payload), options, experiment, paths.map(normalisePath))
+        input.interactions = await placementInteractions(req, await req.transactionID != null ? txExecutor(req) : pooledExecutor(req.payload), options, experiment, paths.map(normalisePath), system)
       }
       if (input.metrics.some(metric => metric.source.startsWith('click:'))) input.goalContent = await goalContent(req, options, experiment, input.placements ? uniquePlacementDocs(input.placements.filter(placement => placement.published)) : undefined)
       inputs.set(String(experiment.id), input)

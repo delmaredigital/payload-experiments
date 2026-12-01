@@ -36,11 +36,13 @@ interface ScanOptions {
   publishedOnly?: boolean
   /** Hooks and manager-authorized visitor-impact reads must see every placement (CORE-21). */
   pageGuard?: true
+  /** Trusted server-side Start checks placements without a manager actor. */
+  system?: boolean
   change?: PlacementChange
 }
-async function placementDocuments(req: PayloadRequest, query: Parameters<PayloadRequest['payload']['find']>[0], guard?: true) {
-  // §7.8 page guard / visitor impact: count all placements regardless of the editor's access; impact details are checked separately.
-  if (guard) return req.payload.find({ ...query, req, overrideAccess: true })
+async function placementDocuments(req: PayloadRequest, query: Parameters<PayloadRequest['payload']['find']>[0], readAll?: boolean) {
+  // §7.8: page guards, visitor impact and system Start need all placements to check the visitor surface.
+  if (readAll) return req.payload.find({ ...query, req, overrideAccess: true })
   return req.payload.find({ ...query, req, overrideAccess: false })
 }
 function changedDocuments(docs: Array<Record<string, unknown> & { id: DocId }>, change: PlacementChange | undefined,
@@ -163,7 +165,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
           collection, req, overrideAccess: false, limit: 100, page, depth: 0, draft, includeLockStatus: true,
           ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
           ...(!draft && draftsEnabled ? { where: { _status: { equals: 'published' } } } : {}),
-        }, args.pageGuard)
+        }, args.pageGuard || args.system)
         for (const localized of changedDocuments(result.docs, args.change, collection, draft, page, Boolean(draftsEnabled))) for (const view of reader.views) {
           const doc = reader.read(localized, 'all-locales', view).doc as typeof localized
           const documentKey = JSON.stringify([String(doc.id), view.locale])
@@ -226,7 +228,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
       while (true) {
         const result = await placementDocuments(scanReq, { collection, req, overrideAccess: false, depth: 0, limit: 100, page, draft, includeLockStatus: true,
           ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
-          ...(!draft && draftsEnabled ? { where: { _status: { equals: 'published' } } } : {}) }, args.pageGuard)
+          ...(!draft && draftsEnabled ? { where: { _status: { equals: 'published' } } } : {}) }, args.pageGuard || args.system)
         for (const localized of changedDocuments(result.docs, args.change, collection, draft, page, Boolean(draftsEnabled))) for (const view of reader.views) {
           const doc = reader.read(localized, 'all-locales', view).doc as typeof localized
           const documentKey = JSON.stringify([String(doc.id), view.locale])

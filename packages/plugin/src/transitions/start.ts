@@ -20,6 +20,7 @@ import { withTransition } from './kernel.js'
 import { writePhaseRecord } from './phaseRecord.js'
 import { loadPageTestsInUse, loadStartInputs, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
+import { findStartDocuments, readStartState } from './startReads.js'
 
 export type TransitionExperiment = StartExperiment & Record<string, unknown> & {
   phase?: number; seed?: string; updatedAt?: string; layerSlices?: number[] | null
@@ -58,17 +59,20 @@ export function refuse(code: RefusalCode, detail?: unknown): never {
   const conflict = ['page-busy', 'placements-changed', 'interacting-tests', 'invalid-status', 'stale-draft', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed'].includes(code)
   throw new XpRefusal(code, messages[code] ?? 'The experiment is not ready to start.', detail, code === 'entry-not-found' ? 404 : conflict ? 409 : 422)
 }
-export async function updateExperiment(req: PayloadRequest, id: DocId, data: Record<string, unknown>) {
-  // §7.8: access-authorised transition writes locked plugin fields.
-  await req.payload.update({ collection: 'xp-experiments', req, id, data, overrideAccess: true })
+export async function updateExperiment(req: PayloadRequest, id: DocId, data: Record<string, unknown>, system = false) {
+  // §7.8: an authorized manager transition or trusted system Start writes locked plugin fields.
+  const updated = await req.payload.update({ collection: 'xp-experiments', req, id, data, overrideAccess: true })
+  if (system) return updated
   const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 1, where: { id: { equals: id } } })
   if (!docs[0]) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   return docs[0]
 }
 
-export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options }: { experimentId: DocId; options: ResolvedOptions<TUser> }) {
-  const input = await loadStartInputs(req, options, experimentId)
+export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId: requestedId, options, system = false }: { experimentId: DocId; options: ResolvedOptions<TUser>; system?: boolean }) {
+  const input = await loadStartInputs(req, options, requestedId, system)
   if (!input) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
+  // Lock the stored ID so equivalent lookup keys (such as uppercase UUIDs) share the same lock.
+  const experimentId = input.experiment.id
   const full = await readExperiment(req, experimentId)
   if (full.updatedAt !== (input.experiment as TransitionExperiment).updatedAt) refuse('stale-draft')
   // Review reads respect field access; internal writes must preserve hidden config.
@@ -82,16 +86,16 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
   const at = new Date()
   const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], at)
   const { result: doc, revision } = await withTransition(req, {
-    experimentId, layerId: relationshipId(before.layer), flagPointId: before.kind === 'flag' ? before.flagPoint : undefined,
+    experimentId, layerId: relationshipId(before.layer), flagPointId: before.kind === 'flag' ? before.flagPoint : undefined, requireOwnedTransaction: system,
   }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
     if (current.kind === 'block') {
-      const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [])
+      const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], system)
       placementDocs = rescan.docs
-      const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements)) }).find(check => !check.ok)
+      const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements, system)) }).find(check => !check.ok)
       if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail)
     }
     if (current.kind === 'page') {
@@ -102,7 +106,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
       const recheck = checkStart({ ...input, experiment: current, pageTestsInUse: await loadPageTestsInUse(req) })
         .find(check => check.code === 'page-in-use' && !check.ok)
       if (recheck) refuse('page-in-use', recheck.detail)
-      const conflicts = await placementInteractions(req, exec, options, current, pageTargetPaths(current.arms))
+      const conflicts = await placementInteractions(req, exec, options, current, pageTargetPaths(current.arms), system)
       if (conflicts.length) refuse('interacting-tests', conflicts)
       if (options.pages) {
         // The page guard takes the same path locks, so a delete, unpublish or rename that committed
@@ -119,11 +123,11 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
       }
     }
     if (current.kind === 'flag' && current.flagPoint) {
-      const busy = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 2,
-        where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: ['running', 'decided'] } }] } })
+      const busy = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 2,
+        where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: ['running', 'decided'] } }] } }, system)
       if (busy.docs.some(doc => String(doc.id) !== String(experimentId))) refuse('flag-point-busy')
       const point = options.flagPoints!.find(point => point.id === current.flagPoint)!
-      const state = await req.payload.findGlobal({ slug: 'xp-state', req, overrideAccess: false, depth: 0 })
+      const state = await readStartState(req, system)
       const defaults = state.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
       current.arms = current.arms.map(arm => arm.kind === 'control' ? { ...arm, params: defaults?.[point.id]?.params ?? point.defaultParams } : arm)
       const recheck = checkStart({ ...input, experiment: current }).find(check => !check.ok)
@@ -171,7 +175,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
         bayesian: { ctw: 0.95, risk: 0.0125 },
       }, contentChanges: [],
     })
-    return updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms: current.arms })
+    return updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms: current.arms }, system)
   })
   return { doc, revision: revision!, ...(caps.detail.length ? { detail: caps.detail } : {}) }
 }

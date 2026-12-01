@@ -1,0 +1,34 @@
+import { createLocalReq, type Payload, type PayloadRequest } from 'payload'
+import { experimentId } from '../endpoints/routeId.js'
+import { XpRefusal, XpStartTransactionOpen } from '../errors.js'
+import { xpOptionsFromReq } from '../options/fromReq.js'
+import { start } from '../transitions/start.js'
+import { findStartDocuments } from '../transitions/startReads.js'
+import type { DocId } from '../types/contracts.js'
+import type { StartExperimentResult } from '../types/endpoints.js'
+
+/** Start a test from trusted host code after the caller's own transaction commits. */
+export async function startExperiment(payload: Payload, { experiment, req }: {
+  experiment: { id: DocId } | { slug: string }
+  /** Pass the caller's request, if available, to detect an open transaction. */
+  req?: Pick<PayloadRequest, 'transactionID'>
+}): Promise<StartExperimentResult> {
+  try {
+    if (req?.transactionID != null) throw new XpStartTransactionOpen()
+    const systemReq = await createLocalReq({}, payload)
+    const options = xpOptionsFromReq(systemReq)
+    const id = 'id' in experiment ? experimentId(systemReq, experiment.id)
+      : (await findStartDocuments(systemReq, { collection: 'xp-experiments', depth: 0, limit: 1,
+        where: { slug: { equals: experiment.slug } } }, true)).docs[0]?.id
+    if (id === undefined) return { status: 'not-found' }
+
+    const { doc, revision } = await start(systemReq, { experimentId: id, options, system: true })
+    return { status: 'started', phase: doc.phase, revision }
+  } catch (error) {
+    if (error instanceof XpStartTransactionOpen) return { status: 'refused', code: 'transaction-open', message: error.message }
+    if (!(error instanceof XpRefusal) || error.status === 500 || error.code === 'commit-unverified') throw error
+    if (error.code === 'not-found') return { status: 'not-found' }
+    const { code, message, detail } = error
+    return { status: 'refused', code, message, ...(detail === undefined ? {} : { detail }) }
+  }
+}
