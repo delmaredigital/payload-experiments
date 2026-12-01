@@ -1,10 +1,32 @@
 import type { PayloadRequest } from 'payload'
+import { BLOCK_SLOTS } from '../blocks/model.js'
 import type { EndpointContext, SummaryResponse } from '../types/endpoints.js'
 import { checkStart, type StartExperiment } from '../transitions/checkStart.js'
+import type { BlockPlacement } from '../transitions/placements.js'
+import type { ArmSlot } from '../types/puck.js'
 import { loadStartInputsBatch } from '../transitions/preflightData.js'
 import { readSnapshots, resultsError } from './results.js'
 import { experimentId } from './routeId.js'
 import { sanitizeReadinessDetail } from './sanitizeReadinessDetail.js'
+
+/** Use the batch scan's saved drafts. As in preflight, every matching block on
+ * a page in the affected language needs content before suggesting publication. */
+function draftReadySlots(placements: BlockPlacement[]) {
+  const location = (row: BlockPlacement) => JSON.stringify([row.collection, String(row.id), row.locale])
+  const filledInDraft = new Map<string, Set<ArmSlot>>()
+  for (const row of placements) {
+    if (row.published) continue
+    const id = location(row)
+    const filled = filledInDraft.get(id) ?? new Set(BLOCK_SLOTS)
+    for (const slot of filled) if (!(row.slots[slot] > 0)) filled.delete(slot)
+    filledInDraft.set(id, filled)
+  }
+  return BLOCK_SLOTS.filter(slot => {
+    const affected = placements.filter(row => row.published && !(row.slots[slot] > 0))
+    return affected.length > 0 && affected.every(row => filledInDraft.get(location(row))?.has(slot))
+  })
+}
+
 export async function handleSummary<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   let ids: string[]
   try {
@@ -46,7 +68,8 @@ export async function handleSummary<TUser extends { id: string | number } = { id
           response[key]!.ready = !!input && checks.every(check => check.ok)
           const next = checks.find(check => !check.ok && !check.warning)
           if (next) {
-            const detail = sanitizeReadinessDetail(next.code, next.detail)
+            const draftReady = next.code === 'empty-slot' && input?.placements ? draftReadySlots(input.placements) : undefined
+            const detail = sanitizeReadinessDetail(next.code, next.detail, draftReady)
             response[key]!.next = { code: next.code, ...(detail === undefined ? {} : { detail }) }
           }
         }

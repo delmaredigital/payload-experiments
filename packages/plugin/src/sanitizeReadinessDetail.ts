@@ -13,7 +13,7 @@ const failure = (value: unknown) => value === 'placements-failed' || value === '
  * Other checks use authored client fallbacks and need no detail (including slot
  * counts and layer capacity, which are not identifiers). Empty slots carry only version keys.
  */
-export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown): unknown {
+export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown, draftReadySlots: readonly string[] = []): unknown {
   switch (code) {
     case 'goal-in-some-versions': {
       const rows = Array.isArray(detail) ? detail : [detail]
@@ -38,10 +38,13 @@ export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown): u
     case 'no-placements':
       return failure(detail) ? detail : undefined
     case 'empty-slot': {
-      const rows = Array.isArray(detail) ? detail : [detail]
-      const missing = [...new Set(rows.filter(object).flatMap(row => Array.isArray(row.missing) ? row.missing : [])
+      const rows = (Array.isArray(detail) ? detail : [detail]).filter(object)
+      const missing = [...new Set(rows.flatMap(row => Array.isArray(row.missing) ? row.missing : [])
         .filter(value => arm(value) && value !== 'holdout'))]
-      return missing.length ? { missing } : undefined
+      if (!missing.length) return undefined
+      const reportedReady = object(detail) && Array.isArray(detail.draftReady) ? detail.draftReady : draftReadySlots
+      const draftReady = missing.filter(slot => reportedReady.includes(slot))
+      return { missing, ...(draftReady.length ? { draftReady } : {}) }
     }
     case 'placement-removed':
       return undefined

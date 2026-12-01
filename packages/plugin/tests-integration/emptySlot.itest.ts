@@ -1,6 +1,7 @@
 import { createLocalReq, type CollectionConfig } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { addHoldout, defaultArms } from '../src/collections/experiments/armInvariants.js'
+import { handleSummary } from '../src/endpoints/summary.js'
 import { addVersionArms, removeVersionArms, renameVersionArms } from '../src/puck/editor/armWrites.js'
 import { splitEvenly } from '../src/arms/model.js'
 import { nextStep } from '../src/testSurface/surface/readiness/readiness.model.js'
@@ -61,10 +62,17 @@ test('a saved Puck draft with content leaves Start blocked until that version is
   const { experiment, page } = await stoppedTest('draft-content')
   const { payload } = harness
   const args = { experimentId: experiment.id, options: options() }
+  const summaryNext = async () => {
+    const req = await createLocalReq({ urlSuffix: `/api/xp/experiments/summary?ids=${encodeURIComponent(experiment.id)}` }, payload)
+    const summary = await (await handleSummary(req, args)).json()
+    return summary[experiment.id].next
+  }
   await payload.update({ collection: 'version-pages', id: page.id, req: await request(), overrideAccess: false,
     draft: false, data: { puckData: pageData(experiment, false), _status: 'published' } })
+  expect(await summaryNext()).toEqual({ code: 'empty-slot', detail: { missing: ['variantA'] } })
   await payload.update({ collection: 'version-pages', id: page.id, req: await request(), overrideAccess: false,
     draft: true, data: { puckData: pageData(experiment, true) } })
+  expect(await summaryNext()).toEqual({ code: 'empty-slot', detail: { missing: ['variantA'], draftReady: ['variantA'] } })
 
   const answer = (await preflightData(await request(), args))!
   expect(answer.placements).toMatchObject([
@@ -117,8 +125,10 @@ test('stopped version edits persist canonical slots and restart freezes them onl
   const save = async (arms: Arm[]) => payload.update({ collection: 'xp-experiments', id: experiment.id, req: await request(),
     overrideAccess: false, data: { arms } })
   for (const slot of [null, 'variantB']) {
-    await expect(save(stopped.arms.map((arm: Arm) => arm.kind === 'variant' ? { ...arm, slot } as Arm : arm)))
-      .rejects.toMatchObject({ name: 'ValidationError' })
+    const saved = await save(stopped.arms.map((arm: Arm) =>
+      arm.kind === 'variant' ? { ...arm, slot } as Arm : arm.kind === 'holdout' ? { ...arm, slot: 'control' } : arm))
+    expect(saved.arms[1].slot).toBe('variantA')
+    expect(saved.arms[2].slot).toBeFalsy()
   }
   const removed = await save(removeVersionArms(stopped.arms, 'variantA'))
   const readded = await save(addVersionArms(removed.arms))
@@ -161,4 +171,33 @@ test.each([null, 'variantB'])('Start repairs a legacy slot (%s) without an edit 
   await corrupt()
   expect((await stop(await request(), { experimentId: id })).doc.status).toBe('stopped')
   expect(await readStored()).toBe('variantA')
+}, 30_000)
+
+test.each(['running', 'stopped', 'draft'])('Restore repairs a pre-repair version after the %s row was repaired', async status => {
+  const { payload, pool, schemaName } = harness
+  const slug = `restore-legacy-${status}`
+  const { id } = await createTest(slug, addHoldout(defaultArms('block')))
+  if (status !== 'draft') {
+    await payload.create({ collection: 'version-pages', req: await request(), overrideAccess: false,
+      data: { title: 'Home', puckData: pageData({ id, slug }, true), _status: 'published' } })
+    await start(await request(), { experimentId: id, options: options() })
+    if (status === 'stopped') await stop(await request(), { experimentId: id })
+  }
+
+  // Seed the live row and a historical version as they existed before the repair.
+  await pool.query(`UPDATE "${schemaName}".xp_experiments_arms SET slot = 'variantB'
+    WHERE _parent_id = $1 AND key = 'variantA'`, [id])
+  const original = await payload.findByID({ collection: 'xp-experiments', id, req: await request(), overrideAccess: false, depth: 0 })
+  expect(original.arms[1].slot).toBe('variantB')
+  const version = await payload.db.createVersion({ collectionSlug: 'xp-experiments', parent: id, versionData: original,
+    autosave: false, createdAt: original.createdAt, updatedAt: original.updatedAt })
+  const repaired = await payload.update({ collection: 'xp-experiments', id, req: await request(), overrideAccess: false,
+    data: { name: 'After repair' } })
+  expect(repaired.arms[1].slot).toBe('variantA')
+
+  const restored = await payload.restoreVersion({ collection: 'xp-experiments', id: version.id, req: await request(), overrideAccess: false })
+  expect(restored).toMatchObject({ id, status, name: original.name })
+  expect(restored.arms).toEqual(repaired.arms)
+  const saved = await payload.findByID({ collection: 'xp-experiments', id, req: await request(), overrideAccess: false, depth: 0 })
+  expect(saved.arms).toEqual(repaired.arms)
 }, 30_000)

@@ -112,9 +112,13 @@ test('home cards name the versions missing content across several pages', () => 
   ] }
   const notReady = { exposures: 0, days: 0, verdict: null, ready: false }
   expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA', 'variantB'] } } }, '/admin').line)
-    .toBe('Next: Add content for Short headline and Long headline.')
+    .toBe('Next: Add or publish content for Short headline and Long headline.')
   expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA'] } } }, '/admin').line)
-    .toBe('Next: Add content for Short headline.')
+    .toBe('Next: Add or publish content for Short headline.')
+  expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA'], draftReady: ['variantA'] } } }, '/admin').line)
+    .toBe('Next: Publish the draft content for Short headline.')
+  expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA', 'variantB'], draftReady: ['variantA'] } } }, '/admin').line)
+    .toBe('Next: Add or publish content for Long headline. Publish the draft content for Short headline.')
   expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot' } }, '/admin').line)
-    .toBe('Next: Add content to the empty versions.')
+    .toBe('Next: Add or publish the missing version content.')
 })

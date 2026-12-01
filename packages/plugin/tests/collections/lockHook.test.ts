@@ -3,6 +3,7 @@ import type { CollectionBeforeChangeHook, PayloadRequest } from 'payload'
 import type { Status } from '../../src/types/contracts.js'
 import { lockHook } from '../../src/collections/experiments/lockHook.js'
 import { EDITABLE_BY_STATUS, isEditable } from '../../src/collections/experiments/editability.js'
+import { addHoldout, defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import { XpLockedFieldError } from '../../src/errors.js'
 import { xpOptionsFromReq } from '../../src/options/fromReq.js'
 import { fakeReq } from '../_fakes/req.js'
@@ -30,9 +31,12 @@ const fixture = (status: Status = 'draft') => ({
   decision: { winnerArm: 'variantA', verdictCode: 'winner', note: 'Ship', decidedBy: 12, snapshotId: 13, discardedAt: undefined },
   createdAt: '2026-10-29T14:00:00.000Z', updatedAt: '2026-10-30T14:00:00.000Z',
 })
-function run(data: Record<string, unknown>, originalDoc = fixture(), req = request(true), operation: 'create' | 'update' = 'update') {
+function run(data: Record<string, unknown>, originalDoc: Record<string, unknown> = fixture(), req = request(true), operation: 'create' | 'update' = 'update') {
   return lockHook({ data, originalDoc, req, operation } as Parameters<CollectionBeforeChangeHook>[0])
 }
+const blockFixture = (status: Status) => ({ ...fixture(status), kind: 'block', arms: addHoldout(defaultArms('block')) })
+const legacySlots = (arms: ReturnType<typeof blockFixture>['arms']) => arms.map(arm =>
+  arm.kind === 'variant' ? { ...arm, slot: 'variantB' as const } : arm.kind === 'holdout' ? { ...arm, slot: 'control' as const } : arm)
 const changes: Record<string, unknown> = {
   id: 2, name: 'New name', hypothesis: 'New hypothesis', slug: 'another-slug', kind: 'page', unitType: 'user', status: 'running',
   pageCollection: 'pages', allocation: 90, flagPoint: 'another-point', layer: 11, layerSlices: [3], phase: 2, seed: 'another-seed',
@@ -96,6 +100,38 @@ test.each(['seed', 'arms'] as const)('Restore of a complete older running versio
   const original = fixture('running')
   const older = { ...structuredClone(original), name: 'Older name', updatedAt: '2026-10-29T15:00:00Z', [field]: changes[field] }
   await expect(run(older, original, request(false, { isRestoringVersion: true }))).rejects.toMatchObject({ field })
+})
+test('a legacy running block row repairs its slots on both an omitted arms write and an echoed post', async () => {
+  const original = blockFixture('running')
+  const arms = legacySlots(original.arms)
+  const legacy = { ...original, arms }
+  await expect(run({ name: 'Updated name' }, legacy)).resolves.toEqual({ name: 'Updated name', arms: original.arms })
+  await expect(run({ arms }, legacy)).resolves.toEqual({ arms: original.arms })
+})
+test('a wrong slot on a locked non-block arm is refused', async () => {
+  const original = fixture('running')
+  const arms = original.arms.map(arm => arm.key === 'variantA' ? { ...arm, slot: 'variantB' } : arm)
+  await expect(run({ arms }, original)).rejects.toMatchObject({ field: 'arms' })
+})
+test.each(['label', 'weight', 'key'] as const)('slot repair does not bypass a locked change to %s', async field => {
+  const original = blockFixture('running')
+  const arms = legacySlots(original.arms)
+  const value = { label: 'Renamed', weight: 20, key: 'variantB' }[field]
+  const altered = arms.map(arm => arm.kind === 'variant' ? { ...arm, [field]: value } : arm)
+  await expect(run({ arms: altered }, { ...original, arms })).rejects.toMatchObject({ field: 'arms' })
+})
+test.each(['running', 'stopped', 'draft'] as const)('Restore normalizes legacy block slots after the %s row has been repaired', async status => {
+  const original = blockFixture(status)
+  const older = { ...original, arms: legacySlots(original.arms), updatedAt: '2026-10-29T15:00:00Z' }
+  await expect(run(older, original, request(false, { isRestoringVersion: true }))).resolves.toMatchObject({ arms: original.arms })
+})
+test.each(['create', 'transition'] as const)('submitted block slots are normalized on %s', async source => {
+  const original = blockFixture('running')
+  const arms = legacySlots(original.arms)
+  await expect(source === 'create'
+    ? run({ kind: 'block', arms }, fixture(), request(false), 'create')
+    : run({ arms }, original, request(false, { xpTransition: true })))
+    .resolves.toMatchObject({ arms: original.arms })
 })
 test.each(statuses)('unchanged realistic admin post-back is accepted in %s', async status => {
   const original = fixture(status)

@@ -15,6 +15,7 @@ export const READINESS_COPY = {
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
   addMissingVersionContent: 'Add content to the empty versions.',
+  summaryMissingVersionContent: 'Add or publish the missing version content.',
   saveGeneralError: "Couldn't save. Reload to check the saved test.",
   changing: 'Saving this change…', reloadAfterError: "Couldn't save the test. Reload to check its saved settings before starting.",
   chooseGoalToAdd: 'Choose a goal to add it to this test.',
@@ -67,7 +68,13 @@ export const contentNext = (group: string, page = 'the page') => `Add content fo
 export const draftContentNext = (group: string, page: string) => `${group} has content in the draft of ${page}. ${READINESS_COPY.publishPage}.`
 export const unsavedContentNext = (group: string) => `${group} has unsaved content. ${READINESS_COPY.saveAndPublishPage}.`
 export const partialContentNext = (group: string, page: string) => `Fill ${group} in the empty Experiment blocks on ${page}.`
-export const summaryContentNext = (groups: string[]) => `Add content for ${new Intl.ListFormat('en-US').format(groups)}.`
+export function summaryContentNext(groups: string[], draftGroups: string[] = []) {
+  const format = new Intl.ListFormat('en-US')
+  return [
+    groups.length ? `Add or publish content for ${format.format(groups)}.` : '',
+    draftGroups.length ? `Publish the draft content for ${format.format(draftGroups)}.` : '',
+  ].filter(Boolean).join(' ')
+}
 export const parameterNext = (parameter: string, group: string) => `Set a value for ${parameter} on ${group}.`
 export const placementNext = (group: string, detail: string) => `Add content for ${group} wherever this setting is used${detail.trim() ? `: ${withoutPeriod(detail)}` : ''}.`
 export const goalPeopleNext = (people: string) => `This goal can't be measured for ${people}. Choose another goal.`

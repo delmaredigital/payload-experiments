@@ -43,9 +43,13 @@ function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGu
   const placements = Array.isArray(detail) ? detail.map(object) : []
   const versions = ctx.arms.filter(arm => arm.kind !== 'holdout' && arm.key !== 'holdout')
   if (!placements.length) {
-    const missing = strings(object(detail).missing)
-    const labels = versions.filter(arm => missing.includes(arm.key)).map(arm => group(arm.key, ctx))
-    return [{ sentence: labels.length ? summaryContentNext(labels) : C.addMissingVersionContent }]
+    const { missing, draftReady } = object(detail)
+    const missingKeys = strings(missing)
+    const draftKeys = strings(draftReady)
+    const affected = versions.filter(arm => missingKeys.includes(arm.key))
+    const labels = affected.filter(arm => !draftKeys.includes(arm.key)).map(arm => group(arm.key, ctx))
+    const draftLabels = affected.filter(arm => draftKeys.includes(arm.key)).map(arm => group(arm.key, ctx))
+    return [{ sentence: summaryContentNext(labels, draftLabels) || C.summaryMissingVersionContent }]
   }
   const localeLabels = ctx.contentLocales?.labels ?? {}
   const labelFor = (code: string) => {

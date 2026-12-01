@@ -13,6 +13,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: the Puck sidebar uses the page you’re editing to tell you which versions need content, what is still unsaved, and when a saved draft is ready to publish. Saving or publishing rechecks that guidance. The Tests home cards name the versions that need content, and readiness adds language codes when language names are the same. Older block tests with missing or mismatched version slots can start when their pages are ready, and the next test write repairs the stored slots.
 - Added: preflight responses can include `contentLocales` (selected content language and configured labels), `placements[].localeCodes` (codes for the grouped placement), and `placements[].partlyFilledSlots` (versions filled in only some of a draft’s blocks). Migration impact: none.
+- Added: when the Tests summary reports `next.code: "empty-slot"`, `next.detail.missing` lists the versions missing content on published pages. The optional `next.detail.draftReady` lists which of those versions already have content in the matching saved drafts. The Tests home cards use this to tell editors when to publish. Migration impact: none.
+- Fixed: restoring an older block test version repairs missing or mismatched content slots. The same repair applies on other test saves, and running tests still refuse changes to locked settings.
 - Changed: the plugin is developed and tested against payload-puck 0.12.2. With 0.12.2, a refused paste of a test into another test's version shows "A test can't go inside another test's version." in every case; 0.12.1 showed payload-puck's generic text for a direct paste. Migration impact: none.
 
 ## [0.4.0-rc.7] - 2026-11-20

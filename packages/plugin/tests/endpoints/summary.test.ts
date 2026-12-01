@@ -329,6 +329,27 @@ test('summary JSON never includes placement titles or flag placement free text',
   expect(JSON.stringify(body)).not.toContain('secret-value')
 })
 
+test.each([
+  { draft: [], ready: false },
+  { draft: [false], ready: false },
+  { draft: [true, false], ready: false },
+  { draft: [true], ready: true },
+])('summary uses its shared placement scan for draft content $draft', async ({ draft, ready }) => {
+  const { options, req, payload } = readinessSetup()
+  const block = (filled: boolean) => ({
+    type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [{}], variantA: filled ? [{}] : [] },
+  })
+  payload.documents.pages = [
+    { id: 10, _status: 'published', puckData: { content: [block(false)] } },
+    ...(draft.length ? [{ id: 10, _status: 'draft', puckData: { content: draft.map(block) } }] : []),
+    { id: 11, _status: 'published', puckData: { content: [block(true)] } },
+    { id: 11, _status: 'draft', puckData: { content: [block(true)] } },
+  ]
+  const body = await (await handleSummary(req, { options })).json()
+  expect(body.one.next).toEqual({ code: 'empty-slot', detail: { missing: ['variantA'], ...(ready ? { draftReady: ['variantA'] } : {}) } })
+  expect(payload.calls.filter(call => call.args.collection === 'pages')).toHaveLength(2)
+})
+
 const safeDetails: Array<[ReadinessCode, unknown, unknown]> = [
   ['empty-slot', [{ missing: ['variantA', 'holdout', 'secret-value text'], title: 'secret-value text' },
     { missing: ['variantA', 'control'], id: 4 }], { missing: ['variantA', 'control'] }],
