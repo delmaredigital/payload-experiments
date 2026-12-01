@@ -20,13 +20,14 @@ test('hooks delegate cascade-before and compile-after with the original request'
   expect(after).toHaveBeenCalledWith(req, 3)
   vi.restoreAllMocks()
 })
-test('access.delete filters bulk requests to draft/archived, denies truthy non-booleans', async () => {
+test('access.delete filters bulk requests and lets the guard check single deletes for managers', async () => {
   const options = sampleOptions()
   const req = fakeReq()
   for (const allowed of [true, false, 'yes', {}]) {
     options.access.manage = () => allowed as boolean
     const access = experimentsCollection(options).access!.delete!
     expect(await access({ req })).toEqual(allowed === true ? { status: { in: ['draft', 'archived'] } } : false)
+    expect(await access({ req, id: 1 })).toBe(allowed === true)
   }
 })
 

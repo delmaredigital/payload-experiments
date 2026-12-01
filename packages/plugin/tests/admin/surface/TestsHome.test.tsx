@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
+import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 function fetchData(docs: unknown[], summaries = {}, totalDocs = docs.length) {
@@ -286,6 +287,7 @@ test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP 
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => init?.method === 'DELETE' ? Response.json({ id: 1 }, { status })
+    : url.endsWith('/delete-impact') ? Response.json({ effect: 'none' })
     : Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Draft test', kind: 'block', status: 'draft' }] })))
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
   const live = screen.getByTestId('delete-notice')
@@ -299,6 +301,32 @@ test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP 
   expect(screen.queryByRole('article')).toBeNull()
 })
 
+test('a missing test during the delete check is announced in the dialog and removed from the list', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/1/delete-impact')
+    ? Response.json({ errors: [{ code: 'not-found' }] }, { status: 404 })
+    : Response.json(url.includes('/summary?') ? {} : { docs: [
+      { id: 1, name: 'Deleted elsewhere', kind: 'block', status: 'draft' },
+      { id: 2, name: 'Another draft', kind: 'block', status: 'draft' },
+    ] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const row = (await screen.findByText('Deleted elsewhere')).closest('article')!
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete test' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe('This test was already deleted.')
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByText('Deleted elsewhere')).toBeNull()
+  expect(screen.getByText('Another draft')).toBeTruthy()
+  const notice = screen.getByTestId('delete-notice')
+  expect(notice.textContent).toBe('This test was already deleted.')
+  expect(document.activeElement).toBe(notice)
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+})
+
 test('list loads current delete impact before warning about an archived page winner', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
@@ -310,6 +338,91 @@ test('list loads current delete impact before warning about an archived page win
   expect(new URL(fetch.mock.calls[0]![0], 'https://test.local').searchParams.get('select[decision]')).toBe('true')
   await screen.findByText(/These addresses will change where they send visitors/)
   expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/1/delete-impact', expect.objectContaining({ method: 'GET' }))
+})
+
+test.each(['focus', 'delete impact'] as const)('a stale draft row reloads the stopped test after %s', async trigger => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  let status = 'draft'
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) return Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })
+    return Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Welcome test', kind: 'block', status }] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const remove = await screen.findByRole('button', { name: 'Delete test' })
+  status = 'stopped'
+  if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
+  else {
+    fireEvent.click(remove)
+    await screen.findByText(API_MESSAGES.deleteInvalidStatus)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: 'Delete test' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  }
+  await screen.findByText('Stopped')
+  expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
+})
+
+test.each([true, false])('a list refresh does not dismiss an open delete dialog (refresh already started: %s)', async refreshStarted => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const row = { id: 1, name: 'Welcome test', kind: 'block', status: 'draft' }
+  const running = () => Response.json({ docs: [{ ...row, status: 'running' }] })
+  let finishRefresh!: (response: Response) => void
+  const refresh = new Promise<Response>(resolve => { finishRefresh = resolve })
+  let finishImpact!: (response: Response) => void
+  const impact = new Promise<Response>(resolve => { finishImpact = resolve })
+  let listReads = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) return (await impact).clone()
+    if (url.includes('/summary?')) return Response.json({})
+    listReads++
+    if (listReads === 1) return Response.json({ docs: [row] })
+    return refreshStarted && listReads === 2 ? refresh : running()
+  }))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const remove = await screen.findByRole('button', { name: 'Delete test' })
+  if (refreshStarted) {
+    act(() => window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(listReads).toBe(2))
+  }
+  fireEvent.click(remove)
+  if (refreshStarted) await act(async () => { finishRefresh(running()) })
+  else act(() => window.dispatchEvent(new Event('focus')))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  await act(async () => { finishImpact(Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })) })
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe('Stop the test, then archive it before deleting it.')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull())
+})
+
+test('returning to an open draft delete dialog rechecks the visitor impact of an archived winner', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  let status = 'draft'
+  let finishImpact!: () => void
+  const impact = new Promise<void>(resolve => { finishImpact = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) {
+      if (status === 'draft') return Response.json({ effect: 'none' })
+      await impact
+      return Response.json({ effect: 'page', winnerPath: '/new', addresses: ['/original'] })
+    }
+    return Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Welcome test', kind: 'page', status }] })
+  }))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete test' }))
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText('Deleting this test will not change what visitors see.')
+  status = 'archived'
+  act(() => window.dispatchEvent(new Event('focus')))
+  expect(dialog.queryByText('Deleting this test will not change what visitors see.')).toBeNull()
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(true)
+  await act(async () => { finishImpact() })
+  expect(await dialog.findByText('/original: /new → /original')).toBeTruthy()
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(false)
 })
 
 test('home route passes the selected content language through list rows to the delete check', async () => {

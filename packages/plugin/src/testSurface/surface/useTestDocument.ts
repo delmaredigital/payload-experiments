@@ -8,6 +8,7 @@ import { API_MESSAGES } from '../copy/common.js'
 import { readPreflight } from '../readPreflight.js'
 import { XP_IF_UPDATED_AT_HEADER } from '../../constants.js'
 import { useReadinessPolling } from '../useReadinessPolling.js'
+import { useOnTestReturn } from '../useOnTestReturn.js'
 import { classifyReadinessRead, type ReadinessRead } from '../readinessRead.js'
 import { TEST_PAGE } from '../copy/testPage.js'
 import { changedPatch, editablePatch, payloadFieldErrors } from './testDocument.model.js'
@@ -73,14 +74,14 @@ function stage(session: Session, partial: TestDocumentPatch) {
 }
 
 /** Section data only: staging never saves. Call commit on blur or a section action. */
-export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPreflightOnFocus = false, enabled = true, onDocument, onPreflight, requestPreflight }: { apiRoute: string; contentLocale?: string; refetchPreflightOnFocus?: boolean; enabled?: boolean; onDocument?: (doc: TestDocument) => void; onPreflight?: (preflight: PreflightResult) => void; requestPreflight?: (signal: AbortSignal, supersede?: boolean) => Promise<Response> }) {
+export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPreflightOnFocus = false, refetchDocumentOnFocus = false, enabled = true, onDocument, onPreflight, requestPreflight }: { apiRoute: string; contentLocale?: string; refetchPreflightOnFocus?: boolean; refetchDocumentOnFocus?: boolean; enabled?: boolean; onDocument?: (doc: TestDocument) => void; onPreflight?: (preflight: PreflightResult) => void; requestPreflight?: (signal: AbortSignal, supersede?: boolean) => Promise<Response> }) {
   const observers = useRef({ onDocument, onPreflight, requestPreflight, contentLocale })
   observers.current = { onDocument, onPreflight, requestPreflight, contentLocale }
   const base = apiRoute.replace(/\/$/, '')
   const documentId = String(id)
   const key = JSON.stringify([base, documentId])
   const current = useRef<Session | null>(null)
-  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void> } | null>(null)
+  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshDocument: () => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void> } | null>(null)
   const defaultAttempts = useRef(new Set<string>())
   const [state, setState] = useState<{ key: string; view: View }>(() => ({ key, view: initialView() }))
   const [reloadCount, setReloadCount] = useState(0)
@@ -140,11 +141,30 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
     }
 
     async function readDocument(forSave = false): Promise<TestDocument> {
-      const response = await fetch(url, { method: 'GET', credentials: 'include', ...(forSave ? {} : { signal: controller.signal }) })
+      const response = await fetch(url, { method: 'GET', credentials: 'include', cache: 'no-store', ...(forSave ? {} : { signal: controller.signal }) })
       if (!response.ok) throw new Error(API_MESSAGES.unreadable)
       const doc = await response.json() as TestDocument | null
       if (!doc || doc.id == null || !doc.status) throw new Error(API_MESSAGES.unreadable)
       return doc
+    }
+
+    let documentRevision = 0
+    const canRefreshDocument = () => session.view.loadState === 'ready' && !session.view.hasUnsaved
+      && !session.reloading && !controller.signal.aborted
+    async function refreshDocument() {
+      const saved = session.saved
+      if (!saved || !canRefreshDocument()) return
+      const revision = ++documentRevision
+      try {
+        const doc = await readDocument()
+        // A focus read can overlap a save or a transition. Keep the newer document and any staged edits.
+        if (documentRevision !== revision || session.saved !== saved || !canRefreshDocument()) return
+        if (doc.updatedAt === saved.updatedAt && doc.status === saved.status) return
+        session.saved = doc
+        session.view.chosenPages = {}
+        session.publish()
+        observers.current.onDocument?.(doc)
+      } catch { /* An unsuccessful background read leaves the current test visible. */ }
     }
 
     // Capture each commit now, then diff against the latest server document when its turn arrives.
@@ -231,13 +251,13 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
       return session.tail
     }
     // Keep callbacks attached to the session, including during automatic default persistence.
-    commitRef.current = { session, commit, refreshPreflight: supersede => refreshPreflight(false, supersede) }
+    commitRef.current = { session, commit, refreshDocument, refreshPreflight: supersede => refreshPreflight(false, supersede) }
     session.publish()
     void (async () => {
       try {
         await waitForDrain(drainingSaves.get(key), controller.signal)
         if (controller.signal.aborted) return
-        const { response, body } = await readPreflight(signal => fetch(url, { method: 'GET', credentials: 'include', signal }), controller.signal)
+        const { response, body } = await readPreflight(signal => fetch(url, { method: 'GET', credentials: 'include', cache: 'no-store', signal }), controller.signal)
         if (controller.signal.aborted) return
         if (!response.ok) {
           session.preflightLoading = false
@@ -319,19 +339,11 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
     if (state.view.loadState === 'ready') void refreshPreflight()
     else void reload()
   }, !requestPreflight || state.view.loadState === 'error', state.view.preflightPending)
-  useEffect(() => {
-    if (!refetchPreflightOnFocus) return
-    let lastReturn = -Infinity
-    const focus = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - lastReturn < 100) return
-      lastReturn = Date.now()
-      void refreshPreflight()
-    }
-    const visible = () => { if (document.visibilityState === 'visible') focus() }
-    window.addEventListener('focus', focus)
-    document.addEventListener('visibilitychange', visible)
-    return () => { window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', visible) }
-  }, [refetchPreflightOnFocus, refreshPreflight])
+  useOnTestReturn(useCallback(() => {
+    const entry = commitRef.current
+    if (refetchDocumentOnFocus && entry?.session.key === key) void entry.refreshDocument()
+    if (refetchPreflightOnFocus) void refreshPreflight()
+  }, [key, refetchDocumentOnFocus, refetchPreflightOnFocus, refreshPreflight]), enabled && (refetchDocumentOnFocus || refetchPreflightOnFocus))
   const choosePage = useCallback((arm: Arm['key'], page: { id: DocId; path: string; title?: string; published?: boolean }) => {
     const session = current.current
     const doc = session?.key === key ? optimistic(session) : null

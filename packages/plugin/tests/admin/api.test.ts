@@ -262,9 +262,11 @@ test.each([
   respond({ errors: [{ code, message: 'Developer text' }] }, status)
   expect(await api.deleteTest(1)).toMatchObject({ ok: false, message })
 })
-test.each([403, 404, 409])('draft delete restores reload instruction (%s)', async status => {
+test.each([
+  [403, API_MESSAGES.forbidden], [404, API_MESSAGES.testAlreadyDeleted], [409, API_MESSAGES.testNoLongerDraft],
+] as const)('draft delete distinguishes permission from stale status (%s)', async (status, message) => {
   respond({ errors: [{ ...(status === 409 ? { code: 'invalid-status' } : {}), message: 'Developer text' }] }, status)
-  expect(await api.deleteTest(1, { draft: true })).toMatchObject({ ok: false, message: status === 404 ? API_MESSAGES.testAlreadyDeleted : API_MESSAGES.testNoLongerDraft })
+  expect(await api.deleteTest(1, { draft: true })).toMatchObject({ ok: false, message })
 })
 
 test('delete impact is a typed manager GET with the encoded id and configured API base', async () => {

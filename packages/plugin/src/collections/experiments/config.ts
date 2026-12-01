@@ -31,8 +31,12 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
     labels: { singular: SURFACE_COPY.test, plural: SURFACE_COPY.navAllTests },
     access: {
       ...managedAccess(options),
-      delete: async ({ req }) => (await options.access.manage({ req })) === true
-        ? { status: { in: ['draft', 'archived'] } } : false,
+      delete: async ({ req, id }) => {
+        if (await options.access.manage({ req }) !== true) return false
+        // Single deletes report status through the locked beforeDelete guard.
+        // Payload catches per-document hook failures in bulk deletes, so keep their status filter in access.
+        return id != null ? true : { status: { in: ['draft', 'archived'] } }
+      },
     },
     admin: {
       group: SURFACE_COPY.title, useAsTitle: 'name', defaultColumns: ['name', 'status', 'kind', 'flagPoint'],

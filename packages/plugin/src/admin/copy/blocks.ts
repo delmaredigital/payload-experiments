@@ -10,7 +10,7 @@ export const BLOCK_COPY = {
   saveFirst: 'Save your changes, then try again.',
   setup: 'Set up the test',
   copy: 'Copy the Original into this version',
-  confirmCopy: 'Replace this version’s content with a copy of the Original? Edits you made to this version will be lost.',
+  confirmCopy: "Replace this version's content with a copy of the Original? Edits you made to this version will be lost.",
   unwrap: 'Unwrap',
   removeAndUnwrap: 'Remove the test and unwrap',
   deleteAndUnwrap: 'Delete and unwrap',

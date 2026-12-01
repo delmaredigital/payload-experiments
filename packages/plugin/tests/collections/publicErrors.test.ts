@@ -4,7 +4,7 @@ import { experimentsCollection } from '../../src/collections/experiments/config.
 import { sampleOptions } from './fixtures.js'
 import { fakeReq } from '../_fakes/req.js'
 import { fakePayload } from '../_fakes/payload.js'
-import { refusalMessage } from '../../src/testSurface/copy/common.js'
+import { API_MESSAGES, refusalMessage } from '../../src/testSurface/copy/common.js'
 import type { PayloadRequest, SanitizedCollectionConfig } from 'payload'
 
 test('locked-field errors expose a public HTTP 400 and the experiment status', () => {
@@ -16,8 +16,7 @@ test('locked-field errors expose a public HTTP 400 and the experiment status', (
 test.each([
   ['locked-placement', '“Better hero” is running and this is the only place it appears. Stop the test, or keep its block on this page.'],
   ['stale-edit', 'Someone else changed this test. Reload to see their changes.'],
-  // deleteExperiment's refusal for a test that is no longer a draft (DELETE → deleteGuard).
-  ['invalid-status', 'This action is not available in the current status.'],
+  ['invalid-status', API_MESSAGES.deleteInvalidStatus],
 ] as const)('Payload REST error handling returns the public %s code and HTTP 409', async (code, message) => {
   // Exercise the installed Payload formatter rather than assuming custom Error
   // properties survive its REST error handling. No Payload boot or database.

@@ -2,7 +2,7 @@ import { unpublishedPlacementsCopy } from './readiness.js'
 
 export const API_MESSAGES = {
   testAlreadyDeleted: 'This test was already deleted. Reload the page.',
-  deleteInvalidStatus: 'This test has changed and cannot be deleted now. Reload the page.',
+  deleteInvalidStatus: 'Only draft and archived tests can be deleted. Open the test to see how to archive it.',
   testNoLongerDraft: 'This test is no longer a draft. Reload the page.',
   notFound: 'This test no longer exists.',
   goalNotFound: 'That goal no longer exists. Choose another goal.',
@@ -15,6 +15,7 @@ export const API_MESSAGES = {
   network: "Couldn't reach the server. Check your connection and try again.",
   failed: "Couldn't complete this change. Try again.",
   unreadable: "Couldn't read the server's response. Reload and try again.",
+  deleteImpactUnavailable: "Couldn't check what visitors will see after deletion. Close this dialog and try again.",
 } as const
 
 export const LOCKED_MESSAGES = {

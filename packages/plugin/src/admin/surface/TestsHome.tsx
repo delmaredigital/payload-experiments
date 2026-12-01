@@ -3,11 +3,12 @@
 import { DeleteTest, type DeleteOutcome } from '../../testSurface/surface/test/DeleteTest.js'
 import { DELETE_TEST } from '../../testSurface/copy/testPage.js'
 import { surfaceUrls } from '../../testSurface/surfaceUrls.js'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatAdminURL } from 'payload/shared'
 import type { SummaryResponse } from '../../types/endpoints.js'
 import { fetchAllDocs } from '../../lib/fetchAllDocs.js'
 import { createApi } from '../../testSurface/api.js'
+import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { noMatchesLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { Banner, EmptyState, StatusChip } from '../../ui/Feedback.js'
 import { Button } from '../../ui/Button.js'
@@ -35,8 +36,13 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
   const [state, setState] = useState<State>({ loading: true })
   const [search, setSearch] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const reload = useCallback(() => setAttempt(value => value + 1), [])
   const [notice, setNotice] = useState<{ outcome: DeleteOutcome }>()
   const noticeRef = useRef<HTMLParagraphElement>(null)
+  const deletedIds = useRef(new Set<string>())
+  const openDeleteId = useRef<string | undefined>(undefined)
+  const [dialogTest, setDialogTest] = useState<HomeTest>()
+  const refreshDeferred = useRef(false)
   useLayoutEffect(() => { if (notice) noticeRef.current?.focus() }, [notice])
   useEffect(() => {
     const url = new URL(window.location.href)
@@ -47,14 +53,22 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
       window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
     }
   }, [])
+  useOnTestReturn(reload)
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-    setState({ loading: true })
+    setState(current => current.loading || current.error ? { loading: true } : current)
+    function settle(next: State) {
+      if (!active) return
+      // A new group can remount a row. Let its open dialog finish before replacing the list.
+      if (openDeleteId.current === undefined) { setState(next); return }
+      refreshDeferred.current = true
+      if (!next.loading && !next.error) setDialogTest(next.tests.find(test => String(test.id) === openDeleteId.current))
+    }
     async function load() {
       try {
         const response = await fetchAllDocs<HomeTest>(`${apiRoute.replace(/\/$/, '')}/xp-experiments?depth=0&sort=id&${HOME_SELECT}`, {
-          credentials: 'include', signal: controller.signal,
+          credentials: 'include', cache: 'no-store', signal: controller.signal,
         })
         if (!response.ok) throw new Error('list')
         const docs = response.docs.sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0))
@@ -76,16 +90,30 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
             for (const goal of body?.docs ?? []) if (typeof goal.name === 'string' && goal.name.trim() && ids.includes(String(goal.id))) goalNames[String(goal.id)] = goal.name
           } catch { /* An unreadable goal keeps the neutral readiness sentence. */ }
         }
-        if (active) setState({ loading: false, error: false, tests: docs, goalNames,
+        settle({ loading: false, error: false, tests: docs.filter(doc => !deletedIds.current.has(String(doc.id))), goalNames,
           summaries, summaryError: !summary.ok })
       } catch {
-        if (active) setState({ loading: false, error: true })
+        settle({ loading: false, error: true })
       }
     }
     void load()
     return () => { active = false; controller.abort() }
   }, [api, apiRoute, attempt, canManage])
-  const retry = <Button size="sm" onClick={() => setAttempt(value => value + 1)}>{SURFACE_COPY.retry}</Button>
+  function handleDialogChange(id: HomeTest['id'], open: boolean) {
+    openDeleteId.current = open ? String(id) : undefined
+    setDialogTest(undefined)
+    if (!open && refreshDeferred.current) {
+      refreshDeferred.current = false
+      reload()
+    }
+  }
+  function handleDeleted(id: HomeTest['id'], outcome: DeleteOutcome) {
+    deletedIds.current.add(String(id))
+    setNotice({ outcome })
+    setState(current => !current.loading && !current.error
+      ? { ...current, tests: current.tests.filter(test => String(test.id) !== String(id)) } : current)
+  }
+  const retry = <Button size="sm" onClick={reload}>{SURFACE_COPY.retry}</Button>
   const newTest = <Button variant="primary" href={formatAdminURL({ adminRoute, path: '/experiments/new' })}>{SURFACE_COPY.newTest}</Button>
   return <SurfaceShell adminRoute={adminRoute} crumbs={crumbs} actions={<>
     <div className="xp-tests-search">
@@ -102,12 +130,14 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
         : <>
           {state.summaryError ? <Banner tone="error" action={retry}>{SURFACE_COPY.summaryError}</Banner> : null}
           {state.tests.length === 0 ? <EmptyState action={newTest}>{SURFACE_COPY.empty}</EmptyState>
-            : <TestGroups tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} apiRoute={apiRoute} contentLocale={contentLocale} canManage={canManage} onDeleted={(id, outcome) => { setNotice({ outcome }); setState(current => !current.loading && !current.error ? { ...current, tests: current.tests.filter(test => String(test.id) !== String(id)) } : current) }} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}
+            : <TestGroups tests={state.tests} dialogTest={dialogTest} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} apiRoute={apiRoute} contentLocale={contentLocale} canManage={canManage} onDeleted={handleDeleted} onDialogChange={handleDialogChange} onStatusChanged={reload} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}
         </>}
   </SurfaceShell>
 }
-function TestGroups({ tests, summaries, goalNames, adminRoute, apiRoute, contentLocale, canManage, onDeleted, flagPoints, search, clear }: {
+function TestGroups({ tests, dialogTest, summaries, goalNames, adminRoute, apiRoute, contentLocale, canManage, onDeleted, onDialogChange, onStatusChanged, flagPoints, search, clear }: {
   apiRoute: string; contentLocale?: string; canManage: boolean; onDeleted: (id: HomeTest['id'], outcome: DeleteOutcome) => void
+  dialogTest?: HomeTest; onDialogChange: (id: HomeTest['id'], open: boolean) => void
+  onStatusChanged: () => void
   tests: HomeTest[]; summaries: SummaryResponse; goalNames: Record<string, string>; adminRoute: string; flagPoints?: ReadinessContext['flagPoints']; search: string; clear: () => void
 }) {
   const groups = groupTests(tests, summaries, search)
@@ -127,7 +157,7 @@ function TestGroups({ tests, summaries, goalNames, adminRoute, apiRoute, content
             <span>{card.line}</span>
           </div>
         </div>
-        <div className="xp-ui-button-group"><DeleteTest test={test} canManage={canManage} apiRoute={apiRoute} contentLocale={contentLocale} onDeleted={outcome => onDeleted(test.id, outcome)} /><Button className="xp-tests-row-action" size="sm" href={card.href}>{card.action}</Button></div>
+        <div className="xp-ui-button-group"><DeleteTest test={dialogTest?.id === test.id ? dialogTest : test} canManage={canManage} apiRoute={apiRoute} contentLocale={contentLocale} onDeleted={outcome => onDeleted(test.id, outcome)} onDialogChange={open => onDialogChange(test.id, open)} onStatusChanged={onStatusChanged} /><Button className="xp-tests-row-action" size="sm" href={card.href}>{card.action}</Button></div>
       </article>
     })}</div>
     const heading = <div className="xp-tests-group-head"><h2 id={`xp-tests-group-${index}`}>{group.label}</h2><span>{group.tests.length}</span></div>

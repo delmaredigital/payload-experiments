@@ -1,3 +1,6 @@
+import type { ExperimentKind } from '../../types/contracts.js'
+import { ACTIONS_COPY } from './actions.js'
+import { API_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
 
 const guardrailsShort = 'Must not get worse'
@@ -54,7 +57,7 @@ export const DELETE_TEST = {
   consequences: 'This permanently deletes the test and all its rounds and results.',
   alreadyDeleted: 'This test was already deleted.',
   checking: 'Checking what visitors will see…',
-  checkFailed: "Couldn’t check what visitors will see after deletion. You can still choose to delete this test.",
+  checkFailed: "Couldn't check what visitors will see after deletion. You can still choose to delete this test.",
   noEffect: 'Deleting this test will not change what visitors see.',
   versionChange: (before: string, after: string) => `${before} → ${after}`,
   morePages: (count: number) => `${count} more ${count === 1 ? 'page' : 'pages'}.`,
@@ -65,4 +68,18 @@ export const DELETE_TEST = {
   unreadablePages: (count: number, total: number) => total === 1 ? "You can't open this page." : count === total ? "You can't open any of these pages." : `You can't open ${count} of these pages.`,
   pageWinner: 'These addresses will change where they send visitors:',
   content: 'Deleting the test does not delete your page content. An Experiment block that used this test stays on its page and says the test was deleted.',
+  archiveFirst: 'You can delete this test after it is archived.',
+  close: 'Close',
 } as const
+
+export function deleteStatusCopy(status: string, kind?: ExperimentKind): string {
+  switch (status) {
+    case 'running': return 'Stop the test, then archive it before deleting it.'
+    case 'stopped': return DELETE_TEST.archiveFirst
+    case 'decided':
+      if (!kind) return `${DELETE_TEST.archiveFirst} Open the test to see the available archive options.`
+      if (kind === 'code') return `${DELETE_TEST.archiveFirst} To archive it, choose the action that confirms the developer has put the winner in the code, or choose ${ACTIONS_COPY.discard}. Type the confirmation for either choice.`
+      return `${DELETE_TEST.archiveFirst} Choose ${ACTIONS_COPY.makeContent} to keep the winner, or choose ${ACTIONS_COPY.discard} and type the confirmation. If every entry in the content report is updated or dismissed, choose ${ACTIONS_COPY.finish}.`
+    default: return API_MESSAGES.deleteInvalidStatus
+  }
+}
