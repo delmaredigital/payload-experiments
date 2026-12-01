@@ -13,10 +13,12 @@ import type { StartExperimentResult } from '../types/endpoints.js'
  * If a thrown error has code `commit-unverified`, read the test's status before retrying.
  * Start may have committed even though it could not verify the commit.
  */
-export async function startExperiment(payload: Payload, { experiment, req }: {
+export async function startExperiment(payload: Payload, { experiment, req, onlyIfNeverStarted }: {
   experiment: { id: DocId } | { slug: string }
   /** Pass the caller's request, if available, to detect an open transaction. */
   req?: Pick<PayloadRequest, 'transactionID'>
+  /** Require a draft with no prior round. By default, a stopped test can start a new round. */
+  onlyIfNeverStarted?: boolean
 }): Promise<StartExperimentResult> {
   try {
     if (req?.transactionID != null) throw new XpStartTransactionOpen()
@@ -27,7 +29,7 @@ export async function startExperiment(payload: Payload, { experiment, req }: {
         where: { slug: { equals: experiment.slug } } }, true)).docs[0]?.id
     if (id === undefined) return { status: 'not-found' }
 
-    const { doc, revision, detail } = await start(systemReq, { experimentId: id, options, system: true })
+    const { doc, revision, detail } = await start(systemReq, { experimentId: id, options, system: true, onlyIfNeverStarted })
     return { status: 'started', phase: doc.phase, revision, warnings: detail ?? [] }
   } catch (error) {
     if (error instanceof XpStartTransactionOpen) return { status: 'refused', code: 'transaction-open', message: error.message }

@@ -63,6 +63,14 @@ test.each([{}, { allocation: 0 }, { allocation: 101 }, { allocation: 1.5 }, { al
 test.each([{}, { metric: 2, role: 'primary' }, { metric: {}, role: 'secondary' }, { metric: '', role: 'guardrail' }])('addMetric validates %j', async body => {
   expect((await handleAddMetric(fakeReq({ body: JSON.stringify(body) }), { options: sampleOptions() })).status).toBe(400)
 })
+test('the Start endpoint rejects the server-only option', async () => {
+  const spy = vi.spyOn(starts, 'start')
+  const req = fakeReq({ body: '{"onlyIfNeverStarted":true}', routeParams: { id: '1' } })
+  const response = await handleStart(req, { options: sampleOptions() })
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({ errors: [{ code: 'invalid-body' }] })
+  expect(spy).not.toHaveBeenCalled()
+})
 test.each([handleStart, handleStop, handleMakeContent, handleReleasePages])('bodyless request is accepted and missing id returns 404', async handler => {
   expect((await handler(fakeReq(), { options: sampleOptions() })).status).toBe(404)
 })

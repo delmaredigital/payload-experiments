@@ -1,5 +1,6 @@
 import { commitTransaction, createLocalReq, initTransaction, killTransaction, type Access, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import * as locks from '../src/db/locks.js'
 import * as txids from '../src/db/txid.js'
 import { startExperiment } from '../src/exports/rsc.js'
 import * as manifests from '../src/manifest/compile.js'
@@ -81,9 +82,9 @@ async function pageDraft(slug: string, original: string, variant: string) {
   return { id: experiment.id, slug }
 }
 
-async function endpoint(action: 'start' | 'stop', id: DocId, user: PayloadRequest['user'] = manager) {
+async function endpoint(action: 'start' | 'stop' | 'decide' | 'archive', id: DocId, user: PayloadRequest['user'] = manager, data?: Record<string, unknown>) {
   const { payload } = harness
-  const req = await createLocalReq({ user: user ?? undefined, req: { routeParams: { id: String(id) } } }, payload)
+  const req = await createLocalReq({ user: user ?? undefined, req: { routeParams: { id: String(id) }, data } }, payload)
   const route = payload.config.endpoints.find(route => route.path === `/xp/experiments/:id/${action}`)!
   return route.handler(req)
 }
@@ -122,7 +123,7 @@ async function startViaEndpoint(experiment: { id: DocId; slug: string }, phase: 
   return verifyStart(experiment, phase, expected)
 }
 
-test.each(['block', 'flag'] as const)('starts a ready %s draft as a system call and matches the endpoint', async kind => {
+test.each(['block', 'flag'] as const)('conditionally starts a ready %s draft and matches the endpoint', async kind => {
   const system = await draft(`system-${kind}`, kind)
   const viaEndpoint = await draft(`endpoint-${kind}`, kind)
   const experiment = kind === 'block' ? { id: system.id } : { slug: system.slug }
@@ -131,7 +132,9 @@ test.each(['block', 'flag'] as const)('starts a ready %s draft as a system call 
   manage.mockClear()
   readPages.mockClear()
   flagPlacements.mockClear()
-  await expect(startExperiment(harness.payload, { experiment })).resolves.toEqual({ status: 'started', phase: 1, revision: expected, warnings: [] })
+  await expect(startExperiment(harness.payload, { experiment, onlyIfNeverStarted: true })).resolves.toEqual({
+    status: 'started', phase: 1, revision: expected, warnings: [],
+  })
   expect(manage).not.toHaveBeenCalled()
   expect(readPages).not.toHaveBeenCalled()
   if (kind === 'flag') expect(flagPlacements).toHaveBeenCalledWith({ experimentId: system.id, arms: ['control', 'variantA'], req: expect.objectContaining({ user: null }) })
@@ -204,6 +207,7 @@ test('returns the endpoint readiness refusal and leaves the experiment, phases a
   const { errors }: ErrorEnvelope = await response.json()
   expect(errors[0]?.code).toBe('no-placements')
   await expect(startExperiment(harness.payload, { experiment })).resolves.toEqual({ status: 'refused', ...errors[0] })
+  await expect(startExperiment(harness.payload, { experiment, onlyIfNeverStarted: true })).resolves.toEqual({ status: 'refused', ...errors[0] })
   expect(await read(experiment.id)).toEqual(original)
   expect(await phases(experiment.id)).toEqual([])
   expect(await state()).toEqual(before)
@@ -262,6 +266,96 @@ test('restarts a stopped test with the same new phase and fresh seed rules as th
   expect(restarted.seed).not.toBe(previous.seed)
   expect((await phases(system.id))[0]).toEqual(previous)
   expect(restarted.manifestEntry).toEqual((await startViaEndpoint(viaEndpoint, 2)).manifestEntry)
+})
+
+test.each(['stopped', 'running', 'decided', 'archived'] as const)('a conditional start refuses a %s test without writing', async status => {
+  const experiment = await draft(`first-start-${status}`, 'block')
+  await startViaEndpoint(experiment, 1)
+  if (status === 'stopped' || status === 'archived') expect((await endpoint('stop', experiment.id)).status).toBe(200)
+  if (status === 'archived') expect((await endpoint('archive', experiment.id, manager, { mode: 'stopped' })).status).toBe(200)
+  if (status === 'decided') {
+    const response = await endpoint('decide', experiment.id, manager, { winnerArm: 'control', confirmation: 'Original', note: 'Keep the Original' })
+    expect(response.status).toBe(200)
+  }
+  const original = await read(experiment.id)
+  const records = await phases(experiment.id)
+  const before = await state()
+  expect(original.status).toBe(status)
+  expect(records).toHaveLength(1)
+  await expect(startExperiment(harness.payload, { experiment, onlyIfNeverStarted: true })).resolves.toEqual({
+    status: 'refused', code: 'first-start-only',
+    message: `Only a draft that has never started can start this way. The test is currently ${status}.`,
+  })
+  expect(await read(experiment.id)).toEqual(original)
+  expect(await phases(experiment.id)).toEqual(records)
+  expect(await state()).toEqual(before)
+})
+
+test('two conditional calls at the lock boundary create only one phase and revision', async () => {
+  const experiment = await draft('concurrent-first-start', 'block')
+  const { id, slug } = experiment
+  const revision = (await state()).revision + 1
+  let release!: () => void
+  let arrivals = 0
+  const bothAtLock = new Promise<void>(resolve => { release = resolve })
+  const lock = locks.lockTransitionScope
+  const waitForOtherStart: typeof lock = async (...args) => {
+    if (++arrivals === 2) release()
+    await bothAtLock
+    return lock(...args)
+  }
+  const barrier = vi.spyOn(locks, 'lockTransitionScope').mockImplementationOnce(waitForOtherStart).mockImplementationOnce(waitForOtherStart)
+  try {
+    const results = await Promise.all([
+      startExperiment(harness.payload, { experiment: { id }, onlyIfNeverStarted: true }).finally(release),
+      startExperiment(harness.payload, { experiment: { slug }, onlyIfNeverStarted: true }).finally(release),
+    ])
+    expect(arrivals).toBe(2)
+    expect(results).toEqual(expect.arrayContaining([
+      { status: 'started', phase: 1, revision, warnings: [] },
+      { status: 'refused', code: 'first-start-only', message: 'Only a draft that has never started can start this way. The test is currently running.' },
+    ]))
+    await verifyStart(experiment, 1, revision)
+  } finally {
+    barrier.mockRestore()
+  }
+})
+
+test.each(['draft', 'running'] as const)('a conditional call with a %s snapshot refuses after an endpoint stop', async snapshot => {
+  const experiment = await draft(`stop-before-first-start-${snapshot}`, 'block')
+  if (snapshot === 'running') await startViaEndpoint(experiment, 1)
+  let arrived!: () => void
+  let release!: () => void
+  const atLock = new Promise<void>(resolve => { arrived = resolve })
+  const proceed = new Promise<void>(resolve => { release = resolve })
+  const lock = locks.lockTransitionScope
+  const barrier = vi.spyOn(locks, 'lockTransitionScope').mockImplementationOnce(async (...args) => {
+    arrived()
+    await proceed
+    return lock(...args)
+  })
+  const pending = startExperiment(harness.payload, { experiment, onlyIfNeverStarted: true })
+  try {
+    expect(await Promise.race([atLock.then(() => 'at lock'), pending.then(() => 'finished')])).toBe('at lock')
+    if (snapshot === 'draft') await startViaEndpoint(experiment, 1)
+    expect((await endpoint('stop', experiment.id)).status).toBe(200)
+    const original = await read(experiment.id)
+    const before = await state()
+    const records = await phases(experiment.id)
+    expect(original).toMatchObject({ status: 'stopped', phase: 1 })
+    release()
+    await expect(pending).resolves.toEqual({
+      status: 'refused', code: 'first-start-only',
+      message: 'Only a draft that has never started can start this way. The test is currently stopped.',
+    })
+    expect(await read(experiment.id)).toEqual(original)
+    expect(await phases(experiment.id)).toEqual(records)
+    expect(await state()).toEqual(before)
+  } finally {
+    release()
+    await pending.catch(() => {})
+    barrier.mockRestore()
+  }
 })
 
 test('two concurrent calls create only one phase and only one revision', async () => {

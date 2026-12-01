@@ -33,10 +33,14 @@ const failureDetail = (cause: unknown): PlacementFailure => {
 /** Read-only inputs shared with Start's pre-transaction checks. Start must re-read
  * the document and lock-sensitive facts inside its transition (CORE-10b).
  */
-export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experimentId: DocId, system = false): Promise<CheckStartInput | null> {
+export async function readStartInputExperiment(req: PayloadRequest, experimentId: DocId, system = false): Promise<StartExperiment | null> {
   const found = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 1, where: { id: { equals: experimentId } } }, system)
-  if (!found.docs[0]) return null
-  const experiment = found.docs[0] as unknown as StartExperiment
+  return (found.docs[0] as unknown as StartExperiment | undefined) ?? null
+}
+
+export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experimentId: DocId, system = false): Promise<CheckStartInput | null> {
+  const experiment = await readStartInputExperiment(req, experimentId, system)
+  if (!experiment) return null
   return (await loadStartInputsBatch(req, options, [experiment], false, system)).get(String(experiment.id)) ?? null
 }
 

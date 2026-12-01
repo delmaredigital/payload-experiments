@@ -80,6 +80,8 @@ export const placementNext = (group: string, detail: string) => `Add content for
 export const goalPeopleNext = (people: string) => `This goal can't be measured for ${people}. Choose another goal.`
 export const ruleNext = (detail: string) => `Fix the rule: ${withoutPeriod(detail)}.`
 export const attributeNext = (attribute: string) => `Remove the rule on ${attribute}: it isn't available.`
+export const firstStartOnlyCopy = (status: string) =>
+  `Only a draft that has never started can start this way. The test is currently ${status === 'draft' ? 'a draft' : status}.`
 export const stoppedCopy = (date: string | null) => `Stopped${date ? ` ${date}` : ''}. Edit the versions, goal, audience or length below, then start again (results restart).`
 export const decidedCopy = (date: string | null, winner: string) => `Decided${date ? ` ${date}` : ''}: ${winner}.`
 export const runningCopy = (date: string | null, people: number | null, days: number | null) => [

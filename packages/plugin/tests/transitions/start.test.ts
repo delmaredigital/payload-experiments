@@ -115,6 +115,16 @@ test('two starts from stopped draw different seeds and advance the phase', async
   expect(experiment.status).toBe('running')
   expect(payload.documents['xp-phases']).toHaveLength(3)
 })
+test('the first-start condition refuses a draft with a prior phase after taking the experiment lock', async () => {
+  const { req, options, payload, experiment, executor } = fixture()
+  experiment.phase = 1
+  await expect(start(req, { experimentId: 1, options, onlyIfNeverStarted: true })).rejects.toMatchObject({
+    code: 'first-start-only',
+    message: 'Only a draft that has never started can start this way. The test is currently a draft.',
+  })
+  expect(executor.calls.filter(call => call.text.includes('advisory')).map(call => call.params)).toEqual([['1']])
+  expect(payload.calls.filter(call => call.method === 'create' || call.method === 'update')).toEqual([])
+})
 test('layer start claims allocation free slices; stop frees them', async () => {
   const { req, options, experiment, executor } = fixture('draft', true)
   await start(req, { experimentId: 1, options })

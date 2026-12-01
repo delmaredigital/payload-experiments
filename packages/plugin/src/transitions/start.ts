@@ -9,7 +9,7 @@ import { lockPagePaths } from '../db/locks.js'
 import { lockMetricsForFreeze } from '../db/metricUsage.js'
 import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import { claimSlices } from '../db/slices.js'
-import { READINESS_COPY, asymmetricGoalsCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
+import { READINESS_COPY, asymmetricGoalsCopy, firstStartOnlyCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
 import { GROUP_LABELS } from '../testSurface/copy/arms.js'
 import { XpRefusal } from '../errors.js'
 import { isOpValid } from '../targeting/ops.js'
@@ -19,7 +19,7 @@ import type { RefusalCode } from '../types/endpoints.js'
 import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
 import { writePhaseRecord } from './phaseRecord.js'
-import { loadPageTestsInUse, loadStartInputs, unpublishedPageTargets } from './preflightData.js'
+import { loadPageTestsInUse, loadStartInputsBatch, readStartInputExperiment, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 import { findStartDocuments, readStartState } from './startReads.js'
 
@@ -69,29 +69,49 @@ export async function updateExperiment(req: PayloadRequest, id: DocId, data: Rec
   return docs[0]
 }
 
-export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId: requestedId, options, system = false }: { experimentId: DocId; options: ResolvedOptions<TUser>; system?: boolean }) {
-  const input = await loadStartInputs(req, options, requestedId, system)
+async function prepareStart<TUser extends { id: DocId }>(
+  req: PayloadRequest, options: ResolvedOptions<TUser>, before: TransitionExperiment, system: boolean,
+) {
+  const input = (await loadStartInputsBatch(req, options, [before], false, system)).get(String(before.id))
   if (!input) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
-  // Lock the stored ID so equivalent lookup keys (such as uppercase UUIDs) share the same lock.
-  const experimentId = input.experiment.id
-  const full = await readExperiment(req, experimentId)
-  if (full.updatedAt !== (input.experiment as TransitionExperiment).updatedAt) refuse('stale-draft')
+  const full = await readExperiment(req, before.id)
+  if (full.updatedAt !== before.updatedAt) refuse('stale-draft')
   // Review reads respect field access; internal writes must preserve hidden config.
-  input.experiment = { ...input.experiment, kind: full.kind, analysis: full.analysis }
+  input.experiment = { ...before, kind: full.kind, analysis: full.analysis }
   // Warning-only codes always have ok: true. These exclusions narrow
   // ReadinessCode to RefusalCode, which intentionally excludes warnings.
   const failed = checkStart(input).find(check => !check.ok)
   if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail)
-  const before = input.experiment as TransitionExperiment
-  const updatedAt = before.updatedAt
   const at = new Date()
   const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], at)
-  const { result: doc, revision } = await withTransition(req, {
-    experimentId, layerId: relationshipId(before.layer), flagPointId: before.kind === 'flag' ? before.flagPoint : undefined, requireOwnedTransaction: system,
+  return { input, at, caps }
+}
+
+export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
+  experimentId: requestedId, options, system = false, onlyIfNeverStarted = false,
+}: { experimentId: DocId; options: ResolvedOptions<TUser>; system?: boolean; onlyIfNeverStarted?: boolean }) {
+  const before = await readStartInputExperiment(req, requestedId, system) as TransitionExperiment | null
+  if (!before) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
+  // Lock the stored ID so equivalent lookup keys (such as uppercase UUIDs) share the same lock.
+  const { id: experimentId, updatedAt } = before
+  const prepared = await prepareStart(req, options, before, system).catch((error: unknown) => {
+    if (!onlyIfNeverStarted) throw error
+    // Conditional Start reports eligibility from the locked read even when preflight failed.
+    return { error }
+  })
+  const kind = 'error' in prepared ? before.kind : prepared.input.experiment.kind
+  const { result: { doc, detail }, revision } = await withTransition(req, {
+    experimentId, layerId: relationshipId(before.layer), flagPointId: kind === 'flag' ? before.flagPoint : undefined, requireOwnedTransaction: system,
   }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
+    // A concurrent Start or Stop must yield the locked status before considering a stale snapshot.
+    if (onlyIfNeverStarted && (current.status !== 'draft' || (current.phase ?? 0) !== 0)) {
+      throw new XpRefusal('first-start-only', firstStartOnlyCopy(current.status), undefined, 409)
+    }
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
+    if ('error' in prepared) throw prepared.error
+    const { input, at, caps } = prepared
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
     if (current.kind === 'block') {
       const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], system)
@@ -177,7 +197,8 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
         bayesian: { ctw: 0.95, risk: 0.0125 },
       }, contentChanges: [],
     })
-    return updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms }, system)
+    const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms }, system)
+    return { doc, detail: caps.detail }
   })
-  return { doc, revision: revision!, ...(caps.detail.length ? { detail: caps.detail } : {}) }
+  return { doc, revision: revision!, ...(detail.length ? { detail } : {}) }
 }

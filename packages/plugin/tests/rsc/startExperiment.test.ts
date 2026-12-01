@@ -26,7 +26,16 @@ test('returns the new phase, revision and warnings and gives the core an actor-l
   core.mockResolvedValueOnce({ doc: { id: 'uuid', phase: 2 }, revision: 3, detail: warnings })
   const result: StartExperimentResult = await startExperiment(payload, { experiment: { slug: 'test' } })
   expect(result).toEqual({ status: 'started', phase: 2, revision: 3, warnings })
-  expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true })
+  expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true, onlyIfNeverStarted: undefined })
+})
+
+test('passes the first-start option to the core and returns its refusal', async () => {
+  const message = 'Only a draft that has never started can start this way. The test is currently stopped.'
+  core.mockRejectedValueOnce(new XpRefusal('first-start-only', message, undefined, 409))
+  await expect(startExperiment(payload, { experiment: { id: 'uuid' }, onlyIfNeverStarted: true })).resolves.toEqual({
+    status: 'refused', code: 'first-start-only', message,
+  })
+  expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true, onlyIfNeverStarted: true })
 })
 
 test('returns the original refusal code, message and optional detail', async () => {
