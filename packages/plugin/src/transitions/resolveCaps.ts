@@ -1,6 +1,7 @@
 import { resolvePercentileCap } from '@delmaredigital/experiments-stats'
 import { perUnitHistory } from '../results/history.js'
 import type { DocId, MetricSource } from '../types/contracts.js'
+import type { StartExperimentWarning } from '../types/endpoints.js'
 
 export interface MetricDefinition extends Record<string, unknown> {
   id: DocId
@@ -16,7 +17,7 @@ export interface MetricDefinition extends Record<string, unknown> {
  * disable capping for that metric and travel back as an explanatory detail.
  */
 export async function resolveCaps(metrics: MetricDefinition[], sources: MetricSource[], start: Date) {
-  const detail: Array<{ metricId: DocId; message: string }> = []
+  const detail: StartExperimentWarning[] = []
   const definitions: Array<MetricDefinition & { kind?: MetricSource['kind']; keyedBy?: MetricSource['keyedBy']; resolvedCap: number | null; historyUnits?: number; capNotice?: 'no-history' }> = []
   const from = new Date(start.getTime() - 90 * 86400000)
   for (const metric of metrics) {

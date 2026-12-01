@@ -2,7 +2,7 @@ import * as payloadHelpers from 'payload'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { withTransition, type TransitionScope } from '../../src/transitions/kernel.js'
 import { setPhaseEndedAt, writePhaseRecord, type PhaseRecord } from '../../src/transitions/phaseRecord.js'
-import { XpNoTransactionError } from '../../src/errors.js'
+import { XpNoTransactionError, XpStartTransactionOpen } from '../../src/errors.js'
 import { createFakeExecutor, type FakeExecutorOptions } from '../_fakes/executor.js'
 import { fakePayload, type FakeTransactionOptions } from '../_fakes/payload.js'
 import { fakeReq } from '../_fakes/req.js'
@@ -165,6 +165,21 @@ describe('ordered transition kernel', () => {
     req.transactionID = Promise.resolve(req.transactionID!)
     await withTransition(req, scope, async () => null)
     expect(payloadHelpers.commitTransaction).not.toHaveBeenCalled()
+  })
+
+  test('a transition requiring ownership refuses to borrow before touching the request or database', async () => {
+    const scope = { experimentId: 1, requireOwnedTransaction: true }
+    const { req, payload, executor } = fixture(scope, { borrowed: true })
+    const transactionID = req.transactionID
+    const transition = vi.fn(async () => null)
+    await expect(withTransition(req, scope, transition)).rejects.toBeInstanceOf(XpStartTransactionOpen)
+    expect(transition).not.toHaveBeenCalled()
+    expect(payloadHelpers.initTransaction).not.toHaveBeenCalled()
+    expect(payloadHelpers.killTransaction).not.toHaveBeenCalled()
+    expect(payload.dbCalls).toEqual([])
+    expect(executor.calls).toEqual([])
+    expect(req.transactionID).toBe(transactionID)
+    expect(req.context).not.toHaveProperty('xpTransition')
   })
 
   test('passes exclusions to the real manifest builder', async () => {

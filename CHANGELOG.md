@@ -11,7 +11,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Added: deploy and seed scripts can start a test by ID or slug with `startExperiment` from `/rsc`. It applies the same readiness checks as the Start button and returns the new round number or the reason the test could not start. Migration impact: none.
+- Added: deploy and seed scripts can start a test by ID or slug with `startExperiment` from `/rsc`. It applies the same readiness checks as the Start button and returns the new round number with any revenue-cap warnings, or the reason the test could not start. The warnings have the same `{ metricId, message }` shape as the Start endpoint's `detail`. Migration impact: none.
 
 - Changed: the plugin is developed and tested against payload-puck 0.12.2. With 0.12.2, a refused paste of a test into another test's version shows "A test can't go inside another test's version." in every case; 0.12.1 showed payload-puck's generic text for a direct paste. Migration impact: none.
 

@@ -10,8 +10,9 @@ export type ContentEntryRefusal = 'not-decided' | 'entry-not-found' | 'entry-ok'
 export type RefusalCode = ArmIssueCode | 'nested-tests' | 'goal-in-some-versions' | 'placement-unchecked' | 'placement-unpublished' | 'duplicate-version-row' | 'interacting-tests' | 'placements-changed' | 'page-busy' | 'wrap-target-missing' | 'version-identical' | 'version-same-address' | 'unknown-collection' | 'not-found' | ContentEntryRefusal | 'no-planned-duration' | 'no-primary-metric' | 'no-placements' | 'placement-removed' | 'empty-slot' | 'page-in-use' | 'page-no-targets' | 'page-target-unpublished' | 'page-user-unit' | 'version-page-unavailable' | 'version-page-unchecked' | 'flag-no-point' | 'flag-params-invalid' | 'flag-point-busy' | 'flag-placement-missing' | 'layer-full' | 'layer-unit-mismatch' | 'unknown-metric-source' | 'unit-source-mismatch' | 'no-reach-per-day' | 'invalid-status' | 'stale-draft' | 'stale-edit' | 'commit-unverified' | 'allocation-lower' | 'confirmation-required' | 'invalid-winner' | 'slices-taken' | 'locked-placement' | 'not-implemented' | 'forbidden' | 'unauthenticated' | 'body-too-large' | 'invalid-body' | 'too-many-ids' | 'invalid-phase' | 'invalid-ids' | 'recompute-failed' | 'analysis-failed' | 'undeclared-targeting-key' | 'invalid-targeting-rule' | 'block-path-rule' | 'duplicate-metric'
 export type ErrorEnvelope = { errors: Array<{ code: RefusalCode; message: string; detail?: unknown }> }
 export type TransitionSuccess = { doc: Record<string, unknown>; revision: number }
+export type StartExperimentWarning = { metricId: DocId; message: string }
 export type StartExperimentResult =
-  | { status: 'started'; phase: number; revision: number }
+  | { status: 'started'; phase: number; revision: number; warnings: StartExperimentWarning[] }
   | { status: 'refused'; code: Exclude<RefusalCode, 'not-found' | 'commit-unverified'> | 'transaction-open'; message: string; detail?: unknown }
   | { status: 'not-found' }
 export type AllocateBody = { allocation: number }

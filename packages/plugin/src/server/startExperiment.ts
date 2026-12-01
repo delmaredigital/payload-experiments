@@ -7,7 +7,12 @@ import { findStartDocuments } from '../transitions/startReads.js'
 import type { DocId } from '../types/contracts.js'
 import type { StartExperimentResult } from '../types/endpoints.js'
 
-/** Start a test from trusted host code after the caller's own transaction commits. */
+/** Start a test from trusted host code. Call this after your own transaction commits.
+ * Pass the caller's Payload request if available so an open transaction can be refused.
+ * Without it, Start can hang waiting for a lock your transaction already holds.
+ * If a thrown error has code `commit-unverified`, read the test's status before retrying.
+ * Start may have committed even though it could not verify the commit.
+ */
 export async function startExperiment(payload: Payload, { experiment, req }: {
   experiment: { id: DocId } | { slug: string }
   /** Pass the caller's request, if available, to detect an open transaction. */
@@ -22,8 +27,8 @@ export async function startExperiment(payload: Payload, { experiment, req }: {
         where: { slug: { equals: experiment.slug } } }, true)).docs[0]?.id
     if (id === undefined) return { status: 'not-found' }
 
-    const { doc, revision } = await start(systemReq, { experimentId: id, options, system: true })
-    return { status: 'started', phase: doc.phase, revision }
+    const { doc, revision, detail } = await start(systemReq, { experimentId: id, options, system: true })
+    return { status: 'started', phase: doc.phase, revision, warnings: detail ?? [] }
   } catch (error) {
     if (error instanceof XpStartTransactionOpen) return { status: 'refused', code: 'transaction-open', message: error.message }
     if (!(error instanceof XpRefusal) || error.status === 500 || error.code === 'commit-unverified') throw error

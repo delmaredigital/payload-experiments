@@ -1,9 +1,11 @@
-import { commitTransaction, createLocalReq, initTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { commitTransaction, createLocalReq, initTransaction, killTransaction, type Access, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import * as txids from '../src/db/txid.js'
 import { startExperiment } from '../src/exports/rsc.js'
+import * as manifests from '../src/manifest/compile.js'
 import { xpOptionsFromReq } from '../src/options/fromReq.js'
 import type { DocId, FlagPoint } from '../src/types/contracts.js'
-import type { ErrorEnvelope, TransitionSuccess } from '../src/types/endpoints.js'
+import type { ErrorEnvelope, StartExperimentWarning, TransitionSuccess } from '../src/types/endpoints.js'
 import type { Manifest } from '../src/types/manifest.js'
 import { createIntegrationHarness } from './harness.js'
 
@@ -11,13 +13,19 @@ let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
 let manager: NonNullable<PayloadRequest['user']>
 let metricId: DocId
 const manage = vi.fn(({ req }: { req: PayloadRequest }) => req.user?.email === 'start-manager@example.test')
+const readPages = vi.fn<Access>(({ req }) => req.user ? manage({ req }) : { _status: { equals: 'published' } })
 const flagPlacements = vi.fn<NonNullable<FlagPoint['placements']>>(async ({ arms }) => arms.map(arm => ({ arm, ok: true })))
+const findByPath = vi.fn(async (path: string, req: PayloadRequest) => {
+  const { docs } = await req.payload.find({ collection: 'start-pages', req, overrideAccess: false, depth: 0, limit: 1,
+    where: { and: [{ path: { equals: path } }, { _status: { equals: 'published' } }] } })
+  return docs[0] ? { id: docs[0].id, published: true } : null
+})
 
 beforeAll(async () => {
   harness = await createIntegrationHarness({ manage, puckCollections: ['start-pages'], collections: [{
-    slug: 'start-pages', versions: { drafts: true }, access: { read: manage },
-    fields: [{ name: 'title', type: 'text' }, { name: 'puckData', type: 'json' }],
-  }] })
+    slug: 'start-pages', versions: { drafts: true }, access: { read: readPages },
+    fields: [{ name: 'title', type: 'text' }, { name: 'path', type: 'text' }, { name: 'puckData', type: 'json' }],
+  }], pages: { collections: [{ slug: 'start-pages', pathOf: doc => typeof doc.path === 'string' ? doc.path : null, findByPath }] } })
   const { payload } = harness
   const user = await payload.create({ collection: 'users', overrideAccess: true,
     data: { email: 'start-manager@example.test', password: 'integration-only-password' } })
@@ -30,26 +38,46 @@ beforeAll(async () => {
 })
 afterAll(async () => { await harness?.teardown() })
 
-async function draft(slug: string, kind: 'block' | 'flag', placed = true, req?: PayloadRequest) {
+function experimentSlot({ id, slug }: { id: DocId; slug: string }, children: unknown[] = []) {
+  return { type: 'ExperimentSlot', props: {
+    id: `slot-${slug}`, experiment: { id, slug },
+    control: [{ type: 'Text', props: { id: `original-${slug}`, text: 'Original' } }, ...children],
+    variantA: [{ type: 'Text', props: { id: `variant-${slug}`, text: 'Variant' } }],
+  } }
+}
+
+async function publishPage(path: string, content: ReturnType<typeof experimentSlot>[] = [], req?: PayloadRequest) {
+  return harness.payload.create({ collection: 'start-pages', req, overrideAccess: true,
+    data: { title: path, path, _status: 'published', puckData: { root: { props: {} }, content } } })
+}
+
+async function draft(slug: string, kind: 'block' | 'flag', { placed = true, req, layer, primary = metricId }: {
+  placed?: boolean; req?: PayloadRequest; layer?: DocId; primary?: DocId
+} = {}) {
   const { payload } = harness
   const experiment = await payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {
-    name: slug, slug, kind, unitType: 'visitor', allocation: 70,
+    name: slug, slug, kind, unitType: 'visitor', allocation: layer === undefined ? 70 : 100,
+    ...(layer === undefined ? {} : { layer }),
     ...(kind === 'flag' ? { flagPoint: 'cta', exposurePolicy: 'manual' } : { exposurePolicy: 'render' }),
     arms: [
       { key: 'control', kind: 'control', label: 'Original', weight: 50, ...(kind === 'block' ? { slot: 'control' } : {}) },
       { key: 'variantA', kind: 'variant', label: 'Variant A', weight: 50, ...(kind === 'block' ? { slot: 'variantA' } : { params: { title: 'Try it' } }) },
     ],
-    metrics: { primary: metricId }, analysis: { plannedDurationDays: 14, reachPerDay: 100 },
+    metrics: { primary }, analysis: { plannedDurationDays: 14, reachPerDay: 100 },
   } })
-  if (kind === 'block' && placed) {
-    await payload.create({ collection: 'start-pages', req, overrideAccess: true, data: {
-      title: slug, _status: 'published', puckData: { root: { props: {} }, content: [{ type: 'ExperimentSlot', props: {
-        id: `slot-${slug}`, experiment: { id: experiment.id, slug },
-        control: [{ type: 'Text', props: { id: `original-${slug}`, text: 'Original' } }],
-        variantA: [{ type: 'Text', props: { id: `variant-${slug}`, text: 'Variant' } }],
-      } }] },
-    } })
-  }
+  if (kind === 'block' && placed) await publishPage(`/${slug}`, [experimentSlot({ id: experiment.id, slug })], req)
+  return { id: experiment.id, slug }
+}
+
+async function pageDraft(slug: string, original: string, variant: string) {
+  const experiment = await harness.payload.create({ collection: 'xp-experiments', overrideAccess: true, data: {
+    name: slug, slug, kind: 'page', pageCollection: 'start-pages', unitType: 'visitor', allocation: 70, exposurePolicy: 'pageview',
+    arms: [
+      { key: 'control', kind: 'control', label: 'Original', weight: 50, pageTarget: original },
+      { key: 'variantA', kind: 'variant', label: 'Variant A', weight: 50, pageTarget: variant },
+    ],
+    metrics: { primary: metricId }, analysis: { plannedDurationDays: 14 },
+  } })
   return { id: experiment.id, slug }
 }
 
@@ -101,9 +129,11 @@ test.each(['block', 'flag'] as const)('starts a ready %s draft as a system call 
   const expected = (await state()).revision + 1
   expect((await endpoint('start', system.id, null)).status).toBe(401)
   manage.mockClear()
+  readPages.mockClear()
   flagPlacements.mockClear()
-  await expect(startExperiment(harness.payload, { experiment })).resolves.toEqual({ status: 'started', phase: 1, revision: expected })
+  await expect(startExperiment(harness.payload, { experiment })).resolves.toEqual({ status: 'started', phase: 1, revision: expected, warnings: [] })
   expect(manage).not.toHaveBeenCalled()
+  expect(readPages).not.toHaveBeenCalled()
   if (kind === 'flag') expect(flagPlacements).toHaveBeenCalledWith({ experimentId: system.id, arms: ['control', 'variantA'], req: expect.objectContaining({ user: null }) })
   const started = await verifyStart(system, 1, expected)
   if (kind === 'flag') {
@@ -112,10 +142,61 @@ test.each(['block', 'flag'] as const)('starts a ready %s draft as a system call 
     expect((await endpoint('stop', system.id)).status).toBe(200)
   }
   expect(started.manifestEntry).toEqual((await startViaEndpoint(viaEndpoint, 1)).manifestEntry)
+  if (kind === 'flag') expect((await endpoint('stop', viaEndpoint.id)).status).toBe(200)
+})
+
+test('starts a whole-page test with the same published paths and manifest as the endpoint', async () => {
+  const original = '/whole-page-original', variant = '/whole-page-variant'
+  await publishPage(original)
+  await publishPage(variant)
+  const system = await pageDraft('whole-page-system', original, variant)
+  const viaEndpoint = await pageDraft('whole-page-endpoint', original, variant)
+  const revision = (await state()).revision + 1
+  findByPath.mockClear()
+  await expect(startExperiment(harness.payload, { experiment: system })).resolves.toEqual({ status: 'started', phase: 1, revision, warnings: [] })
+  for (const path of [original, variant]) {
+    expect(findByPath).toHaveBeenCalledWith(path, expect.objectContaining({ user: null }))
+  }
+  const started = await verifyStart(system, 1, revision)
+  expect(started.manifestEntry).toMatchObject({ kind: 'page', exposurePolicy: 'pageview', arms: [
+    expect.objectContaining({ key: 'control', pageTarget: original }), expect.objectContaining({ key: 'variantA', pageTarget: variant }),
+  ] })
+  expect((await endpoint('stop', system.id)).status).toBe(200)
+  expect(started.manifestEntry).toEqual((await startViaEndpoint(viaEndpoint, 1)).manifestEntry)
+})
+
+test('starts a layered test with the same frozen slices and manifest as the endpoint', async () => {
+  const layer = await harness.payload.create({ collection: 'xp-layers', overrideAccess: true,
+    data: { name: 'Start layer', slug: 'start-layer', unitType: 'visitor' } })
+  const system = await draft('layer-system', 'block', { layer: layer.id })
+  const viaEndpoint = await draft('layer-endpoint', 'block', { layer: layer.id })
+  const revision = (await state()).revision + 1
+  await expect(startExperiment(harness.payload, { experiment: system })).resolves.toEqual({ status: 'started', phase: 1, revision, warnings: [] })
+  const started = await verifyStart(system, 1, revision)
+  const slices = Array.from({ length: 100 }, (_, index) => index)
+  expect(started.manifestEntry).toMatchObject({ coverage: 1, layer: { slug: layer.slug, slices } })
+  expect((await phases(system.id))[0]?.analysis).toMatchObject({ layerSlices: slices })
+  expect((await endpoint('stop', system.id)).status).toBe(200)
+  expect(started.manifestEntry).toEqual((await startViaEndpoint(viaEndpoint, 1)).manifestEntry)
+  expect((await phases(viaEndpoint.id))[0]?.analysis).toMatchObject({ layerSlices: slices })
+})
+
+test('returns the same revenue-cap warning entries as the endpoint', async () => {
+  const metric = await harness.payload.create({ collection: 'xp-metrics', overrideAccess: true,
+    data: { name: 'Revenue goal', slug: 'start-revenue', source: 'revenue', direction: 'increase' } })
+  const system = await draft('warning-system', 'block', { primary: metric.id })
+  const viaEndpoint = await draft('warning-endpoint', 'block', { primary: metric.id })
+  const response = await endpoint('start', viaEndpoint.id)
+  expect(response.status).toBe(200)
+  const result: TransitionSuccess & { detail?: StartExperimentWarning[] } = await response.json()
+  expect(result.detail).toEqual([{ metricId: metric.id, message: 'Fewer than 20 history units; no cap was applied.' }])
+  await expect(startExperiment(harness.payload, { experiment: system })).resolves.toEqual({
+    status: 'started', phase: 1, revision: result.revision + 1, warnings: result.detail,
+  })
 })
 
 test('returns the endpoint readiness refusal and leaves the experiment, phases and manifest intact', async () => {
-  const experiment = await draft('missing-placement', 'block', false)
+  const experiment = await draft('missing-placement', 'block', { placed: false })
   const before = await state()
   const original = await read(experiment.id)
   const response = await endpoint('start', experiment.id)
@@ -128,6 +209,45 @@ test('returns the endpoint readiness refusal and leaves the experiment, phases a
   expect(await state()).toEqual(before)
 })
 
+test('refuses an interacting test with the same code and placement detail as the endpoint', async () => {
+  const block = await draft('interacting-block', 'block')
+  await publishPage('/interacting-variant')
+  const page = await pageDraft('interacting-page', '/interacting-block', '/interacting-variant')
+  await startViaEndpoint(page, 1)
+  const before = await state()
+  const response = await endpoint('start', block.id)
+  expect(response.status).toBe(422)
+  const { errors }: ErrorEnvelope = await response.json()
+  expect(errors[0]).toMatchObject({ code: 'interacting-tests', detail: [{
+    experimentId: page.id, slug: page.slug, path: '/interacting-block', status: 'running', version: false,
+  }] })
+  await expect(startExperiment(harness.payload, { experiment: block })).resolves.toEqual({ status: 'refused', ...errors[0] })
+  expect(await state()).toEqual(before)
+})
+
+test('refuses both nested tests with the same code and placement detail as the endpoint', async () => {
+  const { payload } = harness
+  const outer = await draft('nested-outer', 'block', { placed: false })
+  const inner = await draft('nested-inner', 'block', { placed: false })
+  const page = await publishPage('/nested-tests', [experimentSlot(outer), experimentSlot(inner)])
+  const puckData = { root: { props: {} }, content: [experimentSlot(outer, [experimentSlot(inner)])] }
+  const req = await createLocalReq({ user: manager }, payload)
+  // Seed a published placement from before the nesting rule, including its latest version.
+  await payload.db.updateOne({ collection: 'start-pages', id: page.id, req, data: { puckData } })
+  await payload.update({ collection: 'start-pages', id: page.id, req, overrideAccess: true, data: { puckData, _status: 'published' } })
+  const before = await state()
+  for (const experiment of [outer, inner]) {
+    const response = await endpoint('start', experiment.id)
+    expect(response.status).toBe(422)
+    const { errors }: ErrorEnvelope = await response.json()
+    expect(errors[0]).toMatchObject({ code: 'nested-tests', detail: [{
+      collection: 'start-pages', id: page.id, outerSlug: outer.slug, innerSlug: inner.slug,
+    }] })
+    await expect(startExperiment(payload, { experiment })).resolves.toEqual({ status: 'refused', ...errors[0] })
+  }
+  expect(await state()).toEqual(before)
+})
+
 test('restarts a stopped test with the same new phase and fresh seed rules as the endpoint', async () => {
   const system = await draft('restart-system', 'block')
   const viaEndpoint = await draft('restart-endpoint', 'block')
@@ -137,7 +257,7 @@ test('restarts a stopped test with the same new phase and fresh seed rules as th
   }
   const previous = (await phases(system.id))[0]!
   const expected = (await state()).revision + 1
-  await expect(startExperiment(harness.payload, { experiment: { id: system.id } })).resolves.toEqual({ status: 'started', phase: 2, revision: expected })
+  await expect(startExperiment(harness.payload, { experiment: { id: system.id } })).resolves.toEqual({ status: 'started', phase: 2, revision: expected, warnings: [] })
   const restarted = await verifyStart(system, 2, expected)
   expect(restarted.seed).not.toBe(previous.seed)
   expect((await phases(system.id))[0]).toEqual(previous)
@@ -152,11 +272,72 @@ test('two concurrent calls create only one phase and only one revision', async (
     startExperiment(harness.payload, { experiment: { id } }),
     startExperiment(harness.payload, { experiment: { slug: experiment.slug } }),
   ])
-  expect(results.filter(result => result.status === 'started')).toEqual([{ status: 'started', phase: 1, revision: expected }])
+  expect(results.filter(result => result.status === 'started')).toEqual([{ status: 'started', phase: 1, revision: expected, warnings: [] }])
   const refused = results.filter(result => result.status === 'refused')
   expect(refused).toHaveLength(1)
   expect(['invalid-status', 'stale-draft']).toContain(refused[0]?.code)
   await verifyStart(experiment, 1, expected)
+})
+
+test('racing system and endpoint Starts create only one phase and one revision', async () => {
+  const experiment = await draft('endpoint-race', 'flag')
+  const revision = (await state()).revision + 1
+  let arrivals = 0
+  let release!: () => void
+  const bothInPreflight = new Promise<void>(resolve => { release = resolve })
+  const waitForOtherStart: NonNullable<FlagPoint['placements']> = async ({ arms }) => {
+    if (++arrivals === 2) release()
+    await bothInPreflight
+    return arms.map(arm => ({ arm, ok: true }))
+  }
+  flagPlacements.mockImplementationOnce(waitForOtherStart).mockImplementationOnce(waitForOtherStart)
+  const [system, response] = await Promise.all([
+    startExperiment(harness.payload, { experiment }).finally(release),
+    endpoint('start', experiment.id).finally(release),
+  ])
+  const reply = await response.json()
+  expect(arrivals).toBe(2)
+  const raceRefusal = expect.stringMatching(/^(invalid-status|stale-draft)$/)
+  if (system.status === 'started') {
+    expect(system).toEqual({ status: 'started', phase: 1, revision, warnings: [] })
+    expect(response.status).toBe(422)
+    expect(reply).toMatchObject({ errors: [{ code: raceRefusal }] })
+  } else {
+    expect(system).toMatchObject({ status: 'refused', code: raceRefusal })
+    expect(response.status).toBe(200)
+    expect(reply).toMatchObject({ doc: { id: experiment.id, status: 'running', phase: 1 }, revision })
+  }
+  await verifyStart(experiment, 1, revision)
+})
+
+test('a system Start failure after writing the manifest rolls back the phase, status, revision and manifest', async () => {
+  const experiment = await draft('system-rollback', 'block')
+  const before = await state()
+  const original = await read(experiment.id)
+  const failure = new Error('Fail after manifest write')
+  const buildAndStoreManifest = manifests.buildAndStoreManifest
+  const build = vi.spyOn(manifests, 'buildAndStoreManifest').mockImplementationOnce(async (...args) => {
+    const manifest = await buildAndStoreManifest(...args)
+    expect(manifest.revision).toBe(before.revision + 1)
+    expect(manifest.experiments).toContainEqual(expect.objectContaining({ id: experiment.id, status: 'running', phase: 1 }))
+    throw failure
+  })
+  try {
+    await expect(startExperiment(harness.payload, { experiment })).rejects.toBe(failure)
+  } finally { build.mockRestore() }
+  expect(await read(experiment.id)).toEqual(original)
+  expect(await phases(experiment.id)).toEqual([])
+  expect(await state()).toEqual(before)
+})
+
+test('a thrown commit-unverified error can leave the system Start committed', async () => {
+  const experiment = await draft('commit-unverified', 'block')
+  const revision = (await state()).revision + 1
+  const verify = vi.spyOn(txids, 'txidStatus').mockResolvedValueOnce(null)
+  try {
+    await expect(startExperiment(harness.payload, { experiment })).rejects.toMatchObject({ code: 'commit-unverified' })
+  } finally { verify.mockRestore() }
+  await verifyStart(experiment, 1, revision)
 })
 
 test('refuses an open caller transaction and leaves it usable for commit', async () => {
@@ -166,14 +347,14 @@ test('refuses an open caller transaction and leaves it usable for commit', async
   expect(await initTransaction(req)).toBe(true)
   const transactionID = req.transactionID
   try {
-    const experiment = await draft('inside-caller-transaction', 'block', true, req)
+    const experiment = await draft('inside-caller-transaction', 'block', { req })
     await expect(startExperiment(payload, { experiment, req })).resolves.toMatchObject({ status: 'refused', code: 'transaction-open' })
     expect(req.transactionID).toBe(transactionID)
     expect(await state()).toEqual(before)
     await commitTransaction(req)
     expect(await read(experiment.id)).toMatchObject({ status: 'draft', phase: 0 })
     const expected = before.revision + 1
-    await expect(startExperiment(payload, { experiment, req })).resolves.toEqual({ status: 'started', phase: 1, revision: expected })
+    await expect(startExperiment(payload, { experiment, req })).resolves.toEqual({ status: 'started', phase: 1, revision: expected, warnings: [] })
     await verifyStart(experiment, 1, expected)
   } finally { await killTransaction(req) }
 })

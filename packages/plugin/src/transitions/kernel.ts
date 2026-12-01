@@ -16,7 +16,7 @@ export interface TransitionScope {
   bump?: boolean
   /** Best-effort content audit only; a borrowed transaction must never be killed here. */
   audit?: boolean
-  /** Trusted server-side Start must commit its own transaction. */
+  /** Trusted server-side Start must commit its own transaction. Preflight passes the request to host callbacks. */
   requireOwnedTransaction?: boolean
   excludeIds?: DocId[]
 }

@@ -36,6 +36,7 @@ export type {
   ErrorEnvelope,
   TransitionSuccess,
   StartExperimentResult,
+  StartExperimentWarning,
   AllocateBody,
   AddMetricBody,
   AddMetricWarning,

@@ -1,7 +1,7 @@
 import { createLocalReq } from 'payload'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { XpRefusal } from '../../src/errors.js'
-import type { StartExperimentResult } from '../../src/exports/index.js'
+import type { StartExperimentResult, StartExperimentWarning } from '../../src/exports/index.js'
 import { startExperiment } from '../../src/exports/rsc.js'
 import { start } from '../../src/transitions/start.js'
 import { fakePayload } from '../_fakes/payload.js'
@@ -21,10 +21,11 @@ beforeEach(() => {
   vi.mocked(createLocalReq).mockImplementation(async (_options, payload) => fakeReq({ payload, user: null }))
 })
 
-test('returns the new phase and revision and gives the core an actor-less request', async () => {
-  core.mockResolvedValueOnce({ doc: { id: 'uuid', phase: 2 }, revision: 3 })
+test('returns the new phase, revision and warnings and gives the core an actor-less request', async () => {
+  const warnings: StartExperimentWarning[] = [{ metricId: 'goal-id', message: 'Fewer than 20 history units; no cap was applied.' }]
+  core.mockResolvedValueOnce({ doc: { id: 'uuid', phase: 2 }, revision: 3, detail: warnings })
   const result: StartExperimentResult = await startExperiment(payload, { experiment: { slug: 'test' } })
-  expect(result).toEqual({ status: 'started', phase: 2, revision: 3 })
+  expect(result).toEqual({ status: 'started', phase: 2, revision: 3, warnings })
   expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true })
 })
 
