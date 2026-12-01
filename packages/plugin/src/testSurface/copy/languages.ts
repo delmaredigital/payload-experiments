@@ -1,5 +1,6 @@
 /** Shared by server readiness checks and client placement lists. */
 export const PLACEMENT_LANGUAGES = {
+  labelWithCode: (label: string, code: string) => `${label} (${code})`,
   allLocales: 'All languages',
   locales: (names: string) => `Languages: ${names}`,
 } as const

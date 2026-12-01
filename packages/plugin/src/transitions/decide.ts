@@ -1,3 +1,4 @@
+import { withSlotsFor } from '../arms/model.js'
 import { detached, scanPlacements, lockAndRescanPlacements, placementInteractions } from './placementInteractions.js'
 import type { ResolvedOptions } from '../types/contracts.js'
 import type { PayloadRequest } from 'payload'
@@ -78,7 +79,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     if (rollout) {
       const arms: Arm[] = [{ ...winner, weight: 100 - holdout!.weight }, { ...holdout!, weight: holdout!.weight }]
       await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'rollout', startedAt: at, seed: test.seed,
-        arms, allocation: test.allocation, allocationChanges: [], targeting: test.targeting,
+        arms: current.kind === 'block' ? withSlotsFor(arms, 'block') : arms, allocation: test.allocation, allocationChanges: [], targeting: test.targeting,
         metricDefinitions: test.metricDefinitions,
         analysis: { ...test.analysis,
           // Older test phases may predate freezing the effective tuning value.

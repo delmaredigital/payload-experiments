@@ -102,3 +102,19 @@ test('an unfinished whole-page draft has the Choose pages next step', () => {
   expect(homeCard({ ...testDoc('page'), kind: 'page' }, { exposures: 0, days: 0, verdict: null, ready: false, next: { code: 'page-no-targets' } }, '/admin'))
     .toMatchObject({ line: 'Next: Choose pages', href: '/admin/experiments/page', action: 'Continue setup' })
 })
+
+
+test('home cards name the versions missing content across several pages', () => {
+  const doc: HomeTest = { ...testDoc('setup'), kind: 'block', arms: [
+    { key: 'control', label: 'Original', kind: 'control', weight: 34 },
+    { key: 'variantA', label: 'Short headline', kind: 'variant', weight: 33 },
+    { key: 'variantB', label: 'Long headline', kind: 'variant', weight: 33 },
+  ] }
+  const notReady = { exposures: 0, days: 0, verdict: null, ready: false }
+  expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA', 'variantB'] } } }, '/admin').line)
+    .toBe('Next: Add content for Short headline and Long headline.')
+  expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot', detail: { missing: ['variantA'] } } }, '/admin').line)
+    .toBe('Next: Add content for Short headline.')
+  expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot' } }, '/admin').line)
+    .toBe('Next: Add content to the empty versions.')
+})

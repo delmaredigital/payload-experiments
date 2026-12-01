@@ -5,8 +5,8 @@ import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
 import { formatDate } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
-import { unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, reconnectContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
-import { placementLanguageSuffix } from '../../copy/languages.js'
+import { unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
+import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
@@ -41,8 +41,17 @@ const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): 
 
 function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGuidance[] {
   const placements = Array.isArray(detail) ? detail.map(object) : []
-  if (!placements.length) return [{ sentence: C.checkVersionContent }]
-  const versions = ctx.arms.filter(arm => arm.kind !== 'holdout')
+  const versions = ctx.arms.filter(arm => arm.kind !== 'holdout' && arm.key !== 'holdout')
+  if (!placements.length) {
+    const missing = strings(object(detail).missing)
+    const labels = versions.filter(arm => missing.includes(arm.key)).map(arm => group(arm.key, ctx))
+    return [{ sentence: labels.length ? summaryContentNext(labels) : C.addMissingVersionContent }]
+  }
+  const localeLabels = ctx.contentLocales?.labels ?? {}
+  const labelFor = (code: string) => {
+    const label = localeLabels[code] ?? code
+    return Object.values(localeLabels).filter(value => value === label).length > 1 ? PLACEMENT_LANGUAGES.labelWithCode(label, code) : label
+  }
   const namedPages = placements.some(hasLanguages) || new Set(placements.map(page => JSON.stringify([page.collection, page.id]))).size > 1
   const guidance = placements.flatMap(page => {
     const drafts = ctx.placements?.filter(row => row.detail === 'Draft' && samePage(page, row)) ?? []
@@ -54,8 +63,8 @@ function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGu
     const baseTitle = suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title
     const published = object(page.slots)
     return versions.flatMap(arm => {
-      const slot = arm.slot
-      if (!slot || slot !== arm.key || Number(published[slot]) > 0) return []
+      const slot = arm.key
+      if (slot === 'holdout' || Number(published[slot]) > 0) return []
       const label = group(arm.key, ctx)
       const states = new Map<'draft' | 'editor' | 'partial' | 'empty', string[]>()
       for (const locale of localeCodes.length ? localeCodes : [undefined]) {
@@ -63,14 +72,17 @@ function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGu
         const liveState = !localized || locale !== undefined && locale === ctx.contentLocales?.selected ? live?.[slot] : undefined
         const hasContent = (row: PreflightResult['placements'][number]) => (row.slots?.[slot] ?? 0) > 0
         // Multiple blocks on a page all need content in the matching saved draft.
-        const state = matching.length && matching.every(hasContent) ? 'draft' : liveState === 'filled' ? 'editor'
-          : liveState === 'partial' || matching.some(row => hasContent(row) || row.partlyFilledSlots?.includes(slot)) ? 'partial' : 'empty'
+        const savedFilled = matching.length > 0 && matching.every(hasContent)
+        const state = liveState === 'empty' || liveState === 'partial' ? liveState
+          : savedFilled ? 'draft' : liveState === 'filled' ? 'editor'
+          : matching.some(row => hasContent(row) || row.partlyFilledSlots?.includes(slot)) ? 'partial' : 'empty'
         const labels = states.get(state) ?? []
-        if (locale !== undefined) labels.push(ctx.contentLocales?.labels[locale] ?? locale)
+        if (locale !== undefined) labels.push(labelFor(locale))
         states.set(state, labels)
       }
       return [...states].map(([state, labels]): ContentGuidance => {
-        const pageTitle = states.size === 1 ? title : `${baseTitle}${placementLanguageSuffix({ locales: labels })}`
+        const pageTitle = labels.length && (states.size > 1 || page.allLocales !== true)
+          ? `${baseTitle}${placementLanguageSuffix({ locales: labels })}` : title
         if (state === 'draft') return { sentence: draftContentNext(label, pageTitle), nextStep: C.publishPage }
         if (state === 'editor') return { sentence: unsavedContentNext(label), nextStep: C.saveAndPublishPage }
         if (state === 'partial') return { sentence: partialContentNext(label, pageTitle) }
@@ -78,9 +90,7 @@ function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGu
       })
     })
   })
-  if (!guidance.length && !versions.some(arm => !arm.slot || arm.slot !== arm.key)) {
-    return [{ sentence: C.checkVersionContent }]
-  }
+  if (!guidance.length) return [{ sentence: C.addMissingVersionContent }]
   return [...new Map(guidance.map(item => [item.sentence, item])).values()]
 }
 
@@ -159,10 +169,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   }),
   'weights-total': versions, 'control-count': versions, 'control-first': versions, 'holdout-count': versions,
   'holdout-last': versions, 'variant-count': versions, 'invalid-key': versions, 'duplicate-key': versions,
-  'slot-required': row('versions', (detail, ctx) => {
-    const key = first(detail).armKey
-    return ctx.arms.some(arm => arm.key === key) ? reconnectContentNext(group(key, ctx)) : versions.next(detail, ctx)
-  }),
+  'slot-required': versions,
   'duplicate-slot': versions,
 }
 

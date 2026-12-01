@@ -319,15 +319,19 @@ test('summary JSON never includes placement titles or flag placement free text',
   const secret = 'secret-value from a host error or page title'
   payload.documents.pages = [{ id: 10, title: secret, _status: 'published', puckData: { content: [{
     type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [{}], variantA: [] },
+  }] } }, { id: 11, title: secret, _status: 'published', puckData: { content: [{
+    type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [], variantA: [{}] },
   }] } }]
   placements.mockImplementation(async () => [{ arm: 'control', ok: false, detail: secret }, { arm: 'variantA', ok: true }])
   const body = await (await handleSummary(req, { options })).json()
-  expect(body.one.next).toEqual({ code: 'empty-slot' })
+  expect(body.one.next).toEqual({ code: 'empty-slot', detail: { missing: ['variantA', 'control'] } })
   expect(body.flag.next).toEqual({ code: 'flag-placement-missing', detail: { missing: ['control'], placements: [{ arm: 'control' }] } })
   expect(JSON.stringify(body)).not.toContain('secret-value')
 })
 
 const safeDetails: Array<[ReadinessCode, unknown, unknown]> = [
+  ['empty-slot', [{ missing: ['variantA', 'holdout', 'secret-value text'], title: 'secret-value text' },
+    { missing: ['variantA', 'control'], id: 4 }], { missing: ['variantA', 'control'] }],
   ['block-path-rule', { rules: [0, 2], value: 'secret-value text' }, { rules: [0, 2] }],
   ['no-placements', 'forbidden', 'forbidden'],
   ['page-in-use', { paths: ['/original', '/variant'], title: 'secret-value text', experimentId: 8 }, { paths: ['/original', '/variant'] }],

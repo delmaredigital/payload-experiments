@@ -243,7 +243,8 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
       }
     }
     if (current.kind === 'block') {
-      if (!winner.slot) refuse('invalid-winner')
+      if (winner.key === 'holdout') refuse('invalid-winner')
+      const winnerSlot = winner.key
       const registrations = [...puckCollections(options), ...options.blocks?.collections ?? []]
       const scanned: BlockPlacement[] = []
       for (const registration of registrations) {
@@ -312,11 +313,11 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
           const transform = (value: unknown) => editor === 'blocks' ? !hostBlocks(value).some(block => block.blockType === (blockRegistration?.blockSlug ?? EXPERIMENT_BLOCK_SLUG) && block.experiment === current.slug) ? value : hostBlocks(value).flatMap(block => {
             if (block.blockType !== (blockRegistration?.blockSlug ?? EXPERIMENT_BLOCK_SLUG) || block.experiment !== current.slug) return [block]
             const rows = Array.isArray(block.slots) ? block.slots : []
-            if (!rows.some(row => row?.slot === winner.slot)) throw new Error('The winning content slot is missing.')
+            if (!rows.some(row => row?.slot === winnerSlot)) throw new Error('The winning content slot is missing.')
             const registered = findRegisteredBlocksField(config?.fields ?? [], field!)
             if (!registered) throw new Error('This content field is no longer configured.')
-            return slotBlocks(freshBlockIds([block], registered.field, req.payload.config)[0]!, winner.slot!)
-          }) : unwrap(value, current.slug, winner.slot!)
+            return slotBlocks(freshBlockIds([block], registered.field, req.payload.config)[0]!, winnerSlot)
+          }) : unwrap(value, current.slug, winnerSlot)
           const draft = drafts ? await latestDraftContent(req, collection, id) ?? published : published
           const draftValue = draft[field] ?? null
           const draftContent = transform(draftValue)

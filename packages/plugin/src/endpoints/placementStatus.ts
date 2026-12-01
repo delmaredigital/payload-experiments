@@ -55,7 +55,10 @@ export async function handlePlacementStatus<TUser extends { id: DocId }>(req: Pa
     if (!test) { result.slugs[slug] = retired.includes(slug) ? { deleted: true } : { missing: true }; continue }
     const round = rounds.get(slug)!
     result.slugs[slug] = { name: test.name, status: test.status, kind: test.kind,
-      arms: round.arms.map(({ key, label, slot }) => ({ key, label, ...(slot ? { slot } : {}) })),
+      arms: round.arms.map(({ key, kind, label, slot }) => {
+        const contentSlot = test.kind === 'block' ? (kind !== 'holdout' && key !== 'holdout' ? key : undefined) : slot
+        return { key, label, ...(contentSlot ? { slot: contentSlot } : {}) }
+      }),
       ...(test.decision?.winnerArm ? { winnerArm: test.decision.winnerArm } : {}),
       ...(test.decision?.discardedAt ? { discarded: true } : {}), rollout: round.rollout }
   }

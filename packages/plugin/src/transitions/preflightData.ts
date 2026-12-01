@@ -310,7 +310,7 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
       } catch { /* An unavailable power estimate must not prevent Review. */ }
     }
   }
-  const requiredSlots = e.arms.filter(arm => arm.kind !== 'holdout').map(arm => arm.slot)
+  const requiredSlots = e.arms.flatMap(arm => arm.kind === 'holdout' || arm.key === 'holdout' ? [] : [arm.key])
   const blocks = input.placements ?? []
   let placements: PreflightResult['placements'] = new Array(blocks.length)
   let nextPlacement = 0

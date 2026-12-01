@@ -104,7 +104,7 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
       const testPhase = experiment.lastTestPhase ?? (phase?.phaseKind === 'test' ? phase : null)
       if (!testPhase) throw new XpRefusal('invalid-status', `Missing last test phase for experiment ${experiment.slug}`, undefined, 409)
       const winner = testPhase.arms.find(arm => arm.key === decision.winnerArm)
-      if (experiment.kind === 'block' && winner?.slot) manifest.archivedWinners[experiment.slug] = winner.slot
+      if (experiment.kind === 'block' && winner && winner.kind !== 'holdout' && winner.key !== 'holdout') manifest.archivedWinners[experiment.slug] = winner.key
       if (experiment.kind === 'page' && winner?.pageTarget) {
         for (const arm of testPhase.arms) {
           if (arm.pageTarget && arm.pageTarget !== winner.pageTarget) {
@@ -139,9 +139,10 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
       id: experiment.id, slug: experiment.slug, kind: experiment.kind, unitType: experiment.unitType,
       status: experiment.status, phase: phase.phase, phaseKind: rollout ? 'rollout' : 'test', seed: phase.seed,
       coverage: layer || (experiment.status === 'decided' && !rollout) ? 1 : phase.allocation / 100,
-      arms: (phase.phaseKind === 'rollout' ? experiment.lastTestPhase?.arms ?? phase.arms : phase.arms).map(({ key, kind, weight, slot, pageTarget, params }) => ({
-        key, kind, weight, ...(slot != null ? { slot } : {}), ...(pageTarget != null ? { pageTarget } : {}), ...(params != null ? { params } : {}),
-      })),
+      arms: (phase.phaseKind === 'rollout' ? experiment.lastTestPhase?.arms ?? phase.arms : phase.arms).map(({ key, kind, weight, slot, pageTarget, params }) => {
+        const contentSlot = experiment.kind === 'block' ? (kind !== 'holdout' && key !== 'holdout' ? key : undefined) : slot
+        return { key, kind, weight, ...(contentSlot != null ? { slot: contentSlot } : {}), ...(pageTarget != null ? { pageTarget } : {}), ...(params != null ? { params } : {}) }
+      }),
       targeting, exposurePolicy: experiment.exposurePolicy,
       deferrable: targeting.some(rule => rule.attribute === 'loggedIn' || rule.attribute === 'staff'),
       ...(experiment.flagPoint ? { flagPoint: experiment.flagPoint } : {}),

@@ -108,7 +108,7 @@ test('preflight keeps same-label locales and partially filled draft blocks disti
     expect.objectContaining({ id: page.id, detail: 'Draft', localeCodes: ['en-US'], partlyFilledSlots: ['variantA'] }),
   ]))
   expect(nextStep(answer, { arms: defaultArms('block'), unitType: 'visitor', placements: answer.placements, contentLocales: answer.contentLocales })?.sentence)
-    .toBe('Fill Variant A in the empty Experiment blocks on Localized home · Languages: English.\nAdd content for Variant A on Localized home · Languages: English.')
+    .toBe('Fill Variant A in the empty Experiment blocks on Localized home · Languages: English (en-US).\nAdd content for Variant A on Localized home · Languages: English (en-GB).')
 }, 30_000)
 
 test('stopped version edits persist canonical slots and restart freezes them only in the new round', async () => {
@@ -132,4 +132,33 @@ test('stopped version edits persist canonical slots and restart freezes them onl
   expect(restarted.seed).not.toBe(running.seed)
   expect((await readPhaseRecord(await request(), experiment.id, 1)).arms[1]).toMatchObject({ key: 'variantA', slot: 'variantA', label: 'Variant A' })
   expect((await readPhaseRecord(await request(), experiment.id, 2)).arms[1]).toMatchObject({ key: 'variantA', slot: 'variantA', label: 'Different name' })
+}, 30_000)
+
+test.each([null, 'variantB'])('Start repairs a legacy slot (%s) without an edit and an ordinary locked write repairs it too', async slot => {
+  const slug = slot === null ? 'legacy-missing-slot' : 'legacy-mismatched-slot'
+  const { id } = await createTest(slug)
+  const { payload, pool, schemaName } = harness
+  await payload.create({ collection: 'version-pages', req: await request(), overrideAccess: false,
+    data: { title: 'Home', puckData: pageData({ id, slug }, true), _status: 'published' } })
+  const corrupt = () => pool.query(`UPDATE "${schemaName}".xp_experiments_arms SET slot = $1
+    WHERE _parent_id = $2 AND key = 'variantA'`, [slot, id])
+  const readStored = async () => (await pool.query(`SELECT slot FROM "${schemaName}".xp_experiments_arms
+    WHERE _parent_id = $1 AND key = 'variantA'`, [id])).rows[0]?.slot
+  await corrupt()
+  expect(await readStored()).toBe(slot)
+  const args = { experimentId: id, options: options() }
+  const answer = (await preflightData(await request(), args))!
+  expect(answer.placements).toEqual([expect.objectContaining({ ok: true })])
+  expect(answer.checks.filter(check => !check.ok)).toEqual([])
+  expect((await start(await request(), args)).doc).toMatchObject({ status: 'running', phase: 1 })
+  expect(await readStored()).toBe('variantA')
+  expect((await readPhaseRecord(await request(), id, 1)).arms[1]).toMatchObject({ key: 'variantA', slot: 'variantA' })
+
+  await corrupt()
+  await payload.update({ collection: 'xp-experiments', id, req: await request(), overrideAccess: false, data: { name: 'Updated name' } })
+  expect(await readStored()).toBe('variantA')
+
+  await corrupt()
+  expect((await stop(await request(), { experimentId: id })).doc.status).toBe('stopped')
+  expect(await readStored()).toBe('variantA')
 }, 30_000)

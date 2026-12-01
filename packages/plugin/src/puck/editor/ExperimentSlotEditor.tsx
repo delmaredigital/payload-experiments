@@ -45,6 +45,7 @@ import { sidebarReadinessBlockers, editorPlacementMessage, editorNestedChecks } 
 import { editorContentNotice, pageReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
 import type { PreflightResult } from '../../types/endpoints.js'
 import { localPlacements, localBlockVisibility, localNestedTests } from './localPlacements.js'
+import { usePageSaveReadiness } from './usePageSaveReadiness.js'
 import { usePlacementNotice } from './usePlacementNotice.js'
 import { useEditorSurface } from './editorSurface.js'
 import { createBlockTest, CreateRefused } from './createTest.js'
@@ -149,7 +150,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       try {
         const doc = await loadArms(experimentId!, async signal => {
           const { response, body } = await readPreflight(boundedSignal => fetch(`${api}/xp-experiments/${encodeURIComponent(experimentId!)}?depth=0`, {
-            credentials: 'include', signal: boundedSignal,
+            credentials: 'include', cache: 'no-store', signal: boundedSignal,
           }), signal)
           if (!response.ok) throw new TestReadError(response.status)
           const doc: unknown = body
@@ -221,7 +222,21 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const unavailable = result?.forbidden || result?.missing
   const canManage = access.surface?.canManage === true && !unavailable
   const canSetUp = access.surface?.canManage === true && (experimentId === undefined || result?.missing === true)
-  const editable = canManage && (experiment?.status === 'draft' || experiment?.status === 'stopped')
+  const setupStatus = experiment?.status === 'draft' || experiment?.status === 'stopped'
+  const previousStatus = useRef<{ id: typeof experimentId; status: typeof status }>(undefined)
+  useEffect(() => {
+    const previous = previousStatus.current
+    previousStatus.current = { id: experimentId, status }
+    if (experimentId === undefined || !status || previous?.id !== experimentId || !previous.status || previous.status === status || !canManage) return
+    const checkedStatus = cachedPreflight(api, experimentId, contentLocale)?.checks?.find(check => check.code === 'invalid-status')
+    if (checkedStatus && checkedStatus.ok !== setupStatus) invalidatePlacements(api, experimentId, contentLocale)
+  }, [api, experimentId, status, setupStatus, canManage, contentLocale])
+  const statusCheck = preflight?.id === experimentId ? preflight?.value?.checks?.find(check => check.code === 'invalid-status') : undefined
+  const statusChanged = statusCheck?.ok === false && setupStatus
+  useEffect(() => {
+    if (statusChanged) setReadAttempt(value => value + 1)
+  }, [statusChanged])
+  const editable = canManage && setupStatus && !statusChanged
   const [removed, setRemoved] = useState<{ key: string; revision: number; contentRemoved: boolean } | null>(null)
   useEffect(() => {
     // Dialog cleanup must close the native modal before an outside tab can receive focus.
@@ -368,9 +383,9 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   }
   const savedPlacements = placements?.id === experimentId ? placements?.value : undefined
   const editorPage = currentPuckDocument(window.location.pathname, admin, savedPlacements)
-  const placementMessage = hidden ? undefined : editorPlacementMessage(savedPlacements, editorPage, experiment?.status)
+  const placementMessage = hidden || statusChanged ? undefined : editorPlacementMessage(savedPlacements, editorPage, experiment?.status)
   const versionContent = usePuckSelector(state => {
-    if (!editable || !sidebar || !editorPage || hidden || experimentId === undefined) return ''
+    if (!editable || !sidebar || !editorPage || experimentId === undefined) return ''
     const blocks = localPlacements(state.appState.data).get(String(experimentId))
     if (!blocks?.size) return ''
     const items = Array.from(blocks, id => state.getItemById(id))
@@ -379,13 +394,13 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         const content = item?.props[version]
         return Array.isArray(content) && content.length > 0
       }).length
-      return filled === items.length ? 'filled' : filled > 0 ? 'partial' : ''
+      return filled === items.length ? 'filled' : filled > 0 ? 'partial' : 'empty'
     }).join(',')
   })
   const currentPreflight = preflight && preflight.id === experimentId && Array.isArray(preflight.value?.checks) ? preflight.value : null
-  const contentStates = versionContent.split(',') as Array<'filled' | 'partial' | ''>
+  const contentStates = versionContent.split(',') as Array<'filled' | 'partial' | 'empty'>
   const livePage = editorPage && versionContent ? { ...editorPage,
-    versionContent: Object.fromEntries(BLOCK_SLOTS.map((slot, index) => [slot, contentStates[index] || undefined])),
+    versionContent: Object.fromEntries(BLOCK_SLOTS.map((slot, index) => [slot, contentStates[index]])),
   } : editorPage
   const surface = access.surface ? { ...access.surface, editorPage: livePage, apiRoute: api, adminRoute: admin, editorPlacementMessage: placementMessage, contentLocale } : undefined
   const quickTest: TestDocApi = {
@@ -407,9 +422,10 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     },
   }
   const placementNotice = quickTest.preflightRead?.message ?? placementMessage
-  const contentNotice = sidebar && editable && !hidden && surface && quickTest.doc
+  const contentNotice = sidebar && editable && surface && quickTest.doc
     ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
   usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
+  usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
   const placementNoticeView = <>{nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}{canManage ? <PlacementNotice read={quickTest.preflightRead} message={placementMessage} running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}</>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,
     checks: editorNestedChecks(currentPreflight.checks, editorPage, { outerSlug: outerLabel || '', innerSlug: props.experiment?.slug ?? '' }),
@@ -441,9 +457,9 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong><StatusChip status={experiment.status} /></div> : null}
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
-          {placementNoticeView}{canManage ? <>{experiment?.status === 'draft' || experiment?.status === 'stopped' ? <BlockerList steps={sidebarBlockers} /> : null}</> : null}
+          {placementNoticeView}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
           {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} /> : null}
-          {canManage && experiment && surface ? <QuickTestActions key={`${experimentId}/${experiment.status}`} test={quickTest} surface={surface} /> : null}
+          {canManage && !statusChanged && experiment && surface ? <QuickTestActions key={`${experimentId}/${experiment.status}`} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
           {experimentId === undefined && canManage ? <Button disabled={settingUp} onClick={() => setChoosing(true)}>{editorCopy.existingTest}</Button> : null}
           {setupError && canSetUp ? <p role="alert">{setupError}</p> : null}

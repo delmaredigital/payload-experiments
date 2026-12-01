@@ -61,7 +61,7 @@ function copySlotBlocks(block: HostBlock, slot: string, field: RowsField, config
   return slotBlocks(freshBlockIds([block], field, config)[0]!, slot)
 }
 export function syncExperimentSlots(block: ExperimentBlock, arms: readonly { key: string; kind?: string; slot?: string | null }[], field: RowsField, config: RowConfig = {}): ExperimentBlock {
-  const wanted = arms.filter(a => a.kind !== 'holdout' && a.key !== 'holdout').map(a => a.slot ?? a.key).filter(slot => BLOCK_SLOTS.includes(slot as typeof BLOCK_SLOTS[number]))
+  const wanted = arms.filter(a => a.kind !== 'holdout' && a.key !== 'holdout').map(a => a.key).filter(slot => BLOCK_SLOTS.includes(slot as typeof BLOCK_SLOTS[number]))
   const slots = [...new Set(wanted)].map(slot => block.slots.find(row => row.slot === slot) ?? {
     id: globalThis.crypto.randomUUID(), slot, blocks: copySlotBlocks(block, 'control', field, config),
   })

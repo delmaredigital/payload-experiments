@@ -8,6 +8,6 @@ export function placementLine(placement: Placement): string {
   return `${C.onPage} ${placementLabel(placement, true)}`
 }
 export function slotReady(placement: Placement, arm: Arm): boolean {
-  const slot = arm.kind === 'holdout' ? 'control' : arm.slot
-  return Boolean(slot && (placement.slots?.[slot] ?? 0) > 0)
+  const slot = arm.kind === 'holdout' ? 'control' : arm.key
+  return (slot !== 'holdout' && (placement.slots?.[slot] ?? 0) > 0)
 }

@@ -1,5 +1,6 @@
 import { placementLanguageSuffix } from '../testSurface/copy/languages.js'
 import { asymmetricGoal, type GoalContent } from '../goals/fairness.js'
+import { withSlotsFor } from '../arms/model.js'
 import { checkArms } from '../collections/experiments/armInvariants.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import { isOpValid } from '../targeting/ops.js'
@@ -138,7 +139,7 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   const checks: PreflightResult['checks'] = []
   const add = (code: ReadinessCode, ok: boolean, detail?: unknown) => checks.push({ code, ok, ...(!ok && detail !== undefined ? { detail } : {}) })
   add('invalid-status', e.status === 'draft' || e.status === 'stopped')
-  const issues = checkArms(e.arms, e.kind)
+  const issues = checkArms(e.kind === 'block' && Array.isArray(e.arms) ? withSlotsFor(e.arms, 'block') : e.arms, e.kind)
   for (const code of ARM_CHECK_ORDER) {
     const matches = issues.filter(issue => issue.code === code)
     add(code, matches.length === 0, matches)
@@ -194,17 +195,17 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   const duplicates = placements.filter(p => p.published && p.duplicateRows)
   add('duplicate-version-row', duplicates.length === 0, placementDetails(duplicates.map(placement => ({ placement, detail: {} })), placements, input))
   const identical = placements.filter(p => p.published).flatMap(placement => (placement.identicalSlots ?? [])
-    .filter(slot => e.arms.some(arm => arm.slot === slot && arm.kind !== 'holdout'))
+    .filter(slot => e.arms.some(arm => arm.key === slot && arm.kind !== 'holdout'))
     .map(arm => ({ placement, detail: { arm } })))
   for (const detail of placementDetails(identical, placements, input)) {
     const { arm, ...page } = detail
     checks.push({ code: 'version-identical', ok: true, warning: true, detail: { arm, ...page } })
   }
-  const missingVersions = (slots: BlockPlacement['slots']) => e.arms.filter(arm => arm.kind !== 'holdout' && (!arm.slot || !(slots[arm.slot] > 0))).map(arm => arm.key)
+  const missingVersions = (slots: BlockPlacement['slots']) => e.arms.filter(arm => arm.kind !== 'holdout' && arm.key !== 'holdout' && !(slots[arm.key] > 0)).map(arm => arm.key)
   const empty = placements.filter(placement => placement.published && missingVersions(placement.slots).length > 0)
   add('empty-slot', e.kind !== 'block' || empty.length === 0, placementDetails(
-    empty.map(placement => ({ placement, detail: { slots: placement.slots } })), placements, input,
-    { findingKey: detail => JSON.stringify(missingVersions(detail.slots)), includeLocaleCodes: true },
+    empty.map(placement => ({ placement, detail: { slots: placement.slots, missing: missingVersions(placement.slots) } })), placements, input,
+    { findingKey: detail => JSON.stringify(detail.missing), includeLocaleCodes: true },
   ))
   add('make-content-unsupported', true)
   const localized = placements.find(placement => placement.localized)

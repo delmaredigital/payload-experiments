@@ -98,7 +98,7 @@ export async function goalContent<TUser extends { id: DocId }>(req: PayloadReque
             if (!registration) continue
             for (const block of hostBlocks(doc[registration.field])) {
               if (block.blockType !== (registration.blockSlug ?? EXPERIMENT_BLOCK_SLUG) || block.experiment !== experiment.slug) continue
-              for (const arm of experiment.arms.filter(a => a.kind !== 'holdout')) collect(slotBlocks(block, arm.slot ?? arm.key), byArm.get(arm.key)!, '', labels)
+              for (const arm of experiment.arms.filter(a => a.kind !== 'holdout')) collect(slotBlocks(block, arm.key), byArm.get(arm.key)!, '', labels)
             }
           } else {
             const registration = puckCollections(options).find(c => c.slug === placement.collection)
@@ -109,7 +109,7 @@ export async function goalContent<TUser extends { id: DocId }>(req: PayloadReque
               if (!isObject(value) || visibility.get(value)?.hidden) return
               const props = isObject(value.props) ? value.props : undefined
               if (value.type === 'ExperimentSlot' && props && puckExperimentSlug(props.experiment) === experiment.slug) {
-                for (const arm of experiment.arms.filter(a => a.kind !== 'holdout')) collect(props[arm.slot ?? arm.key], byArm.get(arm.key)!, '', labels, visibility)
+                for (const arm of experiment.arms.filter(a => a.kind !== 'holdout')) collect(props[arm.key], byArm.get(arm.key)!, '', labels, visibility)
                 return
               }
               Object.values(value).forEach(walk)

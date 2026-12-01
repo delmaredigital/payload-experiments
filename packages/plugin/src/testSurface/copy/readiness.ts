@@ -14,7 +14,7 @@ export const READINESS_COPY = {
   label: 'Readiness', addGoal: 'Add a goal',
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
-  checkVersionContent: 'Check the version content on the page.',
+  addMissingVersionContent: 'Add content to the empty versions.',
   saveGeneralError: "Couldn't save. Reload to check the saved test.",
   changing: 'Saving this change…', reloadAfterError: "Couldn't save the test. Reload to check its saved settings before starting.",
   chooseGoalToAdd: 'Choose a goal to add it to this test.',
@@ -67,7 +67,7 @@ export const contentNext = (group: string, page = 'the page') => `Add content fo
 export const draftContentNext = (group: string, page: string) => `${group} has content in the draft of ${page}. ${READINESS_COPY.publishPage}.`
 export const unsavedContentNext = (group: string) => `${group} has unsaved content. ${READINESS_COPY.saveAndPublishPage}.`
 export const partialContentNext = (group: string, page: string) => `Fill ${group} in the empty Experiment blocks on ${page}.`
-export const reconnectContentNext = (group: string) => `Change the name or traffic share of ${group} and save the test to reconnect it to its content.`
+export const summaryContentNext = (groups: string[]) => `Add content for ${new Intl.ListFormat('en-US').format(groups)}.`
 export const parameterNext = (parameter: string, group: string) => `Set a value for ${parameter} on ${group}.`
 export const placementNext = (group: string, detail: string) => `Add content for ${group} wherever this setting is used${detail.trim() ? `: ${withoutPeriod(detail)}` : ''}.`
 export const goalPeopleNext = (people: string) => `This goal can't be measured for ${people}. Choose another goal.`

@@ -4,12 +4,12 @@ import { changeField, openSelect } from '../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 vi.hoisted(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) })
-import { Puck, useGetPuck, type Config } from '@puckeditor/core'
+import { Puck, useGetPuck, type Config, type Data } from '@puckeditor/core'
 import { ExperimentSlotEditor } from '../../../src/puck/editor/ExperimentSlotEditor.js'
 import { newTestBody } from '../../../src/puck/editor/editor.model.js'
 import { publishExperiment } from '../../../src/puck/editor/armsCache.js'
 import { editorCopy as C } from '../../../src/puck/editor/copy.js'
-import { watchPlacementNotice } from '../../../src/puck/editor/placementsCache.js'
+import { subscribePlacements, watchPlacementNotice } from '../../../src/puck/editor/placementsCache.js'
 import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
 import type { Status } from '../../../src/types/contracts.js'
@@ -29,12 +29,12 @@ const config: Config = { components: { ExperimentSlot: ExperimentSlotEditor, Tex
 const reply = (value: unknown, status = 200) => Response.json(value, { status })
 function fields() { return within(screen.getByTestId('sidebar')) }
 function chrome() { return within(document.querySelector<HTMLElement>('.xp-slot-chrome')!) }
-async function mount(unbound = false, leftover = false, unreadable = false, original = false) {
+async function mount(unbound = false, leftover = false, unreadable = false, original = false, otherBlocks: Data['content'] = []) {
   function Probe() { read = useGetPuck(); return null }
   const actions: unknown[] = []
   render(<Puck config={config} data={{ root: { props: {} }, content: [{ ...block, props: { ...block.props, experiment: unbound ? null : block.props.experiment,
     control: original ? [{ type: 'Text', props: { id: 'original' } }] : [],
-    variantC: leftover ? [{ type: 'Text', props: { id: 'leftover' } }] : [] } }] }} iframe={{ enabled: false }} onAction={action => {
+    variantC: leftover ? [{ type: 'Text', props: { id: 'leftover' } }] : [] } }, ...otherBlocks] }} iframe={{ enabled: false }} onAction={action => {
     if (action.type === 'setUi' && 'itemSelector' in action.ui) actions.push(action)
   }}><Puck.Preview /><div data-testid="sidebar"><Puck.Fields /></div><Probe /></Puck>)
   await waitFor(() => expect(chrome().queryByText('Loading test…')).toBeNull())
@@ -71,6 +71,16 @@ beforeEach(() => {
 afterEach(async () => { cleanup(); await act(async () => {}); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 test('a stopped test guides the editor through copying, saving and publishing a version without reloading', async () => {
+  let notify: PerformanceObserverCallback | undefined
+  vi.stubGlobal('PerformanceObserver', class {
+    static supportedEntryTypes = ['resource']
+    constructor(callback: PerformanceObserverCallback) { notify = callback }
+    observe() {}
+    disconnect() {}
+  })
+  const completeRequest = (page = 'here', status = 200) => notify?.({ getEntriesByType: () => [{
+    name: new URL(`/api/puck/pages/${page}`, window.location.origin).href, initiatorType: 'fetch', responseStatus: status,
+  }] } as unknown as PerformanceObserverEntryList, {} as PerformanceObserver)
   doc.status = 'stopped'
   window.history.replaceState(null, '', '/admin/puck/pages/here')
   const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
@@ -87,17 +97,87 @@ test('a stopped test guides the editor through copying, saving and publishing a 
 
   const filled = { ...published.slots, variantA: 1 }
   placements = [published, { ...published, detail: 'Draft', slots: filled, ok: true }]
-  await waitFor(() => expect(fields().getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false))
-  fireEvent.click(fields().getByRole('button', { name: 'Refresh' }))
+  const fetches = vi.mocked(fetch).mock.calls.length
+  act(() => { completeRequest('different-page'); completeRequest('here', 409) })
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(fetches)
+  act(() => completeRequest())
   await fields().findByText('Variant A has content in the draft of Home. Publish the page.', { exact: false })
   expect(fields().queryByText(/has unsaved content/)).toBeNull()
 
   placements = [{ ...published, slots: filled, ok: true }]
   checks = [{ code: 'empty-slot', ok: true }]
-  await waitFor(() => expect(fields().getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false))
-  fireEvent.click(fields().getByRole('button', { name: 'Refresh' }))
+  act(() => completeRequest())
   await fields().findByRole('button', { name: 'Start a new round' })
   expect(fields().queryByText(/Publish the page/)).toBeNull()
+})
+
+test.each([
+  [false, false, 'Add content for Variant A on the page.'],
+  [false, true, 'Fill Variant A in the empty Experiment blocks on Home.'],
+  [true, true, 'Add content for Variant A on the page.'],
+] as const)('live removal wins over filled drafts (hidden block %s, second version filled %s)', async (hidden, filled, sentence) => {
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  const draft = { ...published, detail: 'Draft', ok: true, slots: { ...published.slots, variantA: 1 } }
+  placements = [published, draft, draft]
+  checks = [{ code: 'empty-slot', ok: false, detail: [published] }]
+  const second = { ...block, props: { ...block.props, id: 'second-block', _visibility: { hidden },
+    variantA: filled ? [{ type: 'Text', props: { id: 'second-variant' } }] : [] } }
+  await mount(false, false, false, true, [second])
+  fireEvent.click(fields().getByRole('button', { name: 'Copy Original here' }))
+  if (hidden || filled) await fields().findByText('Variant A has content in the draft of Home. Publish the page.', { exact: false })
+  const item = read().getItemById('sidebar-block')!
+  const selector = read().getSelectorForId(item.props.id)!
+  act(() => read().dispatch({ type: 'replace', destinationIndex: selector.index, destinationZone: selector.zone,
+    data: { ...item, props: { ...item.props, variantA: [] } } }))
+  await fields().findByText(sentence, { exact: false })
+  expect(fields().queryByText(/has content in the draft/)).toBeNull()
+  if (hidden) {
+    act(() => read().dispatch({ type: 'setUi', ui: { itemSelector: read().getSelectorForId('second-block')! } }))
+    await fields().findByText(sentence, { exact: false })
+    expect(fields().queryByText(/has content in the draft/)).toBeNull()
+  }
+})
+
+test('the open sidebar drops draft guidance when another tab starts the test', async () => {
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  placements = [published, { ...published, detail: 'Draft', slots: { ...published.slots, variantA: 1 }, ok: true }]
+  checks = [{ code: 'invalid-status', ok: true }, { code: 'empty-slot', ok: false, detail: [published] }]
+  await mount(false, false, false, true)
+  vi.useFakeTimers()
+  fireEvent.click(fields().getByRole('button', { name: 'Copy Original here' }))
+  expect(fields().getByText(/has content in the draft/)).toBeTruthy()
+  const response = fetch
+  let resolveDocument: ((value: Response) => void) | undefined
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => url.includes('/xp-experiments/sidebar-test?depth=0')
+    ? new Promise<Response>(resolve => { resolveDocument = resolve }) : response(url, init)))
+  doc = { ...doc, status: 'running', updatedAt: '2026-12-01T18:00:00Z' }
+  checks = [{ code: 'invalid-status', ok: false }, { code: 'empty-slot', ok: false, detail: [published] }]
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+  expect(resolveDocument).toBeDefined()
+  expect(fields().queryByText(/has content in the draft|Add content for Variant A/)).toBeNull()
+  expect(fields().queryByRole('button', { name: 'Start' })).toBeNull()
+  await act(async () => resolveDocument?.(reply(doc)))
+  expect(fields().getByRole('button', { name: 'Stop' })).toBeTruthy()
+})
+
+test('a stop in another tab refreshes readiness even while a consumer holds the running answer', async () => {
+  doc.status = 'running'
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  placements = [published]
+  checks = [{ code: 'invalid-status', ok: false }]
+  await mount()
+  await fields().findByRole('button', { name: 'Stop' })
+  const release = subscribePlacements('/api', doc.id, () => {})
+  try {
+    doc = { ...doc, status: 'stopped', updatedAt: '2026-12-01T18:00:00Z' }
+    checks = [{ code: 'invalid-status', ok: true }, { code: 'empty-slot', ok: false, detail: [published] }]
+    fireEvent(document, new Event('visibilitychange'))
+    await fields().findByText('Add content for Variant A on the page.', { exact: false })
+    expect(fields().queryByRole('button', { name: 'Stop' })).toBeNull()
+  } finally { release() }
 })
 
 test('stopped sidebar Refresh rechecks readiness after publishing the page', async () => {

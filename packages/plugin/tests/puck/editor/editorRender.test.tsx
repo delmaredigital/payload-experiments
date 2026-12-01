@@ -154,7 +154,7 @@ test('renders only the selected group slot, switches tabs, and has primitive sel
   expect(screen.getByRole('tab', { name: 'Original' }).getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Original' }))
   expect(puck.selectors.every(value => typeof value === 'boolean' || typeof value === 'string')).toBe(true)
-  expect(fetch).toHaveBeenCalledWith('/api/xp-experiments/1?depth=0', { credentials: 'include', signal: expect.any(AbortSignal) })
+  expect(fetch).toHaveBeenCalledWith('/api/xp-experiments/1?depth=0', { credentials: 'include', cache: 'no-store', signal: expect.any(AbortSignal) })
 })
 
 test.each(['running', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy replaces this block at its actual zone with selection $selection', async ({ status, selection }) => {

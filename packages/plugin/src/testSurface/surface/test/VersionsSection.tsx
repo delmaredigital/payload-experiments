@@ -28,7 +28,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   const live = weightEdit ? balanceWeight(doc.arms, weightEdit.key, weightEdit.weight) : doc.arms
   const ordered = orderedVersions(live)
   const shares = trafficShares(ordered.map(row => row.arm))
-  const issues = issuesByRow(live, doc.kind)
+  const issues = issuesByRow(doc.kind === 'block' ? withSlotsFor(live, 'block') : live, doc.kind)
   const update = (transform: (arms: Arm[]) => Arm[]) => save(test, 'arms', () => ({ arms: withSlotsFor(transform(test.doc!.arms), test.doc!.kind) }))
   const commitAllocation = () => {
     if (allocation === test.doc!.allocation || releasedAllocation.current === allocation) return

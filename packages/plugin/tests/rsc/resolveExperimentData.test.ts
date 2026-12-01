@@ -63,11 +63,12 @@ test.each(['hero', 'unknown', null])('hostile stored runtime props reset on %s',
   expect(props).not.toHaveProperty('xpExpose')
   expect(JSON.stringify(result.data)).not.toContain('LOSER-C')
 })
-test('manifest arm slot mapping is respected', () => {
-  const m = manifest(); m.experiments[0]!.arms[1]!.slot = 'variantB'
+test.each([undefined, 'variantB'] as const)('a legacy manifest slot (%s) cannot redirect the assigned block version', storedSlot => {
+  const m = manifest(); m.experiments[0]!.arms[1]!.slot = storedSlot
   const result = resolveExperimentData(data(), assignments(m))
-  expect(result.data.content[0]!.props.xpSlot).toBe('variantB')
-  expect(JSON.stringify(result.data)).not.toContain('WINNER')
+  expect(result.data.content[0]!.props.xpSlot).toBe('variantA')
+  expect(JSON.stringify(result.data)).toContain('WINNER')
+  expect(result.rendered).toEqual([{ slug: 'hero', phase: 1, arm: 'variantA' }])
 })
 
 test.each(['self', 'slot', 'zone', 'sizes'] as const)('fully hidden %s renders no subtree and records no render or viewport exposure without a host wrapper', mode => {

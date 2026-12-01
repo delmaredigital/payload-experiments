@@ -1,3 +1,4 @@
+import { withSlotsFor } from '../arms/model.js'
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { nestedTestCopy } from '../puck/nestedTestCopy.js'
 import { goalContent } from '../goals/fairness.js'
@@ -161,7 +162,8 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
       role: String(relationshipId(current.metrics?.primary)) === String(metric.id) ? 'primary'
         : current.metrics?.guardrails?.some(id => String(relationshipId(id)) === String(metric.id)) ? 'guardrail' : 'secondary',
     }))
-    await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'test', seed, startedAt, arms: current.arms,
+    const arms = current.kind === 'block' ? withSlotsFor(current.arms, 'block') : current.arms
+    await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'test', seed, startedAt, arms,
       allocation: current.allocation, allocationChanges: [], targeting, metricDefinitions: definitions, ...(placementDocs ? { placementDocs } : {}),
       analysis: { ...current.analysis, method: current.analysis?.method ?? 'sequential', alpha: 0.05,
         sequentialTuningParameter: current.analysis?.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER,
@@ -171,7 +173,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, { 
         bayesian: { ctw: 0.95, risk: 0.0125 },
       }, contentChanges: [],
     })
-    return updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms: current.arms })
+    return updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms })
   })
   return { doc, revision: revision!, ...(caps.detail.length ? { detail: caps.detail } : {}) }
 }

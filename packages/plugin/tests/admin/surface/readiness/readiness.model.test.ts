@@ -67,13 +67,10 @@ test.each([false, true])('an empty published version uses its saved draft conten
   } : { sentence: 'Add content for Short headline on the page.' })
 })
 
-test('a version without a content area tells the editor how to repair the test', () => {
-  const answer = preflight([
-    { code: 'slot-required', ok: false, detail: [{ armKey: 'variantA', message: 'Each Original and Variant needs its own content area.' }] },
-    { code: 'empty-slot', ok: false, detail: [{ ...published, slots: { ...published.slots, variantA: 1 } }] },
-  ])
-  const malformed = { ...ctx, arms: doc.arms.map(arm => arm.kind === 'variant' ? { ...arm, slot: undefined } : arm) }
-  expect(nextStep(answer, malformed)?.sentence).toBe('Change the name or traffic share of Short headline and save the test to reconnect it to its content.')
+test.each([undefined, 'variantB'] as const)('a legacy slot (%s) does not change the version content to check', slot => {
+  const answer = preflight([{ code: 'empty-slot', ok: false, detail: [published] }])
+  const malformed = { ...ctx, arms: doc.arms.map(arm => arm.kind === 'variant' ? { ...arm, slot } : arm) }
+  expect(nextStep(answer, malformed)?.sentence).toBe('Add content for Short headline on the page.')
 })
 
 test('live content provides a save-and-publish step for the page being edited', () => {
@@ -96,7 +93,7 @@ test('editor and draft content apply only to their matching page and language', 
   const next = nextStep(answer, pageReadinessContext(doc, answer, surface))
   expect(next?.sentence).toBe([
     'Short headline has unsaved content. Save and publish the page.',
-    'Add content for Short headline on Home · Languages: English.',
+    'Add content for Short headline on Home · Languages: English (en-GB).',
     'Short headline has content in the draft of Home · Languages: French. Publish the page.',
     'Add content for Short headline on Checkout.',
   ].join('\n'))

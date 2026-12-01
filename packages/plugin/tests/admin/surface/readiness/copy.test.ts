@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { availableActions } from '../../../../src/testSurface/actions/actions.model.js'
 import * as copy from '../../../../src/testSurface/copy/readiness.js'
+import { PLACEMENT_LANGUAGES } from '../../../../src/testSurface/copy/languages.js'
 import { PAGE_COPY } from '../../../../src/testSurface/copy/pages.js'
 
 test('unchosen page copy stays aligned with the page-row empty state', () => {
@@ -21,7 +22,7 @@ test('readiness copy uses editor language, including generated sentences', () =>
     if (typeof value === 'object') for (const sentence of Object.values(value)) expect(sentence).not.toMatch(forbidden)
   }
   for (const sentence of [copy.contentNext('Original'), copy.parameterNext('Headline', 'Variant A'), copy.stoppedCopy(null),
-    copy.draftContentNext('Variant A', 'Home'), copy.unsavedContentNext('Variant A'), copy.partialContentNext('Variant A', 'Home'), copy.reconnectContentNext('Variant A'),
+    copy.draftContentNext('Variant A', 'Home'), copy.unsavedContentNext('Variant A'), copy.partialContentNext('Variant A', 'Home'), copy.summaryContentNext(['Variant A']), PLACEMENT_LANGUAGES.labelWithCode('English', 'en-US'),
     copy.pageInUseCopy('/example'), ...(['running', 'decided', 'archived'] as const).map(status => copy.pageGuardCopy('Example', status)),
     ...['running', 'decided'].flatMap(status => [copy.versionPageUnavailableCopy('/example', status), copy.versionPageUncheckedCopy('/example', status)]), copy.decidedCopy(null, 'Variant A'), copy.runningCopy(null, 100, 2)]) expect(sentence).not.toMatch(forbidden)
 })

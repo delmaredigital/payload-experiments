@@ -35,6 +35,17 @@ describe('pure manifest compiler', () => {
     expect(manifest.experiments[0]).toMatchObject({ phase: 2, phaseKind: 'test', seed: 'frozen|', coverage: 0.4, targeting: [], deferrable: false })
     expect(manifest.experiments[0]!.arms).toEqual(phase().arms.map(({ label: _label, ...arm }) => arm))
   })
+  test('compiled block slots and archived winners use the frozen version keys', () => {
+    const legacy = phase()
+    legacy.arms[0]!.slot = undefined
+    legacy.arms[1]!.slot = 'variantB'
+    legacy.arms[3]!.slot = 'control'
+    const running = experiment({ currentPhase: legacy })
+    const archived = experiment({ id: 2, slug: 'archived', status: 'archived', currentPhase: legacy, decision: { winnerArm: 'variantA' } })
+    const manifest = compileManifest(inputs([running, archived]), 1)
+    expect(manifest.experiments[0]!.arms.map(arm => arm.slot)).toEqual(['control', 'variantA', 'variantB', undefined])
+    expect(manifest.archivedWinners).toEqual({ archived: 'variantA' })
+  })
   test('layer slices provide allocation and force coverage 1', () => {
     const layered = experiment({ layer: { slug: 'marketing' }, layerSlices: [2, 4, 9] })
     expect(compileManifest(inputs([layered]), 1).experiments[0]).toMatchObject({ coverage: 1, layer: { slug: 'marketing', slices: [2, 4, 9] } })

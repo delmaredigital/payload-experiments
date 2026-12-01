@@ -6,7 +6,7 @@ export type BlockStatus = PlacementStatusResult['slugs'][string]
 export type LiveBlockStatus = Extract<BlockStatus, { status: string }>
 export function liveStatus(status: BlockStatus | null): status is LiveBlockStatus { return !!status && 'status' in status }
 export function slotLabel(slot: string, status: BlockStatus | null): string {
-  return (liveStatus(status) ? status.arms.find(arm => arm.key !== 'holdout' && (arm.slot ?? arm.key) === slot)?.label : undefined) || BLOCK_COPY.slotLabels[slot] || slot
+  return (liveStatus(status) ? status.arms.find(arm => arm.key !== 'holdout' && arm.key === slot)?.label : undefined) || BLOCK_COPY.slotLabels[slot] || slot
 }
 export function statusSentence(status: BlockStatus): string {
   if (!liveStatus(status)) return BLOCK_COPY.deleted
@@ -24,7 +24,7 @@ export function canUnwrapOriginal(status: BlockStatus, block?: HostBlock): boole
   if (!liveStatus(status)) return true
   if (status.status !== 'archived') return false
   if (status.discarded || !status.winnerArm || status.winnerArm === 'control') return true
-  const slot = status.arms.find(arm => arm.key === status.winnerArm)?.slot ?? status.winnerArm
+  const slot = status.winnerArm
   return !!block && slotBlocks(block, slot).length === 0
 }
 export function labelText(value: unknown): string | undefined {

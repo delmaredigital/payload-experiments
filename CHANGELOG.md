@@ -11,7 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Fixed: page-block readiness distinguishes unsaved version content from content saved in a draft. Refresh in the stopped Puck sidebar also checks readiness, so publishing clears the blocker without reloading the editor.
+- Fixed: the Puck sidebar uses the page you’re editing to tell you which versions need content, what is still unsaved, and when a saved draft is ready to publish. Saving or publishing rechecks that guidance. The Tests home cards name the versions that need content, and readiness adds language codes when language names are the same. Older block tests with missing or mismatched version slots can start when their pages are ready, and the next test write repairs the stored slots.
+- Added: preflight responses can include `contentLocales` (selected content language and configured labels), `placements[].localeCodes` (codes for the grouped placement), and `placements[].partlyFilledSlots` (versions filled in only some of a draft’s blocks). Migration impact: none.
 - Changed: the plugin is developed and tested against payload-puck 0.12.2. With 0.12.2, a refused paste of a test into another test's version shows "A test can't go inside another test's version." in every case; 0.12.1 showed payload-puck's generic text for a direct paste. Migration impact: none.
 
 ## [0.4.0-rc.7] - 2026-11-20

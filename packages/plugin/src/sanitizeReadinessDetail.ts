@@ -11,7 +11,7 @@ const failure = (value: unknown) => value === 'placements-failed' || value === '
 /** Summary details contain identifiers only. Project known shapes rather than
  * recursively copying host objects: titles, messages and placement detail are text.
  * Other checks use authored client fallbacks and need no detail (including slot
- * counts and layer capacity, which are not identifiers).
+ * counts and layer capacity, which are not identifiers). Empty slots carry only version keys.
  */
 export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown): unknown {
   switch (code) {
@@ -37,6 +37,12 @@ export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown): u
         ? { rules: detail.rules } : undefined
     case 'no-placements':
       return failure(detail) ? detail : undefined
+    case 'empty-slot': {
+      const rows = Array.isArray(detail) ? detail : [detail]
+      const missing = [...new Set(rows.filter(object).flatMap(row => Array.isArray(row.missing) ? row.missing : [])
+        .filter(value => arm(value) && value !== 'holdout'))]
+      return missing.length ? { missing } : undefined
+    }
     case 'placement-removed':
       return undefined
     case 'page-in-use': {

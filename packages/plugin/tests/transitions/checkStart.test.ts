@@ -26,8 +26,6 @@ const cases: Array<[string, (input: CheckStartInput) => void]> = [
   ['variant-count', i => { i.experiment.arms.push(...Array.from({ length: 3 }, () => ({ ...i.experiment.arms[1]!, weight: 0 }))) }],
   ['invalid-key', i => { i.experiment.arms[0]!.key = 'variantA' }],
   ['duplicate-key', i => { i.experiment.arms.push({ ...i.experiment.arms[1]!, weight: 0 }) }],
-  ['slot-required', i => { delete i.experiment.arms[1]!.slot }],
-  ['duplicate-slot', i => { i.experiment.arms[1]!.slot = 'control' }],
   ['no-planned-duration', i => { i.experiment.analysis = {} }],
   ['no-primary-metric', i => { i.experiment.metrics = {} }],
   ['no-reach-per-day', i => { i.experiment.exposurePolicy = 'manual' }],
@@ -71,6 +69,15 @@ describe('checkStart', () => {
   test.each(cases)('refuses %s', (code, mutate) => {
     const input = ready(); mutate(input)
     expect(checkStart(input)).toContainEqual(expect.objectContaining({ code, ok: false }))
+  })
+  test.each([undefined, 'control', 'variantB'] as const)('checks block content by version key when the stored slot is %s', slot => {
+    const input = ready()
+    input.experiment.arms[1]!.slot = slot
+    expect(checkStart(input).every(check => check.ok)).toBe(true)
+    input.placements![0]!.slots.variantA = 0
+    expect(checkStart(input).filter(check => !check.ok)).toEqual([
+      { code: 'empty-slot', ok: false, detail: [expect.objectContaining({ missing: ['variantA'] })] },
+    ])
   })
   test('all checks pass and remain in fixed order even when many checks fail', () => {
     const input = ready()
@@ -197,8 +204,8 @@ test('readiness separates different findings and combines matching identical war
   ]
   const checks = checkStart(input)
   expect(checks.find(c => c.code === 'empty-slot')?.detail).toEqual([
-    { collection: 'pages', id: 1, title: 'Home · Languages: en', locales: ['en'], localeCodes: ['en'], slots: input.placements[0]!.slots },
-    { collection: 'pages', id: 1, title: 'Home · Languages: fr', locales: ['fr'], localeCodes: ['fr'], slots: input.placements[1]!.slots },
+    { collection: 'pages', id: 1, title: 'Home · Languages: en', locales: ['en'], localeCodes: ['en'], slots: input.placements[0]!.slots, missing: ['control'] },
+    { collection: 'pages', id: 1, title: 'Home · Languages: fr', locales: ['fr'], localeCodes: ['fr'], slots: input.placements[1]!.slots, missing: ['variantA'] },
   ])
   expect(checks.filter(c => c.code === 'version-identical').map(c => c.detail)).toEqual([
     { collection: 'pages', id: 1, title: 'Home · All languages', allLocales: true, arm: 'variantA' },

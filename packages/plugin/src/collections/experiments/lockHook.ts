@@ -1,6 +1,7 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 import type { EditableField } from '../../types/admin.js'
-import type { Status } from '../../types/contracts.js'
+import { withSlotsFor } from '../../arms/model.js'
+import type { Arm, Status } from '../../types/contracts.js'
 import { XpLockedFieldError, XpRefusal } from '../../errors.js'
 import { XP_IF_UPDATED_AT_HEADER } from '../../constants.js'
 import { txExecutor } from '../../db/executor.js'
@@ -44,7 +45,25 @@ function normalize(value: unknown, path: string, json = false): unknown {
 const same = (a: unknown, b: unknown, path: string) => JSON.stringify(normalize(a, path)) === JSON.stringify(normalize(b, path))
 
 export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
-  if (req.context.xpTransition === true) return data
+  const storedArms = originalDoc?.kind === 'block' && Array.isArray(originalDoc.arms) ? originalDoc.arms as Arm[] : undefined
+  const canonicalArms = storedArms && withSlotsFor(storedArms, 'block')
+  const repairArms = (value: unknown) => {
+    if (!storedArms || !canonicalArms || canonicalArms === storedArms || !Array.isArray(value)) return value
+    return value.map(arm => {
+      const index = storedArms.findIndex(old => old.key === arm.key)
+      const old = storedArms[index], canonical = canonicalArms[index]
+      // Validate newly submitted bad slots as before; repair values echoed from storage.
+      return old && canonical && old !== canonical && (arm.slot == null || arm.slot === old.slot)
+        ? { ...arm, slot: canonical.slot ?? null } : arm
+    })
+  }
+  const repair = () => {
+    const arms = data.arms === undefined ? storedArms : data.arms
+    const repaired = repairArms(arms)
+    if (repaired !== arms) data.arms = repaired
+    return data
+  }
+  if (req.context.xpTransition === true) return repair()
   const baseline = req.headers.get(XP_IF_UPDATED_AT_HEADER)
   if (operation === 'update' && baseline !== null) {
     // originalDoc predates beforeChange; read again under a transaction row lock
@@ -74,6 +93,8 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
   const status = originalDoc.status as Status
   const editable = EDITABLE_BY_STATUS[status] ?? []
   const check = async (field: string, value: unknown, before: unknown) => {
+    // The slot is derived. A legacy row can be repaired even when arms are locked.
+    if (field === 'arms' && canonicalArms !== storedArms && same(repairArms(value), canonicalArms, field)) return
     if (same(value, before, field)) return
     if (!editable.includes(field.split('.')[0] as EditableField)) throw new XpLockedFieldError(field, status)
     if (field === 'analysis.method' && !await admin()) throw new XpLockedFieldError(field, status)
@@ -103,5 +124,5 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
       if (field === 'analysis' && !same(value, originalDoc.analysis, field) && originalDoc.analysis?.method != null && !await admin()) throw new XpLockedFieldError('analysis.method', status)
     }
   }
-  return data
+  return repair()
 }
