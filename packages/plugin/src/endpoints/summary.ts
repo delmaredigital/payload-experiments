@@ -13,17 +13,16 @@ import { sanitizeReadinessDetail } from './sanitizeReadinessDetail.js'
  * a page in the affected language needs content before suggesting publication. */
 function draftReadySlots(placements: BlockPlacement[]) {
   const location = (row: BlockPlacement) => JSON.stringify([row.collection, String(row.id), row.locale])
-  const filledInDraft = new Map<string, Set<ArmSlot>>()
+  const filledInDraft = new Map<string, readonly ArmSlot[]>()
   for (const row of placements) {
     if (row.published) continue
     const id = location(row)
-    const filled = filledInDraft.get(id) ?? new Set(BLOCK_SLOTS)
-    for (const slot of filled) if (!(row.slots[slot] > 0)) filled.delete(slot)
-    filledInDraft.set(id, filled)
+    const filled = filledInDraft.get(id) ?? BLOCK_SLOTS
+    filledInDraft.set(id, filled.filter(slot => row.slots[slot] > 0))
   }
   return BLOCK_SLOTS.filter(slot => {
     const affected = placements.filter(row => row.published && !(row.slots[slot] > 0))
-    return affected.length > 0 && affected.every(row => filledInDraft.get(location(row))?.has(slot))
+    return affected.length > 0 && affected.every(row => filledInDraft.get(location(row))?.includes(slot))
   })
 }
 
