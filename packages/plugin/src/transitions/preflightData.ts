@@ -1,6 +1,7 @@
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { placementReader } from '../blocks/placementLocale.js'
-import { placementLanguages } from '../blocks/placementLanguages.js'
+import { BLOCK_SLOTS } from '../blocks/model.js'
+import { placementLanguageNames, placementLanguages } from '../blocks/placementLanguages.js'
 import { goalContent, OUTSIDE_GOAL } from '../goals/fairness.js'
 import { placementInteractions, placementPaths, uniquePlacementDocs } from './placementInteractions.js'
 import { Forbidden, NotFound, type PayloadRequest } from 'payload'
@@ -333,7 +334,14 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
       }
     }
   }))
+  let contentLocales: PreflightResult['contentLocales']
   if (blocks.some(placement => placement.locale)) {
+    const { placementLocale, placementDefaultLocale, placementLocaleCodes } = input
+    const selected = placementLocale && placementLocaleCodes?.includes(placementLocale) ? placementLocale : placementDefaultLocale
+    if (selected && placementLocaleCodes) {
+      const labels = placementLanguageNames(req, placementLocaleCodes)
+      contentLocales = { selected, labels: Object.fromEntries(placementLocaleCodes.map((code, index) => [code, labels[index] ?? code])) }
+    }
     // Summarize occurrences within one language and publication state first.
     // Combine languages only when the complete displayed row agrees.
     const languageRows = new Map<string, number[]>()
@@ -344,15 +352,16 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     const groups = new Map<string, { row: PreflightResult['placements'][number]; codes: string[] }>()
     for (const indices of languageRows.values()) {
       const rows = indices.map(index => placements[index]!), first = rows[0]!
-      const row = { ...first, slotCount: rows.length, ok: rows.every(row => row.ok),
-        slots: Object.fromEntries(Object.keys(first.slots!).map(slot => [slot, Math.min(...rows.map(row => row.slots![slot as keyof typeof row.slots]))])) as typeof first.slots }
+      const slots = Object.fromEntries(BLOCK_SLOTS.map(slot => [slot, Math.min(...rows.map(row => row.slots![slot]))])) as BlockPlacement['slots']
+      const partlyFilledSlots = first.detail === 'Draft' ? BLOCK_SLOTS.filter(slot => slots[slot] === 0 && rows.some(row => row.slots![slot] > 0)) : []
+      const row = { ...first, slotCount: rows.length, ok: rows.every(row => row.ok), slots, ...(partlyFilledSlots.length ? { partlyFilledSlots } : {}) }
       const key = JSON.stringify(row)
       const group = groups.get(key) ?? { row, codes: [] }
       const locale = blocks[indices[0]!]!.locale
       if (locale) group.codes.push(locale)
       groups.set(key, group)
     }
-    placements = [...groups.values()].map(({ row, codes }) => ({ ...row, ...placementLanguages(req, codes) }))
+    placements = [...groups.values()].map(({ row, codes }) => ({ ...row, ...placementLanguages(req, codes), ...(codes.length ? { localeCodes: codes } : {}) }))
   }
   for (const placement of input.flagPlacements ?? []) placements.push({ collection: e.flagPoint ?? '', id: placement.arm, title: placement.arm, ok: placement.ok, ...(placement.detail ? { detail: placement.detail } : {}) })
   const pagePlacements: NonNullable<PreflightResult['pagePlacements']> = []
@@ -379,5 +388,5 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
         ...(placement.slug ? { slug: placement.slug } : {}), ...await placementUrls(options, placement, pendingPreviews, onPreviewFailure, previews) })
     }
   }
-  return { checks: checkStart(input), ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}), placements, ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power }
+  return { checks: checkStart(input), ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}), placements, ...(contentLocales ? { contentLocales } : {}), ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power }
 }

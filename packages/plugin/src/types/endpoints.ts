@@ -23,10 +23,12 @@ export type RestoreContentEntryResult = Pick<TransitionSuccess, 'doc'>
 export type ContentReport = { docs: MakeContentResult['docs'] } | MakeContentResult['docs']
 export type MakeContentResult = TransitionSuccess & { docs: Array<{ collection: string; id: DocId; ok: boolean; detail?: ContentReportReason | string; error?: ContentReportReason | string; dismissedAt?: string; dismissedBy?: string | null }> }
 export type PreflightResult = {
+  /** Content language selection and labels when block placements are localized. */
+  contentLocales?: { selected: string; labels: Record<string, string> }
   goalNotes?: Array<{ metricId: DocId; message: string }>
   checks: Array<{ code: ReadinessCode; ok: boolean; detail?: unknown; warning?: boolean }>
   pagePlacements?: Array<{ arm: string; path: string; collection?: string; id?: DocId | null; title?: string; published: boolean; slug?: string; url?: string; editorUrl?: string }>
-  placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; ok: boolean; detail?: string }>
+  placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; localeCodes?: string[]; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; partlyFilledSlots?: ArmSlot[]; ok: boolean; detail?: string }>
   baseline: { metricId: DocId; value: number; days: 28 } | null
   trafficPerDay: number | null
   estimate: { weeks: number; plannedDurationDays: number; sequentialTuningParameter: number; feasible: boolean } | null

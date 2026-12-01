@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { TestsSurfaceProps } from '../../types/surface.js'
 import type { SerializedAttributeKeys, SerializedFlagPoint, SerializedMetricSource } from '../../types/admin.js'
+import type { ArmSlot } from '../../types/puck.js'
 import type { useTestDocument } from './useTestDocument.js'
 
 /** Sections of the test page, in readiness order (surface spec §6.2, §8). */
@@ -13,7 +14,7 @@ export type TestDocApi = ReturnType<typeof useTestDocument>
 /** Serialisable props the server root view passes to the surface (ADM-20). */
 export interface SurfaceProps {
   /** Present only when configuring a block from its page editor. */
-  editorPage?: { collection: string; id: string }
+  editorPage?: { collection: string; id: string; versionContent?: Partial<Record<ArmSlot, 'filled' | 'partial'>> }
   editorPlacementMessage?: string
   adminRoute: string
   apiRoute: string

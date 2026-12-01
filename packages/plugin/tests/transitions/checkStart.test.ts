@@ -197,8 +197,8 @@ test('readiness separates different findings and combines matching identical war
   ]
   const checks = checkStart(input)
   expect(checks.find(c => c.code === 'empty-slot')?.detail).toEqual([
-    { collection: 'pages', id: 1, title: 'Home · Languages: en', locales: ['en'], slots: input.placements[0]!.slots },
-    { collection: 'pages', id: 1, title: 'Home · Languages: fr', locales: ['fr'], slots: input.placements[1]!.slots },
+    { collection: 'pages', id: 1, title: 'Home · Languages: en', locales: ['en'], localeCodes: ['en'], slots: input.placements[0]!.slots },
+    { collection: 'pages', id: 1, title: 'Home · Languages: fr', locales: ['fr'], localeCodes: ['fr'], slots: input.placements[1]!.slots },
   ])
   expect(checks.filter(c => c.code === 'version-identical').map(c => c.detail)).toEqual([
     { collection: 'pages', id: 1, title: 'Home · All languages', allLocales: true, arm: 'variantA' },

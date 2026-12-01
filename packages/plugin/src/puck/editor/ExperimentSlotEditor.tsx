@@ -5,6 +5,7 @@ import { createUsePuck, useGetPuck, FieldGroup, type ComponentConfig } from '@pu
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ArmSlot, ExperimentRef, ExperimentSlotProps } from '../../types/puck.js'
 import { defaultArms } from '../../arms/model.js'
+import { BLOCK_SLOTS } from '../../blocks/model.js'
 import { readExperiment } from './armWrites.js'
 import { publishOutlineVersion } from './outlineVersion.js'
 import { LeftoverVersions } from './LeftoverVersions.js'
@@ -41,6 +42,7 @@ import { ResultsReadout } from './ResultsReadout.js'
 import { EditorControls } from './EditorControls.js'
 import { acquirePlacements, cachedPreflight, cachedReadinessRead, placementsPending, placementsBlocking, placementReadError, invalidatePlacements, refreshPlacements, focusPlacements } from './placementsCache.js'
 import { sidebarReadinessBlockers, editorPlacementMessage, editorNestedChecks } from '../../testSurface/surface/editorPlacement.js'
+import { editorContentNotice, pageReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
 import type { PreflightResult } from '../../types/endpoints.js'
 import { localPlacements, localBlockVisibility, localNestedTests } from './localPlacements.js'
 import { usePlacementNotice } from './usePlacementNotice.js'
@@ -364,11 +366,28 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       if (isCurrentBinding()) setSetupError(cause instanceof CreateRefused ? cause.message : editorCopy.createError)
     } finally { setupBusy.current = false; if (isCurrentBinding()) setSettingUp(false) }
   }
-  const placementMessage = hidden ? undefined : editorPlacementMessage(placements && placements.id === experimentId ? placements.value : undefined, currentPuckDocument(window.location.pathname, admin, placements && placements.id === experimentId ? placements.value : undefined), experiment?.status)
-
+  const savedPlacements = placements?.id === experimentId ? placements?.value : undefined
+  const editorPage = currentPuckDocument(window.location.pathname, admin, savedPlacements)
+  const placementMessage = hidden ? undefined : editorPlacementMessage(savedPlacements, editorPage, experiment?.status)
+  const versionContent = usePuckSelector(state => {
+    if (!editable || !sidebar || !editorPage || hidden || experimentId === undefined) return ''
+    const blocks = localPlacements(state.appState.data).get(String(experimentId))
+    if (!blocks?.size) return ''
+    const items = Array.from(blocks, id => state.getItemById(id))
+    return BLOCK_SLOTS.map(version => {
+      const filled = items.filter(item => {
+        const content = item?.props[version]
+        return Array.isArray(content) && content.length > 0
+      }).length
+      return filled === items.length ? 'filled' : filled > 0 ? 'partial' : ''
+    }).join(',')
+  })
   const currentPreflight = preflight && preflight.id === experimentId && Array.isArray(preflight.value?.checks) ? preflight.value : null
-  const editorPage = currentPuckDocument(window.location.pathname, admin, placements?.value)
-  const surface = access.surface ? { ...access.surface, editorPage, apiRoute: api, adminRoute: admin, editorPlacementMessage: placementMessage, contentLocale } : undefined
+  const contentStates = versionContent.split(',') as Array<'filled' | 'partial' | ''>
+  const livePage = editorPage && versionContent ? { ...editorPage,
+    versionContent: Object.fromEntries(BLOCK_SLOTS.map((slot, index) => [slot, contentStates[index] || undefined])),
+  } : editorPage
+  const surface = access.surface ? { ...access.surface, editorPage: livePage, apiRoute: api, adminRoute: admin, editorPlacementMessage: placementMessage, contentLocale } : undefined
   const quickTest: TestDocApi = {
     doc: experiment ? { ...experiment, id: experimentId!, kind: 'block' } as TestDocument : null,
     preflight: currentPreflight, preflightRead: experimentId === undefined ? undefined : cachedReadinessRead(api, experimentId, contentLocale), preflightError: !currentPreflight ? placementReadError(api, experimentId!, contentLocale) ?? null : null, preflightPending: documentPending || !preflight || preflight.id !== experimentId || preflight.pending,
@@ -388,7 +407,9 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     },
   }
   const placementNotice = quickTest.preflightRead?.message ?? placementMessage
-  usePlacementNotice(api, experimentId, canManage ? placementNotice : undefined, contentLocale)
+  const contentNotice = sidebar && editable && !hidden && surface && quickTest.doc
+    ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
+  usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
   const placementNoticeView = <>{nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}{canManage ? <PlacementNotice read={quickTest.preflightRead} message={placementMessage} running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}</>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,
     checks: editorNestedChecks(currentPreflight.checks, editorPage, { outerSlug: outerLabel || '', innerSlug: props.experiment?.slug ?? '' }),
@@ -454,7 +475,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         {writes.error ? <p role="alert">{writes.error}</p> : null}
         {clearError?.key === bindingKey ? <p role="alert">{clearError.message}</p> : null}
         {removed?.key === bindingKey && removed.contentRemoved ? <p>{editorCopy.removed}</p> : null}
-        {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment} /> : null}
+        {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment}
+          onRefresh={canManage && experiment.status === 'stopped' ? () => { void quickTest.refreshPreflight(true) } : undefined} /> : null}
         {confirming ? <div className="xp-slot-copy-confirm" role="alert"><p>{editorCopy.replaceConfirm(tabs.find(tab => tab.slot === confirming)?.label ?? confirming, originalLabel)}</p><div className="xp-ui-button-group">
           <Button variant="primary" onClick={() => copyTo(confirming)}>{editorCopy.replace}</Button>
           <Button onClick={() => setConfirming(null)}>{editorCopy.cancel}</Button>

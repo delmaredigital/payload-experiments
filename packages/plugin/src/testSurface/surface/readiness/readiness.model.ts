@@ -5,15 +5,19 @@ import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
 import { formatDate } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
-import { unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
+import { unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, reconnectContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
+import { placementLanguageSuffix } from '../../copy/languages.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
 import type { SurfaceProps } from '../contracts.js'
 import { SECTION_ORDER, type SectionId } from '../contracts.js'
 export type ReadinessContext = Pick<TestDocument, 'arms' | 'unitType' | 'flagPoint'> & {
+  editorPage?: SurfaceProps['editorPage']
   editorPlacementMessage?: string
   collectionLabel?: string
+  contentLocales?: PreflightResult['contentLocales']
+  placements?: PreflightResult['placements']
   pagePlacements?: PreflightResult['pagePlacements']
   flagPoints?: readonly Pick<SerializedFlagPoint, 'id' | 'params'>[]
 }
@@ -30,29 +34,78 @@ const detailRows = (detail: unknown) => Array.isArray(detail) && detail.length &
 const row = (section: SectionId | 'header', next: (detail: unknown, ctx: ReadinessContext) => string | null) => ({ section, next })
 const versions = row('versions', detail => versionsNext(detailText(detail, C.versionFallback)))
 
+type ContentGuidance = { sentence: string; nextStep?: string }
+const samePage = (detail: Record<string, unknown>, page: { collection: string; id: string | number }) =>
+  detail.collection === page.collection && String(detail.id) === String(page.id)
+const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
+function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGuidance[] {
+  const placements = Array.isArray(detail) ? detail.map(object) : []
+  if (!placements.length) return [{ sentence: C.checkVersionContent }]
+  const versions = ctx.arms.filter(arm => arm.kind !== 'holdout')
+  const namedPages = placements.some(hasLanguages) || new Set(placements.map(page => JSON.stringify([page.collection, page.id]))).size > 1
+  const guidance = placements.flatMap(page => {
+    const drafts = ctx.placements?.filter(row => row.detail === 'Draft' && samePage(page, row)) ?? []
+    const live = ctx.editorPage && samePage(page, ctx.editorPage) ? ctx.editorPage.versionContent : undefined
+    const localeCodes = strings(page.localeCodes)
+    const localized = hasLanguages(page)
+    const title = text(page.title, 'the page')
+    const suffix = placementLanguageSuffix({ allLocales: page.allLocales === true, locales: strings(page.locales) })
+    const baseTitle = suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title
+    const published = object(page.slots)
+    return versions.flatMap(arm => {
+      const slot = arm.slot
+      if (!slot || slot !== arm.key || Number(published[slot]) > 0) return []
+      const label = group(arm.key, ctx)
+      const states = new Map<'draft' | 'editor' | 'partial' | 'empty', string[]>()
+      for (const locale of localeCodes.length ? localeCodes : [undefined]) {
+        const matching = drafts.filter(row => locale === undefined ? !localized && !hasLanguages(row) : row.localeCodes?.includes(locale))
+        const liveState = !localized || locale !== undefined && locale === ctx.contentLocales?.selected ? live?.[slot] : undefined
+        const hasContent = (row: PreflightResult['placements'][number]) => (row.slots?.[slot] ?? 0) > 0
+        // Multiple blocks on a page all need content in the matching saved draft.
+        const state = matching.length && matching.every(hasContent) ? 'draft' : liveState === 'filled' ? 'editor'
+          : liveState === 'partial' || matching.some(row => hasContent(row) || row.partlyFilledSlots?.includes(slot)) ? 'partial' : 'empty'
+        const labels = states.get(state) ?? []
+        if (locale !== undefined) labels.push(ctx.contentLocales?.labels[locale] ?? locale)
+        states.set(state, labels)
+      }
+      return [...states].map(([state, labels]): ContentGuidance => {
+        const pageTitle = states.size === 1 ? title : `${baseTitle}${placementLanguageSuffix({ locales: labels })}`
+        if (state === 'draft') return { sentence: draftContentNext(label, pageTitle), nextStep: C.publishPage }
+        if (state === 'editor') return { sentence: unsavedContentNext(label), nextStep: C.saveAndPublishPage }
+        if (state === 'partial') return { sentence: partialContentNext(label, pageTitle) }
+        return { sentence: contentNext(label, namedPages ? pageTitle : undefined) }
+      })
+    })
+  })
+  if (!guidance.length && !versions.some(arm => !arm.slot || arm.slot !== arm.key)) {
+    return [{ sentence: C.checkVersionContent }]
+  }
+  return [...new Map(guidance.map(item => [item.sentence, item])).values()]
+}
+
+/** Saved content guidance uses the same page refresh as the placement notice. */
+export function editorContentNotice(preflight: PreflightResult | null, ctx: ReadinessContext) {
+  const page = ctx.editorPage
+  const detail = preflight?.checks.find(check => check.code === 'empty-slot' && !check.ok)?.detail
+  if (!page || !Array.isArray(detail)) return
+  return emptyContentGuidance(detail.filter(row => samePage(object(row), page)), ctx).find(item => item.nextStep)?.sentence
+}
+
 /** Exhaustive mapping of the checkStart ReadinessCode union, including all ten invariant checks. */
-export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; next(detail: unknown, ctx: ReadinessContext): string | null; nextStep?: string | ((detail: unknown, ctx: ReadinessContext) => string) }> = {
+export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; next(detail: unknown, ctx: ReadinessContext): string | null; nextStep?: string | ((detail: unknown, ctx: ReadinessContext) => string | undefined) }> = {
   'make-content-unsupported': row('header', detail => unsupportedContentCopy(text(detail, 'This page'))),
   'goal-in-some-versions': { ...row('win', detail => asymmetricGoalsCopy(detail)), nextStep: 'Edit the versions' },
   'placement-unchecked': { ...row('versions', detail => placementUncheckedCopy(text(object(detail).title ?? object(detail).path, 'This page'))), nextStep: detail => `Open ${text(object(detail).title ?? object(detail).path, 'the page')}` },
   'invalid-status': row('header', () => null),
   'no-placements': row('what', (detail, ctx) => ctx.editorPlacementMessage ?? (detail === undefined ? C.noPlacements : placementFailureCopy(detail))),
   'placement-removed': row('what', () => C.placementRemoved),
-  'placement-unpublished': { ...row('versions', unpublishedPlacementsCopy), nextStep: 'Publish the page' },
+  'placement-unpublished': { ...row('versions', unpublishedPlacementsCopy), nextStep: C.publishPage },
   'duplicate-version-row': { ...row('versions', detail => detailRows(detail).map(value => `The Experiment block on ${text(object(value).title, 'this page')} has the same version twice. Remove one of them, then save.`).join('\n')), nextStep: detail => detailRows(detail).map(value => `Edit ${text(object(value).title, 'this page')}`).join('\n') },
   'nested-tests': row('versions', detail => nestedTestCopy.readiness(detail)),
   'interacting-tests': { ...row('versions', detail => interactingTestsCopy(text(first(detail).path, 'this page'), text(first(detail).status, 'running'), text(first(detail).name, 'another test'), first(detail).version === true)), nextStep: detail => `Open ${text(first(detail).name, 'the test')}${first(detail).version === true ? `\nEdit ${text(first(detail).path, 'this page')}` : ''}` },
-  'empty-slot': row('versions', (detail, ctx) => {
-    const placements = Array.isArray(detail) ? detail : []
-    if (placements.some(hasLanguages)) return placements.flatMap(placement => ctx.arms
-      .filter(arm => arm.kind !== 'holdout' && (!arm.slot || !(Number(object(object(placement).slots)[arm.slot]) > 0)))
-      .map(arm => contentNext(group(arm.key, ctx), text(object(placement).title, 'the page')))).join('\n')
-    const missing = ctx.arms.find(item => item.kind !== 'holdout' && placements.some(placement => {
-      const slots = object(object(placement).slots)
-      return !item.slot || !(typeof slots[item.slot] === 'number' && Number(slots[item.slot]) > 0)
-    }))
-    return contentNext(group(missing?.key ?? first(detail).arm, ctx))
-  }),
+  'empty-slot': { ...row('versions', (detail, ctx) => emptyContentGuidance(detail, ctx).map(item => item.sentence).join('\n') || null),
+    nextStep: (detail, ctx) => emptyContentGuidance(detail, ctx)[0]?.nextStep },
   'flag-no-point': row('what', () => C.noPoint),
   'flag-params-invalid': row('versions', (detail, ctx) => {
     const issue = first(detail)
@@ -106,7 +159,11 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   }),
   'weights-total': versions, 'control-count': versions, 'control-first': versions, 'holdout-count': versions,
   'holdout-last': versions, 'variant-count': versions, 'invalid-key': versions, 'duplicate-key': versions,
-  'slot-required': versions, 'duplicate-slot': versions,
+  'slot-required': row('versions', (detail, ctx) => {
+    const key = first(detail).armKey
+    return ctx.arms.some(arm => arm.key === key) ? reconnectContentNext(group(key, ctx)) : versions.next(detail, ctx)
+  }),
+  'duplicate-slot': versions,
 }
 
 export function blockingSteps(preflight: PreflightResult | null, ctx: ReadinessContext) {
@@ -161,7 +218,9 @@ function pageArm(path: string, ctx: ReadinessContext) {
   return ctx.arms.find(arm => arm.pageTarget && normalisePath(arm.pageTarget) === normalisePath(path))
 }
 export function pageReadinessContext(doc: TestDocument, preflight: PreflightResult | null, surface: SurfaceProps): ReadinessContext {
-  return { ...doc, editorPlacementMessage: surface.editorPlacementMessage, flagPoints: surface.flagPoints, pagePlacements: preflight?.pagePlacements,
+  return { ...doc, editorPage: surface.editorPage, editorPlacementMessage: surface.editorPlacementMessage,
+    contentLocales: preflight?.contentLocales, placements: preflight?.placements,
+    flagPoints: surface.flagPoints, pagePlacements: preflight?.pagePlacements,
     collectionLabel: testPageCollection(surface.pageCollections, doc, preflight?.pagePlacements)?.label }
 }
 /** First affected row in arm order; shared by the wizard and the test-page jump. */

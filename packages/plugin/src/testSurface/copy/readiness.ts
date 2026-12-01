@@ -14,6 +14,7 @@ export const READINESS_COPY = {
   label: 'Readiness', addGoal: 'Add a goal',
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
+  checkVersionContent: 'Check the version content on the page.',
   saveGeneralError: "Couldn't save. Reload to check the saved test.",
   changing: 'Saving this change…', reloadAfterError: "Couldn't save the test. Reload to check its saved settings before starting.",
   chooseGoalToAdd: 'Choose a goal to add it to this test.',
@@ -36,6 +37,7 @@ export const READINESS_COPY = {
   differentPeople: "This test's group counts different people. Create the test again without the group.",
   uncheckedPages: "Version pages aren't checked; make sure each one is published.",
   chooseDifferentPage: 'Choose a different page', choosePages: 'Choose pages',
+  publishPage: 'Publish the page', saveAndPublishPage: 'Save and publish the page',
   noTargets: 'Choose a page for each version.',
   pageVisitors: 'Whole-page tests count visitors. Create the test again counting visitors.',
   blockPathRule: 'Remove the page-path rule in Who takes part; page block tests run on their page.',
@@ -62,6 +64,10 @@ export const fixFieldsNext = (name: string) => `Fix the highlighted fields in ${
 export const nextCopy = (sentence: string) => `Next: ${sentence}`
 export const versionsNext = (detail: string) => `Fix the versions: ${withoutPeriod(detail)}.`
 export const contentNext = (group: string, page = 'the page') => `Add content for ${group} on ${page}.`
+export const draftContentNext = (group: string, page: string) => `${group} has content in the draft of ${page}. ${READINESS_COPY.publishPage}.`
+export const unsavedContentNext = (group: string) => `${group} has unsaved content. ${READINESS_COPY.saveAndPublishPage}.`
+export const partialContentNext = (group: string, page: string) => `Fill ${group} in the empty Experiment blocks on ${page}.`
+export const reconnectContentNext = (group: string) => `Change the name or traffic share of ${group} and save the test to reconnect it to its content.`
 export const parameterNext = (parameter: string, group: string) => `Set a value for ${parameter} on ${group}.`
 export const placementNext = (group: string, detail: string) => `Add content for ${group} wherever this setting is used${detail.trim() ? `: ${withoutPeriod(detail)}` : ''}.`
 export const goalPeopleNext = (people: string) => `This goal can't be measured for ${people}. Choose another goal.`

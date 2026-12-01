@@ -8,7 +8,7 @@ import { editorCopy as C } from './copy.js'
 
 type Readout = { headline: string; people: Record<string, number> | null } | 'unavailable' | null
 
-export function ResultsReadout({ id, api, experiment }: { id: string | number; api: string; experiment: EditorExperiment }) {
+export function ResultsReadout({ id, api, experiment, onRefresh }: { id: string | number; api: string; experiment: EditorExperiment; onRefresh?: () => void }) {
   const [data, setData] = useState<Readout>(null)
   const [refresh, setRefresh] = useState(0)
   const pending = useRef(false)
@@ -47,6 +47,7 @@ export function ResultsReadout({ id, api, experiment }: { id: string | number; a
       if (pending.current) return
       pending.current = true
       setRefresh(value => value + 1)
+      onRefresh?.()
     }}>{C.refresh}</Button>
   </div>
 }

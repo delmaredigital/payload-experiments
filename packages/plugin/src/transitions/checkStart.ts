@@ -84,7 +84,7 @@ const placementDetail = ({ collection, id, title, locales, allLocales, locale, l
 
 /** Group only the languages with this finding, independently for each page and
  * finding payload. Single-language occurrence details keep their original shape. */
-function placementDetails<T extends Record<string, unknown>>(findings: Array<{ placement: BlockPlacement; detail: T }>, all: BlockPlacement[], input: Pick<CheckStartInput, 'placementLocaleCodes' | 'placementLocale' | 'placementDefaultLocale'>, findingKey = (detail: T) => JSON.stringify(detail)) {
+function placementDetails<T extends Record<string, unknown>>(findings: Array<{ placement: BlockPlacement; detail: T }>, all: BlockPlacement[], input: Pick<CheckStartInput, 'placementLocaleCodes' | 'placementLocale' | 'placementDefaultLocale'>, { findingKey = detail => JSON.stringify(detail), includeLocaleCodes = false }: { findingKey?: (detail: T) => string; includeLocaleCodes?: boolean } = {}) {
   type Group = { placement: BlockPlacement; detail: T; languages: Map<string, string>; members: BlockPlacement[] }
   const groups = new Map<string, Group>()
   const ordered: Group[] = []
@@ -109,7 +109,7 @@ function placementDetails<T extends Record<string, unknown>>(findings: Array<{ p
     const title = (members.find(row => row.locale === input.placementLocale)
       ?? members.find(row => row.locale === input.placementDefaultLocale) ?? placement).title
     return { ...placementDetail({ ...placement, title, locale: undefined, allLocales, locales: names }),
-      ...(allLocales ? { allLocales: true as const } : { locales: names }), ...detail }
+      ...(allLocales ? { allLocales: true as const } : { locales: names }), ...(includeLocaleCodes ? { localeCodes: [...languages.keys()] } : {}), ...detail }
   })
 }
 const positive = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -200,8 +200,12 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
     const { arm, ...page } = detail
     checks.push({ code: 'version-identical', ok: true, warning: true, detail: { arm, ...page } })
   }
-  const empty = placements.filter(placement => placement.published && e.arms.some(arm => arm.kind !== 'holdout' && (!arm.slot || !(placement.slots[arm.slot] > 0))))
-  add('empty-slot', e.kind !== 'block' || empty.length === 0, placementDetails(empty.map(placement => ({ placement, detail: { slots: placement.slots } })), placements, input, detail => JSON.stringify(e.arms.filter(arm => arm.kind !== 'holdout' && (!arm.slot || !(detail.slots[arm.slot] > 0))).map(arm => arm.key))))
+  const missingVersions = (slots: BlockPlacement['slots']) => e.arms.filter(arm => arm.kind !== 'holdout' && (!arm.slot || !(slots[arm.slot] > 0))).map(arm => arm.key)
+  const empty = placements.filter(placement => placement.published && missingVersions(placement.slots).length > 0)
+  add('empty-slot', e.kind !== 'block' || empty.length === 0, placementDetails(
+    empty.map(placement => ({ placement, detail: { slots: placement.slots } })), placements, input,
+    { findingKey: detail => JSON.stringify(missingVersions(detail.slots)), includeLocaleCodes: true },
+  ))
   add('make-content-unsupported', true)
   const localized = placements.find(placement => placement.localized)
   if (localized) Object.assign(checks[checks.length - 1]!, { warning: true, detail: localized.title })

@@ -3,8 +3,8 @@ import { expect, test } from 'vitest'
 import type { ReadinessCode } from '../../../../src/transitions/checkStart.js'
 import { ARM_CHECK_ORDER } from '../../../../src/transitions/checkStart.js'
 import { SECTION_ORDER } from '../../../../src/testSurface/surface/contracts.js'
-import { READINESS, daysRemaining, displayDate, nextStep, sectionDone } from '../../../../src/testSurface/surface/readiness/readiness.model.js'
-import { doc, preflight } from './fixtures.js'
+import { READINESS, daysRemaining, displayDate, nextStep, pageReadinessContext, sectionDone } from '../../../../src/testSurface/surface/readiness/readiness.model.js'
+import { doc, preflight, props } from './fixtures.js'
 import { sanitizeReadinessDetail } from '../../../../src/sanitizeReadinessDetail.js'
 
 type Fixture = [string, unknown, string | null]
@@ -56,6 +56,57 @@ const fixtures = {
   'duplicate-slot': ['versions', [{ message: 'Two groups cannot share content.' }], 'Fix the versions: Two groups cannot share content.'],
 } satisfies Record<ReadinessCode, Fixture>
 const ctx = { ...doc, flagPoint: 'ask', flagPoints: [{ id: 'ask', params: { headline: { type: 'text' as const, label: 'Headline text' } } }] }
+
+const published = { collection: 'pages', id: 1, title: 'Home', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 }, ok: false, detail: 'Published' }
+
+test.each([false, true])('an empty published version uses its saved draft content (filled: %s)', filled => {
+  const draft = { ...published, detail: 'Draft', slots: { ...published.slots, variantA: Number(filled) } }
+  const answer = { ...preflight([{ code: 'empty-slot', ok: false, detail: [published] }]), placements: [published, draft] }
+  expect(nextStep(answer, pageReadinessContext(doc, answer, props().surface))).toMatchObject(filled ? {
+    sentence: 'Short headline has content in the draft of Home. Publish the page.', nextStep: 'Publish the page',
+  } : { sentence: 'Add content for Short headline on the page.' })
+})
+
+test('a version without a content area tells the editor how to repair the test', () => {
+  const answer = preflight([
+    { code: 'slot-required', ok: false, detail: [{ armKey: 'variantA', message: 'Each Original and Variant needs its own content area.' }] },
+    { code: 'empty-slot', ok: false, detail: [{ ...published, slots: { ...published.slots, variantA: 1 } }] },
+  ])
+  const malformed = { ...ctx, arms: doc.arms.map(arm => arm.kind === 'variant' ? { ...arm, slot: undefined } : arm) }
+  expect(nextStep(answer, malformed)?.sentence).toBe('Change the name or traffic share of Short headline and save the test to reconnect it to its content.')
+})
+
+test('live content provides a save-and-publish step for the page being edited', () => {
+  const answer = { ...preflight([{ code: 'empty-slot', ok: false, detail: [published] }]), placements: [published] }
+  const surface = { ...props().surface, editorPage: { collection: 'pages', id: '1', versionContent: { variantA: 'filled' as const } } }
+  expect(nextStep(answer, pageReadinessContext(doc, answer, surface))).toMatchObject({
+    sentence: 'Short headline has unsaved content. Save and publish the page.', nextStep: 'Save and publish the page',
+  })
+})
+
+test('editor and draft content apply only to their matching page and language', () => {
+  const localized = { ...published, title: 'Home · All languages', allLocales: true as const, localeCodes: ['en-US', 'en-GB', 'fr'] }
+  const other = { ...published, id: 2, title: 'Checkout' }
+  const answer = { ...preflight([{ code: 'empty-slot', ok: false, detail: [localized, other] }]),
+    contentLocales: { selected: 'en-US', labels: { 'en-US': 'English', 'en-GB': 'English', fr: 'French' } }, placements: [
+      { ...localized, title: 'Home' }, other,
+      { ...published, detail: 'Draft', locales: ['French'], localeCodes: ['fr'], slots: { ...published.slots, variantA: 1 } },
+    ] }
+  const surface = { ...props().surface, editorPage: { collection: 'pages', id: '1', versionContent: { variantA: 'filled' as const } } }
+  const next = nextStep(answer, pageReadinessContext(doc, answer, surface))
+  expect(next?.sentence).toBe([
+    'Short headline has unsaved content. Save and publish the page.',
+    'Add content for Short headline on Home · Languages: English.',
+    'Short headline has content in the draft of Home · Languages: French. Publish the page.',
+    'Add content for Short headline on Checkout.',
+  ].join('\n'))
+})
+
+test('a filled occurrence cannot stand in for an empty block on the same page', () => {
+  const answer = { ...preflight([{ code: 'empty-slot', ok: false, detail: [published] }]), placements: [published] }
+  const surface = { ...props().surface, editorPage: { collection: 'pages', id: '1', versionContent: { variantA: 'partial' as const } } }
+  expect(nextStep(answer, pageReadinessContext(doc, answer, surface))?.sentence).toBe('Fill Short headline in the empty Experiment blocks on Home.')
+})
 
 test('removed placement has authored copy without detail or a link', () => {
   for (const detail of [undefined, 'forbidden', 'placements-failed', { title: 'Private page' }]) {

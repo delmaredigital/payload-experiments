@@ -13,6 +13,7 @@ import { watchPlacementNotice } from '../../../src/puck/editor/placementsCache.j
 import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
 import type { Status } from '../../../src/types/contracts.js'
+import type { PreflightResult } from '../../../src/types/endpoints.js'
 
 const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }), id: 'sidebar-test', status: 'draft' as Status, updatedAt: 'one' }
 let doc: typeof base
@@ -20,6 +21,7 @@ let role: 'manager' | 'results' | 'none'
 let failed: boolean
 let testCode: number
 let checks: Array<{ code: string; ok: boolean; detail?: unknown }>
+let placements: PreflightResult['placements']
 let refusal: boolean
 let read!: ReturnType<typeof useGetPuck>
 const block = { type: 'ExperimentSlot', props: { id: 'sidebar-block', experiment: { id: 'sidebar-test', slug: 'hero' }, control: [], variantA: [], variantB: [], variantC: [] } }
@@ -27,10 +29,11 @@ const config: Config = { components: { ExperimentSlot: ExperimentSlotEditor, Tex
 const reply = (value: unknown, status = 200) => Response.json(value, { status })
 function fields() { return within(screen.getByTestId('sidebar')) }
 function chrome() { return within(document.querySelector<HTMLElement>('.xp-slot-chrome')!) }
-async function mount(unbound = false, leftover = false, unreadable = false) {
+async function mount(unbound = false, leftover = false, unreadable = false, original = false) {
   function Probe() { read = useGetPuck(); return null }
   const actions: unknown[] = []
   render(<Puck config={config} data={{ root: { props: {} }, content: [{ ...block, props: { ...block.props, experiment: unbound ? null : block.props.experiment,
+    control: original ? [{ type: 'Text', props: { id: 'original' } }] : [],
     variantC: leftover ? [{ type: 'Text', props: { id: 'leftover' } }] : [] } }] }} iframe={{ enabled: false }} onAction={action => {
     if (action.type === 'setUi' && 'itemSelector' in action.ui) actions.push(action)
   }}><Puck.Preview /><div data-testid="sidebar"><Puck.Fields /></div><Probe /></Puck>)
@@ -42,16 +45,17 @@ async function mount(unbound = false, leftover = false, unreadable = false) {
   return actions
 }
 beforeEach(() => {
+  window.history.replaceState(null, '', '/')
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
-  doc = structuredClone(base); role = 'manager'; failed = false; testCode = 200; refusal = false; checks = []
+  doc = structuredClone(base); role = 'manager'; failed = false; testCode = 200; refusal = false; checks = []; placements = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/editor-surface')) return role === 'none' ? reply({}, 403) : reply({ canManage: role === 'manager', canReadResults: true, flagPoints: [], pageCollections: [], attributeKeys: {}, metricSources: [] })
     if (url.includes('/xp-experiments?')) return role === 'manager' ? reply({ docs: [doc] }) : reply({}, 403)
-    if (url.endsWith('/preflight')) return reply({ placements: [], checks })
+    if (url.endsWith('/preflight')) return reply({ placements, checks })
     if (url.includes('/xp-metrics?')) return reply({ docs: [] })
     if (url.includes('/summary?')) return reply({})
     if (url.endsWith('/results')) return reply({})
@@ -65,6 +69,93 @@ beforeEach(() => {
   }))
 })
 afterEach(async () => { cleanup(); await act(async () => {}); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+test('a stopped test guides the editor through copying, saving and publishing a version without reloading', async () => {
+  doc.status = 'stopped'
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  placements = [published]
+  checks = [{ code: 'empty-slot', ok: false, detail: [published] }]
+  await mount(false, false, false, true)
+  await fields().findByText('Add content for Variant A on the page.', { exact: false })
+  const copy = fields().getByRole('button', { name: 'Copy Original here' })
+  fireEvent.click(copy)
+  expect(read().getItemById('sidebar-block')?.props.variantA).toHaveLength(1)
+  await fields().findByText('Variant A has unsaved content. Save and publish the page.', { exact: false })
+  expect(fields().queryByText('Add content for Variant A on the page.', { exact: false })).toBeNull()
+  expect(fields().queryByRole('button', { name: 'Start a new round' })).toBeNull()
+
+  const filled = { ...published.slots, variantA: 1 }
+  placements = [published, { ...published, detail: 'Draft', slots: filled, ok: true }]
+  await waitFor(() => expect(fields().getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false))
+  fireEvent.click(fields().getByRole('button', { name: 'Refresh' }))
+  await fields().findByText('Variant A has content in the draft of Home. Publish the page.', { exact: false })
+  expect(fields().queryByText(/has unsaved content/)).toBeNull()
+
+  placements = [{ ...published, slots: filled, ok: true }]
+  checks = [{ code: 'empty-slot', ok: true }]
+  await waitFor(() => expect(fields().getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false))
+  fireEvent.click(fields().getByRole('button', { name: 'Refresh' }))
+  await fields().findByRole('button', { name: 'Start a new round' })
+  expect(fields().queryByText(/Publish the page/)).toBeNull()
+})
+
+test('stopped sidebar Refresh rechecks readiness after publishing the page', async () => {
+  doc.status = 'stopped'
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  placements = [published]
+  checks = [{ code: 'empty-slot', ok: false, detail: [published] }]
+  await mount()
+  await fields().findByText('Add content for Variant A on the page.', { exact: false })
+  placements = [{ ...published, ok: true, slots: { ...published.slots, variantA: 1 } }]
+  checks = [{ code: 'empty-slot', ok: true }]
+  await waitFor(() => expect(fields().getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false))
+  fireEvent.click(fields().getByRole('button', { name: 'Refresh' }))
+  await fields().findByRole('button', { name: 'Start a new round' })
+  expect(fields().queryByText('Add content for Variant A on the page.', { exact: false })).toBeNull()
+})
+
+test('draft sidebar rechecks its save-and-publish guidance through the shared watcher', async () => {
+  window.history.replaceState(null, '', '/admin/puck/pages/here')
+  const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+  placements = [published]
+  checks = [{ code: 'empty-slot', ok: false, detail: [published] }]
+  await mount(false, false, false, true)
+  await fields().findByText('Add content for Variant A on the page.', { exact: false })
+  vi.useFakeTimers()
+  fireEvent.click(fields().getByRole('button', { name: 'Copy Original here' }))
+  expect(fields().getByText('Variant A has unsaved content. Save and publish the page.', { exact: false })).toBeTruthy()
+
+  placements = [{ ...published, ok: true, slots: { ...published.slots, variantA: 1 } }]
+  checks = [{ code: 'empty-slot', ok: true }]
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+  expect(fields().getByRole('button', { name: 'Start' })).toBeTruthy()
+  expect(fields().queryByText(/has unsaved content/)).toBeNull()
+})
+
+test('stopped sidebar removal, re-add, rename and split keep the version linked to its page content', async () => {
+  doc.status = 'stopped'
+  await mount(false, false, false, true)
+  fireEvent.click(fields().getByRole('button', { name: C.removeVersion }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: C.remove }))
+  await waitFor(() => expect(doc.arms.map(arm => arm.key)).toEqual(['control']))
+  fireEvent.click(fields().getByRole('button', { name: C.add }))
+  await fields().findByRole('group', { name: 'Variant A' })
+  const name = fields().getByRole('textbox', { name: 'Variant A Name' })
+  fireEvent.change(name, { target: { value: 'New headline' } })
+  fireEvent.blur(name)
+  await fields().findByRole('group', { name: 'New headline' })
+  fireEvent.click(fields().getByRole('button', { name: C.split }))
+  await waitFor(() => expect(doc.arms[1]).toMatchObject({ key: 'variantA', slot: 'variantA', label: 'New headline', weight: 50 }))
+  for (const [, init] of vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')) {
+    const { arms } = JSON.parse(String(init?.body)) as Pick<typeof doc, 'arms'>
+    expect(arms.map(arm => arm.slot)).toEqual(arms.map(arm => arm.key))
+  }
+  fireEvent.click(fields().getByRole('button', { name: 'Copy Original here' }))
+  expect(read().getItemById('sidebar-block')?.props.variantA).toHaveLength(1)
+  expect(screen.getByRole('tab', { name: 'New headline' }).getAttribute('aria-selected')).toBe('true')
+})
 
 test.each(['draft', 'running', 'stopped', 'decided'] as const)('%s sidebar has ordered Test, Versions and collapsed More with the matching controls', async status => {
   doc.status = status

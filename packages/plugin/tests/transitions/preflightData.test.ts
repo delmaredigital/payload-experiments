@@ -304,6 +304,7 @@ test.each(['fr', 'all', 'de'])('grouped readiness uses the requested content lan
   const content = { content: [{ type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [] } }] }
   payload.documents.pages = [{ id: 10, _status: 'published', title: { en: 'Home', fr: 'Accueil' }, puckData: { en: content, fr: content } }]
   const result = await preflightData(req, { experimentId: 1, options })
+  expect(result!.contentLocales).toEqual({ selected: locale === 'fr' ? 'fr' : 'en', labels: { en: 'English', fr: 'French' } })
   expect(result!.checks.find(check => check.code === 'empty-slot')?.detail).toEqual([
     expect.objectContaining({ title: `${locale === 'fr' ? 'Accueil' : 'Home'} · All languages` }),
   ])

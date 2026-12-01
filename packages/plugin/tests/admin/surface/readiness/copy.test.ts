@@ -21,6 +21,7 @@ test('readiness copy uses editor language, including generated sentences', () =>
     if (typeof value === 'object') for (const sentence of Object.values(value)) expect(sentence).not.toMatch(forbidden)
   }
   for (const sentence of [copy.contentNext('Original'), copy.parameterNext('Headline', 'Variant A'), copy.stoppedCopy(null),
+    copy.draftContentNext('Variant A', 'Home'), copy.unsavedContentNext('Variant A'), copy.partialContentNext('Variant A', 'Home'), copy.reconnectContentNext('Variant A'),
     copy.pageInUseCopy('/example'), ...(['running', 'decided', 'archived'] as const).map(status => copy.pageGuardCopy('Example', status)),
     ...['running', 'decided'].flatMap(status => [copy.versionPageUnavailableCopy('/example', status), copy.versionPageUncheckedCopy('/example', status)]), copy.decidedCopy(null, 'Variant A'), copy.runningCopy(null, 100, 2)]) expect(sentence).not.toMatch(forbidden)
 })

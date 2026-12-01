@@ -107,8 +107,8 @@ test('header and hypothesis save on blur or Enter, never on typing', () => {
   fireEvent.blur(hypothesis)
   expect(p.test.stage).toHaveBeenLastCalledWith({ hypothesis: 'We believe' })
 })
-test('versions keep keys fixed, preview shares locally, and commit current whole rows', () => {
-  const p = props()
+test.each(['draft', 'stopped'] as const)('%s versions keep keys fixed, preview shares locally, and commit current whole rows', status => {
+  const p = props({ status })
   const view = render(<VersionsSection {...p} parts={pageBlockParts} />)
   const weight = screen.getByLabelText('Original: Share (%)')
   changeField(weight, { target: { value: '40' } })
