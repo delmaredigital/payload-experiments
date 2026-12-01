@@ -12,7 +12,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
-const base = { test: { id: 42, name: 'Welcome test', status: 'draft', kind: 'block' as const }, canManage: true, apiRoute: '/data', onDeleted: vi.fn() }
+const base = { test: { id: 42, name: 'Welcome test', status: 'draft', kind: 'block' as const }, canManage: true, apiRoute: '/data', onDeleted: vi.fn(), onStatusChanged: vi.fn() }
 test.each(['draft', 'archived', 'running', 'stopped', 'decided'])('delete mirrors the guard in %s', status => {
   render(<DeleteTest {...base} test={{ ...base.test, status }} />)
   expect(Boolean(screen.queryByRole('button', { name: 'Delete test' }))).toBe(['draft', 'archived'].includes(status))
@@ -43,17 +43,45 @@ test.each([200, 404])('confirmed delete handles HTTP %s and reports completion',
   await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(status === 404 ? 'already' : 'done'))
   expect(fetch).toHaveBeenCalledWith('/data/xp-experiments/42', expect.objectContaining({ method: 'DELETE', credentials: 'include' }))
 })
-test('server refusal stays visible in the confirmation', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => init?.method !== 'DELETE' ? Response.json({ effect: 'none' }) : new Response(JSON.stringify({ errors: [{ code: 'invalid-status', message: 'This action is not available in the current status.' }] }), { status: 409 })))
+test.each(['impact', 'delete'] as const)('a status refusal from %s blocks delete and refreshes on close', async stage => {
+  const refusal = () => Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })
+  const fetch = vi.fn(async (_url: string, init?: RequestInit) => stage === 'impact' || init?.method === 'DELETE' ? refusal() : Response.json({ effect: 'none' }))
+  vi.stubGlobal('fetch', fetch)
   const onDeleted = vi.fn()
-  render(<DeleteTest {...base} onDeleted={onDeleted} />)
+  const onStatusChanged = vi.fn()
+  render(<DeleteTest {...base} onDeleted={onDeleted} onStatusChanged={onStatusChanged} />)
   fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
-  await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(false))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete test' }))
-  expect((await screen.findByRole('alert')).textContent).toBe(API_MESSAGES.deleteInvalidStatus)
+  const dialog = within(screen.getByRole('dialog'))
+  if (stage === 'delete') {
+    await screen.findByText(DELETE_TEST.noEffect)
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete test' }))
+  }
+  expect((await dialog.findByRole('alert')).textContent).toBe(API_MESSAGES.deleteInvalidStatus)
+  expect(dialog.queryByText(DELETE_TEST.checkFailed)).toBeNull()
+  expect(dialog.queryByText(DELETE_TEST.consequences)).toBeNull()
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(onStatusChanged).toHaveBeenCalledOnce()
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(stage === 'delete' ? 1 : 0)
   expect(onDeleted).not.toHaveBeenCalled()
 })
 
+test.each(['impact', 'delete'] as const)('a permission refusal from %s keeps the permission sentence', async stage => {
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => stage === 'impact' || init?.method === 'DELETE'
+    ? Response.json({ errors: [{ message: 'Forbidden' }] }, { status: 403 }) : Response.json({ effect: 'none' })))
+  const onStatusChanged = vi.fn()
+  render(<DeleteTest {...base} onStatusChanged={onStatusChanged} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
+  const dialog = within(screen.getByRole('dialog'))
+  if (stage === 'delete') {
+    await screen.findByText(DELETE_TEST.noEffect)
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete test' }))
+  }
+  expect((await dialog.findByRole('alert')).textContent).toBe(API_MESSAGES.forbidden)
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(onStatusChanged).not.toHaveBeenCalled()
+})
 
 function openWithImpact(impact: DeleteImpactResult) {
   const fetch = vi.fn(async () => Response.json(impact)); vi.stubGlobal('fetch', fetch)
@@ -105,11 +133,11 @@ test('loading blocks delete and does not show unchecked consequences', async () 
   settle(Response.json({ effect: 'none' }))
   await waitFor(() => expect(button.disabled).toBe(false))
 })
-test.each(['network', 'server', 'empty'] as const)('failed impact read (%s) is plain and still allows independent deletion', async failure => {
+test.each(['network', 'server'] as const)('failed impact read (%s) is plain and still allows independent deletion', async failure => {
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'DELETE') return Response.json({})
     if (failure === 'network') throw new Error('offline')
-    return failure === 'empty' ? new Response(null, { status: 200 }) : Response.json({ errors: [{ message: 'SECRET readability failure' }] }, { status: 500 })
+    return Response.json({ errors: [{ message: 'SECRET readability failure' }] }, { status: 500 })
   }); vi.stubGlobal('fetch', fetch)
   const onDeleted = vi.fn()
   render(<DeleteTest {...base} onDeleted={onDeleted} />)
@@ -187,9 +215,41 @@ test('the same live region announces a failed check', async () => {
   render(<DeleteTest {...base} />)
   fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
   const status = screen.getByRole('status')
-  await act(async () => { settle(Response.json({}, { status: 422 })) })
+  await act(async () => { settle(Response.json({}, { status: 500 })) })
   expect(screen.getByRole('status')).toBe(status)
   expect(status.textContent).toBe(DELETE_TEST.checkFailed)
+})
+
+test.each([
+  [200, {}, API_MESSAGES.unreadable],
+  [200, { effect: 'block' }, API_MESSAGES.unreadable],
+  [200, { effect: 'page' }, API_MESSAGES.unreadable],
+  [422, { errors: [{ code: 'placement-unchecked' }] }, API_MESSAGES.deleteImpactUnavailable],
+] as const)('an unreadable or refused impact response (%s %j) does not invite deletion', async (status, result, message) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(result, { status })))
+  render(<DeleteTest {...base} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe(message)
+  expect(dialog.queryByText(DELETE_TEST.checkFailed)).toBeNull()
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+})
+
+test.each(['status', 'timestamp'] as const)('a changed test %s requires a new impact check before confirming', async change => {
+  let settle!: (response: Response) => void
+  const nextImpact = new Promise<Response>(resolve => { settle = resolve })
+  const fetch = vi.fn().mockImplementationOnce(async () => Response.json({ effect: 'none' })).mockReturnValue(nextImpact)
+  vi.stubGlobal('fetch', fetch)
+  const test = { ...base.test, updatedAt: '2026-11-30T00:00:00Z' }
+  const { rerender } = render(<DeleteTest {...base} test={test} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
+  await screen.findByText(DELETE_TEST.noEffect)
+  rerender(<DeleteTest {...base} test={{ ...test, ...(change === 'status' ? { status: 'archived' } : { updatedAt: '2026-12-01T00:00:00Z' }) }} />)
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.queryByText(DELETE_TEST.noEffect)).toBeNull()
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(true)
+  await act(async () => { settle(Response.json({ effect: 'page', winnerPath: '/new', addresses: ['/original'] })) })
+  expect(dialog.getByText(DELETE_TEST.pageWinner)).toBeTruthy()
 })
 
 test('page rows show another archived route when deleting reveals it', async () => {

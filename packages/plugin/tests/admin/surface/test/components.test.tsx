@@ -85,7 +85,7 @@ test('page load states are clear and the ready view has stacked anchored section
   fireEvent.click(screen.getByText('Try again')); expect(p.test.reload).toHaveBeenCalledOnce()
   p.test.preflightRead = classifyReadinessRead(200, p.test.preflight)
   hook.mockReturnValue(p.test); view.rerender(<TestPage id={1} surface={surface} />)
-  expect(hook).toHaveBeenLastCalledWith(1, { apiRoute: '/cms-api', refetchPreflightOnFocus: true })
+  expect(hook).toHaveBeenLastCalledWith(1, { apiRoute: '/cms-api', refetchPreflightOnFocus: true, refetchDocumentOnFocus: true })
   for (const id of ['what', 'versions', 'win', 'who', 'length', 'advanced']) expect(view.container.querySelector(`#section-${id}`)).toBeTruthy()
   expect(screen.queryByRole('tab')).toBeNull()
   const what = view.container.querySelector('#section-what')!

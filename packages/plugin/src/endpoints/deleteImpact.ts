@@ -5,6 +5,7 @@ import { Forbidden, type PayloadRequest } from 'payload'
 import { XpRefusal } from '../errors.js'
 import { compileManifest, loadManifestInputs, type ManifestInputExperiment } from '../manifest/compile.js'
 import { publishedBlockPlacementPages } from '../transitions/placements.js'
+import { API_MESSAGES } from '../testSurface/copy/common.js'
 import type { DeleteImpactResult, EndpointContext } from '../types/endpoints.js'
 import type { ArmSlot } from '../types/puck.js'
 import { routeId } from './routeId.js'
@@ -23,7 +24,7 @@ export async function handleDeleteImpact<TUser extends { id: string | number }>(
     where: { id: { equals: id } } })
   const experiment = docs[0] as unknown as ManifestInputExperiment | undefined
   if (!experiment) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
-  if (experiment.status !== 'draft' && experiment.status !== 'archived') throw new XpRefusal('invalid-status', 'This test cannot be deleted in its current status.', undefined, 409)
+  if (experiment.status !== 'draft' && experiment.status !== 'archived') throw new XpRefusal('invalid-status', API_MESSAGES.deleteInvalidStatus, undefined, 409)
   const { decision, kind } = experiment
   if (experiment.status === 'draft' || !decision?.winnerArm || decision.discardedAt || kind !== 'block' && kind !== 'page'
     || kind === 'page' && decision.pagesReleasedAt || kind === 'block' && decision.winnerArm === 'control') return reply({ effect: 'none' })

@@ -7,7 +7,7 @@ import type { SurfaceProps, TestDocApi } from '../contracts.js'
 import { useTestDocument } from '../useTestDocument.js'
 import type { ReadinessRead } from '../../readinessRead.js'
 import { API_MESSAGES } from '../../copy/common.js'
-import { TEST_PAGE as C } from '../../copy/testPage.js'
+import { DELETE_TEST, TEST_PAGE as C } from '../../copy/testPage.js'
 import { pageBlockParts } from '../pageBlock/parts.js'
 import { settingParts } from '../setting/parts.js'
 import { pageParts } from './pageParts.js'
@@ -37,7 +37,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   onDocument?: (doc: TestDocument) => void; onPreflight?: (preflight: PreflightResult) => void; requestPreflight?: (signal: AbortSignal, supersede?: boolean) => Promise<Response>
 }) {
   const [barHeight, setBarHeight] = useState<number>()
-  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: true, ...(!surface.canManage ? { enabled: false } : {}), ...(onDocument ? { onDocument } : {}), ...(onPreflight ? { onPreflight } : {}), ...(requestPreflight ? { requestPreflight } : {}) })
+  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: true, refetchDocumentOnFocus: !embedded, ...(!surface.canManage ? { enabled: false } : {}), ...(onDocument ? { onDocument } : {}), ...(onPreflight ? { onPreflight } : {}), ...(requestPreflight ? { requestPreflight } : {}) })
   const [placementRead, setPlacementRead] = useState<{ key: string; preflight?: PreflightResult; pending: boolean; blocking: boolean; error?: string; read?: ReadinessRead }>()
   const placementKey = JSON.stringify([surface.apiRoute, String(id), ...(surface.contentLocale ? [surface.contentLocale] : [])])
   const watching = embedded && surface.canManage && documentState.loadState === 'ready'
@@ -83,9 +83,9 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     </Section>
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><AdvancedSection {...props} />
-    {!embedded ? <div><DeleteTest test={test.doc} canManage={surface.canManage} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onDeleted={outcome => {
+    {!embedded ? <div><DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }} onDeleted={outcome => {
       window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))
-    }} /></div> : null}
+    }} />{test.doc.status === 'stopped' || test.doc.status === 'decided' ? <p>{DELETE_TEST.archiveFirst}</p> : null}</div> : null}
     {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody key={`${test.doc.id}/${test.doc.phase}/${test.doc.status}`} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} onHeightChange={setBarHeight} />

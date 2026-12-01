@@ -65,4 +65,6 @@ export const DELETE_TEST = {
   unreadablePages: (count: number, total: number) => total === 1 ? "You can't open this page." : count === total ? "You can't open any of these pages." : `You can't open ${count} of these pages.`,
   pageWinner: 'These addresses will change where they send visitors:',
   content: 'Deleting the test does not delete your page content. An Experiment block that used this test stays on its page and says the test was deleted.',
+  archiveFirst: 'You can delete this test after it is archived.',
+  close: 'Close',
 } as const

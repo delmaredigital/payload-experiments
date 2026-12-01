@@ -5,9 +5,11 @@ import { txExecutor } from '../db/executor.js'
 import { deleteExperimentSnapshots, serializeDelete } from '../db/delete.js'
 import { deleteExperimentEvents } from '../db/events.js'
 import { lockTransitionScope, sortLockKeys } from '../db/locks.js'
+import { XpRefusal } from '../errors.js'
 import { buildAndStoreManifest } from '../manifest/compile.js'
+import { API_MESSAGES } from '../testSurface/copy/common.js'
 import type { DocId } from '../types/contracts.js'
-import { readExperiment, refuse } from './start.js'
+import { readExperiment } from './start.js'
 
 /** Lock the entire bulk scope before any per-document hook can take state. */
 export async function prepareBulkDelete(req: PayloadRequest, where: Where): Promise<void> {
@@ -27,7 +29,9 @@ export async function deleteExperiment(req: PayloadRequest, experimentId: DocId)
     const exec = txExecutor(req)
     await lockTransitionScope(exec, { experimentId })
     const current = await readExperiment(req, experimentId)
-    if (current.status !== 'draft' && current.status !== 'archived') refuse('invalid-status')
+    if (current.status !== 'draft' && current.status !== 'archived') {
+      throw new XpRefusal('invalid-status', API_MESSAGES.deleteInvalidStatus, undefined, 409)
+    }
     try {
       const collection = 'xp-phases'
       // §7.8 transition exception: cascade while FK references still exist.

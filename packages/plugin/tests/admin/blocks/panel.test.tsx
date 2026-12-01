@@ -233,7 +233,7 @@ test.each([true, false])('draft delete precedes replace, updates cache for label
 })
 test.each([
   [{ docs: [] }, {}, 200, 'This test was already deleted. Reload the page.', 2],
-  [{ docs: [{ id: 4 }] }, { errors: [{ message: 'You are not allowed to perform this action.' }] }, 403, API_MESSAGES.testNoLongerDraft, 3],
+  [{ docs: [{ id: 4 }] }, { errors: [{ message: 'You are not allowed to perform this action.' }] }, 403, API_MESSAGES.forbidden, 3],
   [{ docs: [{ id: 4 }] }, {}, 404, 'This test was already deleted. Reload the page.', 3],
   [{ docs: [{ id: 4 }] }, { errors: [{ code: 'invalid-status', message: 'Only draft or archived tests can be deleted.' }] }, 409, API_MESSAGES.testNoLongerDraft, 3],
   [{ docs: [{ id: 4 }] }, { errors: [{ message: 'This page is locked.' }] }, 409, 'This page is locked.', 3],
@@ -252,7 +252,7 @@ test('a draft that starts before confirmation is refused without unwrapping or m
   fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.removeAndUnwrap }))
   serverStatus = 'running'
   fetch.mockImplementation(async (_url, options) => options.method === 'DELETE'
-    ? Response.json({ errors: [{ message: 'You are not allowed to perform this action.' }] }, { status: serverStatus === 'running' ? 403 : 200 })
+    ? Response.json({ errors: [{ code: 'invalid-status' }] }, { status: serverStatus === 'running' ? 409 : 200 })
     : Response.json({ docs: [{ id: 4, status: serverStatus }] }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: BLOCK_COPY.deleteAndUnwrap }))
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', API_MESSAGES.testNoLongerDraft)

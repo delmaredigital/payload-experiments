@@ -55,7 +55,6 @@ export function createApi(apiBase: string, contentLocale?: string) {
     },
     deleteTest: (id: DocId, { draft = false }: { draft?: boolean } = {}) => request<unknown>(() => `${collectionBase}/${encodeURIComponent(id)}`, 'DELETE', undefined, {
       notFound: API_MESSAGES.testAlreadyDeleted,
-      ...(draft ? { forbidden: API_MESSAGES.testNoLongerDraft } : {}),
       codes: { 'invalid-status': draft ? API_MESSAGES.testNoLongerDraft : API_MESSAGES.deleteInvalidStatus },
     }),
     wrapBlock: (body: WrapBlockBody) => request<Record<string, unknown>>(() => `${apiBase.replace(/\/$/, '')}/xp/blocks/wrap`, 'POST', body),
@@ -73,7 +72,9 @@ export function createApi(apiBase: string, contentLocale?: string) {
     restoreContentEntry: (id: DocId, body: RestoreContentEntryBody) => post<RestoreContentEntryResult>(id, 'content-report/restore', body, CONTENT_ENTRY_REFUSALS),
     archive: (id: DocId, body: ArchiveBody) => post<TransitionSuccess>(id, 'archive', body),
     clickKeys: (id: DocId) => request<ClickKeysResult>(() => route(id, 'click-keys'), 'GET'),
-    deleteImpact: (id: DocId, signal?: AbortSignal) => request<DeleteImpactResult>(() => contentLocaleURL(route(id, 'delete-impact'), contentLocale), 'GET', undefined, undefined, signal),
+    deleteImpact: (id: DocId, signal?: AbortSignal) => request<DeleteImpactResult>(() => contentLocaleURL(route(id, 'delete-impact'), contentLocale), 'GET', undefined, {
+      codes: { 'invalid-status': API_MESSAGES.deleteInvalidStatus }, fallback: API_MESSAGES.deleteImpactUnavailable,
+    }, signal),
     preflight: (id: DocId) => request<PreflightResult>(() => contentLocaleURL(route(id, 'preflight'), contentLocale), 'GET'),
     previewToken: (id: DocId, arm: string) => request<PreviewTokenResult>(() => `${route(id, 'preview-token')}?arm=${encodeURIComponent(arm)}`, 'GET'),
     results: (id: DocId, options: { phase?: number; series?: boolean } & RequestOptions = {}) => request<ResultsResponse>(() => {
