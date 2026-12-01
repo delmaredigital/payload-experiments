@@ -69,6 +69,7 @@ const samples: Record<string, unknown[][]> = {
   refusalMessage: [[undefined, 400], [undefined, 400, 'Example'], ['not-found', 404], ['forbidden', 403], ['unauthenticated', 401], ['commit-unverified', 409], ['not-implemented', 501]],
   decideCopy: [['Example', false, false], ['Example', true, false], ['Example', false, true]],
   makeContentCopy: [['Example', 'flag'], ['Example', 'block'], ['Example', 'page']],
+  deleteStatusCopy: [['running'], ['stopped'], ['decided', 'block'], ['decided', 'code'], ['decided'], ['draft']],
   metricUnavailable: ['source-failed', 'source-unavailable', 'unit-type-unavailable', 'non-finite-values', 'non-finite-covariates', 'budget', 'not-supplied', 'analysis-failed', 'secret-value'].map(reason => ['Example', reason]),
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
   runningCopy: [['Example', 100, 10], [null, null, null]],
@@ -143,6 +144,12 @@ test('exported editor copy and all copy functions use surface vocabulary', async
   for (const path of copyPaths) {
     const module = await import(/* @vite-ignore */ path)
     expect(hits(strings(module, '', true)), path).toEqual([])
+  }
+})
+test('the editor copy catalogs use straight apostrophes', async () => {
+  for (const path of copyPaths) {
+    const module = await import(/* @vite-ignore */ path)
+    expect(strings(module).filter(value => /[‘’]/.test(value)), path).toEqual([])
   }
 })
 test('the unchosen-page placeholder participates in the copy audit', () => {

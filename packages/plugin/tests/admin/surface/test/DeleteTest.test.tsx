@@ -66,6 +66,22 @@ test.each(['impact', 'delete'] as const)('a status refusal from %s blocks delete
   expect(onDeleted).not.toHaveBeenCalled()
 })
 
+test.each([
+  ['running', 'block', 'Stop the test, then archive it before deleting it.'],
+  ['stopped', 'block', 'You can delete this test after it is archived.'],
+  ['decided', 'block', 'You can delete this test after it is archived. Choose Make it the content to keep the winner, or choose Discard winner and type the confirmation. If every entry in the content report is updated or dismissed, choose Finish archiving.'],
+  ['decided', 'code', 'You can delete this test after it is archived. To archive it, choose the action that confirms the developer has put the winner in the code, or choose Discard winner. Type the confirmation for either choice.'],
+  ['decided', undefined, 'You can delete this test after it is archived. Open the test to see the available archive options.'],
+] as const)('the open dialog gives the archive steps for a %s %s test', (status, kind, message) => {
+  const test = { ...base.test, kind }
+  const { rerender } = render(<DeleteTest {...base} test={test} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
+  rerender(<DeleteTest {...base} test={{ ...test, status }} />)
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByRole('alert').textContent).toBe(message)
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+})
+
 test.each(['impact', 'delete'] as const)('a permission refusal from %s keeps the permission sentence', async stage => {
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => stage === 'impact' || init?.method === 'DELETE'
     ? Response.json({ errors: [{ message: 'Forbidden' }] }, { status: 403 }) : Response.json({ effect: 'none' })))

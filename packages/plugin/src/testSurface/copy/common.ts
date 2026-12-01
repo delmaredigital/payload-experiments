@@ -2,7 +2,7 @@ import { unpublishedPlacementsCopy } from './readiness.js'
 
 export const API_MESSAGES = {
   testAlreadyDeleted: 'This test was already deleted. Reload the page.',
-  deleteInvalidStatus: "This test can't be deleted now. Only draft and archived tests can be deleted. Archive a stopped test first.",
+  deleteInvalidStatus: 'Only draft and archived tests can be deleted. Open the test to see how to archive it.',
   testNoLongerDraft: 'This test is no longer a draft. Reload the page.',
   notFound: 'This test no longer exists.',
   goalNotFound: 'That goal no longer exists. Choose another goal.',

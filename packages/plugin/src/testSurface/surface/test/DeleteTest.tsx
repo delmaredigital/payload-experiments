@@ -2,16 +2,16 @@
 import { placementLanguageSuffix } from '../../copy/languages.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DeleteImpactResult } from '../../../types/endpoints.js'
-import type { DocId } from '../../../types/contracts.js'
+import type { DocId, ExperimentKind } from '../../../types/contracts.js'
 import { createApi } from '../../api.js'
 import { API_MESSAGES } from '../../copy/common.js'
-import { DELETE_TEST as C } from '../../copy/testPage.js'
+import { DELETE_TEST as C, deleteStatusCopy } from '../../copy/testPage.js'
 import { useOnTestReturn } from '../../useOnTestReturn.js'
 import { Button } from '../../../ui/Button.js'
 import { Dialog } from '../../../ui/Dialog.js'
 
 export type DeleteOutcome = 'done' | 'already'
-type Blocked = { state: 'blocked'; message: string; refresh?: boolean }
+type Blocked = { state: 'blocked'; message: string; reason?: 'invalid-status' | 'already-deleted' }
 type Impact = { state: 'loading' | 'failed' } | { state: 'ready'; data: DeleteImpactResult }
   | Blocked
 const VISIBLE_PAGES = 5
@@ -19,7 +19,7 @@ export const DELETE_IMPACT_TIMEOUT_MS = 15_000
 
 /** Matches deleteExperiment's status guard; the server rechecks under its lock. */
 export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted, onStatusChanged, onDialogChange }: {
-  test: { id: DocId; name: string; status: string; updatedAt?: unknown }; canManage: boolean; apiRoute: string; contentLocale?: string
+  test: { id: DocId; name: string; status: string; kind?: ExperimentKind; updatedAt?: unknown }; canManage: boolean; apiRoute: string; contentLocale?: string
   onDeleted: (outcome: DeleteOutcome) => void
   onStatusChanged: () => void
   onDialogChange?: (open: boolean) => void
@@ -35,8 +35,10 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
   const checkKey = JSON.stringify([test.id, apiRoute, contentLocale, test.status, typeof test.updatedAt === 'string' ? test.updatedAt : null, checkAttempt])
   const impact: Impact = refusal ?? (checked?.key === checkKey ? checked.impact : { state: 'loading' })
   const deletable = test.status === 'draft' || test.status === 'archived'
-  const blocked = !canManage ? API_MESSAGES.forbidden : impact.state === 'blocked' ? impact.message
-    : !deletable ? API_MESSAGES.deleteInvalidStatus : undefined
+  const statusMessage = deletable ? undefined : deleteStatusCopy(test.status, test.kind)
+  const blocked = !canManage ? API_MESSAGES.forbidden : impact.state === 'blocked'
+    ? (impact.reason === 'invalid-status' ? statusMessage ?? impact.message : impact.message)
+    : statusMessage
   useOnTestReturn(useCallback(() => {
     if (!pending.current) setCheckAttempt(value => value + 1)
   }, []), open && !blocked)
@@ -59,8 +61,9 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
         record(readableImpact(result.data)
           ? { state: 'ready', data: result.data } : { state: 'blocked', message: API_MESSAGES.unreadable })
       } else if (result.status === 0 || result.status >= 500) record({ state: 'failed' })
-      else setRefusal({ state: 'blocked', message: result.message,
-        refresh: (result.status === 409 && result.code === 'invalid-status') || result.status === 404 })
+      else if (result.status === 404) setRefusal({ state: 'blocked', message: C.alreadyDeleted, reason: 'already-deleted' })
+      else if (result.status === 409 && result.code === 'invalid-status') setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status' })
+      else setRefusal({ state: 'blocked', message: result.message })
     })
     return () => { current = false; clearTimeout(timer); controller.abort() }
   }, [open, deletable, canManage, refusal, checkKey, test.id, apiRoute, contentLocale])
@@ -77,7 +80,8 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
     setOpen(false)
     onDialogChange?.(false)
     // Keep the refusal visible until dismissed. Reloading can move the row to another group.
-    if (impact.state === 'blocked' && impact.refresh) onStatusChanged()
+    if (impact.state === 'blocked' && impact.reason === 'already-deleted') onDeleted('already')
+    if (impact.state === 'blocked' && impact.reason === 'invalid-status') onStatusChanged()
   }
   async function remove() {
     if (blocked || checking || pending.current) return
@@ -88,7 +92,7 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
       onDialogChange?.(false)
       onDeleted(result.ok ? 'done' : 'already')
     } else if (result.status === 409 && result.code === 'invalid-status') {
-      setRefusal({ state: 'blocked', message: result.message, refresh: true })
+      setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status' })
     } else if (result.status === 401 || result.status === 403) {
       setRefusal({ state: 'blocked', message: result.message })
     } else setError(result.message)

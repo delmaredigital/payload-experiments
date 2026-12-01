@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Fixed: if a test can no longer be deleted, the dialog explains that it must be archived. The list or test page shows its current status when you close the dialog. If the check before deletion finds that someone already deleted the test, the dialog says so and the tests list removes the row when you close it. For host API clients, deleting a running, stopped or decided test by ID as a manager now returns HTTP `409` with code `invalid-status` (previously `403`). A bulk REST delete skips those tests without an error for each skipped test. Update API clients that handle the previous status. No schema or configuration changes are needed.
+
 - Changed: the plugin is developed and tested against payload-puck 0.12.2. With 0.12.2, a refused paste of a test into another test's version shows "A test can't go inside another test's version." in every case; 0.12.1 showed payload-puck's generic text for a direct paste. Migration impact: none.
 
 ## [0.4.0-rc.7] - 2026-11-20

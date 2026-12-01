@@ -301,6 +301,32 @@ test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP 
   expect(screen.queryByRole('article')).toBeNull()
 })
 
+test('a missing test during the delete check is announced in the dialog and removed from the list', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/1/delete-impact')
+    ? Response.json({ errors: [{ code: 'not-found' }] }, { status: 404 })
+    : Response.json(url.includes('/summary?') ? {} : { docs: [
+      { id: 1, name: 'Deleted elsewhere', kind: 'block', status: 'draft' },
+      { id: 2, name: 'Another draft', kind: 'block', status: 'draft' },
+    ] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const row = (await screen.findByText('Deleted elsewhere')).closest('article')!
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete test' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe('This test was already deleted.')
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByText('Deleted elsewhere')).toBeNull()
+  expect(screen.getByText('Another draft')).toBeTruthy()
+  const notice = screen.getByTestId('delete-notice')
+  expect(notice.textContent).toBe('This test was already deleted.')
+  expect(document.activeElement).toBe(notice)
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+})
+
 test('list loads current delete impact before warning about an archived page winner', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
@@ -367,7 +393,7 @@ test.each([true, false])('a list refresh does not dismiss an open delete dialog 
   expect(screen.getByRole('dialog')).toBeTruthy()
   await act(async () => { finishImpact(Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })) })
   const dialog = within(screen.getByRole('dialog'))
-  expect(dialog.getByRole('alert').textContent).toBe(API_MESSAGES.deleteInvalidStatus)
+  expect((await dialog.findByRole('alert')).textContent).toBe('Stop the test, then archive it before deleting it.')
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull())
 })
