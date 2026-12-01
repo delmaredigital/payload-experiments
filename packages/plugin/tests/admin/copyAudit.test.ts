@@ -54,24 +54,49 @@ const samples: Record<string, unknown[][]> = {
   pageNotFoundCopy: [['/example', 'Pages']], pageFieldCopy: [['Variant A']],
   openOriginalCopy: [['Pages']], openCollectionCopy: [['Pages']], pageStepCopy: [['Variant A']],
   blockPosition: [['Hero', 2]], blockTestName: [['About us', 'Hero']],
-  blockDraftStatus: [['Hero']], blockFinishedStatus: [['Shorter form']],
+  blockDraftStatus: [['Hero']], blockFinishedStatus: [['Shorter form'], ['Original', true]],
+  blockFinishedCopy: [['Shorter form'], ['Original', true], ['Shorter form', false, true]],
   blockDecidedStatus: [['Shorter form', false], ['Shorter form', true]],
   blockSaveNotice: [[false], [true]], blockSyncNotice: [[false], [true]],
+  blockUnwrapNotice: [[false, false], [true, true]],
   pageGuardCopy: [['Example', 'running'], ['Example', 'decided'], ['Example', 'archived'], ['Example', 'archived', 'original']],
   versionPageUnavailableCopy: [['/example', 'running'], ['/example', 'decided']], versionPageUncheckedCopy: [['/example', 'running'], ['/example', 'decided']],
   groupShare: [['50', 'Original'], ['50', 'Shorter form']],
   moreDays: [['1'], ['2']], staleExperiment: [[undefined], ['Earlier test']],
   placementNext: [['Example', ''], ['Example', 'Example']],
-  summaryContentNext: [[['Short headline']], [['Short headline', 'Long headline']]],
+  contentNext: [['Original'], ['Original', 'Home']],
+  draftContentNext: [['Original', 'Home']], unsavedContentNext: [['Original']], partialContentNext: [['Original', 'Home']],
+  summaryContentNext: [[[]], [['Short headline', 'Long headline']], [[], ['Short headline']], [['Short headline'], ['Long headline']]],
+  placementFailureCopy: [[undefined], ['unknown'], ['placements-failed'], ['forbidden'], ['not-found']],
+  lastBlockPlacementCopy: [['Example'], ['Example', true]],
+  placementGuardCopy: [
+    [{ name: 'Home', status: 'running' }, { name: 'Banner', status: 'decided' }, true],
+    [{ name: 'Home', status: 'running' }, { name: 'Banner', status: 'draft' }, false],
+  ],
+  interactingTestsCopy: [['Home', 'running', 'Banner'], ['Home', 'running', 'Banner', true]],
+  asymmetricGoalsCopy: [[undefined], [[]], [[{ name: ' Sign up ' }, { name: ' ' }, {}]], [{ name: 'Sign up' }]],
+  unpublishedPlacementsCopy: [[undefined], [[]], [[{ title: ' Home ' }, { title: ' ' }, {}]], [{ title: 'Home' }]],
+  unpublishedPlacementCopy: [[], ['Home']], goalInSomeVersionsCopy: [[], ['Sign up']],
   labelWithCode: [['English', 'en-US'], ['English', 'en-GB']],
+  placementLanguageSuffix: [[{}], [{ locales: [] }], [{ locales: ['English', 'French'] }], [{ allLocales: true }]],
   stoppedCopy: [[null], ['2 Nov 2026']], decidedCopy: [[null, 'Example'], ['2 Nov 2026', 'Example']],
   chartSummary: [['Example', 'Example', 'Example', 'Example', []], ['Example', 'Example', 'Example', 'Example', ['Example']]],
+  pagesReleasedCopy: [['2 Nov 2026'], ['2 Nov 2026', 'Example']],
   suggestedWeeks: [[3]], weeksHint: [[28]], layerSummary: [[30, 70]], layerRow: [['Example', 'Example', 30]],
   issueMessage: [[{ code: 'weights-total', message: 'Example' }, 50], [{ code: 'future', message: 'Example' }, 100]],
-  refusalMessage: [[undefined, 400], [undefined, 400, 'Example'], ['not-found', 404], ['forbidden', 403], ['unauthenticated', 401], ['commit-unverified', 409], ['not-implemented', 501]],
+  refusalMessage: [
+    [undefined, 400], [undefined, 400, 'Example'], [undefined, 400, 'Example', { fallback: 'Try again' }],
+    ['not-found', 404], ['not-found', 404, undefined, { notFound: 'Test missing' }],
+    ['not-found', 404, undefined, { codes: { 'not-found': 'Goal missing' } }],
+    ['forbidden', 403], ['forbidden', 403, undefined, { forbidden: 'Access denied' }],
+    ['unauthenticated', 401], ['commit-unverified', 409], ['not-implemented', 501],
+    ['invalid-status', 409, undefined, { codes: { 'invalid-status': 'Archive the test first' } }],
+    ['placement-unpublished', 422, undefined, undefined, [{ title: 'Home' }]],
+  ],
   decideCopy: [['Example', false, false], ['Example', true, false], ['Example', false, true]],
   makeContentCopy: [['Example', 'flag'], ['Example', 'block'], ['Example', 'page']],
   deleteStatusCopy: [['running'], ['stopped'], ['decided', 'block'], ['decided', 'code'], ['decided'], ['draft']],
+  morePages: [[1], [2]], changedPages: [[1], [2]], unreadablePages: [[1, 1], [2, 2], [1, 2]],
   metricUnavailable: ['source-failed', 'source-unavailable', 'unit-type-unavailable', 'non-finite-values', 'non-finite-covariates', 'budget', 'not-supplied', 'analysis-failed', 'secret-value'].map(reason => ['Example', reason]),
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
   runningCopy: [['Example', 100, 10], [null, null, null]],
@@ -288,7 +313,7 @@ test('page combobox copy retains only used keys and names unresolved pages', asy
 
 
 test('editor placement instructions and named goal warnings use editor language', () => {
-  expect(hits([SAVE_PAGE, PUBLISH_PAGE, OUTSIDE_GOAL('Sign up'), OUTSIDE_GOAL('Sign up', 'page')])).toEqual([])
+  expect(hits([SAVE_PAGE, PUBLISH_PAGE, OUTSIDE_GOAL(), OUTSIDE_GOAL('Sign up'), OUTSIDE_GOAL('Sign up', 'page')])).toEqual([])
   expect(OUTSIDE_GOAL('Sign up')).toContain('click goal “Sign up”')
   expect(OUTSIDE_GOAL('Sign up')).toContain('The test can still start.')
 })
@@ -339,7 +364,11 @@ test('nested test guidance participates in the copy audit', async () => {
   const { nestedTestCopy } = await import('../../src/puck/nestedTestCopy.js')
   expect(nestedTestCopy.start('Outer')).toBe("An Experiment block with no test chosen is inside a version of “Outer”. A test can't go inside another test's version. Move that block out of that version before you start either test.")
   for (const outer of ['Outer', undefined]) for (const inner of ['Inner', undefined]) {
-    expect(hits([editorCopy.nested(outer, inner), nestedTestCopy.publish(outer, inner),
-      editorCopy.nestedHidden(outer), nestedTestCopy.readiness([{ outer, inner, title: 'Home · All languages' }]), editorCopy.nestedPaste])).toEqual([])
+    expect(hits([editorCopy.nested(outer, inner), nestedTestCopy.start(outer, inner), nestedTestCopy.publish(outer, inner),
+      editorCopy.nestedHidden(outer), editorCopy.nestedPaste])).toEqual([])
   }
+  expect(hits([
+    nestedTestCopy.readiness(undefined), nestedTestCopy.readiness([]),
+    nestedTestCopy.readiness([null, {}, { outer: ' ', inner: '' }, { outer: 'Outer', inner: 'Inner', title: 'Home · All languages' }]),
+  ])).toEqual([])
 })
