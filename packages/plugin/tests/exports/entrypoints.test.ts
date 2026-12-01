@@ -36,7 +36,7 @@ const required = {
     experimentsPuck: '../puck/integration.js',
     EXPERIMENT_SLOT_TYPE: '../types/puck.js',
   },
-  rsc: { resolveExperimentBlocks: '../server/resolveExperimentBlocks.js', pageKindSeoContract: '../server/pageKindSeoContract.js', captureContentBaseline: '../hooks/contentChanges.js', compileManifest: '../manifest/compile.js' },
+  rsc: { resolveExperimentBlocks: '../server/resolveExperimentBlocks.js', pageKindSeoContract: '../server/pageKindSeoContract.js', captureContentBaseline: '../hooks/contentChanges.js', compileManifest: '../manifest/compile.js', startExperiment: '../server/startExperiment.js' },
   adminRsc: {
     TestsCollectionListView: '../admin/views/TestsCollectionListView.js',
     GoalsCollectionListView: '../admin/views/GoalsCollectionListView.js',
@@ -52,7 +52,7 @@ const required = {
 } as const
 const requiredTypes = {
   rsc: { MetricUnavailableReason: '../types/reasons.js', ContentReportReason: '../types/reasons.js', ManifestInputs: '../manifest/compile.js', ManifestInputExperiment: '../manifest/compile.js', ManifestPhase: '../manifest/compile.js', ManifestCompileOptions: '../manifest/compile.js', Manifest: '../types/manifest.js', ManifestExperiment: '../types/manifest.js' },
-  index: { DeleteImpactResult: '../types/index.js', ClickKeysResult: '../types/index.js', PagesResult: '../types/index.js', PlacementStatusResult: '../types/index.js', PageTestStatus: '../types/index.js', ExperimentsPageCollection: '../types/index.js', ContentReport: '../types/index.js', RestoreContentEntryBody: '../types/index.js', RestoreContentEntryResult: '../types/index.js', MetricUnavailableReason: '../types/index.js', ContentReportReason: '../types/index.js' },
+  index: { DeleteImpactResult: '../types/index.js', ClickKeysResult: '../types/index.js', PagesResult: '../types/index.js', PlacementStatusResult: '../types/index.js', PageTestStatus: '../types/index.js', ExperimentsPageCollection: '../types/index.js', ContentReport: '../types/index.js', RestoreContentEntryBody: '../types/index.js', RestoreContentEntryResult: '../types/index.js', MetricUnavailableReason: '../types/index.js', ContentReportReason: '../types/index.js', StartExperimentResult: '../types/index.js' },
   client: { ClientAssignments: '../types/assignments.js' },
   puck: {
     ExperimentSlotProps: '../types/puck.js',

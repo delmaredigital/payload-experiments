@@ -4,7 +4,7 @@ import { lockTransitionScope } from '../db/locks.js'
 import { currentTxid, txidStatus } from '../db/txid.js'
 import { contentChangeSavepoint } from '../db/appends.js'
 import { isPageBusy } from '../db/pageBusy.js'
-import { XpRefusal } from '../errors.js'
+import { XpRefusal, XpStartTransactionOpen } from '../errors.js'
 import { buildAndStoreManifest } from '../manifest/compile.js'
 import type { DocId } from '../types/contracts.js'
 
@@ -16,6 +16,8 @@ export interface TransitionScope {
   bump?: boolean
   /** Best-effort content audit only; a borrowed transaction must never be killed here. */
   audit?: boolean
+  /** Trusted server-side Start must commit its own transaction. Preflight passes the request to host callbacks. */
+  requireOwnedTransaction?: boolean
   excludeIds?: DocId[]
 }
 
@@ -35,6 +37,9 @@ export async function withTransition<T>(
   scope: TransitionScope,
   fn: (ctx: { exec: Executor; req: PayloadRequest }) => Promise<T>,
 ): Promise<{ result: T; revision?: number }> {
+  if (scope.requireOwnedTransaction && req.transactionID != null) {
+    throw new XpStartTransactionOpen()
+  }
   const hadTransition = Object.prototype.hasOwnProperty.call(req.context, 'xpTransition')
   const previousTransition = req.context.xpTransition
   let borrowedAudit = scope.audit === true && req.transactionID != null
