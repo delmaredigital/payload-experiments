@@ -1,5 +1,6 @@
 import type { Executor } from './executor.js'
 import type { DocId } from '../types/contracts.js'
+import { assertReadCommitted } from './adapter.js'
 
 export const LOCK_NAMESPACES = {
   layer: 'xp:layer', flagPoint: 'xp:flagpoint', experiment: 'xp:experiment', pagePath: 'xp:pagepath', slug: 'xp:slug',
@@ -43,6 +44,7 @@ export async function lockSlug(exec: Executor, slug: string): Promise<void> {
  * SET LOCAL reverts on abort. Restore explicitly only after successful work.
  */
 export async function lockPlacementScope(exec: Executor, experiments: readonly string[], paths: readonly string[]): Promise<void> {
+  await assertReadCommitted(exec)
   const { rows } = await exec.query<{ timeout: string }>("SELECT current_setting('lock_timeout') AS timeout")
   await exec.query("SELECT set_config('lock_timeout', '5s', true)")
   for (const id of sortLockKeys(experiments)) await lockTransitionScope(exec, { experimentId: id })

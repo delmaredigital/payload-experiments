@@ -46,11 +46,14 @@ export function createFakeExecutor({ results = [], throwOn }: FakeExecutorOption
           : throwOn !== undefined ? matches(text, throwOn) : false
         if (shouldThrow) throw new Error(`Fake executor failure on call ${calls.length}`)
       }
-      const result = queue.shift() ?? { rows: [], rowCount: 0 }
+      const result: FakeQueryResult = text === 'SHOW transaction_isolation' ? { rows: [{ transaction_isolation: 'read committed' }] }
+        : queue.shift() ?? { rows: [], rowCount: 0 }
       return { rows: result.rows as R[], rowCount: result.rowCount ?? result.rows.length }
     },
     async execute<R>(statement: SQL): Promise<{ rows: R[]; rowCount: number }> {
       const compiled = dialect.sqlToQuery(statement)
+      // Session settings are adapter behavior even when a fixture supplies its own data queries.
+      if (compiled.sql === 'SHOW transaction_isolation') return sessionQuery<R>(compiled.sql, compiled.params)
       return executor.query<R>(compiled.sql, compiled.params)
     },
     withSession(options: string | FakeSessionOptions = {}): PayloadRequest {
@@ -61,6 +64,7 @@ export function createFakeExecutor({ results = [], throwOn }: FakeExecutorOption
     },
     noSession(): PayloadRequest { return fakeReq() },
   }
+  const sessionQuery = executor.query
   return executor
 }
 

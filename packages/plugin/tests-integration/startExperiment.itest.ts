@@ -285,6 +285,7 @@ test.each(['stopped', 'running', 'decided', 'archived'] as const)('a conditional
   await expect(startExperiment(harness.payload, { experiment, onlyIfNeverStarted: true })).resolves.toEqual({
     status: 'refused', code: 'first-start-only',
     message: `Only a draft that has never started can start this way. The test is currently ${status}.`,
+    detail: { status, phase: 1 },
   })
   expect(await read(experiment.id)).toEqual(original)
   expect(await phases(experiment.id)).toEqual(records)
@@ -313,7 +314,7 @@ test('two conditional calls at the lock boundary create only one phase and revis
     expect(arrivals).toBe(2)
     expect(results).toEqual(expect.arrayContaining([
       { status: 'started', phase: 1, revision, warnings: [] },
-      { status: 'refused', code: 'first-start-only', message: 'Only a draft that has never started can start this way. The test is currently running.' },
+      { status: 'refused', code: 'first-start-only', message: 'Only a draft that has never started can start this way. The test is currently running.', detail: { status: 'running', phase: 1 } },
     ]))
     await verifyStart(experiment, 1, revision)
   } finally {
@@ -347,6 +348,7 @@ test.each(['draft', 'running'] as const)('a conditional call with a %s snapshot 
     await expect(pending).resolves.toEqual({
       status: 'refused', code: 'first-start-only',
       message: 'Only a draft that has never started can start this way. The test is currently stopped.',
+      detail: { status: 'stopped', phase: 1 },
     })
     expect(await read(experiment.id)).toEqual(original)
     expect(await phases(experiment.id)).toEqual(records)

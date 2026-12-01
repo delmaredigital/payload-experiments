@@ -10,7 +10,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 
 vi.mock('payload', async importOriginal => {
   const actual = await importOriginal<typeof import('payload')>()
-  return { ...actual, initTransaction: vi.fn(actual.initTransaction), commitTransaction: vi.fn(actual.commitTransaction), killTransaction: vi.fn(actual.killTransaction) }
+  return { ...actual, commitTransaction: vi.fn(actual.commitTransaction), killTransaction: vi.fn(actual.killTransaction) }
 })
 beforeEach(() => vi.clearAllMocks())
 
@@ -157,6 +157,7 @@ describe('ordered transition kernel', () => {
     expect(req.transactionID).toBe(borrowed ? session : undefined)
     expect(payloadHelpers.killTransaction).not.toHaveBeenCalled()
     expect(payload.dbCalls.map(call => call.method)).toEqual(borrowed ? [] : ['beginTransaction', 'commitTransaction'])
+    if (!borrowed) expect(payload.dbCalls[0]?.args).toEqual([{ isolationLevel: 'read committed' }])
   })
 
   test('joins a promised existing transaction without committing', async () => {
@@ -174,7 +175,6 @@ describe('ordered transition kernel', () => {
     const transition = vi.fn(async () => null)
     await expect(withTransition(req, scope, transition)).rejects.toBeInstanceOf(XpStartTransactionOpen)
     expect(transition).not.toHaveBeenCalled()
-    expect(payloadHelpers.initTransaction).not.toHaveBeenCalled()
     expect(payloadHelpers.killTransaction).not.toHaveBeenCalled()
     expect(payload.dbCalls).toEqual([])
     expect(executor.calls).toEqual([])

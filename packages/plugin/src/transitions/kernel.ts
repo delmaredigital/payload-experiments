@@ -1,4 +1,5 @@
-import { commitTransaction, initTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { commitTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { assertReadCommitted, initTransitionTransaction } from '../db/adapter.js'
 import { pooledExecutor, txExecutor, type Executor } from '../db/executor.js'
 import { lockTransitionScope } from '../db/locks.js'
 import { currentTxid, txidStatus } from '../db/txid.js'
@@ -44,9 +45,10 @@ export async function withTransition<T>(
   const previousTransition = req.context.xpTransition
   let borrowedAudit = scope.audit === true && req.transactionID != null
   try {
-    const owns = await initTransaction(req)
+    const owns = await initTransitionTransaction(req)
     borrowedAudit = scope.audit === true && !owns
     const exec = txExecutor(req)
+    if (!owns) await assertReadCommitted(exec)
     req.context.xpTransition = true
     const work = async () => {
       await lockTransitionScope(exec, scope)

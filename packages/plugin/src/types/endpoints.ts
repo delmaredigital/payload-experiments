@@ -11,9 +11,11 @@ export type RefusalCode = ArmIssueCode | 'nested-tests' | 'goal-in-some-versions
 export type ErrorEnvelope = { errors: Array<{ code: RefusalCode; message: string; detail?: unknown }> }
 export type TransitionSuccess = { doc: Record<string, unknown>; revision: number }
 export type StartExperimentWarning = { metricId: DocId; message: string }
+export type StartExperimentFirstStartDetail = { status: Status; phase: number }
 export type StartExperimentResult =
   | { status: 'started'; phase: number; revision: number; warnings: StartExperimentWarning[] }
-  | { status: 'refused'; code: Exclude<RefusalCode, 'not-found' | 'commit-unverified'> | 'transaction-open'; message: string; detail?: unknown }
+  | { status: 'refused'; code: 'first-start-only'; message: string; detail: StartExperimentFirstStartDetail }
+  | { status: 'refused'; code: Exclude<RefusalCode, 'not-found' | 'commit-unverified' | 'first-start-only'> | 'transaction-open'; message: string; detail?: unknown }
   | { status: 'not-found' }
 export type AllocateBody = { allocation: number }
 export type AddMetricWarning = { code: 'goal-in-some-versions' | 'goal-added-mid-test' | 'placement-unchecked'; detail?: unknown }

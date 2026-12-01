@@ -129,6 +129,7 @@ test.each([true, false])('slug-pick hook uses transaction locks only with a tran
     const { PgDialect } = await import('drizzle-orm/pg-core')
     const query = new PgDialect().sqlToQuery(sql as never)
     calls.push(query.sql)
+    if (query.sql === 'SHOW transaction_isolation') return { rows: [{ transaction_isolation: 'read committed' }], rowCount: 1 }
     if (query.sql.includes('advisory')) return { rows: [], rowCount: 1 }
     return { rows: [{ used: query.params[0] === 'hook-slug' }], rowCount: 1 }
   }) }

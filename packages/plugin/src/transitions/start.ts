@@ -15,7 +15,7 @@ import { XpRefusal } from '../errors.js'
 import { isOpValid } from '../targeting/ops.js'
 import { newSeed } from '../runtime/seed.js'
 import type { DocId, ResolvedOptions } from '../types/contracts.js'
-import type { RefusalCode } from '../types/endpoints.js'
+import type { RefusalCode, StartExperimentFirstStartDetail } from '../types/endpoints.js'
 import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
 import { writePhaseRecord } from './phaseRecord.js'
@@ -106,7 +106,8 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     const current = await readExperiment(req, experimentId)
     // A concurrent Start or Stop must yield the locked status before considering a stale snapshot.
     if (onlyIfNeverStarted && (current.status !== 'draft' || (current.phase ?? 0) !== 0)) {
-      throw new XpRefusal('first-start-only', firstStartOnlyCopy(current.status), undefined, 409)
+      const detail: StartExperimentFirstStartDetail = { status: current.status, phase: current.phase ?? 0 }
+      throw new XpRefusal('first-start-only', firstStartOnlyCopy(current.status), detail, 409)
     }
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')

@@ -1,7 +1,8 @@
 import { placementReader } from '../blocks/placementLocale.js'
 import { puckExperimentSlug } from '../puck/experimentSlug.js'
 import { puckVisibility, hiddenOnSizes, visibilitySizes } from '../puck/visibility.js'
-import { Forbidden, NotFound, ValidationError, Locked, commitTransaction, initTransaction, killTransaction, type PayloadRequest, type Field, type Block } from 'payload'
+import { Forbidden, NotFound, ValidationError, Locked, commitTransaction, killTransaction, type PayloadRequest, type Field, type Block } from 'payload'
+import { initTransitionTransaction } from '../db/adapter.js'
 import { latestDraftContent, publishedContent as readPublishedContent } from '../db/publishedContent.js'
 import { EXPERIMENT_BLOCK_SLUG, hostBlocks, slotBlocks } from '../blocks/model.js'
 import { findRegisteredBlocksField, freshBlockIds } from '../blocks/formState.js'
@@ -172,7 +173,7 @@ export async function hostTransaction(req: PayloadRequest, experimentId: DocId, 
   delete req.transactionID
   delete req.context.xpTransition
   try {
-    if (!await initTransaction(req)) throw new Error('A content transaction could not be started.')
+    if (!await initTransitionTransaction(req)) throw new Error('A content transaction could not be started.')
     await fn()
     const xid = await currentTxid(txExecutor(req))
     await commitTransaction(req)
@@ -222,7 +223,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
               // Roll back any remaining writes, then check the row while still
               // detached from the outer transition and its privileged context.
               await killTransaction(req)
-              if (!await initTransaction(req)) throw new Error('A content transaction could not be started.')
+              if (!await initTransitionTransaction(req)) throw new Error('A content transaction could not be started.')
               missing = !await readPublishedContent(req, collection, id)
             }
             throw error

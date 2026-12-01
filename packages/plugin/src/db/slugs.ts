@@ -3,9 +3,11 @@ import { pooledExecutor, txExecutor, type Executor } from './executor.js'
 import { lockSlug } from './locks.js'
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
+import { assertReadCommitted } from './adapter.js'
 
 /** Each candidate is locked before its live and retired checks, including suffix collisions. */
 export async function pickSlug(exec: Executor, stem: string, transactional: boolean): Promise<string> {
+  if (transactional) await assertReadCommitted(exec)
   // Overlapping stems across creates in one host transaction can deadlock; hashtext collisions can wait. The unique index remains the backstop.
   const e = COLUMNS.experiments, s = COLUMNS.state
   for (let n = 1; ; n++) {

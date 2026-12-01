@@ -121,6 +121,7 @@ test('the first-start condition refuses a draft with a prior phase after taking 
   await expect(start(req, { experimentId: 1, options, onlyIfNeverStarted: true })).rejects.toMatchObject({
     code: 'first-start-only',
     message: 'Only a draft that has never started can start this way. The test is currently a draft.',
+    detail: { status: 'draft', phase: 1 },
   })
   expect(executor.calls.filter(call => call.text.includes('advisory')).map(call => call.params)).toEqual([['1']])
   expect(payload.calls.filter(call => call.method === 'create' || call.method === 'update')).toEqual([])

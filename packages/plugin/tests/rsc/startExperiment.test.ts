@@ -1,5 +1,5 @@
 import { createLocalReq } from 'payload'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, expectTypeOf, test, vi } from 'vitest'
 import { XpRefusal } from '../../src/errors.js'
 import type { StartExperimentResult, StartExperimentWarning } from '../../src/exports/index.js'
 import { startExperiment } from '../../src/exports/rsc.js'
@@ -29,12 +29,14 @@ test('returns the new phase, revision and warnings and gives the core an actor-l
   expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true, onlyIfNeverStarted: undefined })
 })
 
-test('passes the first-start option to the core and returns its refusal', async () => {
+test('passes the first-start option to the core and returns a typed detail', async () => {
   const message = 'Only a draft that has never started can start this way. The test is currently stopped.'
-  core.mockRejectedValueOnce(new XpRefusal('first-start-only', message, undefined, 409))
-  await expect(startExperiment(payload, { experiment: { id: 'uuid' }, onlyIfNeverStarted: true })).resolves.toEqual({
-    status: 'refused', code: 'first-start-only', message,
-  })
+  const detail = { status: 'stopped', phase: 2 } as const
+  core.mockRejectedValueOnce(new XpRefusal('first-start-only', message, detail, 409))
+  const result = await startExperiment(payload, { experiment: { id: 'uuid' }, onlyIfNeverStarted: true })
+  expect(result).toEqual({ status: 'refused', code: 'first-start-only', message, detail })
+  if (result.status !== 'refused' || result.code !== 'first-start-only') throw new Error('Expected first-start-only refusal')
+  expectTypeOf(result.detail).toEqualTypeOf<{ status: 'draft' | 'running' | 'stopped' | 'decided' | 'archived'; phase: number }>()
   expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true, onlyIfNeverStarted: true })
 })
 

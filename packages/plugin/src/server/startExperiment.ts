@@ -5,7 +5,7 @@ import { xpOptionsFromReq } from '../options/fromReq.js'
 import { start } from '../transitions/start.js'
 import { findStartDocuments } from '../transitions/startReads.js'
 import type { DocId } from '../types/contracts.js'
-import type { StartExperimentResult } from '../types/endpoints.js'
+import type { StartExperimentFirstStartDetail, StartExperimentResult } from '../types/endpoints.js'
 
 /** Start a test from trusted host code. Call this after your own transaction commits.
  * Pass the caller's Payload request if available so an open transaction can be refused.
@@ -36,6 +36,9 @@ export async function startExperiment(payload: Payload, { experiment, req, onlyI
     if (!(error instanceof XpRefusal) || error.status === 500 || error.code === 'commit-unverified') throw error
     if (error.code === 'not-found') return { status: 'not-found' }
     const { code, message, detail } = error
+    if (code === 'first-start-only') {
+      return { status: 'refused', code, message, detail: detail as StartExperimentFirstStartDetail }
+    }
     return { status: 'refused', code, message, ...(detail === undefined ? {} : { detail }) }
   }
 }

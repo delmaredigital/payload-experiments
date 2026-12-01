@@ -2,6 +2,7 @@ import { safeError } from '../log.js'
 import type { PayloadRequest, Where } from 'payload'
 import { retireSlug } from '../db/slugs.js'
 import { txExecutor } from '../db/executor.js'
+import { assertReadCommitted } from '../db/adapter.js'
 import { deleteExperimentSnapshots, serializeDelete } from '../db/delete.js'
 import { deleteExperimentEvents } from '../db/events.js'
 import { lockTransitionScope, sortLockKeys } from '../db/locks.js'
@@ -14,19 +15,24 @@ import { readExperiment } from './start.js'
 /** Lock the entire bulk scope before any per-document hook can take state. */
 export async function prepareBulkDelete(req: PayloadRequest, where: Where): Promise<void> {
   await serializeDelete(req, async () => {
+    const exec = txExecutor(req)
+    await assertReadCommitted(exec)
     // §7.8 transition exception: hook read only discovers the lock set; delete still checks access.
     const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: true,
       depth: 0, limit: 0, pagination: false, select: { id: true }, where })
     for (const experimentId of sortLockKeys(docs.map(doc => String(doc.id)))) {
-      await lockTransitionScope(txExecutor(req), { experimentId })
+      await lockTransitionScope(exec, { experimentId })
     }
   })
 }
 
 /** Payload deleteByID owns the request transaction; never commit inside hooks. */
-export async function deleteExperiment(req: PayloadRequest, experimentId: DocId): Promise<void> {
+export async function deleteExperiment(req: PayloadRequest, requestedId: DocId): Promise<void> {
   await serializeDelete(req, async state => {
     const exec = txExecutor(req)
+    await assertReadCommitted(exec)
+    // Payload passes the caller's ID, which may use a different spelling than the stored ID.
+    const { id: experimentId } = await readExperiment(req, requestedId)
     await lockTransitionScope(exec, { experimentId })
     const current = await readExperiment(req, experimentId)
     if (current.status !== 'draft' && current.status !== 'archived') {

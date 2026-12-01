@@ -37,7 +37,7 @@ export async function publicTables(pool: Pool): Promise<string[]> {
 }
 
 /** One harness per test file. Forced push also supports a second boot. Train-only. */
-export async function createIntegrationHarness({ collections = [], puckCollections = [], manage, pages, blocks, attributeKeys, localization, experimental }: { experimental?: Config['experimental']; localization?: Config['localization']; collections?: CollectionConfig[]; puckCollections?: Array<string | { slug: string; field?: string }>; manage?: ExperimentsAccess; pages?: ExperimentsPluginOptions['pages']; blocks?: ExperimentsPluginOptions['blocks']; attributeKeys?: ExperimentsPluginOptions['attributeKeys'] } = {}) {
+export async function createIntegrationHarness({ collections = [], puckCollections = [], manage, pages, blocks, attributeKeys, localization, experimental, transactionOptions }: { experimental?: Config['experimental']; localization?: Config['localization']; collections?: CollectionConfig[]; puckCollections?: Array<string | { slug: string; field?: string }>; manage?: ExperimentsAccess; pages?: ExperimentsPluginOptions['pages']; blocks?: ExperimentsPluginOptions['blocks']; attributeKeys?: ExperimentsPluginOptions['attributeKeys']; transactionOptions?: Parameters<typeof postgresAdapter>[0]['transactionOptions'] } = {}) {
   const connectionString = integrationConnectionString()
   const pool = new Pool({ connectionString, max: 6 })
   const schemaName = `xp_it_${randomBytes(12).toString('hex')}`
@@ -88,6 +88,7 @@ export async function createIntegrationHarness({ collections = [], puckCollectio
         pool: { connectionString, max: 6 }, schemaName, push: true,
         pg: { ...pg, Pool: AdapterPool },
         idType: process.env.XP_IT_ID_TYPE === 'uuid' ? 'uuid' : 'serial',
+        transactionOptions,
       }),
       collections: [{ slug: 'users', auth: true, fields: [] }, ...collections],
       plugins: [createExperimentsPlugin(options)],

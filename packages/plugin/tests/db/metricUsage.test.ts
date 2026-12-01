@@ -8,7 +8,10 @@ import { fakeReq } from '../_fakes/req.js'
 test.each(['delete', 'change'] as const)('%s lock uses the quoted request schema and correct row-lock mode', async mode => {
   const exec = Object.assign(createFakeExecutor(), { schemaName: 'custom"schema' })
   await lockMetricRow(exec, 'goal-id', mode)
-  expect(exec.calls).toEqual([{ text: `SELECT 1 FROM "custom""schema"."xp_metrics" WHERE "id" = $1 ${mode === 'delete' ? 'FOR UPDATE' : 'FOR NO KEY UPDATE'}`, params: ['goal-id'] }])
+  expect(exec.calls).toEqual([
+    { text: 'SHOW transaction_isolation', params: [] },
+    { text: `SELECT 1 FROM "custom""schema"."xp_metrics" WHERE "id" = $1 ${mode === 'delete' ? 'FOR UPDATE' : 'FOR NO KEY UPDATE'}`, params: ['goal-id'] },
+  ])
 })
 
 test.each([[12, 2, 12], ['b', 'a', 'b']])('freeze locks unique ids in native SQL order: %j', async (...ids) => {
