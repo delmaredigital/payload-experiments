@@ -11,6 +11,10 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.0-rc.9] - 2026-12-02
+
+### plugin
+
 - Added: results warn when the share of visitors taking a browser-reported action within seconds of arrival differs substantially across versions. Page design or automated traffic can contribute. Valid pre-rc.9 IDs count as returning visitors, including after the proxy upgrades their cookies. The warning leaves counts and verdicts unchanged. Migration impact: timing uses the existing event attributes field. See BREAKING for readers of `SnapshotHealth`.
 
 - Added: setup, readiness, and results explain when the primary goal is reported by visitors' browsers. Preflight can return `browserWritablePrimaryId`, and results can mark a round's `metrics[]` entries with `browserWritable: true`. Migration impact: none. These fields are optional, and neither needs a schema change.
