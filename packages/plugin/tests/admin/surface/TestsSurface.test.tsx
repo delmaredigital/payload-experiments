@@ -17,13 +17,15 @@ vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readines
 } }))
 beforeEach(() => {
   hook.mockReturnValue(testProps({ id: '123' }).test)
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ docs: [], totalDocs: 0 }))))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('/xp/pages?')
+    ? { docs: [{ id: 2, title: 'Welcome', path: '/welcome', published: true, editorUrl: '/editor/2' }], hasNextPage: false }
+    : { docs: [], totalDocs: 0 }))))
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 const props: TestsSurfaceProps = {
   route: 'home', id: '123', adminRoute: '/control', apiRoute: '/data', canManage: true, canReadResults: true,
   isAdmin: true, flagPoints: [], attributeKeys: {}, metricSources: [], admin: { descriptions: { setting: 'Site choices.' } },
-  pages: [{ collection: 'pages', editor: 'puck' as const, collectionLabel: 'Pages', id: 2, title: 'Welcome', editorUrl: '/editor/2' }],
+  blockPageCollections: [{ slug: 'pages', label: 'Pages', editors: ['puck'] }],
 }
 test.each(['/control', '/'])('dispatches real home / new / test / results pages inside one shared main at %s', async adminRoute => {
   const root = adminRoute === '/' ? '' : adminRoute
@@ -50,8 +52,7 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
       if (route === 'new') {
         expect(within(main).getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
         fireEvent.click(within(main).getByRole('button', { name: /A block on a page/ }))
-        expect(within(main).getByText('Welcome')).toBeTruthy()
-        expect(within(main).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/editor/2')
+        expect((await within(main).findByRole('link', { name: /Welcome/ })).getAttribute('href')).toBe('/editor/2')
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
         else expect(within(main).queryByLabelText('Test name')).toBeNull()

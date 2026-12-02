@@ -1,11 +1,11 @@
 import type { Arm, DocId } from '../../../types/contracts.js'
-import type { PagesResult, PreflightResult } from '../../../types/endpoints.js'
+import type { PageRow, PreflightResult } from '../../../types/endpoints.js'
 import type { TestsSurfaceProps } from '../../../types/surface.js'
 import { normalisePath } from '../../../runtime/normalisePath.js'
 import { PAGE_COPY, usedAddressCopy, usedPageCopy } from '../../copy/pages.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 
-export type PageRow = PagesResult['docs'][number]
+export type { PageRow }
 export type PageCollection = NonNullable<TestsSurfaceProps['pageCollections']>[number]
 export type PageSelections = Partial<Record<Arm['key'], { id: DocId; path: string; title?: string; published?: boolean }>>
 /** The server resolves legacy collections; the client consumes its placements verbatim. */
@@ -31,3 +31,17 @@ export function disabledPageReason(row: PageRow, ownKey: string, arms: readonly 
 }
 /** Pure request revision comparison, also used after an aborted transport resolves. */
 export const isLatestPageRequest = (response: number, latest: number) => response === latest
+
+const relative = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' })
+export function lastEdited(updatedAt: string | undefined, now: number): string | undefined {
+  if (!updatedAt) return
+  const minutes = Math.floor((now - Date.parse(updatedAt)) / 60_000)
+  if (!Number.isFinite(minutes)) return
+  if (minutes < 1) return PAGE_COPY.justNow
+  if (minutes < 60) return relative.format(-minutes, 'minute')
+  if (minutes < 1440) return relative.format(-Math.floor(minutes / 60), 'hour')
+  const days = Math.floor(minutes / 1440)
+  if (days < 30) return relative.format(-days, 'day')
+  if (days < 365) return relative.format(-Math.floor(days / 30), 'month')
+  return relative.format(-Math.floor(days / 365), 'year')
+}

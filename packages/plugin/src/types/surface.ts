@@ -1,7 +1,7 @@
-import type { DocId } from './contracts.js'
 import type { SerializedAttributeKeys, SerializedFlagPoint, SerializedMetricSource } from './admin.js'
 
 export type TestsRoute = 'home' | 'new' | 'test' | 'results' | 'goals' | 'goalNew' | 'goal'
+export type BlockPageCollection = { slug: string; label: string; editors: Array<'puck' | 'blocks'> }
 export interface TestsSurfaceProps {
   route: TestsRoute
   id?: string
@@ -14,7 +14,7 @@ export interface TestsSurfaceProps {
   userId?: string | number
   userCollection?: string
   isAdmin: boolean
-  pages?: Array<{ collection: string; collectionLabel: string; id: DocId; title: string; editorUrl: string; editor: 'puck' | 'blocks' }>
+  blockPageCollections?: BlockPageCollection[]
   pageCollections?: Array<{ slug: string; label: string; contentChecks: boolean; copyHint?: string; copyUrl?: string; copyLabel?: string }>
   canManage: boolean
   canReadResults: boolean

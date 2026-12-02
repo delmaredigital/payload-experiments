@@ -58,7 +58,16 @@ export function createApi(apiBase: string, contentLocale?: string) {
       codes: { 'invalid-status': draft ? API_MESSAGES.testNoLongerDraft : API_MESSAGES.deleteInvalidStatus },
     }),
     wrapBlock: (body: WrapBlockBody) => request<Record<string, unknown>>(() => `${apiBase.replace(/\/$/, '')}/xp/blocks/wrap`, 'POST', body),
-    pages: (query: { collection: string; q?: string; path?: string; page?: number }, signal?: AbortSignal) => request<PagesResult>(() => `${apiBase.replace(/\/$/, '')}/xp/pages?${new URLSearchParams({ collection: query.collection, ...(query.q ? { q: query.q } : {}), ...(query.path !== undefined ? { path: query.path } : {}), ...(query.page ? { page: String(query.page) } : {}) })}`, 'GET', undefined, undefined, signal),
+    pages: (query: { collection: string; q?: string; path?: string; page?: number; mode?: 'block' }, signal?: AbortSignal) =>
+      request<PagesResult>(() => {
+        const params = new URLSearchParams({ collection: query.collection })
+        if (query.q) params.set('q', query.q)
+        if (query.path !== undefined) params.set('path', query.path)
+        if (query.page) params.set('page', String(query.page))
+        if (query.mode) params.set('mode', query.mode)
+        if (contentLocale) params.set('locale', contentLocale)
+        return `${apiBase.replace(/\/$/, '')}/xp/pages?${params}`
+      }, 'GET', undefined, undefined, signal),
     placementStatus: (body: PlacementStatusBody) => request<PlacementStatusResult>(() => `${apiBase.replace(/\/$/, '')}/xp/placements/status`, 'POST', body),
     start: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'start', phase === undefined ? undefined : { phase }),
     allocate: (id: DocId, body: AllocateBody, options?: RequestOptions) => post<TransitionSuccess>(id, 'allocate', body, options),

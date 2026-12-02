@@ -100,14 +100,16 @@ test.each([
   expect(f.payload.findByID).toHaveBeenCalledWith(expect.objectContaining({ req: f.req, overrideAccess: false, depth: 0 }))
   if (name === 'published') expect((await statusPageContent(f.req, 'pages', f.id))?.path).toBe('/published/')
 })
-test('picker returns raw and normalised paths, latest never-published title, and main-row search/sort', async () => {
+test('picker keeps raw and normalized paths and reads the latest never-published edit', async () => {
   const f = await pageHarness('picker', { path: '/created', title: 'Created', _status: 'draft' }, { path: '/latest/', title: 'Latest', _status: 'draft' })
-  const find = vi.fn(async () => ({ docs: [{ id: f.id, ...(await f.rows()).main }], hasNextPage: false }))
+  const find = vi.fn(async ({ draft }: { draft?: boolean }) => ({ docs: draft ? [{ id: f.id, ...(await f.rows()).draft }] : [], hasNextPage: false }))
   Object.assign(f.payload, { find })
   const req = fakeReq({ payload: f.payload, url: 'https://example.test/api/xp/pages?collection=pages' })
   const response = await handlePages(req, { options: f.options })
-  expect(await response.json()).toEqual({ docs: [{ id: f.id, title: 'Latest', path: '/latest/', pathKey: '/latest', published: false }], hasNextPage: false })
-  expect(find).toHaveBeenCalledWith(expect.objectContaining({ sort: '-createdAt', draft: false, depth: 0, req, overrideAccess: false, limit: 20 }))
+  expect(await response.json()).toMatchObject({ docs: [{ id: f.id, title: 'Latest', path: '/latest/', pathKey: '/latest', published: false, status: 'draft' }], hasNextPage: false })
+  expect(find).toHaveBeenNthCalledWith(1, expect.objectContaining({ sort: ['-updatedAt', '-id'], draft: true, depth: 0, req, overrideAccess: false, limit: 20 }))
+  expect(find).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { id: { in: [f.id] }, _status: { equals: 'published' } }, draft: false, depth: 0, req, overrideAccess: false, limit: 20 }))
+  expect(f.payload.findByID).not.toHaveBeenCalled()
 })
 test('identical published versions compare content with fresh ids and blockName removed', async () => {
   const f = await pageHarness('identical', { layout: [{ id: 'original-row', blockName: 'Editor label', text: 'Same' }], _status: 'published' }, {})

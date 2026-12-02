@@ -54,6 +54,7 @@ const samples: Record<string, unknown[][]> = {
   sameAddressCopy: [['Variant A', 'Original', '/example'], ['Variant A', 'Original', '/example', 'Pages']],
   usedPageCopy: [['Original']], usedAddressCopy: [['Original', '/example', 'Pages']],
   pageNotFoundCopy: [['/example', 'Pages']], pageFieldCopy: [['Variant A']],
+  noPageMatches: [['Welcome']], pageRangeCopy: [[1, 20, 1000]], pageCountCopy: [[0], [1], [20]], draftPageAddress: [['/example']],
   openOriginalCopy: [['Pages']], openCollectionCopy: [['Pages']], pageStepCopy: [['Variant A']],
   blockPosition: [['Hero', 2]], blockTestName: [['About us', 'Hero']],
   blockDraftStatus: [['Hero']], blockFinishedStatus: [['Shorter form'], ['Original', true]],
@@ -316,7 +317,7 @@ test('page combobox copy retains only used keys and names unresolved pages', asy
   const { pageNotFoundCopy, pageFieldCopy } = await import('../../src/testSurface/copy/pages.js')
   expect(pageNotFoundCopy('/example', 'Pages')).toBe("/example isn't in Pages. Choose a page.")
   expect(pageFieldCopy('Variant A')).toBe('Page for Variant A')
-  for (const removed of ['search', 'change', 'close', 'noPage']) expect(PAGE_COPY).not.toHaveProperty(removed)
+  for (const removed of ['more', 'change', 'close', 'noPage']) expect(PAGE_COPY).not.toHaveProperty(removed)
 })
 
 

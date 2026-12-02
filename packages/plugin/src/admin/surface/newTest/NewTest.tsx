@@ -3,22 +3,28 @@
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
 import { fetchAllDocs } from '../../../lib/fetchAllDocs.js'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId, UnitType } from '../../../types/contracts.js'
-import type { TestsSurfaceProps } from '../../../types/surface.js'
+import type { BlockPageCollection } from '../../../types/surface.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { NEW_TEST_COPY as C } from '../../copy/newTest.js'
 import { CreateRefused, createTest } from '../../../puck/editor/createTest.js'
 import { PageWizard } from './PageWizard.js'
+import { Button } from '../../../ui/Button.js'
+import { TextInput, Textarea } from '../../../ui/Inputs.js'
+import { PageCombobox } from '../../../testSurface/surface/pagePicker/PageCombobox.js'
 import { Select } from '../../../ui/Select.js'
 import './newTest.css'
 
 type Layer = { id: DocId; name: string }
 
-export function NewTest({ surface, pages }: { surface: SurfaceProps; pages?: TestsSurfaceProps['pages'] }) {
+export function NewTest({ surface, blockPageCollections = [] }: { surface: SurfaceProps; blockPageCollections?: BlockPageCollection[] }) {
   const router = useRouter()
+  const id = useId()
+  const [blockCollection, setBlockCollection] = useState('')
+  const collection = blockPageCollections.find(entry => entry.slug === blockCollection) ?? blockPageCollections[0]
   const [step, setStep] = useState<'kind' | 'block' | 'setting' | 'name'>('kind')
   const [kind, setKind] = useState<'flag' | 'page'>('flag')
   const [created, setCreated] = useState<DocId>()
@@ -68,30 +74,36 @@ export function NewTest({ surface, pages }: { surface: SurfaceProps; pages?: Tes
   }
 
   if (created !== undefined) return <PageWizard id={created} surface={surface} />
-  const collections = [...new Set(pages?.map(page => page.collection))]
   return <div className="xp-new-test">
     {step === 'kind' ? <>
       <h2>{C.question}</h2>
       <div className="xp-new-test-cards">
-        {pages !== undefined ? <button type="button" className="xp-new-test-card" onClick={() => setStep('block')}>
+        {collection ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => setStep('block')}>
           <strong>{C.block}</strong><span>{C.blockMeaning}</span>{surface.admin?.descriptions?.block ? <span>{surface.admin?.descriptions?.block}</span> : null}
         </button> : null}
-        {surface.pageCollections?.length ? <button type="button" className="xp-new-test-card" onClick={() => { setKind('page'); setStep('name') }}>
+        {surface.pageCollections?.length ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => { setKind('page'); setStep('name') }}>
           <strong>{C.page}</strong><span>{C.pageMeaning}</span>{surface.admin?.descriptions?.page ? <span>{surface.admin?.descriptions?.page}</span> : null}
         </button> : null}
-        {surface.flagPoints.length > 0 ? <button type="button" className="xp-new-test-card" onClick={() => { setKind('flag'); setStep('setting') }}>
+        {surface.flagPoints.length > 0 ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => { setKind('flag'); setStep('setting') }}>
           <strong>{C.setting}</strong><span>{C.settingMeaning}</span>{surface.admin?.descriptions?.setting ? <span>{surface.admin?.descriptions.setting}</span> : null}
         </button> : null}
       </div>
-      {pages === undefined && !surface.flagPoints.length && !surface.pageCollections?.length ? <p>{C.unavailable}</p> : null}
+      {!collection && !surface.flagPoints.length && !surface.pageCollections?.length ? <p>{C.unavailable}</p> : null}
     </> : step === 'block' ? <>
-      <h2>{C.block}</h2><p>{C.handoff}</p>
-      {!pages?.length ? <p>{C.noPages}</p> : collections.map(collection => {
-        const group = pages!.filter(page => page.collection === collection)
-        return <section key={collection}><h2>{group[0]!.collectionLabel}</h2><ul>
-          {group.map(page => <li key={`${typeof page.id}:${page.id}`}><span>{page.title}</span>{' '}<a href={page.editorUrl}>{C.open}</a>{page.editor === 'blocks' ? <p>{C.blocksHandoff}</p> : null}</li>)}
-        </ul>{group.length === 50 ? <p>{C.recentPages}</p> : null}</section>
-      })}
+      <h2>{C.block}</h2>
+      {collection ? <>
+        {blockPageCollections.length > 1 ? <div className="xp-new-test-collection">
+          <Select id={`${id}-page-type`} label={C.pageType} value={collection.slug} onChange={event => setBlockCollection(event.currentTarget.value)}>
+            {blockPageCollections.map(entry => <option key={entry.slug} value={entry.slug}>{entry.label}</option>)}
+          </Select>
+        </div> : null}
+        <div className="xp-new-test-help">
+          {collection.editors.includes('puck') ? <p>{C.handoff}</p> : null}
+          {collection.editors.includes('blocks') ? <p>{C.blocksHandoff}</p> : null}
+        </div>
+        <PageCombobox collection={collection} apiRoute={surface.apiRoute}
+          contentLocale={surface.contentLocale} standalone />
+      </> : null}
     </> : step === 'setting' ? <>
       <h2>{C.chooseSetting}</h2>
       <fieldset><legend>{C.setting}</legend>{surface.flagPoints.map(setting => <label key={setting.id} className="xp-new-test-choice">
@@ -108,21 +120,21 @@ export function NewTest({ surface, pages }: { surface: SurfaceProps; pages?: Tes
           value={layer === undefined ? '' : layers.findIndex(item => item.id === layer)} onChange={event => setLayer(event.currentTarget.value === '' ? undefined : layers[Number(event.currentTarget.value)]?.id)}>
           <option value="">{C.noGroup}</option>{layers.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
         </Select><p id="xp-new-group-help">{C.groupHelp}</p>
-        {layerState === 'loading' ? <p role="status">{C.groupsLoading}</p> : layerState === 'error' ? <p role="alert">{C.groupsError}{' '}<button type="button" onClick={() => setLayerRetry(value => value + 1)}>{C.retry}</button></p> : null}
+        {layerState === 'loading' ? <p role="status">{C.groupsLoading}</p> : layerState === 'error' ? <p role="alert">{C.groupsError}{' '}<Button size="sm" onClick={() => setLayerRetry(value => value + 1)}>{C.retry}</Button></p> : null}
       </details>
-    </> : <form onSubmit={event => { event.preventDefault(); void submit() }}>
+    </> : <form className="xp-new-test-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <h2>{C.nameQuestion}</h2>
-      <label>{C.name}<input required value={name} disabled={pending} onChange={event => setName(event.currentTarget.value)} /></label>
-      <label>{C.hypothesis}<textarea value={hypothesis} disabled={pending} onChange={event => setHypothesis(event.currentTarget.value)} /></label>
+      <TextInput id={`${id}-name`} label={C.name} required value={name} disabled={pending} onChange={event => setName(event.currentTarget.value)} />
+      <Textarea id={`${id}-hypothesis`} label={C.hypothesis} value={hypothesis} disabled={pending} onChange={event => setHypothesis(event.currentTarget.value)} />
       {error ? <p role="alert">{error}</p> : null}
-      <button type="submit" disabled={pending || !name.trim()}>{pending ? C.creating : C.createTest}</button>
+      <Button type="submit" variant="primary" busy={pending} disabled={!name.trim()}>{pending ? C.creating : C.createTest}</Button>
     </form>}
     <div className="xp-new-test-actions">
-      <button type="button" disabled={pending} onClick={() => {
+      <Button variant="quiet" disabled={pending} onClick={() => {
         if (step === 'kind') router.push(surfaceUrls.home(surface.adminRoute))
         else { setError(''); setStep(step === 'name' && kind === 'flag' ? 'setting' : 'kind') }
-      }}>{C.back}</button>
-      {step === 'setting' ? <button type="button" disabled={!point} onClick={() => setStep('name')}>{C.next}</button> : null}
+      }}>{C.back}</Button>
+      {step === 'setting' ? <Button variant="primary" disabled={!point} onClick={() => setStep('name')}>{C.next}</Button> : null}
     </div>
   </div>
 }

@@ -4,7 +4,7 @@ import { changeField, openSelect } from '../../../_helpers/select.js'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
-import type { TestsSurfaceProps } from '../../../../src/types/surface.js'
+import type { BlockPageCollection } from '../../../../src/types/surface.js'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
 
 const push = vi.hoisted(() => vi.fn())
@@ -15,6 +15,7 @@ const surface: SurfaceProps = {
   flagPoints: [{ id: 'welcome', label: 'Welcome message', description: 'The greeting people see.', params: {}, defaultParams: {}, effectiveDefaults: {} }],
   metricSources: [], attributeKeys: {}, admin: { descriptions: { block: 'Our page content.', setting: 'Our site choices.' } },
 }
+const pages: BlockPageCollection = { slug: 'pages', label: 'Pages', editors: ['puck'] }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 function settingStep() {
   fireEvent.click(screen.getByRole('button', { name: /A setting/ }))
@@ -27,7 +28,7 @@ test('offers only configured cards with host descriptions, and a useful empty st
   expect(screen.queryByRole('button', { name: /A block on a page/ })).toBeNull()
   expect(screen.getByText('Our site choices.')).toBeTruthy()
   expect(screen.queryByText('A document')).toBeNull()
-  view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} pages={[]} />)
+  view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} blockPageCollections={[pages]} />)
   expect(screen.getByRole('button', { name: /A block on a page/ })).toBeTruthy()
   expect(screen.getByText('Our page content.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /A setting/ })).toBeNull()
@@ -36,27 +37,28 @@ test('offers only configured cards with host descriptions, and a useful empty st
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
 })
-test('block hand-off groups page links, marks a full list, and never creates anything', () => {
-  const fetch = vi.fn()
-  vi.stubGlobal('fetch', fetch)
-  const pages: NonNullable<TestsSurfaceProps['pages']> = Array.from({ length: 50 }, (_, id) => ({ id, collection: 'pages', editor: 'puck' as const, collectionLabel: 'Pages', title: `Page ${id}`, editorUrl: `/editor/${id}` }))
-  pages.push({ id: 'story', collection: 'stories', editor: 'blocks' as const, collectionLabel: 'Stories', title: 'Story', editorUrl: '/stories/story' })
-  render(<NewTest surface={surface} pages={pages} />)
+test('block handoff opens the shared picker for one collection, with one instruction and a full-row link', async () => {
+  const fetcher = vi.fn(async (url: string) => response({ docs: url.includes('stories')
+    ? [{ id: 'story', title: 'Story', address: '/story', editor: 'blocks', editorUrl: '/stories/story', status: 'draft' }]
+    : [{ id: 1, title: 'Welcome', address: '/welcome', editor: 'puck', editorUrl: '/editor/1', status: 'published' }],
+  hasNextPage: false }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<NewTest surface={surface} blockPageCollections={[pages, { slug: 'stories', label: 'Stories', editors: ['blocks'] }]} />)
+  expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
-  expect(screen.getByText('Open the page, add an Experiment block where you want it, and choose Set up test.')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Pages' })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Stories' })).toBeTruthy()
-  expect(screen.getAllByRole('link', { name: 'Open' })).toHaveLength(51)
-  expect(screen.getAllByRole('link', { name: 'Open' })[0]!.getAttribute('href')).toBe('/editor/0')
-  expect(screen.getAllByText('Showing the 50 most recently edited.')).toHaveLength(1)
-  expect(fetch).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  expect(screen.getAllByText('In Puck, add an Experiment block where you want it, and choose Set up test.')).toHaveLength(1)
+  expect((await screen.findByRole('link', { name: /Welcome.*welcome/ })).getAttribute('href')).toBe('/editor/1')
+  expect(fetcher).toHaveBeenCalledOnce()
+  changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })
+  expect((await screen.findByRole('link', { name: /Story.*story/ })).getAttribute('href')).toBe('/stories/story')
+  expect(screen.getAllByText(/In the page editor, choose/)).toHaveLength(1)
+  expect(screen.queryByRole('link', { name: /Welcome/ })).toBeNull()
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    '/data/xp/pages?collection=pages&page=1&mode=block', '/data/xp/pages?collection=stories&page=1&mode=block',
+  ])
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
-})
-test('an empty page hand-off explains there are no pages', () => {
-  render(<NewTest surface={surface} pages={[]} />)
-  fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
-  expect(screen.getByText('There are no pages yet.')).toBeTruthy()
 })
 test('setting defaults to visitors, names from the setting, preserves answers on Back, and creates a complete body', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response({ doc: { id: 12, slug: 'a-warmer-welcome' } }))
@@ -191,13 +193,6 @@ test('whole-page card is conditional and shows the host example', () => {
   expect(screen.getByRole('button', { name: /A whole page/ }).textContent).toContain('Show different versions of a whole page at the same address, and see which one works better.')
   expect(screen.getByText('Try a new welcome page.')).toBeTruthy()
 })
-test('blocks handoff includes the legacy editor instruction', () => {
-  render(<NewTest surface={surface} pages={[{ collection: 'pages', collectionLabel: 'Pages', editor: 'blocks', id: 1, title: 'Legacy', editorUrl: '/control/collections/pages/1' }]} />)
-  fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
-  expect(screen.getByText("Pick the block to test with 'Test a block on this page'.")).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/control/collections/pages/1')
-})
-
 test('returning from Setting never carries a hidden layer into page creation', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(response({ docs: [{ id: 8, name: 'Signed-in group' }] }))
     .mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response({ doc: { id: 1, slug: 'welcome-message' } })).mockResolvedValue(response({}))

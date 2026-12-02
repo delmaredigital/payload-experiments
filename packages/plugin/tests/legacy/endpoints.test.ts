@@ -139,14 +139,14 @@ test('a sole page registration resolves legacy tests even when their Original is
 test('page picker avoids numeric-id title searches and bounds query and page', async () => {
   const { handlePages } = await import('../../src/endpoints/pages.js')
   const options = { ...sampleOptions(), pages: { collections: [page] } }
-  const payload = fakePayload({ config: { collections: [{ slug: 'pages', admin: { useAsTitle: 'id' } }] } })
+  const payload = fakePayload({ config: { collections: [{ slug: 'pages', admin: { useAsTitle: 'id' }, fields: [{ name: 'headline', type: 'text' }] }] } })
   const req = fakeReq({ payload, url: 'https://host/api/xp/pages?collection=pages&q=anything&page=1000' })
   expect((await handlePages(req, { options })).status).toBe(200)
-  expect(payload.calls[0]!.args).toMatchObject({ page: 1000, where: undefined })
-  payload.config.collections[0]!.admin.useAsTitle = 'title'
+  expect(payload.calls).toHaveLength(0)
+  payload.config.collections[0]!.admin.useAsTitle = 'headline'
   const find = vi.spyOn(payload, 'find')
   await handlePages(fakeReq({ payload, url: `https://host/api/xp/pages?collection=pages&q=${'x'.repeat(101)}` }), { options })
-  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({ where: { title: { like: 'x'.repeat(100) } } }))
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({ where: { headline: { like: 'x'.repeat(100) } } }))
   await expect(handlePages(fakeReq({ payload, url: 'https://host/api/xp/pages?collection=pages&page=1001' }), { options })).rejects.toMatchObject({ code: 'invalid-body', status: 422 })
 })
 

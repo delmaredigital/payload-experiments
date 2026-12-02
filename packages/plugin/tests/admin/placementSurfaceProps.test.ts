@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildSurfaceProps } from '../../src/admin/views/buildSurfaceProps.js'
+import { handlePages } from '../../src/endpoints/pages.js'
 import { fakePayload } from '../_fakes/payload.js'
 import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
@@ -12,7 +12,7 @@ test('new-test choices pass already-localized Local API documents through unchan
     localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }] },
     collections: [{ slug: 'pages', labels: { plural: 'Pages' }, admin: { useAsTitle: 'title' }, fields: [{ name: 'title', type: 'text', localized: true }] }] },
     collections: { pages: [{ id: 1, title: 'French page' }] } })
-  const req = fakeReq({ payload, user: { id: 1 } }); req.locale = 'fr'
-  const props = await buildSurfaceProps({ req, route: 'new', searchParams: {} })
-  expect(props?.pages).toMatchObject([{ id: 1, title: 'French page', editor: 'blocks' }])
+  const req = fakeReq({ payload, user: { id: 1 }, url: 'https://host/api/xp/pages?collection=pages&mode=block&locale=fr' }); req.locale = 'fr'
+  const response = await handlePages(req, { options })
+  expect(await response.json()).toMatchObject({ docs: [{ id: 1, title: 'French page', editor: 'blocks' }] })
 })

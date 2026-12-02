@@ -23,7 +23,7 @@ export function VersionContent({ test, surface, armIndex }: SectionProps & { arm
   if (!showsPageTarget(doc.kind, arm.kind)) return <span className="xp-content-chip">{C.holdoutContent}</span>
   const placement = test.preflight?.pagePlacements?.find(entry => entry.arm === arm.key && entry.collection === collection?.slug && entry.id != null && arm.pageTarget && normalisePath(entry.path) === normalisePath(arm.pageTarget))
   if (collection && !wasUsingAddress) {
-    const picker = <PageCombobox collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} />
+    const picker = <PageCombobox key={`${collection.slug}-${arm.key}`} collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} />
     return <div className="xp-version-content xp-version-content--page">
       <strong>{P.where}</strong>
       {placement?.id != null ? <div>{placement.editorUrl ? <a href={placement.editorUrl} target="_blank" rel="noopener">{P.open}</a> : null}{' '}{placement.url ? <a href={placement.url} target="_blank" rel="noopener">{P.preview}</a> : null}</div> : null}

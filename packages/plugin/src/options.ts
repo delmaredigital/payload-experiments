@@ -127,3 +127,7 @@ export function documentEditor(options: Pick<ExperimentsPluginOptions, 'puck' | 
   if (block && (block.appliesTo ? block.appliesTo(doc) : true)) return 'blocks'
   return puck ? 'puck' : 'page'
 }
+
+export function blockPageSlugs(options: Pick<ExperimentsPluginOptions, 'puck' | 'blocks'>): string[] {
+  return [...new Set([...(options.puck?.enabled ? puckCollections(options) : []), ...options.blocks?.collections ?? []].map(entry => entry.slug))]
+}

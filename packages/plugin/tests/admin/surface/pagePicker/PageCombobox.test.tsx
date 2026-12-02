@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Profiler, StrictMode } from 'react'
+import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PageCombobox } from '../../../../src/testSurface/surface/pagePicker/PageCombobox.js'
@@ -52,16 +52,15 @@ test('closed field, popup roles, opening clears query; choice passes metadata an
   open(); key('ArrowDown')
   expect(screen.queryByRole('listbox')).toBeNull()
 })
-test('keyboard traversal includes disabled rows and More; Home and End only capture keys with an active option', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => response([row(1, null), ...Array.from({ length: 9 }, (_, i) => row(i + 2))])))
+test('keyboard traversal includes disabled rows; Home and End act only with an active option', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => response([row(1, null), row(2), row(3)])))
   const view = setup()
   key('ArrowDown', true)
   await screen.findByRole('option', { name: /Page 1/ })
-  expect(screen.getAllByRole('option')).toHaveLength(9)
-  const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })
-  fireEvent(input(), home); expect(home.defaultPrevented).toBe(false)
-  const end = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
-  fireEvent(input(), end); expect(end.defaultPrevented).toBe(false)
+  for (const keyName of ['Home', 'End']) {
+    const event = new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })
+    fireEvent(input(), event); expect(event.defaultPrevented).toBe(false)
+  }
   const scroll = vi.fn()
   screen.getByRole('option', { name: /Page 1/ }).scrollIntoView = scroll
   key('ArrowDown'); expect(active()?.getAttribute('aria-disabled')).toBe('true')
@@ -69,41 +68,11 @@ test('keyboard traversal includes disabled rows and More; Home and End only capt
   expect(active()?.textContent).toContain('This page has no address yet.')
   key('Enter'); fireEvent.click(active()!)
   expect(view.p.test.choosePage).not.toHaveBeenCalled()
-  key('End'); expect(active()?.textContent).toBe('More')
-  expect(active()?.hasAttribute('aria-selected')).toBe(false)
+  key('End'); expect(active()?.textContent).toContain('Page 3')
   key('Home'); expect(active()?.textContent).toContain('Page 1')
   key('ArrowDown'); expect(active()?.textContent).toContain('Page 2')
   key('ArrowUp'); expect(active()?.textContent).toContain('Page 1')
-  key('End'); key('Enter')
-  expect(screen.getAllByRole('option')).toHaveLength(10)
-  expect(active()?.textContent).toContain('Page 9')
   key('ArrowUp', true); expect(input().getAttribute('aria-expanded')).toBe('false')
-  key('Escape'); expect(input().getAttribute('aria-expanded')).toBe('false')
-})
-test('More reveals eight at a time then fetches the next server page with deduplication; search and refresh reset the cap', async () => {
-  const fetcher = vi.fn().mockImplementation(async (url: string) => response(url.includes('page=2') ? Array.from({ length: 21 }, (_, i) => row(i + 20)) : Array.from({ length: 20 }, (_, i) => row(i + 1)), !url.includes('page=2')))
-  vi.stubGlobal('fetch', fetcher); setup(); open()
-  await screen.findByRole('option', { name: 'More' })
-  expect(screen.getAllByRole('option')).toHaveLength(9)
-  fireEvent.click(screen.getByRole('option', { name: 'More' }))
-  expect(screen.getAllByRole('option')).toHaveLength(17)
-  expect(active()?.textContent).toContain('Page 9')
-  fireEvent.click(screen.getByRole('option', { name: 'More' }))
-  await screen.findByRole('option', { name: /Page 24/ })
-  expect(screen.getAllByRole('option')).toHaveLength(25)
-  expect(active()?.textContent).toContain('Page 17')
-  fireEvent.click(screen.getByRole('option', { name: 'More' }))
-  expect(screen.getAllByRole('option')).toHaveLength(33)
-  expect(active()?.textContent).toContain('Page 25')
-  expect(fetcher.mock.calls[1]![0]).toContain('page=2')
-  await search('copy')
-  await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(9))
-  expect(fetcher.mock.calls[2]![0]).toContain('q=copy&page=1')
-  fireEvent.click(screen.getByRole('option', { name: 'More' })); key('End'); key('ArrowUp')
-  fireEvent.focus(window)
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4))
-  expect(screen.getAllByRole('option')).toHaveLength(9)
-  expect(input().hasAttribute('aria-activedescendant')).toBe(false)
 })
 test('focus and visibility refresh coalesce, keep input focus and reject an aborted older response', async () => {
   const old = deferred()
@@ -131,7 +100,7 @@ test('loading, empty and error are siblings of the listbox and Retry reloads fro
   await act(async () => first.resolve(new Response('{}', { status: 500 })))
   expect(within(screen.getByRole('listbox')).queryByRole('alert')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('There are no pages here yet.'))
+  await waitFor(() => expect(screen.getByText('There are no pages here yet.')).toBeTruthy())
   fireEvent.focus(window)
   await screen.findByRole('option', { name: /Page 1/ })
   expect(fetcher.mock.calls.every(([url]) => url.includes('page=1'))).toBe(true)
@@ -146,7 +115,7 @@ test('Escape, Tab and outside click restore the selected display; reopen clears 
   for (const method of ['Escape', 'Tab', 'outside']) {
     open(); await screen.findByRole('option', { name: /Page 1/ })
     expect(screen.getByRole('option', { name: /Page 1/ }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('option', { name: /Page 1/ }).querySelector('.xp-page-option-check')?.textContent).toBe('✓')
+    expect(screen.getByRole('option', { name: /Page 1/ }).querySelector('.xp-page-option-check')).toBeTruthy()
     await search('different')
     await waitFor(() => expect(fetcher.mock.calls.at(-1)![0]).toContain('q=different'))
     if (method === 'outside') fireEvent.pointerDown(document.body); else key(method)
@@ -311,45 +280,97 @@ test('deleting a query back to the previous search during debounce reloads rathe
   fireEvent.change(input(), { target: { value: 'ab' } })
   fireEvent.change(input(), { target: { value: 'a' } })
   await screen.findByRole('option')
-  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByText('Loading pages…')).toBeNull()
 })
 
-test('keyboard More on an exhausted cache activates the first new row even when the final page removes More', async () => {
-  const fetcher = vi.fn().mockImplementation(async (url: string) => {
-    const page = Number(new URL(url, 'http://localhost').searchParams.get('page'))
-    return response(Array.from({ length: page === 3 ? 2 : 20 }, (_, i) => row((page - 1) * 20 + i + 1)), page < 3)
-  })
-  vi.stubGlobal('fetch', fetcher); setup(); open()
-  await screen.findByRole('option', { name: 'More' })
-  key('ArrowDown'); key('End'); key('Enter')
-  key('End'); key('Enter')
-  await screen.findByRole('option', { name: /Page 24/ })
-  key('End'); key('Enter')
-  key('End'); key('Enter')
-  expect(screen.getAllByRole('option')).toHaveLength(41)
-  key('End'); key('Enter')
-  await screen.findByRole('option', { name: /Page 42/ })
-  expect(screen.getAllByRole('option')).toHaveLength(42)
-  expect(active()?.textContent).toContain('Page 41')
-  expect(screen.queryByRole('option', { name: 'More' })).toBeNull()
-  expect(input().getAttribute('aria-expanded')).toBe('true')
+
+function blockPicker() {
+  return <PageCombobox collection={{ slug: 'pages', label: 'Pages', editors: ['blocks', 'puck'] }}
+    apiRoute="/data/" contentLocale="en" standalone />
+}
+const blockRow = (id: number, path: string, status: 'published' | 'draft' | 'changed' = 'published') => ({
+  ...row(id, path, 'Thank You', status !== 'draft'), address: path, status,
+  editor: 'blocks', editorUrl: `/editor/${id}`, updatedAt: '2026-12-01T10:00:00Z',
 })
 
-test('the final server page and its first active row appear in the same commit', async () => {
-  const final = deferred()
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(Array.from({ length: 8 }, (_, i) => row(i + 1)), true)).mockReturnValueOnce(final.promise))
-  const p = props({ kind: 'page' })
-  p.test.doc!.arms[1]!.pageTarget = ''
-  const commits: Array<string | undefined> = []
-  render(<Profiler id="page-picker" onRender={() => {
-    if (screen.queryByRole('option', { name: /Page 10/ })) commits.push(active()?.textContent ?? undefined)
-  }}><PageCombobox collection={collection} test={p.test} armKey="variantA" apiRoute="/data" /></Profiler>)
-  open(); await screen.findByRole('option', { name: 'More' })
-  key('ArrowDown'); key('End'); key('Enter')
-  expect(active()?.textContent).toBe('More')
-  await act(async () => final.resolve(response([row(9), row(10)])))
-  expect(commits.length).toBeGreaterThan(0)
-  // Check the first commit, before any passive effect could schedule a repair.
-  for (const text of commits) expect(text).toContain('Page 9')
-  expect(screen.queryByRole('option', { name: 'More' })).toBeNull()
+test('block search focuses on arrival, distinguishes duplicate titles, and moves keyboard focus through real editor links', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T12:00:00Z'))
+  vi.stubGlobal('fetch', vi.fn(async () => response([blockRow(1, '/register', 'changed'), blockRow(2, '/donate', 'draft'), blockRow(3, '/public')])))
+  render(blockPicker())
+  const search = screen.getByRole('searchbox', { name: 'Search pages' })
+  expect(document.activeElement).toBe(search)
+  const first = await screen.findByRole('link', { name: /Thank You.*\/register.*Changed.*2 hours ago.*Page editor/ })
+  const next = screen.getByRole('link', { name: /Thank You.*\/donate.*Draft/ })
+  expect(screen.getByRole('link', { name: /Thank You.*\/public.*Published/ })).toBeTruthy()
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(first)
+  fireEvent.keyDown(first, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(next)
+  expect(next.getAttribute('href')).toBe('/editor/2')
+  expect(next.tabIndex).toBe(0)
+  expect(fireEvent.keyDown(next, { key: 'Enter' })).toBe(true)
+  fireEvent.keyDown(next, { key: 'ArrowUp' })
+  fireEvent.keyDown(first, { key: 'ArrowUp' })
+  expect(document.activeElement).toBe(search)
+})
+
+test('search debounces, encodes the query, and aborts the older page before requesting a new one', async () => {
+  vi.useFakeTimers()
+  const initial = deferred()
+  const fetcher = vi.fn().mockReturnValueOnce(initial.promise).mockResolvedValueOnce(response([]))
+  vi.stubGlobal('fetch', fetcher)
+  render(<StrictMode>{blockPicker()}</StrictMode>)
+  await act(async () => {})
+  expect(fetcher).toHaveBeenCalledOnce()
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'Donation' } })
+  expect(fetcher.mock.calls[0]![1].signal.aborted).toBe(true)
+  await act(async () => vi.advanceTimersByTime(200))
+  fireEvent.change(search, { target: { value: '/Café + A&B?' } })
+  await act(async () => vi.advanceTimersByTime(249))
+  expect(fetcher).toHaveBeenCalledOnce()
+  await act(async () => vi.advanceTimersByTime(1))
+  expect(fetcher.mock.calls[1]![0]).toBe('/data/xp/pages?collection=pages&q=%2FCaf%C3%A9+%2B+A%26B%3F&page=1&mode=block&locale=en')
+  expect(fetcher.mock.calls[1]![1].credentials).toBe('include')
+  expect(screen.getByText('No pages match “/Café + A&B?”.')).toBeTruthy()
+  await act(async () => initial.resolve(response([blockRow(1, '/old')])))
+  expect(screen.queryByRole('link')).toBeNull()
+})
+
+test('one results page at a time with a visible count, no prefetch and no accumulation', async () => {
+  const second = deferred()
+  const makePage = (first: number) => new Response(JSON.stringify({
+    docs: Array.from({ length: 20 }, (_, index) => blockRow(first + index, `/page-${first + index}`)),
+    totalDocs: 3000, pagingCounter: first, hasNextPage: true,
+  }))
+  const fetcher = vi.fn().mockResolvedValueOnce(makePage(1)).mockReturnValueOnce(second.promise).mockResolvedValueOnce(makePage(1))
+  vi.stubGlobal('fetch', fetcher)
+  const view = render(blockPicker())
+  await screen.findByText('1–20 of 3,000 pages')
+  expect(screen.getAllByRole('link')).toHaveLength(20)
+  expect(fetcher).toHaveBeenCalledOnce()
+  const next = screen.getByRole('button', { name: 'Next page' })
+  fireEvent.click(next); fireEvent.click(next)
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+  expect(fetcher.mock.calls[1]![0]).toContain('page=2')
+  expect(view.container.querySelector('.xp-page-skeleton')).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
+  await act(async () => second.resolve(makePage(21)))
+  expect(screen.getByText('21–40 of 3,000 pages')).toBeTruthy()
+  expect(screen.getAllByRole('link')).toHaveLength(20)
+  expect(screen.queryByRole('link', { name: /\/page-1\b/ })).toBeNull()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
+  await screen.findByText('1–20 of 3,000 pages')
+  expect(fetcher.mock.calls[2]![0]).toContain('page=1')
+})
+
+test('block browsing retries the same page after a failure and explains an empty collection', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValueOnce(response([]))
+  vi.stubGlobal('fetch', fetcher)
+  render(blockPicker())
+  expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load pages.")
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('There are no pages here yet.')
+  expect(fetcher.mock.calls[0]![0]).toBe(fetcher.mock.calls[1]![0])
 })

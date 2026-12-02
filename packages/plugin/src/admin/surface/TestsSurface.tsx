@@ -40,7 +40,7 @@ function SurfacePage(props: TestsSurfaceProps) {
   if (props.route === 'goalNew' || props.route === 'goal') return <GoalForm key={props.route === 'goalNew' ? 'new' : props.id} surface={surface} id={props.route === 'goal' ? props.id : undefined} returnToTest={props.returnToTest} />
   if (props.route === 'results' && props.id !== undefined) return <ResultsRoute key={props.id} id={props.id} surface={surface} onTitleChange={setLoadedTitle} />
   return <SurfaceShell adminRoute={props.adminRoute} crumbs={crumbs} title={title}>
-    {props.route === 'new' ? <NewTest surface={surface} pages={props.pages} />
+    {props.route === 'new' ? <NewTest surface={surface} blockPageCollections={props.blockPageCollections} />
         : props.id === undefined ? null : <ResultsRoute key={props.id} id={props.id} surface={surface} onTitleChange={setLoadedTitle} />}
   </SurfaceShell>
 }

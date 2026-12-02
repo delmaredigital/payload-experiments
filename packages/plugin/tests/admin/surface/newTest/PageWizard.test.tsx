@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import '../../../_helpers/popover.js'
+import { changeField } from '../../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
@@ -46,7 +48,7 @@ test('Name posts a complete page body via createTest; single collection skips it
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Whole welcome' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await screen.findByText('Choose the page visitors see today.')
-  expect(screen.queryByRole('heading', { name: 'Collection' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Which type of page?' })).toBeNull()
   const post = api.fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(post[1]!.body as string)).toEqual({ kind: 'page', name: 'Whole welcome', slug: 'whole-welcome', unitType: 'visitor', exposurePolicy: 'pageview', allocation: 100,
     analysis: { plannedDurationDays: 28 }, pageCollection: 'pages', arms: [
@@ -74,12 +76,12 @@ test('multiple collections save through the document session and survive a reloa
   const api = server()
   const two = { ...surface, pageCollections: [...collections, { slug: 'articles', label: 'Articles', contentChecks: true }] }
   const view = render(<PageWizard id="xp1" surface={two} />)
-  fireEvent.click(await screen.findByRole('radio', { name: 'Articles' }))
+  changeField(await screen.findByRole('combobox', { name: 'Page type' }), { target: { value: 'articles' } })
   await waitFor(() => expect(api.stored().pageCollection).toBe('articles'))
   await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false))
   view.unmount(); render(<PageWizard id="xp1" surface={two} />)
-  const chosen = await screen.findByRole('radio', { name: 'Articles' })
-  expect((chosen as HTMLInputElement).checked).toBe(true)
+  const chosen = await screen.findByRole('combobox', { name: 'Page type' })
+  expect(chosen.textContent).toContain('Articles')
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   await screen.findByText('Choose the page visitors see today.')
   fireEvent.click(screen.getByRole('combobox'))
