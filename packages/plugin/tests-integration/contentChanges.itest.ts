@@ -1,16 +1,17 @@
-import { APIError, commitTransaction, createLocalReq, killTransaction, type CollectionConfig } from 'payload'
+import { commitTransaction, createLocalReq, killTransaction, type CollectionConfig } from 'payload'
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
 import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { contentChangesBeforeHook, contentChangesHook } from '../src/hooks/contentChanges.js'
+import { pageGuardBeforeChange } from '../src/hooks/pageGuard.js'
 import { recordContentChange } from '../src/server/recordContentChange.js'
-import { txExecutor } from '../src/db/executor.js'
 import { start } from '../src/transitions/start.js'
 import type { ResolvedOptions } from '../src/types/contracts.js'
 
 // Written for the merged-main train. Never run against a network DB in a lane.
 let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
+const isolationMessage = 'Experiments requires PostgreSQL READ COMMITTED so it can see changes committed while waiting for locks. Set the Postgres adapter\'s transactionOptions.isolationLevel to "read committed" or remove the override.'
 const linkedFields: CollectionConfig['fields'] = [{ name: 'layout', type: 'blocks', blocks: [{ slug: 'linked', fields: [
   { name: 'experimentArm', type: 'group', fields: [{ name: 'experiment', type: 'text' }, { name: 'arm', type: 'text' }] },
   { name: 'text', type: 'text' }, { name: 'image', type: 'upload', relationTo: 'audit-media' },
@@ -92,7 +93,7 @@ test('a page save and its content audit share one isolation query', async () => 
   }
 })
 
-test('the standalone content audit reports unsupported isolation without killing its borrowed transaction', async () => {
+test('the standalone content audit logs unsupported isolation once and the host edit commits without a marker', async () => {
   const f = await setup('audit-borrowed-isolation', false, false)
   const collection = f.payload.collections['linked-audit-asks']!.config
   const layout = (text: string) => [{ blockType: 'linked', experimentArm: { experiment: String(f.experiment.id), arm: 'variantA' }, text }]
@@ -100,19 +101,44 @@ test('the standalone content audit reports unsupported isolation without killing
   await f.begin()
   f.req.transactionID = (await f.payload.db.beginTransaction({ isolationLevel: 'repeatable read' }))!
   const transaction = f.req.transactionID
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
   try {
     await expect(recordContentChange({
       collection, req: f.req, previousDoc: page, doc: { ...page, layout: layout('Edited') },
-    })).rejects.toBeInstanceOf(APIError)
+    })).resolves.toBeUndefined()
     expect(f.req.transactionID).toBe(transaction)
-    await expect(txExecutor(f.req).query('SELECT 1')).resolves.toMatchObject({ rowCount: 1 })
+    expect(report).toHaveBeenCalledExactlyOnceWith(isolationMessage)
     await expect(f.payload.update({
       collection: collection.slug, req: f.req, id: page.id, overrideAccess: false, data: { layout: layout('Edited') },
-    })).rejects.toMatchObject({ isPublic: true, message: expect.stringContaining('transactionOptions.isolationLevel') })
-    expect(f.req.transactionID).toBeUndefined()
-    expect(await f.payload.findByID({ collection: collection.slug, id: page.id, overrideAccess: false })).toMatchObject({ layout: [{ text: 'Original' }] })
+    })).resolves.toMatchObject({ layout: [{ text: 'Edited' }] })
+    await commitTransaction(f.req)
+    expect(await f.payload.findByID({ collection: collection.slug, id: page.id, overrideAccess: false })).toMatchObject({ layout: [{ text: 'Edited' }] })
     expect(await f.markers()).toHaveLength(0)
+    expect(report).toHaveBeenCalledExactlyOnceWith(isolationMessage)
   } finally {
+    report.mockRestore()
+    await killTransaction(f.req)
+  }
+})
+
+test('the installed Puck content audit lets a publish commit when only the audit encounters unsupported isolation', async () => {
+  const f = await setup('audit-puck-isolation')
+  const hooks = f.payload.collections['audit-pages']!.config.hooks
+  const beforeChange = hooks.beforeChange!
+  f.req.transactionID = (await f.payload.db.beginTransaction({ isolationLevel: 'repeatable read' }))!
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    // Isolate the installed audit hook. The placement guard would refuse first.
+    hooks.beforeChange = beforeChange.filter(hook => hook !== pageGuardBeforeChange)
+    await expect(f.save('Edited', false)).resolves.toMatchObject({ _status: 'published' })
+    await commitTransaction(f.req)
+    expect(await f.payload.findByID({ collection: 'audit-pages', id: f.page.id, overrideAccess: false, draft: false }))
+      .toMatchObject({ _status: 'published', content: f.content('Edited') })
+    expect(await f.markers()).toHaveLength(0)
+    expect(report).toHaveBeenCalledExactlyOnceWith(isolationMessage)
+  } finally {
+    hooks.beforeChange = beforeChange
+    report.mockRestore()
     await killTransaction(f.req)
   }
 })

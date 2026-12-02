@@ -277,13 +277,12 @@ Other server integrations:
   field; for a collection with drafts, also add `captureContentBaseline` to its
   `beforeChange` hooks so the previously published content can be compared.
   Collections without drafts can also add `captureContentBaseline` for an exact
-  raw comparison; without it, the helper normalises relationships to ids. No host
-  change is required for collections without drafts. Supply that hook's transaction request. Puck collections get the hook
-  automatically when enabled. Markers compare published content; drafts and
-  autosaves do not add markers (collections without drafts record on save).
-  Use a `READ COMMITTED` transaction. The helper reports a public error for
-  an unsupported isolation level when recording a marker. Other audit failures
-  are logged and the content save proceeds.
+  raw comparison. Without it, the helper normalizes relationships to IDs. Supply
+  the hook's transaction request. Puck collections get the hook automatically
+  when enabled. Markers compare published content, and collections without drafts
+  record on save. Drafts and autosaves skip recording. Audit failures are logged
+  and the save proceeds. With unsupported isolation, the helper skips the marker
+  and logs the reason once per transaction.
 - `experimentMetadata(serverRuntime, path)` returns metadata to merge into the
   page's Next metadata: live variant targets get noindex and an Original
   canonical; archived losing paths point canonically to the winner. It reads

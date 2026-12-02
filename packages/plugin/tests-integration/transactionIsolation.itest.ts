@@ -1,5 +1,6 @@
-import { APIError, commitTransaction, createLocalReq, killTransaction, type PayloadRequest } from 'payload'
+import { commitTransaction, createLocalReq, killTransaction, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { assertReadCommitted } from '../src/db/adapter.js'
 import { txExecutor, type Executor } from '../src/db/executor.js'
 import * as locks from '../src/db/locks.js'
 import { startExperiment } from '../src/exports/rsc.js'
@@ -12,7 +13,7 @@ let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
 let metricId: DocId
 let manager: NonNullable<PayloadRequest['user']>
 const isolationMessage = 'Experiments requires PostgreSQL READ COMMITTED so it can see changes committed while waiting for locks. Set the Postgres adapter\'s transactionOptions.isolationLevel to "read committed" or remove the override.'
-const publicIsolationError = { message: isolationMessage, status: 400, isPublic: true }
+const publicIsolationError = { message: "The site's database settings don't allow this right now. Ask your developer to check the server log.", status: 500, isPublic: true }
 beforeAll(async () => {
   harness = await createIntegrationHarness({
     collections: [{ slug: 'isolation-pages', fields: [{ name: 'path', type: 'text' }] }],
@@ -218,6 +219,23 @@ test.each(['repeatable read', 'serializable'] as const)('startup refuses a %s ad
   await expect(createIntegrationHarness({ transactionOptions: { isolationLevel } })).rejects.toThrow(isolationMessage)
 })
 
+test('startup and borrowed transactions accept the PostgreSQL Read Uncommitted alias', async () => {
+  const aliasHarness = await createIntegrationHarness({ transactionOptions: { isolationLevel: 'read uncommitted' } })
+  const { payload } = aliasHarness
+  try {
+    const req = await createLocalReq({}, payload)
+    req.transactionID = (await payload.db.beginTransaction())!
+    try {
+      expect(await isolation(txExecutor(req))).toBe('read uncommitted')
+      await expect(assertReadCommitted(req)).resolves.toBeUndefined()
+    } finally {
+      await killTransaction(req)
+    }
+  } finally {
+    await aliasHarness.teardown()
+  }
+})
+
 test('borrowed transitions and deletes reject a per-call Repeatable Read transaction with a public error', async () => {
   const { payload } = harness
   const { id } = await draft('repeatable-read-refusals')
@@ -246,5 +264,5 @@ test('placement, goal and slug guards refuse Repeatable Read before changing dat
   await expect(withRepeatableRead(req => payload.update({ collection: 'xp-metrics', id: metricId, req, overrideAccess: true, data: { slug: 'changed' } }))).rejects.toMatchObject(publicIsolationError)
   await expect(withRepeatableRead(req => payload.delete({ collection: 'xp-metrics', id: metricId, req, overrideAccess: true }))).rejects.toMatchObject(publicIsolationError)
   await expect(payload.findByID({ collection: 'xp-metrics', id: metricId, overrideAccess: true })).resolves.toMatchObject({ slug: 'isolation-goal' })
-  await expect(withRepeatableRead(req => draft('repeatable-read-draft', req))).rejects.toBeInstanceOf(APIError)
+  await expect(withRepeatableRead(req => draft('repeatable-read-draft', req))).rejects.toMatchObject(publicIsolationError)
 })

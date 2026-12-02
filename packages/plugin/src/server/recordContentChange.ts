@@ -80,8 +80,12 @@ type ContentChangeArgs = Pick<Parameters<CollectionAfterChangeHook>[0], 'doc' | 
 export async function recordContentChange(args: ContentChangeArgs): Promise<void> {
   try { await auditContentChange(args) }
   catch (error) {
-    if (error instanceof XpTransactionIsolationError) throw error
-    console.error('[payload-experiments] contentChanges failed; the document was saved without it', safeError(error))
+    try {
+      // The isolation check already logged the reason once for this transaction.
+      if (error instanceof XpTransactionIsolationError) return
+    } catch { /* Report host errors whose prototype cannot be inspected. */ }
+    try { console.error('[payload-experiments] contentChanges failed; the document was saved without it', safeError(error)) }
+    catch { /* Logging must never break a host save. */ }
   }
 }
 

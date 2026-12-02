@@ -1,5 +1,6 @@
 import { APIError, type Payload, type PayloadRequest } from 'payload'
 import { XpNoTransactionError } from '../errors.js'
+import { API_MESSAGES } from '../testSurface/copy/common.js'
 import { transactionSession, txExecutor, type Executor } from './executor.js'
 
 const transitionIsolation = 'read committed'
@@ -7,7 +8,7 @@ const isolationMessage = 'Experiments requires PostgreSQL READ COMMITTED so it c
 const checkedSessions = new WeakMap<object, Promise<void>>()
 
 export class XpTransactionIsolationError extends APIError {
-  constructor() { super(isolationMessage, 400, null, true) }
+  constructor() { super(API_MESSAGES.transactionIsolation, 500, null, true) }
 }
 
 /** Payload's initTransaction cannot pass options to the adapter. Like that
@@ -41,7 +42,9 @@ export async function initTransitionTransaction(req: PayloadRequest): Promise<bo
  */
 async function isReadCommitted(exec: Executor): Promise<boolean> {
   const { rows } = await exec.query<{ transaction_isolation: string }>('SHOW transaction_isolation')
-  return rows[0]?.transaction_isolation === transitionIsolation
+  const level = rows[0]?.transaction_isolation
+  // PostgreSQL implements READ UNCOMMITTED as READ COMMITTED (docs §13.2).
+  return level === transitionIsolation || level === 'read uncommitted'
 }
 
 export async function assertReadCommitted(req: PayloadRequest): Promise<void> {
@@ -52,7 +55,10 @@ export async function assertReadCommitted(req: PayloadRequest): Promise<void> {
   let checked = checkedSessions.get(session)
   if (!checked) {
     checked = isReadCommitted(txExecutor(transaction)).then(valid => {
-      if (!valid) throw new XpTransactionIsolationError()
+      if (!valid) {
+        try { console.error(isolationMessage) } catch { /* Preserve the isolation error if logging fails. */ }
+        throw new XpTransactionIsolationError()
+      }
     })
     checkedSessions.set(session, checked)
   }

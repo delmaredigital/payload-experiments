@@ -9,6 +9,7 @@ export const API_MESSAGES = {
   roundChanged: 'This round has changed. Reload the page.',
   roundNotFound: 'That round no longer exists. Choose another round.',
   commitUnverified: 'The change may not have been saved. Reload and try again.',
+  transactionIsolation: "The site's database settings don't allow this right now. Ask your developer to check the server log.",
   notImplemented: "This isn't available yet.",
   unauthenticated: 'Your session has expired. Sign in again.',
   forbidden: "You don't have permission to do this.",
