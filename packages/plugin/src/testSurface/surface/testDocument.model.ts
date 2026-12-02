@@ -6,6 +6,7 @@ import type { Arm, DocId, ExperimentKind, ExposurePolicy, Status, TargetingRule,
 /** The depth-zero collection document, including fields owned by the server. */
 export interface TestDocument {
   id: DocId; name: string; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType
+  phase?: number; updatedAt?: string
   hypothesis?: string | null
   arms: Arm[]; targeting?: TargetingRule[] | null; allocation: number
   pageCollection?: string | null
@@ -39,10 +40,14 @@ function canonical(value: unknown): unknown {
   return value
 }
 
+export function sameTestValue(left: unknown, right: unknown): boolean {
+  return left === right || JSON.stringify(canonical(left)) === JSON.stringify(canonical(right))
+}
+
 /** Only changed top-level keys go on the wire; arrays and groups remain intact. */
 export function changedPatch(saved: TestDocument, staged: TestDocumentPatch): TestDocumentPatch {
   return Object.fromEntries(Object.entries(editablePatch(saved.status, staged)).filter(([key, value]) =>
-    JSON.stringify(canonical(saved[key])) !== JSON.stringify(canonical(value))))
+    !sameTestValue(saved[key], value)))
 }
 
 const object = (value: unknown): Record<string, unknown> | undefined =>

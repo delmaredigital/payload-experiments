@@ -9,28 +9,28 @@ import { RESULTS_COPY as C, pagesReleasedCopy } from '../../copy/results.js'
 import { formatDate } from '../../format/date.js'
 import { pagesReleasedBy, type PageReleaseDecision } from '../../results/releasePages.model.js'
 
-export function ReleasePagesDialog({ id, apiRoute, onClose, onSuccess, onRefusal }: {
-  id: DocId; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(message: string): void
+export function ReleasePagesDialog({ id, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
+  id: DocId; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(message: string, status: number): void
 }) {
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   async function submit() {
-    if (inFlight.current) return
+    if (disabled || inFlight.current) return
     inFlight.current = true
     setBusy(true)
-    const result = await createApi(apiRoute).releasePages(id)
+    const result = await createApi(apiRoute).releasePages(id, phase)
     if (!mounted.current) return
     onClose()
     if (result.ok) onSuccess()
-    else onRefusal(result.message)
+    else onRefusal(result.message, result.status)
   }
   return <Dialog open title={C.releasePages} initialFocus="cancel" dismissible={!busy} onClose={() => { if (!inFlight.current) onClose() }}>
     <p>{C.releasePagesBody}</p>
     <div className="xp-ui-button-group">
       <Button data-dialog-cancel disabled={busy} onClick={onClose}>{ACTIONS_COPY.cancel}</Button>
-      <Button variant="primary" busy={busy} onClick={() => { void submit() }}>{C.releasePages}</Button>
+      <Button variant="primary" disabled={disabled} busy={busy} onClick={() => { void submit() }}>{C.releasePages}</Button>
     </div>
   </Dialog>
 }

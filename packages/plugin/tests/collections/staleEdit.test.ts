@@ -38,7 +38,7 @@ test.each(['2026-11-03T12:00:00.122Z', '2026-11-03T12:00:00.124Z', 'invalid', ''
   // A separate invocation has its own row response; the refusal must be public.
   await expect(run(fixture(header).req)).rejects.toMatchObject({
     code: 'stale-edit', status: 409, isPublic: true,
-    message: 'Someone else changed this test. Reload to see their changes.',
+    message: 'This test changed. Read the latest settings and try again.',
   })
   expect(f.executor.calls[0]!.text).toContain('FOR NO KEY UPDATE')
 })

@@ -1,19 +1,19 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import type { ApiResult } from '../../api.js'
-import type { TestDocApi } from '../contracts.js'
+import type { ActionTestApi } from '../contracts.js'
 import { blockingSteps, pageReadinessContext } from './readiness.model.js'
 import type { SurfaceProps } from '../contracts.js'
 import type { ActionId } from '../../actions/actions.model.js'
 import { API_MESSAGES } from '../../copy/common.js'
 
 /** The ref closes the gap before React renders the disabled button. */
-export function useTransition(test: TestDocApi, onSuccess?: () => void, surface?: SurfaceProps) {
+export function useTransition(test: ActionTestApi, onSuccess?: () => void, surface?: SurfaceProps) {
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const refusal = useRef<{ kind: ActionId | 'restart'; status: string | undefined; phase: 'rereading' | 'waiting'; answer: TestDocApi['preflight'] } | null>(null)
+  const refusal = useRef<{ kind: ActionId | 'restart'; status: string | undefined; phase: 'rereading' | 'waiting'; answer: ActionTestApi['preflight'] } | null>(null)
   const answer = test.preflightRead?.answer ?? test.preflight
   const latestAnswer = useRef(answer)
   latestAnswer.current = answer
@@ -33,38 +33,40 @@ export function useTransition(test: TestDocApi, onSuccess?: () => void, surface?
     } else if (explained && answer !== refusal.current.answer) clearError()
   }, [answer, checking, error, test.preflightPending, test.preflightError, test.doc?.status])
   function clearError() { refusal.current = null; setError(null) }
-  async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { reloadOnSuccess = true } = {}) {
-    if (inFlight.current || test.hasUnsaved || test.saving === 'saving') return
+  async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { closeOnSuccess = true } = {}) {
+    if (inFlight.current || test.statusReadPending || (kind === 'start' || kind === 'restart') && (test.hasUnsaved || test.saving === 'saving')) return
     clearError()
     inFlight.current = true
     setBusy(true)
     let refused = false
+    let readDocument = false
     try {
       const result = await request()
       if (result.ok) {
         test.acceptTransition?.(result.data)
-        if (reloadOnSuccess) {
-          await test.reload()
-          onSuccess?.()
-          // Keep the successful action locked until the reloaded document replaces this view.
-          return
-        }
+        await test.reload()
+        if (closeOnSuccess) onSuccess?.()
+        // Keep successful actions latched until the dialog or old status goes away.
+        if (closeOnSuccess && kind !== 'allocate') return
       } else {
         refused = true
+        readDocument = result.status === 409 || result.status === 403 || result.status === 401 || result.status === 404
+          || result.code === 'invalid-status' || result.code === 'stale-draft'
         setError(result.message)
       }
     } catch {
       refused = true
       setError(API_MESSAGES.network)
     }
-    setBusy(false)
+    if (refused) setBusy(false)
     try {
       if (refused) {
         refusal.current = { kind, status: test.doc?.status, phase: 'rereading', answer: latestAnswer.current }
         setChecking(true)
-        await test.refreshPreflight(true)
+        if (readDocument) await test.reload()
+        else await test.refreshPreflight(true)
       }
-    } finally { inFlight.current = false; setChecking(false) }
+    } finally { inFlight.current = false; setBusy(false); setChecking(false) }
   }
   return { busy, checking, error, run, clearError }
 }

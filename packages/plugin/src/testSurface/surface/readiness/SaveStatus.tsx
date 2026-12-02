@@ -2,20 +2,27 @@
 import { readinessRead } from '../../readinessRead.js'
 import { useRef, useState } from 'react'
 import { Button } from '../../../ui/Button.js'
-import type { TestDocApi } from '../contracts.js'
-import { READINESS_COPY as C } from '../../copy/readiness.js'
+import type { ActionTestApi } from '../contracts.js'
+import { finishEditCopy, READINESS_COPY as C } from '../../copy/readiness.js'
 
-export function saveStatusMessage(test: TestDocApi): string | null {
-  return test.saving === 'saving' ? C.saving : test.saving === 'saved' || test.saving === 'idle' ? C.saved : test.saving === 'error' && !test.stale ? test.errors._section ? C.saveGeneralError : C.saveError : null
+export function actionWaitMessage(test: Pick<ActionTestApi, 'stale' | 'hasUnsaved' | 'saving' | 'fieldDrafts'>): string | undefined {
+  if (test.stale) return C.reloadFirst
+  if (test.saving === 'saving') return C.saveFirst
+  const draft = Object.values(test.fieldDrafts ?? {})[0]
+  return draft ? finishEditCopy(draft.label) : test.hasUnsaved ? C.finishEdits : undefined
 }
 
-type Props = { test: TestDocApi; messageInBlockerList?: boolean }
+export function saveStatusMessage(test: ActionTestApi): string | null {
+  return test.saving === 'saving' ? C.saving : test.hasUnsaved ? null : test.saving === 'saved' || test.saving === 'idle' ? C.saved : test.saving === 'error' && !test.stale ? test.errors._section ? C.saveGeneralError : C.saveError : null
+}
+
+type Props = { test: ActionTestApi; messageInBlockerList?: boolean }
 
 export function ReadinessReadStatus({ test, messageInBlockerList = false }: Props) {
   const inFlight = useRef(false)
   const [retrying, setRetrying] = useState(false)
   async function retry() {
-    if (inFlight.current || test.preflightPending || test.hasUnsaved || test.saving === 'saving') return
+    if (inFlight.current || test.preflightPending) return
     inFlight.current = true
     setRetrying(true)
     try { await test.refreshPreflight() } finally { inFlight.current = false; setRetrying(false) }
@@ -23,10 +30,7 @@ export function ReadinessReadStatus({ test, messageInBlockerList = false }: Prop
   const read = test.preflightRead ?? (test.preflightError ? readinessRead(test) : undefined)
   return <>
     {read?.message ? <div>{!messageInBlockerList ? <span role="alert">{read.message}</span> : null}{' '}
-      {test.hasUnsaved || test.saving === 'saving' ? <p>{test.stale ? C.reloadFirst : C.saveFirst}</p> : null}
-      {read.retry ? <span title={test.stale ? C.reloadFirst : test.hasUnsaved || test.saving === 'saving' ? C.saveFirst : undefined}>
-        <Button disabled={retrying || test.preflightPending || test.hasUnsaved || test.saving === 'saving'} onClick={() => { void retry() }}>{C.retry}</Button>
-      </span> : null}</div> : null}
+      {read.retry ? <Button disabled={retrying || test.preflightPending} onClick={() => { void retry() }}>{C.retry}</Button> : null}</div> : null}
   </>
 }
 

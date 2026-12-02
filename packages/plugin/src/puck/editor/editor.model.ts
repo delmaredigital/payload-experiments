@@ -7,7 +7,7 @@ import { editorCopy } from './copy.js'
 
 export type EditorExperiment = {
   name: string
-  updatedAt?: string
+  phase?: number; updatedAt?: string
   status: Status
   arms: Array<Pick<Arm, 'key' | 'kind' | 'label'> & Partial<Arm>>
   decision?: { winnerArm?: string; discardedAt?: string } | null

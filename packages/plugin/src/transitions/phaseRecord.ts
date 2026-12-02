@@ -3,6 +3,13 @@ import type { Arm, DocId, TargetingRule } from '../types/contracts.js'
 import type { AllocationChange, ContentChange } from '../db/appends.js'
 import { XpRefusal } from '../errors.js'
 
+/** Check the round after acquiring the experiment lock and before writing. */
+export function requireCurrentRound(expected: number | undefined, current: number | undefined) {
+  if (expected !== undefined && expected !== current) {
+    throw new XpRefusal('round-changed', 'This test is on a different round. Review the current round and try again.', undefined, 409)
+  }
+}
+
 export interface PhaseRecord {
   experiment: DocId
   phase: number

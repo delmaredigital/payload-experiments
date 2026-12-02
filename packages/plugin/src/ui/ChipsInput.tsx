@@ -13,13 +13,17 @@ export interface ChipsInputProps {
   placeholder?: string
   disabled?: boolean
   id: string
+  draft?: { value: string; change: (value: string) => void; submit: (value: string) => void; discard: () => void; describedBy?: string }
 }
 
-export function ChipsInput({ value, onChange, label, description, help = description, error, placeholder, disabled = false, id }: ChipsInputProps) {
-  const [draft, setDraft] = useState('')
+export function ChipsInput({ value, onChange, label, description, help = description, error, placeholder, disabled = false, id, draft: managedDraft }: ChipsInputProps) {
+  const [localDraft, setLocalDraft] = useState('')
+  const draft = managedDraft?.value ?? localDraft
+  const setDraft = managedDraft?.change ?? setLocalDraft
   const input = useRef<HTMLInputElement>(null)
   const commit = (text: string) => {
     if (disabled) return
+    if (managedDraft) { managedDraft.submit(text); return }
     const next = [...new Set([...value, ...text.split(',')].map(item => item.trim()).filter(Boolean))]
     if (next.length !== value.length || next.some((item, index) => item !== value[index])) onChange(next)
     setDraft('')
@@ -37,17 +41,18 @@ export function ChipsInput({ value, onChange, label, description, help = descrip
         <button type="button" disabled={disabled} aria-label={`Remove ${item}`} onClick={() => remove(index)}>{'×'}</button>
       </span>)}
       <input ref={input} id={id} type="text" value={draft} disabled={disabled} placeholder={placeholder}
-        aria-invalid={Boolean(error) || undefined} aria-describedby={[help ? `${id}-description` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined}
+        aria-invalid={Boolean(error) || undefined} aria-describedby={[help ? `${id}-description` : '', error ? `${id}-error` : '', managedDraft?.describedBy].filter(Boolean).join(' ') || undefined}
         onChange={event => setDraft(event.target.value)}
         onBlur={() => { if (draft.trim()) commit(draft) }}
         onKeyDown={event => {
+          if (event.key === 'Escape' && managedDraft && draft) { event.preventDefault(); event.stopPropagation(); managedDraft.discard(); return }
           if (disabled || event.nativeEvent.isComposing) return
           if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); commit(draft) }
           else if (event.key === 'Tab' && draft.trim()) commit(draft)
           else if (event.key === 'Backspace' && !draft && value.length) { event.preventDefault(); remove(value.length - 1) }
         }}
         onPaste={event => {
-          if (disabled) return
+          if (disabled || managedDraft) return
           const pasted = event.clipboardData.getData('text')
           if (!pasted.includes(',')) return
           event.preventDefault()

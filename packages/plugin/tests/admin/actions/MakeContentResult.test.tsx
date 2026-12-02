@@ -34,7 +34,7 @@ test('partial failure lists document titles or references, results and retry', (
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(retry).toHaveBeenCalledTimes(1)
 })
-test('make-content retry reposts and keeps results visible until Done reloads', async () => {
+test('make-content retry reposts and reloads after each action while keeping the report visible', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(partial)))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ...partial, docs: partial.docs.map(doc => ({ ...doc, ok: true, error: undefined })) })))
   vi.stubGlobal('fetch', fetcher)
@@ -49,9 +49,10 @@ test('make-content retry reposts and keeps results visible until Done reloads', 
     expect(call[0]).toBe('/api/xp/experiments/1/make-content')
     expect(call[1].method).toBe('POST')
   }
-  expect(reloadPage).not.toHaveBeenCalled()
+  expect(reloadPage).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-  expect(reloadPage).toHaveBeenCalledTimes(1)
+  expect(reloadPage).toHaveBeenCalledTimes(2)
 })
 
 test('Retry synchronously prevents rapid duplicate calls and stays focusable while pending', async () => {
@@ -258,7 +259,7 @@ test('ConfirmActionHarness finishes through after-content archive once all failu
   fireEvent.click(await screen.findByRole('button', { name: 'Dismiss pages/2' }))
   const finish = await screen.findByRole('button', { name: 'Finish archiving' })
   act(() => { finish.click(); finish.click() })
-  await waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
+  await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(3))
   expect(fetcher).toHaveBeenCalledTimes(3)
   expect(fetcher.mock.calls[2]?.[0]).toBe('/api/xp/experiments/1/archive')
   expect(JSON.parse(fetcher.mock.calls[2]?.[1].body)).toEqual({ mode: 'after-content' })

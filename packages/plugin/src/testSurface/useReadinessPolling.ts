@@ -11,7 +11,9 @@ export function useReadinessPolling(read: ReadinessRead | undefined, refresh: ()
     let timer: ReturnType<typeof setTimeout> | undefined
     const schedule = () => {
       clearTimeout(timer)
-      if (document.visibilityState === 'visible') timer = setTimeout(() => action.current(), read.pollDelay!)
+      if (document.visibilityState === 'visible') timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') action.current()
+      }, read.pollDelay!)
     }
     schedule()
     document.addEventListener('visibilitychange', schedule)

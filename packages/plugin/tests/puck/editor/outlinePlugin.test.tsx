@@ -151,21 +151,25 @@ function returnToTab() {
   fireEvent(document, new Event('visibilitychange'))
 }
 
-test('visibility return refetches once for two blocks on the same test; focus and hidden do not refetch; unmount removes listeners', async () => {
+test('focus and visibility return share one read for two blocks and hidden tabs do not read', async () => {
   const view = mount({ root: { props: {} }, content: [block('two-arm'), block('orphan')] }, true)
   await waitFor(() => expect(visibility('two-arm')).toEqual([true, false, false, false]))
   expect(experimentFetch).toHaveBeenCalledTimes(1)
-  fireEvent(window, new Event('focus'))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  await act(async () => { fireEvent(window, new Event('focus')); returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
   fireEvent(document, new Event('visibilitychange'))
-  expect(experimentFetch).toHaveBeenCalledTimes(1)
-  returnToTab()
-  await waitFor(() => expect(experimentFetch).toHaveBeenCalledTimes(2))
-  await act(async () => {})
+  fireEvent(window, new Event('focus'))
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  now.mockReturnValue(100)
+  await act(async () => { returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(3)
   expect(visibility('orphan')).toEqual([true, false, false, false])
   view.unmount()
+  now.mockReturnValue(200)
   returnToTab()
-  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  expect(experimentFetch).toHaveBeenCalledTimes(3)
 })
 
 test('during a refetch hidden rows stay hidden without flicker and the marked leftover tab stays visible', async () => {
@@ -216,13 +220,14 @@ test.each([false, true])('a second block joins known arms and the pending fetch;
   expect(experimentFetch).toHaveBeenCalledTimes(3)
 })
 
-test('a failed refetch clears known arms to unknown', async () => {
+test('a failed background read keeps the known arms and the outline in place', async () => {
   mount({ root: { props: {} }, content: [block('two-arm')] }, true)
   await waitFor(() => expect(visibility('two-arm')).toEqual([true, false, false, false]))
   experimentFetch.mockRejectedValueOnce(new Error('offline'))
-  returnToTab()
-  await screen.findByText("Couldn't load this test. Try selecting it again.")
-  expect(visibility('two-arm')).toEqual([true, true, true, true])
+  await act(async () => { returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  expect(screen.queryByText("Couldn't load this test. Try selecting it again.")).toBeNull()
 })
 
 test('SSR of the real outline with an unbound block needs no CSS browser global', () => {

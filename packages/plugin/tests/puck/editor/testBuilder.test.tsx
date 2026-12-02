@@ -425,23 +425,25 @@ test('holdout people follow compared versions with the not compared note', async
   ])
 })
 
-test('a successful in-flight arm write clears a document-refetch error', async () => {
+test('a successful in-flight arm write updates the retained document after a failed refresh', async () => {
   await mount()
   let complete!: (response: Response) => void
   let refetch = false
+  let failedRefetches = 0
   vi.mocked(fetch).mockImplementation(async (_url: RequestInfo | URL, init?: RequestInit) => {
     if (String(_url).endsWith('/xp/editor-surface')) return response({ canManage: true, canReadResults: true })
     if (String(_url).endsWith('/preflight')) return response({ placements: [], checks: [] })
     if (init?.method === 'PATCH') return new Promise(resolve => { complete = resolve })
-    if (refetch) throw new Error('offline')
+    if (refetch) { failedRefetches++; throw new Error('offline') }
     return response(doc)
   })
   fireEvent.click(screen.getByRole('button', { name: 'Add variant' }))
   await waitFor(() => expect(complete).toBeTypeOf('function'))
   refetch = true
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-  fireEvent(document, new Event('visibilitychange'))
-  await screen.findAllByText("Couldn't load this test. Try selecting it again.")
+  await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+  expect(failedRefetches).toBe(1)
+  expect(screen.queryByText("Couldn't load this test. Try selecting it again.")).toBeNull()
   await act(async () => { complete(response({ doc: { ...doc, arms: [...doc.arms, { key: 'variantB', kind: 'variant', label: 'Variant B', slot: 'variantB', weight: 0 }] } })) })
   await screen.findByRole('tab', { name: 'Variant B' })
   expect(screen.queryByText("Couldn't load this test. Try selecting it again.")).toBeNull()

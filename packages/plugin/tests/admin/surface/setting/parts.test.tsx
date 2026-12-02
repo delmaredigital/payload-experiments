@@ -9,6 +9,7 @@ import type { SerializedFlagPoint } from '../../../../src/types/admin.js'
 import type { Status } from '../../../../src/types/contracts.js'
 import { payloadUiMock } from '../../_helpers/payloadUiMock.js'
 import { settingParts } from '../../../../src/testSurface/surface/setting/parts.js'
+import { TEST_PAGE } from '../../../../src/testSurface/copy/testPage.js'
 import { lockedReason } from '../../../../src/testSurface/lockedNotice.model.js'
 import { EDITABLE_BY_STATUS } from '../../../../src/collections/experiments/editability.js'
 
@@ -41,7 +42,7 @@ function setup(status: Status = 'draft') {
   }
   const testApi: TestDocApi = {
     doc, preflight: null, preflightError: null, preflightPending: false, errors: {}, saving: 'idle', loadState: 'ready', hasUnsaved: false, stale: false,
-    chosenPages: {}, choosePage: vi.fn(async () => {}), stage: vi.fn(), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
+    chosenPages: {}, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
   }
   const surface: SurfaceProps = {
     adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false,
@@ -287,17 +288,22 @@ test('preflight flags an unset required checkbox, while an explicit false is val
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test('a status lock discards local typing and shows the saved document value', () => {
+test('a status lock preserves local typing until the editor chooses the saved value', () => {
   const { props, api, doc } = setup()
   const view = render(<VersionContent {...props} armIndex={1} />)
   changeField(screen.getByRole('textbox', { name: 'Heading' }), { target: { value: 'Uncommitted heading' } })
   api.doc = { ...doc, status: 'running' }
   view.rerender(<VersionContent {...props} armIndex={1} />)
-  expect(screen.getByText('Variant title')).toBeTruthy()
-  expect(screen.queryByText('Uncommitted heading')).toBeNull()
+  const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Heading' })
+  expect(field.value).toBe('Uncommitted heading')
+  expect(field.readOnly).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('Variant title')
+  fireEvent.blur(field)
+  expect(api.stage).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: TEST_PAGE.useSavedValue }))
   api.doc = { ...doc, status: 'stopped' }
   view.rerender(<VersionContent {...props} armIndex={1} />)
-  expect((screen.getByRole('textbox', { name: 'Heading' }) as HTMLInputElement).value).toBe('Variant title')
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Heading' }).value).toBe('Variant title')
   expect(api.stage).not.toHaveBeenCalled()
   expect(api.commit).not.toHaveBeenCalled()
 })

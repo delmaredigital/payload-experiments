@@ -3,6 +3,8 @@ import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TestPage } from '../../../../src/admin/surface/test/TestPage.js'
+import { TestSurface } from '../../../../src/testSurface/surface/test/TestSurface.js'
+import type { TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
 import { SaveStatus } from '../../../../src/testSurface/surface/readiness/SaveStatus.js'
 import { READINESS_COPY } from '../../../../src/testSurface/copy/readiness.js'
 import { TEST_PAGE } from '../../../../src/testSurface/copy/testPage.js'
@@ -31,12 +33,15 @@ test('a stale edit shows one alert with Reload, preserves typed values, and Relo
     return response({}, 599)
   })
   vi.stubGlobal('fetch', fetcher)
-  await act(async () => { render(<TestPage id={doc.id} surface={props().surface} />) })
-  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Loaded name'))
-  fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'My typed name' } })
-  fireEvent.blur(screen.getByLabelText('Test name'))
-  fireEvent.change(screen.getByLabelText('Why are you testing this? (optional)'), { target: { value: 'Queued hypothesis' } })
-  fireEvent.blur(screen.getByLabelText('Why are you testing this? (optional)'))
+  let testDoc!: TestDocApi
+  await act(async () => { render(<TestSurface id={doc.id} surface={props().surface}
+    renderFrame={({ test, children }) => { testDoc = test; return children }} />) })
+  expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Loaded name')
+  act(() => {
+    testDoc.stage({ name: 'Unfinished name' })
+    void testDoc.commit()
+  })
+  fireEvent.change(screen.getByLabelText('Why are you testing this? (optional)'), { target: { value: 'Unfinished hypothesis' } })
   const patches = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')
   await waitFor(() => expect(patches()).toHaveLength(1))
   const message = TEST_PAGE.staleEdit
@@ -49,15 +54,15 @@ test('a stale edit shows one alert with Reload, preserves typed values, and Relo
   expect(within(notice).getByText(message)).toBeTruthy()
   expect(document.body.textContent).not.toContain(serverText)
   expect(screen.queryByText(READINESS_COPY.saveError)).toBeNull()
-  expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('My typed name')
-  expect(screen.getByLabelText<HTMLTextAreaElement>('Why are you testing this? (optional)').value).toBe('Queued hypothesis')
+  expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Unfinished name')
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Why are you testing this? (optional)').value).toBe('Unfinished hypothesis')
   fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Still typing' } })
   fireEvent.blur(screen.getByLabelText('Test name'))
   await act(async () => {})
   expect(patches()).toHaveLength(1)
   fireEvent.click(within(notice).getByRole('button', { name: 'Reload' }))
   await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Newer saved name'))
-  expect(reads).toBe(2)
+  expect(reads).toBe(3)
   expect(screen.queryByText(message)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
   expect(screen.getByLabelText<HTMLTextAreaElement>('Why are you testing this? (optional)').value).toBe('')

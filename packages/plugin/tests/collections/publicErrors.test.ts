@@ -15,7 +15,7 @@ test('locked-field errors expose a public HTTP 400 and the experiment status', (
 
 test.each([
   ['locked-placement', '“Better hero” is running and this is the only place it appears. Stop the test, or keep its block on this page.'],
-  ['stale-edit', 'Someone else changed this test. Reload to see their changes.'],
+  ['stale-edit', 'This test changed. Read the latest settings and try again.'],
   ['invalid-status', API_MESSAGES.deleteInvalidStatus],
 ] as const)('Payload REST error handling returns the public %s code and HTTP 409', async (code, message) => {
   // Exercise the installed Payload formatter rather than assuming custom Error

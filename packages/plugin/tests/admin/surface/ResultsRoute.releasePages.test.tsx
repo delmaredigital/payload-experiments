@@ -10,7 +10,7 @@ vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readines
 } }))
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const at = '2026-11-03T12:00:00Z'
-const eligible = props({ id: 'page/test', kind: 'page', status: 'archived', decision: { phase: 1, winnerArm: 'variantA' } }).test.doc!
+const eligible = props({ id: 'page/test', kind: 'page', status: 'archived', phase: 1, decision: { phase: 1, winnerArm: 'variantA' } }).test.doc!
 const surface = { ...props().surface, canReadResults: true, userId: 7, userCollection: 'editors' }
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -102,7 +102,9 @@ test('success posts once, latches Escape while busy, refetches the document and 
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   expect(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')).toEqual([
-    '/custom-api/xp/experiments/page%2Ftest/release-pages', { method: 'POST', credentials: 'include' },
+    '/custom-api/xp/experiments/page%2Ftest/release-pages', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{"phase":1}',
+    },
   ])
   await act(async () => finish())
   await screen.findByText('Pages released 3 Nov 2026 by you')
@@ -121,6 +123,7 @@ test('refusal closes the dialog and renders only the mapped error Banner above t
   fireEvent.click(await screen.findByRole('button', { name: 'Release pages' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release pages' }))
   const banner = await screen.findByRole('alert')
+  await screen.findByText(/No results yet/)
   expect(banner.textContent).toBe(API_MESSAGES.forbidden)
   expect(banner.classList.contains('xp-ui-banner--error')).toBe(true)
   expect(banner.compareDocumentPosition(screen.getByText(/No results yet/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

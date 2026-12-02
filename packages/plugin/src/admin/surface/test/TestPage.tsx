@@ -14,8 +14,8 @@ export function TestPage({ id, surface, onTitleChange }: { id: DocId; surface: S
     const doc = test.doc
     return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test}
       crumbs={[{ label: C.tests, href: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]}
-      status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span><StatusChip status={doc.status} /></> : undefined}
-      actions={doc && surface.canReadResults && ['running', 'stopped', 'decided'].includes(doc.status)
+      status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={doc.status} /> : null}</> : undefined}
+      actions={doc && !test.statusReadPending && surface.canReadResults && ['running', 'stopped', 'decided'].includes(doc.status)
         ? <Button variant="secondary" href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}/results` })}>{C.results}</Button> : undefined}>
       {children}
     </SurfaceShell>

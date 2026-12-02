@@ -1,4 +1,5 @@
 'use client'
+import { useState } from 'react'
 import type { KindParts, SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
 import { pageTargetIssue, setPageTarget, showsPageTarget } from '../../arms/pageTarget.model.js'
@@ -10,12 +11,18 @@ import { PAGE_COPY as P } from '../../copy/pages.js'
 import { FieldErrors, reasonFor, save, TextEdit } from './fields.js'
 
 export function VersionContent({ test, surface, armIndex }: SectionProps & { armIndex: number }) {
-  const arm = test.doc?.arms[armIndex]
-  if (!arm || !test.doc) return null
-  if (!showsPageTarget(test.doc.kind, arm.kind)) return <span className="xp-content-chip">{C.holdoutContent}</span>
-  const collection = testPageCollection(surface.pageCollections, test.doc, test.preflight?.pagePlacements)
+  const doc = test.doc
+  const arm = doc?.arms[armIndex]
+  const collection = doc && testPageCollection(surface.pageCollections, doc, test.preflight?.pagePlacements)
+  const usesAddress = !collection
+  const [wasUsingAddress, setWasUsingAddress] = useState(usesAddress)
+  // Readiness can discover a page collection while someone is typing an address.
+  const addressKey = `page-address:${arm?.key}`
+  if (!test.fieldDrafts?.[addressKey] && wasUsingAddress !== usesAddress) setWasUsingAddress(usesAddress)
+  if (!arm || !doc) return null
+  if (!showsPageTarget(doc.kind, arm.kind)) return <span className="xp-content-chip">{C.holdoutContent}</span>
   const placement = test.preflight?.pagePlacements?.find(entry => entry.arm === arm.key && entry.collection === collection?.slug && entry.id != null && arm.pageTarget && normalisePath(entry.path) === normalisePath(arm.pageTarget))
-  if (collection) {
+  if (collection && !wasUsingAddress) {
     const picker = <PageCombobox collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} />
     return <div className="xp-version-content xp-version-content--page">
       <strong>{P.where}</strong>
@@ -26,7 +33,7 @@ export function VersionContent({ test, surface, armIndex }: SectionProps & { arm
     </div>
   }
   const issue = pageTargetIssue(arm.pageTarget, arm.kind)
-  return <div className="xp-version-content"><span className={`xp-content-chip ${issue ? 'xp-content-empty' : 'xp-content-ready'}`}>{issue ? C.addPageAddress : C.pageReady}</span><TextEdit label={`${arm.label}: ${C.pageAddress}`} value={arm.pageTarget ?? ''} reason={reasonFor(test, 'arms')}
+  return <div className="xp-version-content"><span className={`xp-content-chip ${issue ? 'xp-content-empty' : 'xp-content-ready'}`}>{issue ? C.addPageAddress : C.pageReady}</span><TextEdit test={test} draftKey={addressKey} label={`${arm.label}: ${C.pageAddress}`} value={arm.pageTarget ?? ''} reason={reasonFor(test, 'arms')}
     onCommit={value => save(test, 'arms', () => ({ arms: test.doc!.arms.map(current => current.key === arm.key ? setPageTarget(current, value) : current) }))} />
     {issue ? <p role="alert">{issue}</p> : null}<FieldErrors test={test} path={`arms.${armIndex}.pageTarget`} /></div>
 }

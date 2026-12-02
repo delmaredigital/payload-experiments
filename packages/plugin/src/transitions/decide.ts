@@ -15,10 +15,10 @@ import { routedPageTests } from '../db/pageOccupancy.js'
 import { pageTargetPaths, relationshipId } from './checkStart.js'
 import { expectedConfirm, matchesConfirm, storedWinnerLabel } from './confirmPhrases.js'
 import { withTransition } from './kernel.js'
-import { readPhaseRecord, setPhaseEndedAt, writePhaseRecord } from './phaseRecord.js'
+import { requireCurrentRound, readPhaseRecord, setPhaseEndedAt, writePhaseRecord } from './phaseRecord.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
 
-export async function decide(req: PayloadRequest, { experimentId, winnerArm, note, confirmation }: DecideBody & { experimentId: DocId }) {
+export async function decide(req: PayloadRequest, { experimentId, winnerArm, note, confirmation, phase: expectedPhase }: DecideBody & { experimentId: DocId }) {
   const before = await readExperiment(req, experimentId)
   const options = req.payload.config.custom?.xp as ResolvedOptions
   const placements = before.status === 'stopped' && before.kind === 'block' ? await detached(req, () => scanPlacements(req, options, before.slug)) : []
@@ -26,6 +26,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     experimentId, layerId: relationshipId(before.layer), flagPointId: before.kind === 'flag' ? before.flagPoint : undefined,
   }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
+    requireCurrentRound(expectedPhase, current.phase)
     if (current.status !== 'running' && current.status !== 'stopped') refuse('invalid-status')
     if (current.kind === 'flag' && current.flagPoint) {
       // §7.8: recheck point occupancy under its lock before restoring live routing.

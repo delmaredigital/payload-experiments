@@ -3,7 +3,7 @@ import type { Status } from '../../types/contracts.js'
 import { SAVE_PAGE, PUBLISH_PAGE, RUNNING_PUBLISH_PAGE, RUNNING_SAVE_PAGE } from '../copy/readiness.js'
 import { blockingSteps, pageReadinessContext } from './readiness/readiness.model.js'
 import { READINESS_COPY } from '../copy/readiness.js'
-import type { TestDocApi, SurfaceProps } from './contracts.js'
+import type { ActionTestApi, SurfaceProps } from './contracts.js'
 export { SAVE_PAGE, PUBLISH_PAGE, RUNNING_PUBLISH_PAGE, RUNNING_SAVE_PAGE } from '../copy/readiness.js'
 
 /** Replace only the guidance represented by this page's local notice. */
@@ -37,11 +37,11 @@ export function editorPreflight(answer: PreflightResult | null, surface: Surface
 }
 
 /** Shared sidebar policy; the bounded list renders these steps verbatim. */
-export function sidebarReadinessBlockers(test: TestDocApi, surface: SurfaceProps) {
+export function sidebarReadinessBlockers(test: ActionTestApi, surface: SurfaceProps) {
   const answer = editorPreflight(test.preflight, surface, false)
   const blockers = test.doc ? blockingSteps(answer, pageReadinessContext(test.doc, test.preflight, surface)) : []
   const notice = test.preflightRead?.message ?? surface.editorPlacementMessage
-  return test.hasUnsaved ? [{ sentence: READINESS_COPY.saveFirst }, ...blockers]
+  return test.saving === 'saving' ? [{ sentence: READINESS_COPY.saveFirst }, ...blockers]
     : !answer && !notice ? [{ sentence: READINESS_COPY.checking }] : blockers.filter(step => step.sentence !== notice)
 }
 

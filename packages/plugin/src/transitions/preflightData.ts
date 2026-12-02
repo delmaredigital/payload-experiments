@@ -395,6 +395,7 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     }
   }
   return {
+    document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
     checks: checkStart(input),
     ...(metric && browserWritableMetric(metric.source, options) ? { browserWritablePrimaryId: metric.id } : {}),
     ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}),

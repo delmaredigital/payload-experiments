@@ -133,7 +133,7 @@ describe.skipIf(!process.env.INTEGRATION_DATABASE_URL)('admin stale-edit REST ro
     const refused = patches()[1]!
     expect(refused).toMatchObject({ manager: 'B', url: documentUrl, credentials: 'include', baseline,
       body: { name: 'Manager B typed' }, status: 409,
-      response: { errors: [{ code: 'stale-edit', message: 'Someone else changed this test. Reload to see their changes.' }] } })
+      response: { errors: [{ code: 'stale-edit', message: 'This test changed. Read the latest settings and try again.' }] } })
     expect(b.result.current).toMatchObject({ stale: true, saving: 'error', hasUnsaved: true,
       errors: { _section: TEST_PAGE.staleEdit }, doc: { name: 'Manager B typed' } })
     const requestsAtRefusal = exchanges.length
@@ -145,6 +145,9 @@ describe.skipIf(!process.env.INTEGRATION_DATABASE_URL)('admin stale-edit REST ro
 
     // (b) Reload uses the winner's timestamp, then B can edit and save again.
     await act(async () => { await b.result.current.reload() })
+    expect(b.result.current).toMatchObject({ stale: true, hasUnsaved: true, doc: { name: 'Manager B typed' } })
+    expect(exchanges.at(-2)).toMatchObject({ manager: 'B', url: documentUrl, method: 'GET', status: 200 })
+    await act(async () => { await b.result.current.reload({ discardDrafts: true }) })
     await waitFor(() => expect(b.result.current).toMatchObject({ loadState: 'ready', stale: false,
       hasUnsaved: false, doc: { name: 'Manager A saved', updatedAt: first.response.doc!.updatedAt } }), { timeout: 10_000 })
     await save('B', b, 'Manager B after Reload')

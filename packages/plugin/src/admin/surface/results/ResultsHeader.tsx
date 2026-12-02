@@ -46,19 +46,19 @@ export function ResultsHeader({ test, surface, resultsVersion, children, actions
   const ready = readyToStart(test)
   const startReason = test.preflightError ?? blockers[0]?.sentence ?? (!ready ? R.checking : undefined)
   const action = available.find(item => item.id === selected)
-  const sentence = doc.status === 'running' ? runningCopy(displayDate(doc.startedAt), people, daysRemaining(doc, Date.now()))
+  const sentence = test.statusReadPending ? R.checking : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt), people, daysRemaining(doc, Date.now()))
     : doc.status === 'stopped' ? stoppedCopy(displayDate(doc.stoppedAt))
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : doc.status === 'archived' ? R.archived : null
   const testURL = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}` })
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc.name}
     crumbs={[{ label: C.tests, href: surface.canManage ? surfaceUrls.home(surface.adminRoute) : undefined }, { label: doc.name, href: testURL }, { label: C.results }]}
-    status={<><span className="xp-tests-kind">{TEST_PAGE.kinds[doc.kind]}</span><StatusChip status={doc.status} /></>}
+    status={<><span className="xp-tests-kind">{TEST_PAGE.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={doc.status} /> : null}</>}
     subtitle={<>{sentence ? <p role="status">{sentence}</p> : null}{released}
       {surface.canManage ? test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map((check, index) =>
         <Banner key={`${check.code}/${index}`} tone="warning">{READINESS[check.code].next(check.detail, doc)}</Banner>) : null}</>}
     actions={<div className="xp-ui-button-group"><Button variant="quiet" href={testURL}>{C.backToSetup}</Button>
-      {available.map(item => <Button key={item.id} variant={item.tone === 'danger' ? 'danger' : 'secondary'}
-        disabled={(item.id === 'start' && !canStartTest(test)) || !!selected || test.hasUnsaved || test.saving === 'saving' || (item.id === 'allocate' && doc.allocation >= 100)}
+      {!test.statusReadPending && available.map(item => <Button key={item.id} variant={item.tone === 'danger' ? 'danger' : 'secondary'}
+        disabled={(item.id === 'start' && !canStartTest(test)) || !!selected || (item.id === 'allocate' && doc.allocation >= 100)}
         title={item.id === 'start' ? startReason : item.id === 'allocate' && doc.allocation >= 100 ? R.everyone : undefined}
         onClick={() => setSelected(item.id)}>{item.id === 'allocate' ? R.allocate : item.label}</Button>)}{actions}</div>}>
     {test.errors._section ? <Banner tone="error">{test.errors._section}</Banner> : null}

@@ -5,18 +5,18 @@ import { contentDone } from '../../contentDone.js'
 import { Button } from '../../ui/Button.js'
 import { Banner } from '../../ui/Banner.js'
 import type { DocId } from '../../types/contracts.js'
-import type { MakeContentResult as Result } from '../../types/endpoints.js'
-import type { createApi } from '../api.js'
+import type { DismissContentEntryResult, MakeContentResult as Result } from '../../types/endpoints.js'
+import type { ApiResult, createApi } from '../api.js'
 import { API_MESSAGES } from '../copy/common.js'
 import { ACTIONS_COPY as C, contentReportCopy } from '../copy/actions.js'
 
 type Props = {
   result: Result; onRetry: () => void | Promise<void>; busy?: boolean
   id?: DocId; api?: ReturnType<typeof createApi>; canManage?: boolean; isDecided?: boolean
-  onFinish?: () => void | Promise<void>; onBusyChange?: (busy: boolean) => void; onActionStart?: () => void
+  onFinish?: () => void | Promise<void>; onBusyChange?: (busy: boolean) => void; onActionStart?: () => void; onDocumentChange?: (result: ApiResult<DismissContentEntryResult>) => void | Promise<void>
 }
 
-export function MakeContentResult({ result, onRetry, busy = false, id, api, canManage = false, isDecided = false, onFinish, onBusyChange, onActionStart }: Props) {
+export function MakeContentResult({ result, onRetry, busy = false, id, api, canManage = false, isDecided = false, onFinish, onBusyChange, onActionStart, onDocumentChange }: Props) {
   const inFlight = useRef(false)
   const container = useRef<HTMLDivElement>(null)
   const focusTarget = useRef<HTMLButtonElement | 'finish' | null>(null)
@@ -48,7 +48,12 @@ export function MakeContentResult({ result, onRetry, busy = false, id, api, canM
   async function changeEntry(entry: Result['docs'][number], button: HTMLButtonElement) {
     if (!editable || !api || id === undefined) return
     const response = await (entry.dismissedAt ? api.restoreContentEntry : api.dismissContentEntry)(id, { collection: entry.collection, id: entry.id })
-    if (!response.ok) { setError(response.message); return }
+    if (!response.ok) {
+      setError(response.message)
+      if ([401, 403, 404, 409, 422].includes(response.status)) await onDocumentChange?.(response)
+      return
+    }
+    await onDocumentChange?.(response)
     const decision = response.data?.doc.decision as { contentReport?: { docs?: Result['docs'] } } | undefined
     const updated = decision?.contentReport?.docs?.find(doc => doc.collection === entry.collection && String(doc.id) === String(entry.id))
     if (!updated) { setError(API_MESSAGES.unreadable); return }

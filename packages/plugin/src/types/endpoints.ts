@@ -7,7 +7,7 @@ import type { Snapshot, VerdictCode } from './snapshot.js'
 export type ArmIssueCode = 'weights-total' | 'control-count' | 'control-first' | 'holdout-last' | 'holdout-count' | 'variant-count' | 'duplicate-key' | 'duplicate-slot' | 'slot-required' | 'invalid-key'
 /** Content-report dismiss/restore refusals (CORE-44). */
 export type ContentEntryRefusal = 'not-decided' | 'entry-not-found' | 'entry-ok' | 'entry-dismissed' | 'entry-not-dismissed'
-export type RefusalCode = ArmIssueCode | 'nested-tests' | 'goal-in-some-versions' | 'placement-unchecked' | 'placement-unpublished' | 'duplicate-version-row' | 'interacting-tests' | 'placements-changed' | 'page-busy' | 'wrap-target-missing' | 'version-identical' | 'version-same-address' | 'unknown-collection' | 'not-found' | ContentEntryRefusal | 'no-planned-duration' | 'no-primary-metric' | 'no-placements' | 'placement-removed' | 'empty-slot' | 'page-in-use' | 'page-no-targets' | 'page-target-unpublished' | 'page-user-unit' | 'version-page-unavailable' | 'version-page-unchecked' | 'flag-no-point' | 'flag-params-invalid' | 'flag-point-busy' | 'flag-placement-missing' | 'layer-full' | 'layer-unit-mismatch' | 'unknown-metric-source' | 'unit-source-mismatch' | 'no-reach-per-day' | 'invalid-status' | 'first-start-only' | 'stale-draft' | 'stale-edit' | 'commit-unverified' | 'allocation-lower' | 'confirmation-required' | 'invalid-winner' | 'slices-taken' | 'locked-placement' | 'not-implemented' | 'forbidden' | 'unauthenticated' | 'body-too-large' | 'invalid-body' | 'too-many-ids' | 'invalid-phase' | 'invalid-ids' | 'recompute-failed' | 'analysis-failed' | 'undeclared-targeting-key' | 'invalid-targeting-rule' | 'block-path-rule' | 'duplicate-metric'
+export type RefusalCode = ArmIssueCode | 'nested-tests' | 'goal-in-some-versions' | 'placement-unchecked' | 'placement-unpublished' | 'duplicate-version-row' | 'interacting-tests' | 'placements-changed' | 'page-busy' | 'wrap-target-missing' | 'version-identical' | 'version-same-address' | 'unknown-collection' | 'not-found' | ContentEntryRefusal | 'no-planned-duration' | 'no-primary-metric' | 'no-placements' | 'placement-removed' | 'empty-slot' | 'page-in-use' | 'page-no-targets' | 'page-target-unpublished' | 'page-user-unit' | 'version-page-unavailable' | 'version-page-unchecked' | 'flag-no-point' | 'flag-params-invalid' | 'flag-point-busy' | 'flag-placement-missing' | 'layer-full' | 'layer-unit-mismatch' | 'unknown-metric-source' | 'unit-source-mismatch' | 'no-reach-per-day' | 'invalid-status' | 'first-start-only' | 'stale-draft' | 'stale-edit' | 'round-changed' | 'commit-unverified' | 'allocation-lower' | 'confirmation-required' | 'invalid-winner' | 'slices-taken' | 'locked-placement' | 'not-implemented' | 'forbidden' | 'unauthenticated' | 'body-too-large' | 'invalid-body' | 'too-many-ids' | 'invalid-phase' | 'invalid-ids' | 'recompute-failed' | 'analysis-failed' | 'undeclared-targeting-key' | 'invalid-targeting-rule' | 'block-path-rule' | 'duplicate-metric'
 export type ErrorEnvelope = { errors: Array<{ code: RefusalCode; message: string; detail?: unknown }> }
 export type TransitionSuccess = { doc: Record<string, unknown>; revision: number }
 export type StartExperimentWarning = { metricId: DocId; message: string }
@@ -17,12 +17,14 @@ export type StartExperimentResult =
   | { status: 'refused'; code: 'first-start-only'; message: string; detail: StartExperimentFirstStartDetail }
   | { status: 'refused'; code: Exclude<RefusalCode, 'not-found' | 'commit-unverified' | 'first-start-only'> | 'transaction-open'; message: string; detail?: unknown }
   | { status: 'not-found' }
-export type AllocateBody = { allocation: number }
 export type AddMetricWarning = { code: 'goal-in-some-versions' | 'goal-added-mid-test' | 'placement-unchecked'; detail?: unknown }
 export type AddMetricResult = TransitionSuccess & { warnings: AddMetricWarning[] }
 export type AddMetricBody = { metric: DocId; role: 'secondary' | 'guardrail' }
-export type DecideBody = { winnerArm: string; note?: string; confirmation?: string }
-export type ArchiveBody = { mode: 'stopped' | 'after-content' | 'discard' | 'hard-coded'; confirmation?: string }
+/** When omitted, the action applies to the current round. */
+export type RoundBody = { phase?: number }
+export type AllocateBody = RoundBody & { allocation: number }
+export type DecideBody = RoundBody & { winnerArm: string; note?: string; confirmation?: string }
+export type ArchiveBody = RoundBody & { mode: 'stopped' | 'after-content' | 'discard' | 'hard-coded'; confirmation?: string }
 export type DismissContentEntryBody = { collection: string; id: DocId }
 export type DismissContentEntryResult = Pick<TransitionSuccess, 'doc'>
 export type RestoreContentEntryBody = DismissContentEntryBody
@@ -30,6 +32,8 @@ export type RestoreContentEntryResult = Pick<TransitionSuccess, 'doc'>
 export type ContentReport = { docs: MakeContentResult['docs'] } | MakeContentResult['docs']
 export type MakeContentResult = TransitionSuccess & { docs: Array<{ collection: string; id: DocId; ok: boolean; detail?: ContentReportReason | string; error?: ContentReportReason | string; dismissedAt?: string; dismissedBy?: string | null }> }
 export type PreflightResult = {
+  /** Saved document version used for these checks. */
+  document?: { status: Status; phase?: number; updatedAt?: string }
   /** Content language selection and labels when block placements are localized. */
   contentLocales?: { selected: string; labels: Record<string, string> }
   goalNotes?: Array<{ metricId: DocId; message: string }>

@@ -8,6 +8,7 @@ import { coerceParam, paramIssue, paramsForArm, setParam } from '../../arms/para
 import { SETTING_COPY } from '../../copy/setting.js'
 import { lockedReason } from '../../lockedNotice.model.js'
 import type { KindParts, SectionProps } from '../contracts.js'
+import { SavedValueChanged, useDraftAnnouncement, useFieldDraft } from '../test/fields.js'
 import { bindSetting, displayParam, paramCheckMessage, paramControl } from './setting.model.js'
 import './setting.css'
 
@@ -40,43 +41,58 @@ type ValueProps = SectionProps & { armIndex: number; paramKey: string; field: Pa
 
 function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
   const id = useId()
-  // Only the edited scalar stays local; the complete group is rebuilt on commit.
-  const [draft, setDraft] = useState<{ value: unknown } | null>(null)
   const [touched, setTouched] = useState(false)
   const doc = test.doc
   const arm = doc?.arms[armIndex]
+  const point = surface.flagPoints.find(point => point.id === doc?.flagPoint)
+  const persisted = arm && paramsForArm(arm, point)[paramKey]
+  const saved = typeof persisted === 'string' || typeof persisted === 'number' ? String(persisted) : ''
+  // Only the edited scalar stays local; the complete group is rebuilt on commit.
+  const draft = useFieldDraft(test, `params:${doc?.flagPoint}:${arm?.key}:${paramKey}`, field.label, saved)
+  const [announcement, announce] = useDraftAnnouncement()
   if (!doc || !arm) return null
-  const point = surface.flagPoints.find(point => point.id === doc.flagPoint)
-  const value = draft ? draft.value : paramsForArm(arm, point)[paramKey]
+  const value = draft.dirty ? draft.value : persisted
   const path = `arms.${armIndex}.params.${paramKey}`
   const editable = surface.canManage && isEditable(doc.status, 'arms')
   const reason = lockedReason(doc.status, 'arms', EDITABLE_BY_STATUS)
   const failed = test.preflight?.checks.find(check => check.code === 'flag-params-invalid' && !check.ok)
   const error = test.errors[path] ?? test.errors[`arms.${armIndex}.params`]
   const preflightIssue = paramCheckMessage(failed?.detail, arm.key, paramKey, field)
-  const issue = error ?? (touched || preflightIssue ? paramIssue(field, draft ? coerceParam(field, value) : value) : null) ?? preflightIssue
+  const issue = error ?? (touched || preflightIssue ? paramIssue(field, draft.dirty ? coerceParam(field, value) : value) : null) ?? preflightIssue
 
   const save = (next: unknown) => {
     const current = test.doc
     const currentArm = current?.arms[armIndex]
     if (!current || currentArm?.kind !== 'variant' || currentArm.key !== arm.key || !surface.canManage ||
-      !isEditable(current.status, 'arms') || current.flagPoint !== point?.id) return
+      !isEditable(current.status, 'arms') || current.flagPoint !== point?.id) return false
     setTouched(true)
     const arms = current.arms.map((item, index) => index === armIndex
       ? { ...item, params: setParam(paramsForArm(item, point), paramKey, field, next) } : item)
-    test.stage({ arms })
+    if (!test.stage({ arms })) return false
     void test.commit()
+    return true
   }
-  const blur = () => {
-    if (draft) { save(draft.value); setDraft(null) }
+  const commit = (confirmed = false) => {
+    if (!draft.dirty || draft.saving) return
+    if (!editable || test.stale || (draft.conflict || draft.retry) && !confirmed) { announce(); return }
+    if (draft.value === saved) draft.discard()
+    else draft.submit(() => save(draft.value))
   }
   const control = paramControl(field)
   const shared = { id, label: field.label, required: field.required }
   const inlineError = issue ? <p id={`${id}-error`} role="alert">{issue}</p> : null
-  const editDraft = (value: string) => { setTouched(true); setDraft({ value }) }
+  const editDraft = (value: string) => { if (!editable || test.stale || draft.saving) return; setTouched(true); draft.change(value) }
   const text = typeof value === 'string' ? value : ''
-  return <div className="xp-setting-parameter" onBlur={blur}>
-    {arm.kind === 'control' || !editable ? <div title={reason ?? undefined}>
+  const readOnly = !editable || test.stale || draft.saving
+  const conflictId = draft.dirty && !draft.saving && (draft.conflict || draft.retry || !editable) ? `${id}-new-value` : undefined
+  const draftInput = { readOnly, 'aria-describedby': conflictId }
+  return <div className="xp-setting-parameter" onBlur={event => { if (event.target.matches('input, textarea')) commit() }} onKeyDown={event => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing && (conflictId || (event.target as Element).matches('input[type="text"], input[type="number"]'))) {
+      if ((event.target as Element).matches('input, textarea')) { event.preventDefault(); commit() }
+    }
+    if (event.key === 'Escape' && draft.dirty && !draft.saving) { event.preventDefault(); event.stopPropagation(); draft.discard() }
+  }}>
+    {arm.kind === 'control' || !editable && !draft.dirty ? <div title={reason ?? undefined}>
       <span>{field.label}</span>
       <p className="xp-setting-value">{arm.kind === 'control'
         ? SETTING_COPY.current.replace('{value}', displayParam(field, point?.effectiveDefaults[paramKey]))
@@ -97,11 +113,13 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
         <option value="">{SETTING_COPY.empty}</option>
         {field.options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </Select>
-      : control === 'number' ? <NumberInput id={id} label={field.label} min={field.min} max={field.max}
+      : control === 'number' ? <NumberInput {...draftInput} id={id} label={field.label} min={field.min} max={field.max}
         step="any" required={field.required} value={typeof value === 'number' && Number.isFinite(value) || typeof value === 'string' ? value : ''}
         error={issue ?? undefined} onChange={event => editDraft(event.target.value)} />
-      : control === 'textarea' ? <Textarea {...shared} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />
-      : <TextInput {...shared} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />}
+      : control === 'textarea' ? <Textarea {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />
+      : <TextInput {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />}
+    {conflictId ? <SavedValueChanged id={conflictId} value={saved} reason={reason} conflict={draft.conflict} announce={announcement}
+      onKeep={editable && !test.stale ? () => commit(true) : undefined} onDiscard={draft.discard} /> : null}
     {arm.kind === 'control' || !editable || control === 'segmented' ? inlineError : null}
   </div>
 }
@@ -115,7 +133,7 @@ function VersionContent({ test, surface, armIndex }: SectionProps & { armIndex: 
   if (!point) return <p>{SETTING_COPY.choose}</p>
   const ready = Object.entries(point.params).every(([key, field]) => !paramIssue(field, paramsForArm(arm, point)[key]))
   return <div className="xp-setting-values"><span className={`xp-content-chip ${ready ? 'xp-content-ready' : 'xp-content-empty'}`}>{ready ? SETTING_COPY.valuesReady : SETTING_COPY.setValues}</span>{Object.entries(point.params).map(([key, field]) =>
-    <Parameter key={`${doc.id}:${point.id}:${arm.key}:${key}:${doc.status}:${surface.canManage}`} test={test} surface={surface} armIndex={armIndex} paramKey={key} field={field} />)}</div>
+    <Parameter key={`${doc.id}:${point.id}:${arm.key}:${key}`} test={test} surface={surface} armIndex={armIndex} paramKey={key} field={field} />)}</div>
 }
 
 export const settingParts: KindParts = { Binding, VersionContent }

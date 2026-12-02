@@ -72,7 +72,7 @@ export async function writeArms(url: string, transform: (arms: Arm[]) => Arm[], 
   if (!response.ok) {
     const codes = Array.isArray(body?.errors) ? body.errors : []
     const stale = response.status === 409 && codes.some(error => error?.code === 'stale-edit')
-    if (stale) {
+    if (response.status === 409 || response.status === 403) {
       try { publish(await readExperiment(`${url}?depth=0`)) } catch { /* Keep the mapped stale refusal even if the recovery read fails. */ }
     }
     throw new ArmWriteError(stale ? editorCopy.staleEdit : writeRefusal(codes[0]?.code, response.status))

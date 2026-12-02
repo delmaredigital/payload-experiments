@@ -67,7 +67,7 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
     // so a competing save observes the preceding save's committed timestamp.
     const stored = await lockExperimentUpdatedAt(txExecutor(req), originalDoc.id)
     if (stored === null || new Date(baseline).getTime() !== new Date(stored).getTime()) {
-      throw new XpRefusal('stale-edit', 'Someone else changed this test. Reload to see their changes.', undefined, 409)
+      throw new XpRefusal('stale-edit', 'This test changed. Read the latest settings and try again.', undefined, 409)
     }
   }
   const admin = async () => {

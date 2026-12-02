@@ -43,7 +43,7 @@ test.each([200, 404])('confirmed delete handles HTTP %s and reports completion',
   await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(status === 404 ? 'already' : 'done'))
   expect(fetch).toHaveBeenCalledWith('/data/xp-experiments/42', expect.objectContaining({ method: 'DELETE', credentials: 'include' }))
 })
-test.each(['impact', 'delete'] as const)('a status refusal from %s blocks delete and refreshes on close', async stage => {
+test.each(['impact', 'delete'] as const)('a status refusal from %s blocks delete and refreshes the document', async stage => {
   const refusal = () => Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => stage === 'impact' || init?.method === 'DELETE' ? refusal() : Response.json({ effect: 'none' }))
   vi.stubGlobal('fetch', fetch)
@@ -60,6 +60,7 @@ test.each(['impact', 'delete'] as const)('a status refusal from %s blocks delete
   expect(dialog.queryByText(DELETE_TEST.checkFailed)).toBeNull()
   expect(dialog.queryByText(DELETE_TEST.consequences)).toBeNull()
   expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  expect(onStatusChanged).toHaveBeenCalledOnce()
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
   expect(onStatusChanged).toHaveBeenCalledOnce()
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(stage === 'delete' ? 1 : 0)
@@ -96,7 +97,7 @@ test.each(['impact', 'delete'] as const)('a permission refusal from %s keeps the
   expect((await dialog.findByRole('alert')).textContent).toBe(API_MESSAGES.forbidden)
   expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
-  expect(onStatusChanged).not.toHaveBeenCalled()
+  expect(onStatusChanged).toHaveBeenCalledOnce()
 })
 
 function openWithImpact(impact: DeleteImpactResult) {
