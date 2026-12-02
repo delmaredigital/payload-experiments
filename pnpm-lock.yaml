@@ -37,8 +37,8 @@ importers:
         version: 3.90.2
     devDependencies:
       '@delmaredigital/payload-puck':
-        specifier: 0.12.2
-        version: 0.12.2(15ba11eed20db23aa71cfcdce4a179fc)
+        specifier: 0.12.5
+        version: 0.12.5(15ba11eed20db23aa71cfcdce4a179fc)
       '@electric-sql/pglite':
         specifier: ^0.5.13
         version: 0.5.13
@@ -220,8 +220,8 @@ packages:
   '@date-fns/tz@1.2.0':
     resolution: {integrity: sha512-LBrd7MiJZ9McsOgxqWX7AaxrDjcFVjWH/tIKJd7pnR7McaslGYOP1QmmiBXdJH/H/yLCT+rcQ7FaPBUxRGUtrg==}
 
-  '@delmaredigital/payload-puck@0.12.2':
-    resolution: {integrity: sha512-XD78GQkHHzx+FpOd8KgDcC7+GLw1FLbqkZHzcodyhpCjEwJO5Ps9Thl1NJ8LjEZJCUG2IRkosAG0tMPVfLOLFA==}
+  '@delmaredigital/payload-puck@0.12.5':
+    resolution: {integrity: sha512-oFQXB82icjp8javeVIwSXM75ZZ3Og2RYLst4C6QAo4yR5qAq4W7UagHN93zP5V90CvGfoUq1yOEqeyVsGyM5lA==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@payloadcms/next': '>=3.69.0'
@@ -1233,8 +1233,8 @@ packages:
   '@preact/signals-core@1.14.5':
     resolution: {integrity: sha512-vcRv7Ityz5JVmeiVqIluLFzT/PDS/AlhHUpw3/aUWqcVUs6bDGIPXE/6RSC4evBNWYvnniozg5Syfj33al3gkg==}
 
-  '@puckeditor/cloud-client@0.8.3':
-    resolution: {integrity: sha512-bC2EfVDlu8wnCZ9Ed3ZJ7dFxrSqxMjdJXrld/VqHNRJOPtY2ZfR4bYh2vTwge3uIEBzYCrgCMCvkZZEfW0zVpg==}
+  '@puckeditor/cloud-client@0.10.1':
+    resolution: {integrity: sha512-frWEviH8mwaIWWypgXUuondtmaruWh3LHbdrlKirAUqASMC+DUnstcRsZ/ghm6Bo4kcIM8DURoZOoPamHCHDPw==}
 
   '@puckeditor/core@0.24.0':
     resolution: {integrity: sha512-NxEYoGG9guV+oIiyf0lCf87yPvPlpErfsReojkIdpptDI/7Y8wusrPzHmWH3itW/tkIM0yShCR2Ctnc+T2Go7Q==}
@@ -1242,8 +1242,8 @@ packages:
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
 
-  '@puckeditor/plugin-ai@0.8.3':
-    resolution: {integrity: sha512-t4ptEhF9dEj3ohjrfIBmIECVqBQ6ba2wDEtc3Ztzwv+a/zkS3JcHLCng8sykGfpxcOgzhybs+NA0QrHmBjhAiA==}
+  '@puckeditor/plugin-ai@0.10.1':
+    resolution: {integrity: sha512-jf7GyXfZve38JtI4sCu/+GHrbyDkf9Lqh4JeWDoyYeAPtsx3gY0jrgBeOrlmYJWDCq+DxRgDgCaYzbgatRuHyA==}
     peerDependencies:
       '@puckeditor/core': ^0
       react: ^18.0.0 || ^19.0.0
@@ -4532,11 +4532,11 @@ snapshots:
 
   '@date-fns/tz@1.2.0': {}
 
-  '@delmaredigital/payload-puck@0.12.2(15ba11eed20db23aa71cfcdce4a179fc)':
+  '@delmaredigital/payload-puck@0.12.5(15ba11eed20db23aa71cfcdce4a179fc)':
     dependencies:
-      '@puckeditor/cloud-client': 0.8.3
+      '@puckeditor/cloud-client': 0.10.1
       '@puckeditor/core': 0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
-      '@puckeditor/plugin-ai': 0.8.3(@puckeditor/core@0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)(zod@4.6.7)
+      '@puckeditor/plugin-ai': 0.10.1(@puckeditor/core@0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)(zod@4.6.7)
       '@puckeditor/plugin-heading-analyzer': 0.24.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-popover': 1.3.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tiptap/core': 3.32.2(@tiptap/pm@3.32.2)
@@ -5400,7 +5400,9 @@ snapshots:
 
   '@preact/signals-core@1.14.5': {}
 
-  '@puckeditor/cloud-client@0.8.3': {}
+  '@puckeditor/cloud-client@0.10.1':
+    dependencies:
+      zod: 4.6.7
 
   '@puckeditor/core@0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
     dependencies:
@@ -5451,7 +5453,7 @@ snapshots:
       - use-sync-external-store
       - utf-8-validate
 
-  '@puckeditor/plugin-ai@0.8.3(@puckeditor/core@0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)(zod@4.6.7)':
+  '@puckeditor/plugin-ai@0.10.1(@puckeditor/core@0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@puckeditor/core': 0.24.0(@floating-ui/dom@1.8.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       ai: 6.0.323(zod@4.6.7)

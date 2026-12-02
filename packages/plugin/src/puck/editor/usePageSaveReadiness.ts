@@ -4,27 +4,27 @@ import { useEffect } from 'react'
 import type { DocId } from '../../types/contracts.js'
 import { invalidatePlacements } from './placementsCache.js'
 
-/** Payload Puck's built-in editor exposes no save callback through integrations.
- * Observe its completed same-origin page request. Custom editors and browsers
- * without Resource Timing still use the placement watcher.
- */
+const PUCK_SAVE_EVENT = 'payload-puck:save'
+
+/** Listen for payload-puck 0.12.5+ save results through the DOM event. */
 export function usePageSaveReadiness(api: string, id: DocId | undefined, page: { collection: string; id: string } | undefined, contentLocale?: string) {
   const collection = page?.collection
-  const pageId = page?.id
+  const pageId = page && String(page.id)
   useEffect(() => {
-    if (id === undefined || !collection || !pageId || !globalThis.PerformanceObserver?.supportedEntryTypes?.includes('resource')) return
-    const endpoint = new URL(`/api/puck/${encodeURIComponent(collection)}/${encodeURIComponent(pageId)}`, window.location.origin)
-    const observer = new PerformanceObserver(entries => {
-      const completed = entries.getEntriesByType('resource').some(entry => {
-        const response = entry as PerformanceResourceTiming
-        const status = response.responseStatus
-        if (response.initiatorType !== 'fetch' || status && (status < 200 || status >= 300)) return false
-        const url = new URL(response.name)
-        return url.origin === endpoint.origin && url.pathname === endpoint.pathname
-      })
-      if (completed) invalidatePlacements(api, id, contentLocale)
-    })
-    observer.observe({ type: 'resource' })
-    return () => observer.disconnect()
+    if (id === undefined || !collection || !pageId) return
+    const onSave = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return
+      const detail: unknown = event.detail
+      if (!detail || typeof detail !== 'object') return
+      const save = detail as Record<string, unknown>
+      if (save.ok !== true || save.id !== pageId || (save.collection !== undefined && save.collection !== collection)) return
+      if (save.operation !== 'save' && save.operation !== 'publish' && save.operation !== 'unpublish') return
+      if (typeof save.apiEndpoint !== 'string' || (save.locale !== undefined && typeof save.locale !== 'string')) return
+      if (save.status !== undefined && save.status !== 'draft' && save.status !== 'published') return
+      if (save.error !== undefined) return
+      invalidatePlacements(api, id, contentLocale)
+    }
+    window.addEventListener(PUCK_SAVE_EVENT, onSave)
+    return () => window.removeEventListener(PUCK_SAVE_EVENT, onSave)
   }, [api, id, collection, pageId, contentLocale])
 }

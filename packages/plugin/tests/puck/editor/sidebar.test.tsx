@@ -15,6 +15,7 @@ import { editorCopy as C } from '../../../src/puck/editor/copy.js'
 import { subscribePlacements, watchPlacementNotice } from '../../../src/puck/editor/placementsCache.js'
 import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
+import { usePageSaveReadiness } from '../../../src/puck/editor/usePageSaveReadiness.js'
 import type { Status } from '../../../src/types/contracts.js'
 import type { PreflightResult } from '../../../src/types/endpoints.js'
 
@@ -74,22 +75,16 @@ beforeEach(() => {
 afterEach(async () => { cleanup(); await act(async () => {}); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 test('a stopped test guides the editor through copying, saving and publishing a version without reloading', async () => {
-  let notify: PerformanceObserverCallback | undefined
-  vi.stubGlobal('PerformanceObserver', class {
-    static supportedEntryTypes = ['resource']
-    constructor(callback: PerformanceObserverCallback) { notify = callback }
-    observe() {}
-    disconnect() {}
-  })
-  const completeRequest = (page = 'here', status = 200) => notify?.({ getEntriesByType: () => [{
-    name: new URL(`/api/puck/pages/${page}`, window.location.origin).href, initiatorType: 'fetch', responseStatus: status,
-  }] } as unknown as PerformanceObserverEntryList, {} as PerformanceObserver)
   doc.status = 'stopped'
   window.history.replaceState(null, '', '/admin/puck/pages/here')
   const published = { collection: 'pages', id: 'here', title: 'Home', ok: false, detail: 'Published', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
   placements = [published]
   checks = [{ code: 'empty-slot', ok: false, detail: [published] }]
   await mount(false, false, false, true)
+  const editorRoot = screen.getByTestId('sidebar')
+  editorRoot.setAttribute('data-payload-puck-editor', '')
+  const draftSave = { operation: 'save', id: 'here', collection: 'pages', apiEndpoint: '/custom/pages', status: 'draft', ok: true }
+  const notifySave = (detail: unknown) => editorRoot.dispatchEvent(new CustomEvent('payload-puck:save', { bubbles: true, detail }))
   await fields().findByText('Add content for Variant A on the page.', { exact: false })
   const copy = fields().getByRole('button', { name: 'Copy Original here' })
   fireEvent.click(copy)
@@ -101,17 +96,36 @@ test('a stopped test guides the editor through copying, saving and publishing a 
   const filled = { ...published.slots, variantA: 1 }
   placements = [published, { ...published, detail: 'Draft', slots: filled, ok: true }]
   const fetches = vi.mocked(fetch).mock.calls.length
-  act(() => { completeRequest('different-page'); completeRequest('here', 409) })
+  act(() => {
+    notifySave({ ...draftSave, id: 'different-page' })
+    notifySave({ ...draftSave, collection: 'other-pages' })
+    notifySave({ ...draftSave, ok: false, error: 'Save failed' })
+    notifySave(null)
+    notifySave({ ...draftSave, ok: 'true' })
+    notifySave({ ...draftSave, operation: 'delete' })
+    notifySave({ ...draftSave, apiEndpoint: undefined })
+  })
   expect(vi.mocked(fetch).mock.calls).toHaveLength(fetches)
-  act(() => completeRequest())
+  act(() => { notifySave(draftSave) })
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(fetches + 1)
   await fields().findByText('Variant A has content in the draft of Home. Publish the page.', { exact: false })
   expect(fields().queryByText(/has unsaved content/)).toBeNull()
 
   placements = [{ ...published, slots: filled, ok: true }]
   checks = [{ code: 'empty-slot', ok: true }]
-  act(() => completeRequest())
+  act(() => { notifySave({ ...draftSave, operation: 'publish', status: 'published', collection: undefined }) })
   await fields().findByRole('button', { name: 'Start a new round' })
   expect(fields().queryByText(/Publish the page/)).toBeNull()
+})
+
+test('the page save readiness hook removes its window listener on unmount', () => {
+  const addListener = vi.spyOn(window, 'addEventListener')
+  const removeListener = vi.spyOn(window, 'removeEventListener')
+  const { unmount } = renderHook(() => usePageSaveReadiness('/api', doc.id, { collection: 'pages', id: 'here' }))
+  const listener = addListener.mock.calls.find(([type]) => type === 'payload-puck:save')?.[1]
+  expect(listener).toBeTypeOf('function')
+  unmount()
+  expect(removeListener).toHaveBeenCalledWith('payload-puck:save', listener)
 })
 
 test.each([

@@ -21,6 +21,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: Returning to a test rechecks readiness after you publish a version page. Quick successive edits in the same tab save in order without a spurious stale-edit warning from the background check. Migration impact: none.
 
+- Fixed: The experiments sidebar rechecks readiness as soon as a page save, publish, or unpublish succeeds with payload-puck 0.12.5 or later. On older versions, readiness updates on the next check. With a save or publish notice on screen and the editor tab visible, checks normally run about every four seconds. Migration impact: upgrade payload-puck to 0.12.5 or later for immediate refresh. No configuration change is needed.
+
 ## [0.4.0-rc.9] - 2026-12-02
 
 ### plugin
