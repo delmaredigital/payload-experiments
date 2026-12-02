@@ -17,9 +17,9 @@ import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { pageStepCopy } from '../../../testSurface/copy/pages.js'
 import { READINESS, nextStep, pageReadinessContext, readinessArm } from '../../../testSurface/surface/readiness/readiness.model.js'
 import { FieldErrors } from '../../../testSurface/surface/test/fields.js'
-import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
-import { createApi } from '../../../testSurface/api.js'
-import { useTransition } from '../../../testSurface/surface/readiness/useTransition.js'
+import { actionWaitMessage, SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
+import { availableActions, type ExperimentAction } from '../../../testSurface/actions/actions.model.js'
+import { ConfirmAction } from '../../../testSurface/surface/readiness/ActionDialogs.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { Select } from '../../../ui/Select.js'
@@ -30,10 +30,10 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   const router = useRouter()
   const collections = surface.pageCollections ?? []
   const [copying, setCopying] = useState(false)
+  const [confirmation, setConfirmation] = useState<ExperimentAction | null>(null)
   const [step, setStep] = useState(collections.length > 1 ? 'collection' : 'control')
   const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: step !== 'control' && step !== 'collection' })
   const testUrl = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` })
-  const transition = useTransition(test, () => router.push(testUrl), surface)
   useEffect(() => { if (step === 'review') void test.refreshPreflight() }, [step, test.refreshPreflight])
   const leave = () => router.push(testUrl)
   if (test.loadState === 'loading') return <p role="status">{TEST_PAGE.loading}</p>
@@ -45,8 +45,9 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   const arm = arms.find(item => item.key === step)
   const ctx = pageReadinessContext(doc, test.preflight, surface)
   const next = nextStep(test.preflight, ctx)
-  const ready = readyToStart(test)
-  const busy = test.hasUnsaved || test.saving === 'saving' || transition.busy || copying
+  const ready = readyToStart(test, surface.editorPlacementMessage)
+  const start = ready ? availableActions({ ...doc, canManage: surface.canManage }).find(action => action.id === 'start') : undefined
+  const busy = test.hasUnsaved || test.saving === 'saving' || copying
   const jump = (section: string, key?: string) => {
     if (section === 'versions') setStep(key ?? arms.find(item => !item.pageTarget)?.key ?? 'control')
     else router.push(`${testUrl}#section-${section}`)
@@ -71,14 +72,14 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
         const label = typeof row.nextStep === 'function' ? row.nextStep(check.detail, ctx) : row.nextStep
         return sentence && !check.ok ? <li key={`${check.code}/${index}`}>{sentence}{label ? <Button onClick={() => jump(row.section, readinessArm(check.code, check.detail, ctx))}>{label}</Button> : null}</li> : null
       })}</ul>
-      {hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+      {!test.statusReadPending && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
         ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
-      <Button variant="primary" disabled={busy || test.preflightPending || !test.preflight || ready && (!canStartTest(test) || transition.checking)} onClick={() => {
-        if (ready) void transition.run('start', () => createApi(surface.apiRoute).start(id, doc.phase))
+      <Button variant="primary" disabled={busy || test.preflightPending || !test.preflight || test.statusReadPending || ready && (!start || !canStartTest(test, surface.editorPlacementMessage) || !!actionWaitMessage(test))} onClick={event => {
+        if (start) { event.currentTarget.focus(); setConfirmation(start) }
         else if (next) jump(next.section, next.arm)
-      }}>{ready ? C.start : C.finishSetup}</Button>
-      {transition.error ? <p role="alert">{transition.error}</p> : null}
+      }}>{start?.label ?? C.finishSetup}</Button>
+      {confirmation ? <ConfirmAction test={test} surface={surface} action={confirmation} winnerLabel="" onClose={() => setConfirmation(null)} onSuccess={leave} /> : null}
     </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection && arm ? <CopyRoute key={`${collection.slug}/${arm?.key}`} collection={collection} arm={arm} test={test} surface={surface} onBusy={setCopying}>{picker}</CopyRoute> : null}
     {arm ? <FieldErrors test={test} path={`arms.${doc.arms.findIndex(item => item.key === arm.key)}.pageTarget`} /> : null}
     <div className="xp-new-test-actions">

@@ -144,7 +144,7 @@ test.each(rows)('$surface / $status / $outcome.name / $pageState / pending=$pend
   if (row.history !== 'none') {
     const label = row.status === 'stopped' ? 'Start a new round' : row.status === 'running' ? 'Stop' : row.status === 'decided' ? 'Make it the content' : 'Start'
     fireEvent.click(scope().getByRole('button', { name: label }))
-    if (row.status !== 'draft') fireEvent.click(within(scope().getByRole('dialog')).getByRole('button', { name: row.status === 'stopped' ? 'Start a new round' : label }))
+    fireEvent.click(within(scope().getByRole('dialog')).getByRole('button', { name: label }))
     await act(async () => {})
     expect(scope().getByText(refused).getAttribute('role')).toBe('alert')
     const first = row.history.split(' ')[0]
@@ -184,16 +184,15 @@ test.each(rows)('$surface / $status / $outcome.name / $pageState / pending=$pend
   const retry = scope().queryByRole('button', { name: /^(Retry|Try again)$/ })
   expect(retry !== null).toBe(row.outcome.retry)
   const start = scope().queryAllByRole('button', { name: row.status === 'stopped' ? 'Start a new round' : 'Start' })
-    .filter(button => row.surface !== 'sidebar' || !button.closest('dialog')).at(-1) as HTMLButtonElement | undefined
+    .find(button => !button.closest('dialog')) as HTMLButtonElement | undefined
   const ready = row.outcome.name === 'answered' && row.pageState === 'published'
   const modal = scope().queryByRole('dialog')
   const offered = row.surface === 'chrome' ? false : row.surface === 'sidebar' ? setup && (ready || !!modal) : setup
   expect(!!start).toBe(offered)
   if (start) {
-    const effective = row.surface === 'sidebar' && row.status === 'stopped' && modal
-      ? within(modal).getByRole<HTMLButtonElement>('button', { name: 'Start a new round' }) : start
+    const effective = modal ? within(modal).getByRole<HTMLButtonElement>('button', { name: row.status === 'stopped' ? 'Start a new round' : 'Start' }) : start
     expect(effective.disabled).toBe(!ready || row.pending)
-    if (effective !== start) expect(start.getAttribute('aria-disabled')).toBe('true')
+    if (modal && row.surface === 'sidebar') expect(start.getAttribute('aria-disabled')).toBe('true')
   }
   const displayedBlocker = row.outcome.status === 200 && row.outcome.name !== 'unusable 200' && row.outcome.name !== 'placements-failed' && (row.outcome.name !== 'answered' || row.pageState !== 'published')
   const alertExpected = row.history !== 'none' && (!setup || !row.history.startsWith('blocker') && !displayedBlocker)
@@ -259,6 +258,8 @@ test.each(['sidebar', 'drawer', 'admin'] as const)('unpublished refusal → expl
   const content = () => surface === 'sidebar' ? <><BlockerList steps={blockingSteps(p.test.preflight, p.test.doc!)} /><QuickTestActions {...p} /></> : <ReadinessContent {...p} />
   const view = render(content())
   fireEvent.click(within(view.container).getByRole('button', { name: 'Start' }))
+  const dialog = within(within(view.container).getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: 'Start' }))
   await act(async () => {})
   expect(within(view.container).getByRole('alert').textContent).toBe(sentence)
   p.test.preflight = preflight([{ code: 'placement-unpublished', ok: false, detail: [{ title: 'Landing' }] }])
@@ -270,7 +271,7 @@ test.each(['sidebar', 'drawer', 'admin'] as const)('unpublished refusal → expl
   view.rerender(content())
   expect(within(view.container).queryByRole('alert')).toBeNull()
   expect(view.container.textContent).toContain('Ready to start.')
-  expect((within(view.container).getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(false)
 })
 
 test.each([
@@ -293,7 +294,8 @@ test.each([
   const scope = () => within(view.container)
   const label = status === 'stopped' ? 'Start a new round' : 'Start'
   fireEvent.click(scope().getByRole('button', { name: label }))
-  if (status === 'stopped') fireEvent.click(within(scope().getByRole('dialog')).getByRole('button', { name: 'Start a new round' }))
+  const dialog = within(scope().getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: label }))
   await act(async () => {})
   expect(scope().getByRole('alert').textContent).toBe(refused)
   const id = `failed-refusal-${surface}-${status}`
@@ -314,8 +316,7 @@ test.each([
   applyRead()
   expect(view.container.textContent).toContain('Ready to start.')
   expect(scope().getByRole('alert').textContent).toBe(refused)
-  const finalStart = status === 'stopped' ? within(scope().getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Start a new round' })
-    : scope().getByRole<HTMLButtonElement>('button', { name: label })
+  const finalStart = dialog.getByRole<HTMLButtonElement>('button', { name: label })
   expect(finalStart.disabled).toBe(false)
   stop(); release()
 })
@@ -364,9 +365,8 @@ test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal 
     const p = props({ kind, status })
     let answer = preflight()
     let reads = 0
-    const permission = "You don't have permission to do this."
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ errors: [{ code: 'forbidden' }] }, { status: 403 })
+      if (init?.method === 'POST') return Response.json({ errors: [{ code: 'future-refusal', message: refused }] }, { status: 422 })
       if (url.endsWith('/preflight')) { reads++; return Response.json(answer) }
       return Response.json(p.test.doc)
     }))
@@ -379,33 +379,22 @@ test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal 
     const scope = within(view.container)
     const label = status === 'stopped' ? 'Start a new round' : 'Start'
     fireEvent.click(scope.getByRole('button', { name: label }))
-    if (status === 'stopped') fireEvent.click(scope.getAllByRole('button', { name: label })[1]!)
+    const dialog = within(scope.getByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: label }))
     await act(async () => {})
-    if (status === 'stopped') {
-      // Keep access refusals readable instead of replacing the open dialog with an error page.
-      expect(reads).toBe(1)
-      const dialog = within(scope.getByRole('dialog'))
-      expect(dialog.getByRole('alert').textContent).toBe(permission)
-      expect(dialog.getByRole<HTMLButtonElement>('button', { name: label }).disabled).toBe(true)
-      await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Cancel' })) })
-      expect(reads).toBe(2)
-      expect(scope.queryByRole('dialog')).toBeNull()
-      view.unmount()
-      continue
-    }
     expect(reads).toBe(2) // Initial answer, then the mandatory post-refusal answer.
-    expect(scope.getByRole('alert').textContent).toBe(permission)
+    expect(dialog.getByRole('alert').textContent).toBe(refused)
     async function focus() {
       await act(async () => { await vi.advanceTimersByTimeAsync(101); fireEvent.focus(window) })
     }
     await focus() // A newly parsed but identical ready answer.
     expect(reads).toBe(3)
-    expect(scope.getByRole('alert').textContent).toBe(permission)
+    expect(dialog.getByRole('alert').textContent).toBe(refused)
     expect(view.container.textContent).toContain('Ready to start.')
-    expect((scope.getAllByRole('button', { name: label }).at(-1) as HTMLButtonElement).disabled).toBe(false)
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: label }).disabled).toBe(false)
     answer = preflight([{ code: 'invalid-status', ok: false }]) // No displayed sentence.
     await focus()
-    expect(scope.getByRole('alert').textContent).toBe(permission)
+    expect(dialog.getByRole('alert').textContent).toBe(refused)
     answer = preflight([{ code: 'no-primary-metric', ok: false }])
     await focus()
     expect(scope.queryByRole('alert')).toBeNull()
@@ -435,6 +424,7 @@ test('a later ready answer beneath a new pending read retains a refusal, includi
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ errors: [{ code: 'future-refusal', message: refused }] }, { status: 422 })))
   const view = render(<ReadinessContent {...p} />)
   fireEvent.click(within(view.container).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(within(view.container).getByRole('dialog')).getByRole('button', { name: 'Start' }))
   await act(async () => {}) // The immediate reread is ready, so the alert stays.
   expect(within(view.container).getByText(refused)).toBeTruthy()
   p.test.preflight = preflight()
@@ -496,6 +486,7 @@ test('an answer before a refusal cannot dismiss its alert when the mandatory rer
   p.test.refreshPreflight = vi.fn(() => new Promise<void>(resolve => { reread = resolve }))
   const view = render(<ReadinessContent {...p} />)
   fireEvent.click(within(view.container).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(within(view.container).getByRole('dialog')).getByRole('button', { name: 'Start' }))
   p.test.preflight = preflight([{ code: 'no-primary-metric', ok: false }]) // Answer B, before refusal.
   view.rerender(<ReadinessContent {...p} />)
   await act(async () => { refuse(Response.json({ errors: [{ code: 'future-refusal', message: refused }] }, { status: 422 })) })

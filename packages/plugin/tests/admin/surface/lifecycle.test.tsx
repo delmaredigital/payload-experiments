@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestPage } from '../../../src/admin/surface/test/TestPage.js'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
+import { QuickTestActions } from '../../../src/puck/editor/QuickTestActions.js'
 import { ACTIONS_COPY } from '../../../src/testSurface/copy/actions.js'
+import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
 import { DELETE_TEST } from '../../../src/testSurface/copy/testPage.js'
 import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
 import { fixture, phaseFor } from '../results/fixtures.js'
@@ -108,6 +110,68 @@ test('the row menu supports arrow navigation, Home, End, Escape and Tab with a n
   expect(screen.queryByRole('menu')).toBeNull()
 })
 
+test.each(['Test page', 'All tests', 'Puck sidebar'].flatMap(surfaceName => [
+  { surfaceName, state: 'ready' as const, label: 'Start', body: ACTIONS_COPY.startBody },
+  { surfaceName, state: 'stopped' as const, label: 'Start a new round', body: ACTIONS_COPY.restartBody },
+]))('$surfaceName confirms $label with all applicable readiness caveats before posting', async ({ surfaceName, state, label, body }) => {
+  const { doc, test: editor, surface, fetcher } = setup(state)
+  const goalNote = 'The Sign up goal is outside the test block.'
+  editor.preflight = {
+    ...preflight([
+      { code: 'page-targets-unchecked', ok: true, warning: true },
+      { code: 'goal-in-some-versions', ok: true, warning: true, detail: [{ metricId: 4, name: 'Join' }] },
+      { code: 'placement-unchecked', ok: true, warning: true, detail: { collection: 'pages', id: 9, path: '/landing' } },
+      { code: 'make-content-unsupported', ok: true, warning: true, detail: 'Landing page' },
+      { code: 'version-identical', ok: true, warning: true, detail: { arm: 'variantA' } },
+    ]),
+    placements: [{ collection: 'pages', id: 9, title: 'Landing page', ok: true }],
+    browserWritablePrimaryId: 1,
+    goalNotes: [{ metricId: 5, message: goalNote }, { metricId: '5', message: goalNote }],
+  }
+  const get = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, options) => url.endsWith('/start')
+    ? Promise.resolve(Response.json({ doc: { ...doc, status: 'running', phase: (doc.phase ?? 0) + 1 }, revision: 2 }))
+    : get(url, options))
+  const posts = () => fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')
+  render(surfaceName === 'Test page' ? <TestPage id={doc.id} surface={surface} />
+    : surfaceName === 'All tests' ? <TestsHome {...surface} /> : <QuickTestActions test={editor} surface={surface} />)
+  const menu = surfaceName === 'All tests' && state === 'stopped'
+  const trigger = await screen.findByRole('button', { name: menu ? `Actions for ${doc.name}` : label })
+  const title = state === 'ready' ? `Start “${doc.name}”?` : `Start a new round for “${doc.name}”?`
+  function open() {
+    fireEvent.click(trigger)
+    if (menu) fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    return screen.getByRole('dialog', { name: title })
+  }
+  const dialog = open()
+  expect(posts()).toHaveLength(0)
+  const content = within(dialog)
+  const description = document.getElementById(dialog.getAttribute('aria-describedby')!)!
+  expect(description.contains(content.getByText(body))).toBe(true)
+  expect(within(content.getByRole('list')).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    "Version pages aren't checked; make sure each one is published.",
+    METRICS_COPY.browserWritablePrimary,
+    "Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.",
+    "Landing page couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.",
+    "Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.",
+    'Short headline looks the same as the Original, so the test would compare nothing. Change it before you start.',
+    goalNote,
+  ])
+  expect(content.getByRole('link', { name: /Landing page couldn't be checked/ }).getAttribute('href')).toBe('/admin/collections/pages/9')
+  const cancel = content.getByRole('button', { name: 'Cancel' })
+  expect(document.activeElement).toBe(cancel)
+  fireEvent.click(cancel)
+  expect(posts()).toHaveLength(0)
+  expect(document.activeElement).toBe(trigger)
+  const confirm = within(open()).getByRole('button', { name: label })
+  expect(confirm.classList.contains('xp-ui-button--primary')).toBe(true)
+  act(() => { confirm.click(); confirm.click() })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull())
+  expect(posts()).toHaveLength(1)
+  expect(posts()[0]?.[0]).toBe('/custom-api/xp/experiments/xp1/start')
+  expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({ phase: doc.phase })
+})
+
 test('archive runs in the list, retains a refusal, and focuses the archived disclosure on success', async () => {
   const { doc, surface, fetcher, setSaved } = setup('stopped')
   const get = fetcher.getMockImplementation()!
@@ -123,6 +187,7 @@ test('archive runs in the list, retains a refusal, and focuses the archived disc
   }
   let dialog = open()
   const archive = dialog.getByRole('button', { name: 'Archive' })
+  expect(archive.classList.contains('xp-ui-button--danger')).toBe(true)
   const cancel = dialog.getByRole('button', { name: 'Cancel' })
   expect(document.activeElement).toBe(cancel)
   expect(archive.parentElement?.classList.contains('xp-ui-confirm-actions')).toBe(true)

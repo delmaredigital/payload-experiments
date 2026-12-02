@@ -7,10 +7,13 @@ import { formatDate } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
+import { METRICS_COPY } from '../../copy/metrics.js'
+import { preflightPlacementLabel } from '../../placements/placementLabels.js'
+import { hasBrowserWritablePrimary } from '../../readinessRead.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
-import type { SurfaceProps } from '../contracts.js'
+import type { ActionTestApi, SurfaceProps } from '../contracts.js'
 import { SECTION_ORDER, type SectionId } from '../contracts.js'
 export type ReadinessContext = Pick<TestDocument, 'arms' | 'unitType' | 'flagPoint'> & {
   editorPage?: SurfaceProps['editorPage']
@@ -175,6 +178,37 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'holdout-last': versions, 'variant-count': versions, 'invalid-key': versions, 'duplicate-key': versions,
   'slot-required': versions,
   'duplicate-slot': versions,
+}
+
+type ReadinessCaveat = { key: string; sentence: string; href?: string; emphasized?: boolean }
+
+export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<ActionTestApi, 'doc' | 'preflight' | 'statusReadPending'>, adminRoute: string): ReadinessCaveat[] {
+  if (!doc || !preflight) return []
+  const caveats: ReadinessCaveat[] = []
+  const setup = doc.status === 'draft' || doc.status === 'stopped'
+  if (setup) {
+    if (preflight.checks.some(check => check.code === 'page-targets-unchecked' && check.warning)) {
+      caveats.push({ key: 'page-targets-unchecked', sentence: C.uncheckedPages })
+    }
+    if (!statusReadPending && hasBrowserWritablePrimary(preflight, doc.metrics?.primary)) {
+      caveats.push({ key: 'browser-writable-primary', sentence: METRICS_COPY.browserWritablePrimary, emphasized: true })
+    }
+  }
+  for (const [index, check] of preflight.checks.entries()) {
+    if (!check.warning) continue
+    const key = `${check.code}:${index}`
+    if (check.code === 'placement-unchecked') {
+      const { title, href } = preflightPlacementLabel(check.detail, preflight, adminRoute)
+      caveats.push({ key, sentence: placementUncheckedCopy(title), href })
+    } else if (check.code === 'goal-in-some-versions' || check.code === 'make-content-unsupported' || (setup && check.code === 'version-identical')) {
+      const sentence = READINESS[check.code].next(check.detail, doc)
+      if (sentence) caveats.push({ key, sentence })
+    }
+  }
+  for (const [metricId, note] of new Map(preflight.goalNotes?.map(note => [String(note.metricId), note]))) {
+    caveats.push({ key: `goal-note:${metricId}`, sentence: note.message, emphasized: true })
+  }
+  return caveats
 }
 
 export function blockingSteps(preflight: PreflightResult | null, ctx: ReadinessContext) {

@@ -81,7 +81,7 @@ export function Dialog({ open, title, descriptionId, onClose, children, dismissi
 }
 
 export function ConfirmDialog({ open = true, title, description, children, error, busy = false, busyLabel, cancelLabel, onClose, confirm, secondaryAction }: {
-  open?: boolean; title: string; description?: string; children?: ReactNode; error?: string | null; busy?: boolean; busyLabel?: string
+  open?: boolean; title: string; description?: ReactNode; children?: ReactNode; error?: string | null; busy?: boolean; busyLabel?: string
   cancelLabel: string; onClose: () => void; secondaryAction?: ReactNode
   confirm?: { label: string; onClick: () => void | Promise<void>; disabled?: boolean; destructive?: boolean }
 }) {
@@ -99,13 +99,14 @@ export function ConfirmDialog({ open = true, title, description, children, error
   }
   return <Dialog open={open} title={title} descriptionId={open && description ? descriptionId : undefined} initialFocus="cancel" dismissible={!busy} onClose={close}>
     {open ? <>
-      {description ? <p id={descriptionId}>{description}</p> : null}
+      {description ? typeof description === 'string' ? <p id={descriptionId}>{description}</p> : <div id={descriptionId}>{description}</div> : null}
       {children}
       {busy && busyLabel ? <p role="status">{busyLabel}</p> : null}
       {error ? <p role="alert" className="xp-ui-error">{error}</p> : null}
       <div className="xp-ui-button-group xp-ui-confirm-actions">
         <Button data-dialog-cancel aria-disabled={busy || undefined} onClick={close}>{cancelLabel}</Button>
         {secondaryAction}
+        {/* Confirm irreversible actions with the destructive button variant. */}
         {confirm ? <Button variant={confirm.destructive ? 'danger' : 'primary'} disabled={confirm.disabled && !busy}
           aria-busy={busy || undefined} aria-disabled={busy || confirm.disabled || undefined} onClick={() => void submit()}>{confirm.label}</Button> : null}
       </div>

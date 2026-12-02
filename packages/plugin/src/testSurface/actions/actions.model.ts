@@ -13,6 +13,15 @@ export type ActionGroup = { key: string; label?: string; kind?: string }
 export type { ContentReport } from '../../types/endpoints.js'
 export type ActionDecision = PageReleaseDecision & { holdoutReleasedAt?: string | null; contentReport?: ContentReport | null }
 export type ActionId = 'start' | 'stop' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
+const destructiveActions = new Set<ActionId>([
+  'stop', 'decide', 'release-holdout', 'make-content', 'after-content', 'archive', 'discard', 'hard-coded', 'delete', 'release-pages',
+])
+
+// Use destructive confirmation styling when an action permanently ends a round, ships or releases content, archives, or deletes.
+export function isDestructiveAction(id: ActionId) {
+  return destructiveActions.has(id)
+}
+
 export type ExperimentAction = {
   id: ActionId; label: string; tone: 'primary' | 'secondary' | 'danger'
   confirm: { title: string; body: string; label?: string; phrase?: { action: 'discard' | 'hard-coded' } }

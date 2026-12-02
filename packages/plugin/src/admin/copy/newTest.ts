@@ -2,7 +2,7 @@ export const NEW_TEST_COPY = {
   question: 'What do you want to test?', block: 'A block on a page', setting: 'A setting',
   page: 'A whole page', pageMeaning: 'Show different versions of a whole page at the same address, and see which one works better.',
   collection: 'Which type of page?', original: 'Original', originalHelp: 'Choose the page visitors see today.', review: 'Review',
-  backToTest: 'Back to the test', finishSetup: 'Finish setup', start: 'Start',
+  backToTest: 'Back to the test', finishSetup: 'Finish setup',
   blocksHandoff: "In the page editor, choose 'Test a block on this page' to pick the block to test.",
   pageType: 'Page type', choosePageType: 'Choose a page type',
   blockMeaning: 'Compare different versions of content on a page.',

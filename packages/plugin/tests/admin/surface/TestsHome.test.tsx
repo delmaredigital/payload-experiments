@@ -160,9 +160,11 @@ test('compact rows show all health labels, sentences and custom-route links', as
   })
   const { container } = render(<TestsHome adminRoute="/control" apiRoute="/api" canManage />)
   await screen.findByText('Data trouble')
-  for (const [name, health] of [['Data trouble', 'Needs attention'], ['Past end', 'Check data'], ['Healthy test', 'On track']] as const) {
+  for (const [name, health] of [['Data trouble', 'Needs attention'], ['Past end', 'Needs attention'], ['Healthy test', 'On track']] as const) {
     expect(within(screen.getByRole('link', { name }).closest('article')!).getByText(health)).toBeTruthy()
   }
+  const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
+  expect(attention.getByRole('link', { name: 'Past end' })).toBeTruthy()
   expect(screen.getByText('Running 31 days of 28 · 2,940 people so far')).toBeTruthy()
   expect(screen.getByText('Running 9 days of 28 · 1,204 people so far')).toBeTruthy()
   expect(screen.queryByText('Collecting detail')).toBeNull()

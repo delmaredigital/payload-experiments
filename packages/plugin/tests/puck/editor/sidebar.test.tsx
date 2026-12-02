@@ -344,6 +344,7 @@ test('sidebar edits and transitions update chrome without reload or Puck selecti
   const start = await fields().findByRole<HTMLButtonElement>('button', { name: 'Start' })
   await waitFor(() => expect(start.disabled).toBe(false))
   fireEvent.click(start)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start' }))
   await fields().findByRole('button', { name: 'Stop' })
   expect(chrome().getByText('Running')).toBeTruthy()
   fireEvent.click(fields().getByRole('button', { name: 'Stop' }))
@@ -397,7 +398,11 @@ test('sidebar uses the drawer blocker sentence and transition refusal', async ()
   await fields().findByRole('button', { name: 'Start' })
   refusal = true
   fireEvent.click(fields().getByRole('button', { name: 'Start' }))
-  expect((await fields().findByRole('alert')).textContent).toBe("You don't have permission to do this.")
+  const dialog = within(screen.getByRole('dialog'))
+  const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  fireEvent.click(confirm)
+  expect((await dialog.findByRole('alert')).textContent).toBe("You don't have permission to do this.")
+  expect(confirm.disabled).toBe(true)
   expect(document.body.textContent).not.toContain('PRIVATE')
 })
 
@@ -562,12 +567,16 @@ test.each([false, true])('a refused Start refreshes readiness and names the publ
     return original(url, init)
   })
   fireEvent.click(start)
+  const dialog = within(scope.getByRole('dialog'))
+  const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  fireEvent.click(confirm)
   const sentence = "The block you're testing is only on a draft of Landing. Publish the page before you start."
-  // Sections also name their blockers; the footer/action area must not repeat its alert.
-  const readiness = drawer ? within(scope.getByRole('region', { name: 'Readiness' })) : scope
-  await readiness.findByText(sentence, { exact: false })
-  expect(scope.queryByRole('alert')).toBeNull()
-  expect(readiness.getAllByText(text => text.includes(sentence))).toHaveLength(1)
+  await waitFor(() => {
+    expect(dialog.getByText(sentence)).toBeTruthy()
+    expect(confirm.disabled).toBe(true)
+    expect(dialog.queryByRole('alert')).toBeNull()
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/preflight')).length).toBe(readsBefore + 1)
   expect(scope.queryByText('Ready to start.')).toBeNull()
   if (drawer) expect((scope.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
@@ -588,23 +597,28 @@ test.each([false, true])('a hanging post-refusal read releases saving, guards st
   const original = vi.mocked(fetch).getMockImplementation()!
   let finish!: (response: Response) => void
   vi.mocked(fetch).mockImplementation((url, init) => {
-    if (String(url).endsWith('/start')) return Promise.resolve(reply({ errors: [{ code: 'forbidden', message: 'PRIVATE' }] }, 403))
+    if (String(url).endsWith('/start')) return Promise.resolve(reply({ errors: [{ code: 'future-refusal', message: 'The test could not start.' }] }, 422))
     if (String(url).endsWith('/preflight')) return new Promise(resolve => { finish = resolve })
     return original(url, init)
   })
   const start = scope.getByRole('button', { name: 'Start' })
   fireEvent.click(start)
+  const dialog = within(scope.getByRole('dialog'))
+  const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  fireEvent.click(confirm)
   await act(async () => {})
-  expect(scope.getByText("You don't have permission to do this.")).toBeTruthy()
+  expect(dialog.getByRole('alert').textContent).toBe('The test could not start.')
   expect(scope.queryByText('Checking readiness…')).toBeNull()
   expect(scope.queryByText('Saving this change…')).toBeNull()
   if (drawer) expect(scope.getByText('Ready to start.')).toBeTruthy()
-  fireEvent.click(start)
+  fireEvent.click(confirm)
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/start'))).toHaveLength(1)
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
   expect(scope.queryByText('Checking readiness…')).toBeNull()
   const failure = "Couldn't check readiness. Try again."
   expect(scope.getAllByText(failure).length).toBeGreaterThan(0)
+  expect(confirm.disabled).toBe(true)
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   const retry = scope.getByRole('button', { name: /^(Retry|Try again)$/ }) as HTMLButtonElement
   expect(retry.disabled).toBe(false)
   // A late response cannot restore the stale, timed-out answer.
@@ -627,10 +641,12 @@ test.each([false, true])('a named refusal with a ready reread stays visible unti
   vi.mocked(fetch).mockImplementation((url, init) => String(url).endsWith('/start')
     ? Promise.resolve(reply({ errors: [{ code: 'placement-unpublished', detail: [{ title: 'Landing' }, { title: 'Checkout' }] }] }, 422)) : original(url, init))
   fireEvent.click(start)
-  const alert = await scope.findByRole('alert')
+  const dialog = within(scope.getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: 'Start' }))
+  const alert = await dialog.findByRole('alert')
   expect(alert.textContent).toBe("The block you're testing is only on a draft of Landing. Publish the page before you start.\nThe block you're testing is only on a draft of Checkout. Publish the page before you start.")
   await act(async () => {})
-  expect(scope.getByRole('alert')).toBe(alert)
+  expect(dialog.getByRole('alert')).toBe(alert)
 })
 
 
@@ -642,12 +658,14 @@ test('a refused sidebar Start guards the open drawer throughout the shared rerea
   const original = vi.mocked(fetch).getMockImplementation()!
   let finish!: (response: Response) => void
   vi.mocked(fetch).mockImplementation((url, init) => {
-    if (String(url).endsWith('/start')) return Promise.resolve(reply({ errors: [{ code: 'forbidden' }] }, 403))
+    if (String(url).endsWith('/start')) return Promise.resolve(reply({ errors: [{ code: 'future-refusal', message: 'The test could not start.' }] }, 422))
     if (String(url).endsWith('/preflight')) return new Promise(resolve => { finish = resolve })
     return original(url, init)
   })
   fireEvent.click(fields().getByRole('button', { name: 'Start' }))
-  await fields().findByText("You don't have permission to do this.")
+  const dialog = within(fields().getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: 'Start' }))
+  await dialog.findByText('The test could not start.')
   expect(drawerStart.disabled).toBe(true)
   expect(drawer.queryByText('Checking readiness…')).toBeNull()
   expect(drawer.getByText('Ready to start.')).toBeTruthy()
@@ -684,6 +702,9 @@ test.each([false, true])('unpublished refusal clears permanently through publish
     return original(url, init)
   })
   fireEvent.click(start)
+  const dialog = within(scope.getByRole('dialog'))
+  const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  fireEvent.click(confirm)
   await scope.findAllByText("The block you're testing is only on a draft of Landing. Publish the page before you start.", { exact: false })
   await waitFor(() => expect(scope.queryByRole('alert')).toBeNull())
   checks = [] // The person publishes; the next server answer is ready.
@@ -691,7 +712,7 @@ test.each([false, true])('unpublished refusal clears permanently through publish
   await act(async () => { await refreshPlacements('/api', doc.id) })
   expect(scope.queryByRole('alert')).toBeNull()
   expect(scope.getByText('Ready to start.')).toBeTruthy()
-  expect((scope.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(confirm.disabled).toBe(false)
 })
 
 test('visible name inputs save on blur and Enter, Escape restores, errors stay next to the name', async () => {

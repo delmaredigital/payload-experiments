@@ -12,7 +12,7 @@ import { reloadPage } from '../reload.js'
 import { RESULTS_COPY } from '../copy/results.js'
 import { ACTIONS_COPY as C, actionTitle, decideCopy } from '../copy/actions.js'
 import { READINESS_COPY } from '../copy/readiness.js'
-import type { ActionGroup } from './actions.model.js'
+import { isDestructiveAction, type ActionGroup } from './actions.model.js'
 import { decideState } from './decide.model.js'
 import { ConfirmDialog } from '../../ui/Dialog.js'
 
@@ -83,7 +83,7 @@ export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, 
   return <ConfirmDialog title={name ? actionTitle(C.titleLead.decide, name) : C.decide} description={C.decideBody} onClose={() => { onClose(); if (accessRefused) onRefusal?.() }}
     busy={busy} busyLabel={READINESS_COPY.changing}
     cancelLabel={C.cancel} error={error?.message ?? (unavailable ? C.decisionUnavailable : !loading && !frozenArms ? C.decideRoundMissing : null)}
-    confirm={{ label: C.decide, disabled: !enabled, onClick: submit }}
+    confirm={{ label: C.decide, disabled: !enabled, destructive: isDestructiveAction('decide'), onClick: submit }}
     secondaryAction={!unavailable && error?.retryable ? <Button disabled={busy || pending || loading || (!loadFailed && !state.canSubmit)}
       onClick={() => { if (loadFailed) { setError(null); void refresh() } else void submit() }}>{C.retry}</Button> : null}>
     {loading ? <p role="status">{C.loading}</p> : null}

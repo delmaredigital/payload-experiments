@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '../../../_helpers/popover.js'
 import { changeField } from '../../../_helpers/select.js'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
 import { PageWizard } from '../../../../src/admin/surface/newTest/PageWizard.js'
@@ -87,8 +87,10 @@ test('multiple collections save through the document session and survive a reloa
   fireEvent.click(screen.getByRole('combobox'))
   await waitFor(() => expect(api.fetcher.mock.calls.some(([url]) => url.includes('collection=articles'))).toBe(true))
 })
-test.each([false, true])('Review main action reflects readiness (%s); Finish setup jumps to affected version', async ready => {
-  const api = server(ready ? [] : [{ code: 'page-no-targets', ok: false }])
+test.each([false, true])('Review either confirms Start or jumps to the affected version (ready: %s)', async ready => {
+  const api = server(ready ? [{ code: 'page-targets-unchecked', ok: true, warning: true }] : [{ code: 'page-no-targets', ok: false }])
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   render(<PageWizard id="xp1" surface={surface} />)
   await screen.findByText('Choose the page visitors see today.')
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -97,8 +99,18 @@ test.each([false, true])('Review main action reflects readiness (%s); Finish set
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
   expect(api.fetcher.mock.calls.filter(([url]) => url.endsWith('/preflight'))).toHaveLength(2)
   fireEvent.click(button)
-  if (ready) await waitFor(() => expect(push).toHaveBeenCalledWith('/admin/experiments/xp1'))
-  else {
+  if (ready) {
+    const requests = () => api.fetcher.mock.calls.filter(([url]) => url.endsWith('/start'))
+    const dialog = within(screen.getByRole('dialog', { name: 'Start “Headline”?' }))
+    expect(dialog.getByText("Version pages aren't checked; make sure each one is published.")).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(requests()).toHaveLength(0)
+    expect(push).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/admin/experiments/xp1'))
+    expect(requests()).toHaveLength(1)
+  } else {
     expect(screen.getByText('Choose the page visitors see today.')).toBeTruthy()
     fireEvent.click(screen.getByRole('combobox'))
     await screen.findByRole('option', { name: /Welcome/ })

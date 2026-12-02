@@ -92,6 +92,7 @@ test('success posts once, latches Escape while busy, refetches the document and 
   fireEvent.click(await screen.findByRole('button', { name: 'Release pages' }))
   const dialog = screen.getByRole('dialog')
   const submit = within(dialog).getByRole('button', { name: 'Release pages' }) as HTMLButtonElement
+  expect(submit.classList.contains('xp-ui-button--danger')).toBe(true)
   const reads = () => fetcher.mock.calls.filter(([url]) => url.includes('/xp-experiments/')).length
   const before = reads()
   act(() => { submit.click(); submit.click() })

@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../../../ui/Dialog.js'
 import type { AddMetricWarning, AddMetricBody, MakeContentResult as ContentResult } from '../../../types/endpoints.js'
 import type { DocId } from '../../../types/contracts.js'
 import type { ActionTestApi, SurfaceProps } from '../contracts.js'
-import type { ExperimentAction } from '../../actions/actions.model.js'
+import { isDestructiveAction, type ExperimentAction } from '../../actions/actions.model.js'
 import { MakeContentResult } from '../../actions/MakeContentResult.js'
 import { expectedConfirm, matchesConfirm } from '../../../transitions/confirmPhrases.js'
 import { ACTIONS_COPY as A, actionTitle, addMetricWarningCopy } from '../../copy/actions.js'
@@ -19,7 +19,7 @@ import { REVIEW_COPY as R } from '../../copy/review.js'
 import { READINESS_COPY as C } from '../../copy/readiness.js'
 import { API_MESSAGES, refusalMessage } from '../../copy/common.js'
 import { createApi } from '../../api.js'
-import { blockingSteps, pageReadinessContext } from './readiness.model.js'
+import { blockingSteps, pageReadinessContext, readinessCaveats } from './readiness.model.js'
 import { actionWaitMessage } from './SaveStatus.js'
 import { useTransition } from './useTransition.js'
 
@@ -30,7 +30,7 @@ export function dialogTitle(label: string, test: ActionTestApi) {
 }
 
 /** Prop-driven ConfirmDialog adapter: same model/copy, section reload instead of a page reload. */
-export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: Props & { action: ExperimentAction; winnerLabel: string }) {
+export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onSuccess }: Props & { action: ExperimentAction; winnerLabel: string; onSuccess?: () => void }) {
   const api = createApi(surface.apiRoute)
   const [openedPhase] = useState(test.doc?.phase)
   const [openedStatus] = useState(test.doc?.status)
@@ -38,11 +38,15 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
   const [typed, setTyped] = useState('')
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
-  const transition = useTransition(test, onClose, surface, true)
+  const transition = useTransition(test, () => { onClose(); onSuccess?.() }, surface, true)
   const changed = test.doc?.phase !== openedPhase || test.doc?.status !== openedStatus
   const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
   const phrase = action.confirm.phrase ? expectedConfirm(action.confirm.phrase.action, winnerLabel) : null
   const ready = action.id !== 'start' || (!transition.checking && canStartTest(test, surface.editorPlacementMessage))
+  const blocker = action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage)
+    ? test.preflightError ?? (test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence : undefined) ?? C.checking
+    : undefined
+  const startMessage = wait ?? blocker
   const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !wait && (!phrase || matchesConfirm(phrase, typed))
   async function submit(finish = false) {
     if (!enabled || !test.doc) return
@@ -72,11 +76,16 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
     transition.refreshAfterDismissal()
   }
   const label = action.confirm.label ?? action.label
+  const caveats = action.id === 'start' ? readinessCaveats(test, surface.adminRoute) : []
+  const description = caveats.length ? <>
+    <p>{action.confirm.body}</p>
+    <ul>{caveats.map(({ key, sentence, href }) => <li key={key}>{href && !transition.busy ? <a href={href}>{sentence}</a> : sentence}</li>)}</ul>
+  </> : action.confirm.body
   return <ConfirmDialog title={action.confirm.title === label ? dialogTitle(label, test) : action.confirm.title} onClose={close}
-    description={content ? undefined : action.confirm.body}
+    description={content ? undefined : description}
     busy={transition.busy || reportBusy} busyLabel={C.changing} cancelLabel={content ? A.done : A.cancel}
     error={transition.error ?? (changed && !transition.busy && !content ? A.actionChanged : null)}
-    confirm={content ? undefined : { label, disabled: !enabled, destructive: action.tone === 'danger', onClick: () => submit() }}>
+    confirm={content ? undefined : { label, disabled: !enabled, destructive: isDestructiveAction(action.id), onClick: () => submit() }}>
     {content ? <MakeContentResult result={content} id={test.doc?.id} api={api} canManage={surface.canManage} isDecided={(content.doc?.status ?? test.doc?.status) === 'decided'}
       onRetry={() => submit()} onFinish={() => submit(true)} busy={transition.busy || test.statusReadPending} onBusyChange={setReportBusy} onActionStart={transition.clearError}
       onDocumentChange={async result => { if (result.ok) test.acceptTransition?.(result.data); await test.reload() }} /> : <>
@@ -84,7 +93,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
         <TextInput id={confirmationId} label={A.confirmation} value={typed} readOnly={transition.busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)} />
       </> : null}
     </>}
-    {!content && wait ? <p>{wait}</p> : !content && action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage) ? <p>{test.preflightError ? test.preflightError : test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence ?? C.checking : C.checking}</p> : null}
+    {!content && startMessage && startMessage !== transition.error ? <p>{startMessage}</p> : null}
   </ConfirmDialog>
 }
 

@@ -78,6 +78,6 @@ export function MakeContentResult({ result, onRetry, busy = false, id, api, canM
       </li>
     })}</ul>
     {editable && retryable ? <><p>{C.dismissHelp}</p><p>{C.partial}</p><Button aria-disabled={busy || pending || undefined} onClick={() => { void run(onRetry) }}>{C.retry}</Button></> : null}
-    {editable && contentDone(docs) && onFinish ? <Button data-finish-archiving variant="primary" disabled={busy || pending} onClick={() => { void run(onFinish) }}>{C.finish}</Button> : null}
+    {editable && contentDone(docs) && onFinish ? <Button data-finish-archiving variant="danger" disabled={busy || pending} onClick={() => { void run(onFinish) }}>{C.finish}</Button> : null}
   </div>
 }

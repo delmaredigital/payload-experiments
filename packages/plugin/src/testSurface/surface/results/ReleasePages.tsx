@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DocId } from '../../../types/contracts.js'
 import { ConfirmDialog } from '../../../ui/Dialog.js'
+import { isDestructiveAction } from '../../actions/actions.model.js'
 import { createApi } from '../../api.js'
 import { ACTIONS_COPY, actionTitle } from '../../copy/actions.js'
 import { READINESS_COPY } from '../../copy/readiness.js'
@@ -36,7 +37,7 @@ export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClos
   }
   return <ConfirmDialog title={name ? actionTitle(ACTIONS_COPY.titleLead['release-pages'], name) : C.releasePages} description={C.releasePagesBody}
     onClose={() => { onClose(); if (accessStatus) onRefusal(accessStatus) }} busy={busy} busyLabel={READINESS_COPY.changing}
-    cancelLabel={ACTIONS_COPY.cancel} error={error} confirm={{ label: C.releasePages, disabled: disabled || !!accessStatus, onClick: submit }} />
+    cancelLabel={ACTIONS_COPY.cancel} error={error} confirm={{ label: C.releasePages, disabled: disabled || !!accessStatus, destructive: isDestructiveAction('release-pages'), onClick: submit }} />
 }
 
 /** An inaccessible or deleted author never hides the recorded release date. */

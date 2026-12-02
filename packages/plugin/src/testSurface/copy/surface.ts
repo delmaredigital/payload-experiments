@@ -1,3 +1,5 @@
+import { READINESS_COPY } from './readiness.js'
+
 export const SURFACE_COPY = {
   title: 'Tests', test: 'Test', resultsTitle: 'Results', newTest: 'New test', goals: 'Goals', search: 'Search tests',
   navAllTests: 'All tests', navGoals: 'Goals',
@@ -9,11 +11,11 @@ export const SURFACE_COPY = {
   summaryError: 'Some test summaries could not be loaded. Please try again.', retry: 'Try again',
   empty: 'Create a test to learn what works.',
   clear: 'Clear',
-  groups: { attention: 'Needs attention', running: 'Running', ready: 'Ready to start', draft: 'Draft', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' },
+  groups: { attention: READINESS_COPY.needsAttention, running: 'Running', ready: 'Ready to start', draft: 'Draft', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' },
   kinds: { block: 'Page block', flag: 'Setting', code: 'Setting', page: 'Whole page' },
   ready: 'Ready to start', readyAgain: 'Ready to start a new round', next: 'Review setup',
   continue: 'Continue setup', results: 'View results', open: 'Open',
-  health: { red: 'Needs attention', amber: 'Check data', green: 'On track' },
+  health: { red: READINESS_COPY.needsAttention, amber: READINESS_COPY.needsAttention, green: 'On track' },
   backToSetup: 'Back to setup',
 } as const
 

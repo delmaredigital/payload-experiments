@@ -11,7 +11,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Changed: manage test actions from setup, results, or a row menu in All tests. Stopped tests have their own group, and archive and delete confirmations explain what happens to visitors, content, and results. Admin and Puck confirmations share keyboard focus, spacing, and refusal handling. The add-goal endpoint accepts an optional round number to prevent writes to a newer round. Migration impact: none.
+- Changed: manage test actions from setup, results, or a row menu in All tests. Stopped tests have their own group, and archive and delete confirmations explain what happens to visitors, content, and results. Starting the first round or a new round always asks for confirmation and shows any readiness warnings. Irreversible actions use the destructive confirmation style. Admin and Puck confirmations share keyboard focus, spacing, and refusal handling. The add-goal endpoint accepts an optional round number to prevent writes to a newer round. Migration impact: none.
 
 - Added: whole-page tests can copy the Original into a draft for a version. Copying is off by default. Set `pages.collections[].copy: true` to enable inferred addresses, or `copy: { overrides }` to supply draft field overrides. The override function may run more than once and must not write. Confirm the title and address, then open the selected copy in its editor. Manual setup uses numbered steps and the existing page picker. Migration impact: none unless you enable copying, which requires the config change above. No schema migration is needed.
 
