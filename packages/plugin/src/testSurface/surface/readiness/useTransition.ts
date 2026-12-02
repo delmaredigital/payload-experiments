@@ -1,19 +1,19 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import type { ApiResult } from '../../api.js'
-import type { TestDocApi } from '../contracts.js'
+import type { ActionTestApi } from '../contracts.js'
 import { blockingSteps, pageReadinessContext } from './readiness.model.js'
 import type { SurfaceProps } from '../contracts.js'
 import type { ActionId } from '../../actions/actions.model.js'
 import { API_MESSAGES } from '../../copy/common.js'
 
 /** The ref closes the gap before React renders the disabled button. */
-export function useTransition(test: TestDocApi, onSuccess?: () => void, surface?: SurfaceProps) {
+export function useTransition(test: ActionTestApi, onSuccess?: () => void, surface?: SurfaceProps) {
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const refusal = useRef<{ kind: ActionId | 'restart'; status: string | undefined; phase: 'rereading' | 'waiting'; answer: TestDocApi['preflight'] } | null>(null)
+  const refusal = useRef<{ kind: ActionId | 'restart'; status: string | undefined; phase: 'rereading' | 'waiting'; answer: ActionTestApi['preflight'] } | null>(null)
   const answer = test.preflightRead?.answer ?? test.preflight
   const latestAnswer = useRef(answer)
   latestAnswer.current = answer
@@ -39,6 +39,7 @@ export function useTransition(test: TestDocApi, onSuccess?: () => void, surface?
     inFlight.current = true
     setBusy(true)
     let refused = false
+    let statusChanged = false
     try {
       const result = await request()
       if (result.ok) {
@@ -46,25 +47,27 @@ export function useTransition(test: TestDocApi, onSuccess?: () => void, surface?
         if (reloadOnSuccess) {
           await test.reload()
           onSuccess?.()
-          // Keep the successful action locked until the reloaded document replaces this view.
+          if (kind === 'allocate') { setBusy(false); inFlight.current = false }
           return
         }
       } else {
         refused = true
+        statusChanged = result.code === 'invalid-status' || result.code === 'stale-draft'
         setError(result.message)
       }
     } catch {
       refused = true
       setError(API_MESSAGES.network)
     }
-    setBusy(false)
+    if (!statusChanged) setBusy(false)
     try {
       if (refused) {
         refusal.current = { kind, status: test.doc?.status, phase: 'rereading', answer: latestAnswer.current }
         setChecking(true)
-        await test.refreshPreflight(true)
+        if (statusChanged) await test.reload()
+        else await test.refreshPreflight(true)
       }
-    } finally { inFlight.current = false; setChecking(false) }
+    } finally { inFlight.current = false; setBusy(false); setChecking(false) }
   }
   return { busy, checking, error, run, clearError }
 }

@@ -33,7 +33,7 @@ const doc = (partial: Partial<TestDocument> = {}): TestDocument => ({ id: 1, nam
 const surface: SurfaceProps = { adminRoute: '/cms', apiRoute: '/cms-api', canManage: true, canReadResults: true, isAdmin: true, flagPoints: [], attributeKeys: { country: { type: 'string', values: ['US', 'CA'] }, path: { type: 'string' }, age: { type: 'number' }, member: { type: 'boolean' } }, metricSources: [{ id: 'signup', label: 'Signups', kind: 'binomial', keyedBy: 'visitor', clientWritable: true }] }
 function props(partial: Partial<TestDocument> = {}): SectionProps {
   return { surface, test: { doc: doc(partial), preflight: { checks: [], placements: [], baseline: null, trafficPerDay: null, estimate: null }, preflightError: null, preflightPending: false,
-    hasUnsaved: false, stale: false, loadState: 'ready', saving: 'saved', errors: {}, chosenPages: {}, draftReset: 0, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}) } }
+    hasUnsaved: false, stale: false, loadState: 'ready', saving: 'saved', errors: {}, chosenPages: {}, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}) } }
 }
 function blurChange(label: string, value: string) {
   const input = screen.getByLabelText(label, { selector: 'input, textarea, button' })
@@ -183,7 +183,13 @@ test('whole-page versions edit addresses without overwriting the current other r
 test('readiness discovering a page collection leaves an unfinished address in place', () => {
   const p = props({ kind: 'page', exposurePolicy: 'pageview', arms: defaultArms('page') })
   p.surface = { ...p.surface, pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: true }] }
-  vi.mocked(p.test.trackDraft).mockImplementation((_, dirty) => { p.test.hasUnsaved = dirty })
+  p.test.mountDraft = () => undefined
+  vi.mocked(p.test.trackDraft).mockImplementation((key, draft) => {
+    const drafts = { ...p.test.fieldDrafts }
+    if (draft) drafts[key] = draft
+    else delete drafts[key]
+    p.test.fieldDrafts = drafts
+  })
   const view = render(<pageParts.VersionContent {...p} armIndex={1} />)
   const address = screen.getByLabelText<HTMLInputElement>('Variant A: Page address')
   changeField(address, { target: { value: '/typed' } })
@@ -350,25 +356,25 @@ test('reach controls the no-estimate hint and required label', () => {
     expect((screen.getByLabelText('About how many people will see this per day? (required)') as HTMLInputElement).required).toBe(true)
   }
 })
-test.each(['', '0', '-1'])('required numeric edits %j revert without saving', value => {
+test.each(['', '0', '-1'])('required numeric edits %j stay visible without saving', value => {
   const p = props()
   render(<><LengthSection {...p} /><AdvancedSection {...p} /></>)
   blurChange('Planned length (days)', value)
   blurChange('Minimum people per version', value)
-  expect((screen.getByLabelText('Planned length (days)') as HTMLInputElement).value).toBe('28')
-  expect((screen.getByLabelText('Minimum people per version') as HTMLInputElement).value).toBe('200')
+  expect((screen.getByLabelText('Planned length (days)') as HTMLInputElement).value).toBe(value)
+  expect((screen.getByLabelText('Minimum people per version') as HTMLInputElement).value).toBe(value)
   expect(p.test.stage).not.toHaveBeenCalled()
   expect(p.test.commit).not.toHaveBeenCalled()
 })
-test.each(['150', '-1', '33.5', ''])('invalid share %j reverts without saving and explains invalid numbers', value => {
+test.each(['150', '-1', '33.5', ''])('invalid share %j stays visible without saving and explains invalid numbers', value => {
   const p = props()
   render(<VersionsSection {...p} parts={pageBlockParts} />)
   blurChange('Original: Share (%)', value)
-  expect((screen.getByLabelText('Original: Share (%)') as HTMLInputElement).value).toBe('50')
+  expect((screen.getByLabelText('Original: Share (%)') as HTMLInputElement).value).toBe(value)
   expect(screen.getByRole('img').getAttribute('aria-label')).toContain('Original 50%')
   expect(p.test.stage).not.toHaveBeenCalled()
   expect(p.test.commit).not.toHaveBeenCalled()
-  if (value) expect(screen.getByText('Use a whole number from 0 to 100.')).toBeTruthy()
+  expect(screen.getByText('Use a whole number from 0 to 100.')).toBeTruthy()
 })
 test('admins see the method control on editable tests and non-admins do not', () => {
   const p = props()

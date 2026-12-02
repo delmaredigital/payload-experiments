@@ -2,7 +2,7 @@
 import { canStartTest, readyToStart } from '../../readinessRead.js'
 import { useEffect, useState } from 'react'
 import { Button } from '../../../ui/Button.js'
-import { SaveStatus, saveStatusMessage } from './SaveStatus.js'
+import { actionWaitMessage, SaveStatus, saveStatusMessage } from './SaveStatus.js'
 import { jumpToSection } from '../test/jumpToSection.js'
 import type { SectionId, SectionProps } from '../contracts.js'
 import type { ActionDecision, ActionId } from '../../actions/actions.model.js'
@@ -44,14 +44,14 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
   const setup = doc.status === 'draft' || doc.status === 'stopped'
   const ready = readyToStart(test, surface.editorPlacementMessage)
   const startEnabled = !transition.checking && canStartTest(test, surface.editorPlacementMessage)
-  const unsaved = test.hasUnsaved || test.saving === 'saving'
+  const wait = actionWaitMessage(test)
   const blockers: Array<{ section: SectionId | 'header'; sentence: string; code: string; arm?: string }> = [...readinessBlockers]
-  if (unsaved && !test.stale) blockers.unshift({ section: 'header', sentence: C.saveFirst, code: 'unsaved' })
+  if (wait && !test.stale) blockers.unshift({ section: 'header', sentence: wait, code: 'unsaved' })
   else if (!test.preflight && !test.preflightError) blockers.unshift({ section: 'header', sentence: C.checking, code: 'checking' })
   const errorSections = [...new Set(Object.keys(test.errors).filter(path => path !== '_section').map(path => errorSection(path) ?? 'what'))]
   for (const section of errorSections.reverse()) blockers.unshift({ section, sentence: test.stale ? C.reloadFirst : fixFieldsNext(TEST_PAGE.sections[section]), code: `validation:${section}` })
   if (test.errors._section || test.stale) blockers.unshift({ section: 'what', sentence: test.stale ? C.reloadFirst : C.reloadAfterError, code: 'save-error' })
-  const startReason = blockers[0]?.sentence ?? test.preflightError ?? (!ready ? C.checking : undefined)
+  const startReason = wait ?? blockers[0]?.sentence ?? test.preflightError ?? (!ready ? C.checking : undefined)
   const actions = availableActions({ status: doc.status, kind: doc.kind, arms: doc.arms, decision, canManage: surface.canManage })
     .filter(action => setup ? action.id === 'start' : doc.status === 'running' ? RUNNING_ACTIONS.includes(action.id) : true)
     .sort((a, b) => doc.status === 'running' ? RUNNING_ACTIONS.indexOf(a.id) - RUNNING_ACTIONS.indexOf(b.id) : 0)
@@ -72,6 +72,7 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
     <div className="xp-readiness__state">
       <SaveStatus test={test} messageInBlockerList={setup && !!test.preflight && !test.preflightError} />{sentence && (saveStatusMessage(test) || test.preflightError) ? <span className="xp-readiness__separator" aria-hidden="true">·</span> : null}
       {sentence ? <p role="status">{sentence}</p> : null}
+      {!setup && wait ? <p role="status">{wait}</p> : null}
       {setup ? <BlockerList steps={blockers} renderSentence={(_, index) => {
         const step = blockers[index]!
         return step.section === 'header' ? step.sentence : <a href={`#section-${step.section}`} onClick={event => {
@@ -81,10 +82,10 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
     </div>
     <div className="xp-readiness__actions">
       {actions.map(item => {
-        const reason = item.id === 'start' ? startReason : test.stale ? C.reloadFirst : unsaved ? C.saveFirst : item.id === 'allocate' && doc.allocation >= 100 ? C.everyone : undefined
+        const reason = item.id === 'start' ? startReason : wait ?? (item.id === 'allocate' && doc.allocation >= 100 ? C.everyone : undefined)
         const disabled = transition.busy || !!selected || !!reason || item.id === 'start' && !startEnabled
         return <span key={item.id} title={reason}>
-          {reason && item.id !== 'start' ? <span className="xp-readiness-action-reason">{reason}</span> : null}
+          {reason && reason !== wait && item.id !== 'start' ? <span className="xp-readiness-action-reason">{reason}</span> : null}
           <Button busy={transition.busy} variant={item.tone === 'primary' || item.id === 'stop' ? 'primary' : 'secondary'} disabled={disabled} onClick={() => {
             if (disabled) return
             if (item.id === 'start' && doc.status === 'draft') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id))

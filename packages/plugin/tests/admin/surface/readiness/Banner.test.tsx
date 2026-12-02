@@ -76,7 +76,8 @@ test('block path refusal shows its message and removal line in Who takes part an
 test.each([{ hasUnsaved: true }, { saving: 'saving' as const }])('Start disabled when changes are pending: %j', patch => {
   render(<Banner {...props({}, patch)} />)
   expect(button('Start').disabled).toBe(true)
-  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('Wait for your changes to save.')
+  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('saving' in patch
+    ? 'Wait for your changes to save.' : 'Finish your edits before continuing. Save them or use the saved values.')
 })
 test('absent preflight never permits a start; a header refusal has no section link', () => {
   const view = render(<Banner {...props({}, { preflight: null })} />)
@@ -318,7 +319,7 @@ test('retry cannot discard staged changes', () => {
   const p = props({}, { preflightError: "Couldn't check readiness. Try again.", hasUnsaved: true })
   render(<SaveStatus test={p.test} />)
   expect(button('Try again').disabled).toBe(true)
-  expect(button('Try again').closest('[title]')?.getAttribute('title')).toBe('Wait for your changes to save.')
+  expect(button('Try again').closest('[title]')?.getAttribute('title')).toBe('Finish your edits before continuing. Save them or use the saved values.')
 })
 
 

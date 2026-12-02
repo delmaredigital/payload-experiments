@@ -35,7 +35,7 @@ async function read<T>(url: string, signal: AbortSignal): Promise<ApiResult<T>> 
   }
 }
 
-export function useResults(id: DocId, { apiRoute, canReadResults, canManage = true }: { apiRoute: string; canReadResults: boolean; canManage?: boolean }) {
+export function useResults(id: DocId, { apiRoute, canReadResults, canManage = true }: { apiRoute: string; canReadResults: boolean; canManage?: boolean }, documentVersion?: string) {
   const base = apiRoute.replace(/\/$/, '')
   const key = JSON.stringify([base, String(id), canReadResults, canManage])
   const api = useMemo(() => createApi(base), [base])
@@ -82,7 +82,7 @@ export function useResults(id: DocId, { apiRoute, canReadResults, canManage = tr
       setView({ key, round: round ?? result.data.snapshot?.phase ?? null, state: result.data.snapshot ? 'ready' : 'empty', doc: document.data, phases: result.data.phases, data: result.data })
     })
     return () => controller.abort()
-  }, [api, base, id, key, canReadResults, canManage, round, refresh])
+  }, [api, base, id, key, canReadResults, canManage, round, refresh, documentVersion])
 
   const current = view.key === key
   const matching = current && (round === null || view.round === round)

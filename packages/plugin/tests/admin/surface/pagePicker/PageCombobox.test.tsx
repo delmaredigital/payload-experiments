@@ -156,7 +156,7 @@ test('Escape, Tab and outside click restore the selected display; reopen clears 
   open(); await waitFor(() => expect(fetcher.mock.calls.at(-1)![0]).not.toContain('q='))
   expect(input().value).toBe('')
 })
-test('typing from closed keeps the first character and searches; locked input is disabled', async () => {
+test('typing from closed keeps the first character and searches; locked input keeps the search and explains why it is read-only', async () => {
   const fetcher = vi.fn().mockImplementation(async () => response([]))
   vi.stubGlobal('fetch', fetcher)
   const p = props({ kind: 'page' }); p.test.doc!.arms[1]!.pageTarget = ''
@@ -168,7 +168,10 @@ test('typing from closed keeps the first character and searches; locked input is
   expect(fetcher).toHaveBeenCalledOnce()
   expect(fetcher.mock.calls[0]![0]).toContain('q=w')
   view.p.test.doc!.status = 'running'; view.rerender()
-  expect(input().disabled).toBe(true)
+  expect(input().readOnly).toBe(true)
+  expect(input().getAttribute('aria-disabled')).toBe('true')
+  expect(input().value).toBe('w')
+  expect(screen.queryByRole('listbox')).toBeNull()
 })
 test('pasting into a closed selected field searches only the pasted text', async () => {
   const fetcher = vi.fn().mockImplementation(async () => response([]))

@@ -2,6 +2,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { TextInput, NumberInput, Textarea, Select, CheckboxList as UICheckboxList } from '../../../ui/Inputs.js'
 import { Button } from '../../../ui/Button.js'
+import { Banner } from '../../../ui/Feedback.js'
+import type { FieldDraft } from '../useTestDocument.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
 import type { ReactNode } from 'react'
 import { EDITABLE_BY_STATUS } from '../../../collections/experiments/editability.js'
@@ -26,84 +28,98 @@ export function ReadOnly({ label, value, reason, labelAction }: { label: string;
   return <div className="xp-read-only" title={reason ?? undefined}><div className="xp-ui-field-label"><strong>{label}</strong>{labelAction}</div><p>{value}</p>{reason ? <small>{reason}</small> : null}</div>
 }
 
-export function useFieldDraft(test: TestDocApi, id: string, saved: string, scope?: string) {
-  const { trackDraft, draftReset } = test
-  const [edit, setEdit] = useState<{ saved: string; scope?: string; value: string; dirty: boolean; reset: number } | null>(null)
-  const registered = useRef(false)
-  const current = edit?.reset === draftReset ? edit : null
-  const changed = current !== null && (current.saved !== saved || current.scope !== scope)
-  const conflict = Boolean(current?.dirty && changed && current.value !== saved)
-  if (edit && (!current || changed && !current.dirty)) setEdit(null)
-  useLayoutEffect(() => {
-    if (registered.current) trackDraft(id, true)
-    return () => trackDraft(id, false)
-  }, [id, trackDraft])
-  const track = (dirty: boolean) => { registered.current = dirty; trackDraft(id, dirty) }
-  const discard = () => { setEdit(null); track(false) }
+export function useFieldDraft(test: TestDocApi, key: string, label: string, saved: string, scope?: string) {
+  const { mountDraft, submitDraft, trackDraft } = test
+  const [localEdit, setLocalEdit] = useState<FieldDraft | null>(null)
+  const edit = mountDraft ? test.fieldDrafts?.[key] : localEdit
+  const conflict = Boolean(edit && !edit.saving && (edit.scope !== scope || edit.base !== saved && edit.value !== saved))
+  useLayoutEffect(() => mountDraft?.(key), [key, mountDraft])
+  const update = (draft: FieldDraft | null) => mountDraft ? trackDraft(key, draft) : setLocalEdit(draft)
   return {
-    value: current && (!changed || conflict) ? current.value : saved,
-    dirty: current?.dirty === true,
+    value: edit?.value ?? saved,
+    dirty: Boolean(edit),
+    saving: Boolean(edit?.saving),
+    retry: Boolean(edit?.retry),
     conflict,
     change(value: string) {
-      const dirty = value !== saved
-      setEdit(dirty ? { saved: current?.dirty ? current.saved : saved, scope: current?.dirty ? current.scope : scope, value, dirty, reset: draftReset } : null)
-      track(dirty)
+      update(value === saved && !conflict ? null : { label, base: edit?.base ?? saved, scope: edit ? edit.scope : scope, value })
     },
-    submit() {
-      if (current) setEdit({ ...current, dirty: false })
-      track(false)
+    submit(save: () => boolean | void) {
+      if (submitDraft) submitDraft(key, save)
+      else if (save() !== false) update(null)
     },
-    discard,
+    discard() { update(null) },
   }
 }
 
-export function SavedValueChanged({ id, value, reason, onDiscard }: { id: string; value: string; reason?: string | null; onDiscard: () => void }) {
-  return <div><div className="xp-field-error" role="alert" id={id}><p>{reason ?? C.savedValueChanged}</p><p>{C.savedValue} <strong>{value || C.emptyValue}</strong></p></div>
-    <Button size="sm" variant="quiet" onClick={onDiscard}>{C.useSavedValue}</Button></div>
+export function SavedValueChanged({ id, value, reason, conflict, announce, onKeep, onDiscard }: {
+  id: string; value: string; reason?: string | null; conflict: boolean; announce: number; onKeep?: () => void; onDiscard: () => void
+}) {
+  return <div id={id} className="xp-field-draft-notice">
+    <Banner tone="error" action={<div className="xp-ui-button-group">
+      {onKeep ? <Button size="sm" onClick={onKeep}>{conflict ? C.keepEdit : C.retryEdit}</Button> : null}
+      <Button size="sm" variant="quiet" onClick={onDiscard}>{C.useSavedValue}</Button>
+    </div>}>
+      <span key={announce}>{reason ?? (conflict ? C.savedValueChanged : null)}{' '}{onKeep && conflict ? C.conflictChoice : C.draftNotSaved}{' '}
+        {C.savedValue} <strong>{value || C.emptyValue}</strong></span>
+    </Banner>
+  </div>
+}
+
+/** Announce the existing choices again when blur or Enter cannot commit. */
+export function useDraftAnnouncement() {
+  const [announcement, setAnnouncement] = useState(0)
+  return [announcement, () => setAnnouncement(count => count + 1)] as const
 }
 
 /** Local typing is intentionally separate from staging: build the current group on commit. */
-export function TextEdit({ test, label, value, preview, onCommit, reason, multiline, placeholder, type = 'text', min, max, required, onDraft, scope, isValid, invalidMessage, hideLabel = false, disabled = false, help }: {
-  test: TestDocApi; label: string; value: string | number; onCommit: (value: string) => boolean | void; reason?: string | null
+export function TextEdit({ test, label, draftKey = label, value, preview, onCommit, reason, multiline, placeholder, type = 'text', min, max, required, onDraft, scope, isValid, invalidMessage, hideLabel = false, disabled = false, help }: {
+  test: TestDocApi; label: string; draftKey?: string; value: string | number; onCommit: (value: string) => boolean | void; reason?: string | null
   onDraft?: (value: string | null) => void; scope?: string; preview?: number; multiline?: boolean; placeholder?: string; type?: 'text' | 'number'; min?: number; max?: number; required?: boolean
   isValid?: (value: string) => boolean; invalidMessage?: string; hideLabel?: boolean; disabled?: boolean; help?: string
 }) {
   const id = useId()
-  const edit = useFieldDraft(test, id, String(value), scope)
+  const edit = useFieldDraft(test, draftKey, label, String(value), scope)
+  const [announcement, announce] = useDraftAnnouncement()
   const [error, setError] = useState<string | null>(null)
+  if (error && !edit.dirty) setError(null)
   const discard = () => { edit.discard(); onDraft?.(null); setError(null) }
   const locked = Boolean(reason || disabled)
-  const conflictId = edit.conflict || locked && edit.dirty ? `${id}-new-value` : undefined
-  const commit = () => {
-    if (!edit.dirty || edit.conflict || locked || test.stale) return
+  const choice = edit.dirty && !edit.saving && (edit.conflict || edit.retry || locked || Boolean(error))
+  const choiceId = choice ? `${id}-new-value` : undefined
+  const commit = (confirmed = false) => {
+    if (!edit.dirty || edit.saving) return
+    if (locked || test.stale || choice && !confirmed) { announce(); return }
     const draft = edit.value
     if (draft === String(value)) { discard(); return }
-    // Named isValid, not validate: Payload 4's Local API has a validate method, which the access gate flags.
     if (isValid && !isValid(draft)) {
-      discard()
-      setError(draft.trim() ? invalidMessage ?? null : null)
+      onDraft?.(null)
+      setError(invalidMessage ?? C.editInvalid)
       return
     }
-    if (onCommit(draft) === false) return
-    edit.submit()
+    edit.submit(() => onCommit(draft))
     onDraft?.(null)
   }
   if (reason && !disabled && !edit.dirty) return <ReadOnly label={label} value={value === '' && placeholder ? placeholder : value} reason={reason} />
   const Input = multiline ? Textarea : type === 'number' ? NumberInput : TextInput
   return <div className={hideLabel ? 'xp-grid-field' : undefined} title={reason ?? undefined}><Input id={id} label={label} aria-label={label} value={edit.dirty ? edit.value : preview ?? edit.value}
-    disabled={disabled && !edit.dirty} readOnly={locked || test.stale} aria-describedby={conflictId} placeholder={placeholder} min={min} max={max} required={required} help={help} error={error ?? undefined}
+    disabled={disabled && !edit.dirty} readOnly={locked || test.stale || edit.saving} aria-describedby={choiceId} placeholder={placeholder} min={min} max={max} required={required} help={help} error={error ?? undefined}
     onChange={e => {
-      if (locked || test.stale) return
+      if (locked || test.stale || edit.saving) return
       const draft = e.target.value
       setError(null)
       edit.change(draft)
       onDraft?.(draft === String(value) || edit.conflict ? null : draft)
-    }} onBlur={commit}
+    }} onBlur={() => commit()}
     onKeyDown={e => {
-      if (e.key === 'Escape' && edit.dirty) { e.preventDefault(); e.stopPropagation(); discard() }
-      if (!multiline && e.key === 'Enter') e.currentTarget.blur()
+      if (e.key === 'Escape' && edit.dirty && !edit.saving) { e.preventDefault(); e.stopPropagation(); discard() }
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing && (choice || !multiline)) {
+        e.preventDefault()
+        commit()
+      }
     }} />
-    {conflictId ? <SavedValueChanged id={conflictId} value={String(value)} reason={reason} onDiscard={discard} /> : null}</div>
+    {choiceId ? <SavedValueChanged id={choiceId} value={String(value)} reason={reason} conflict={edit.conflict} announce={announcement}
+      onKeep={!locked && !test.stale && !error ? () => commit(true) : undefined} onDiscard={discard} /> : null}</div>
 
 }
 export const positiveInteger = (raw: string) => raw.trim() !== '' && Number.isInteger(Number(raw)) && Number(raw) > 0

@@ -14,6 +14,10 @@ import { TEST_PAGE } from '../copy/testPage.js'
 import { changedPatch, editablePatch, payloadFieldErrors, sameTestValue } from './testDocument.model.js'
 import type { TestDocument, TestDocumentPatch } from './testDocument.model.js'
 
+export type FieldDraft = { label: string; base: string; scope?: string; value: string; saving?: boolean; retry?: boolean }
+type RefreshDocumentOptions = { reload?: boolean; discardDrafts?: boolean; checkReadiness?: boolean }
+type QueuedEdit = { patch: TestDocumentPatch; drafts: Record<string, FieldDraft>; untracked: boolean; cancelled?: boolean; hidden?: string[] }
+
 type View = {
   chosenPages: Partial<Record<Arm['key'], { id: DocId; path: string; title?: string; published?: boolean }>>
   doc: TestDocument | null
@@ -23,6 +27,8 @@ type View = {
   preflightPending: boolean
   /** Includes field drafts, staged edits and all queued or in-flight PATCHes. */
   hasUnsaved: boolean
+  fieldDrafts?: Readonly<Record<string, FieldDraft>>
+  detachedDrafts?: string[]
   documentRead: number
   loadState: 'loading' | 'ready' | 'forbidden' | 'missing' | 'error'
   saving: 'idle' | 'saving' | 'saved' | 'error'
@@ -35,9 +41,11 @@ const drainingSaves = new Map<string, Promise<void>>()
 
 const initialView = (): View => ({ chosenPages: {}, doc: null, preflight: null, preflightError: null, preflightPending: false, hasUnsaved: false, documentRead: 0, loadState: 'loading', saving: 'idle', stale: false, errors: {} })
 type Session = {
-  key: string; saved: TestDocument | null; pending: TestDocumentPatch; queue: TestDocumentPatch[]
-  drafts: string[]; deferredDocumentRead: boolean; activePatch: boolean
-  tail: Promise<void>; view: View; controller: AbortController; reloading: boolean
+  key: string; saved: TestDocument | null; pending: QueuedEdit; queue: QueuedEdit[]
+  drafts: Record<string, FieldDraft>; mountedFields: Record<string, true>; submittingDraft?: string; activePatch: boolean
+  discardedPatch: TestDocumentPatch
+  documentReads: number
+  tail: Promise<void>; view: View; controller: AbortController
   publish: () => void
   preflightReads: number
   preflightLoading: boolean
@@ -54,48 +62,80 @@ async function waitForDrain(draining: Promise<void> | undefined, signal: AbortSi
   finally { clearTimeout(timer); signal.removeEventListener('abort', release) }
 }
 
+class DocumentReadError extends Error {
+  constructor(readonly status: number) { super(API_MESSAGES.unreadable) }
+}
+
+const emptyEdit = (): QueuedEdit => ({ patch: {}, drafts: {}, untracked: false })
+
 function optimistic(session: Session): TestDocument | null {
   if (!session.saved) return null
-  return [ ...session.queue, session.pending ].reduce<TestDocument>((doc, patch) =>
-    ({ ...doc, ...(session.view.stale ? patch : editablePatch(doc.status, patch)) }), session.saved)
+  return [...session.queue, session.pending].reduce<TestDocument>((doc, edit) =>
+    edit.cancelled ? doc : { ...doc, ...editablePatch(doc.status, edit.hidden
+      ? Object.fromEntries(Object.entries(edit.patch).filter(([key]) => !edit.hidden?.includes(key))) : edit.patch) }, { ...session.saved, ...session.discardedPatch })
 }
 
 function clearErrors(errors: Record<string, string>, patch: TestDocumentPatch): Record<string, string> {
   return Object.fromEntries(Object.entries(errors).filter(([path]) => !Object.hasOwn(patch, path.split('.')[0]!)))
 }
 
-function refuseStale(session: Session, unsent = [...session.queue, session.pending]) {
-  session.view.stale = true
-  // Keep every typed value visible, but discard all queued sends until Reload.
-  session.pending = unsent.reduce((draft, edit) => ({ ...draft, ...edit }), {})
-  session.queue = []
-  session.view.errors = { _section: TEST_PAGE.staleEdit }
+function refuseEdit(session: Session, edit: QueuedEdit) {
+  edit.cancelled = true
+  for (const [key, submitted] of Object.entries(edit.drafts)) {
+    const draft = session.drafts[key]
+    if (draft === submitted) session.drafts[key] = { ...draft, saving: false, retry: true }
+  }
+  if (edit.untracked) {
+    session.discardedPatch = { ...session.discardedPatch, ...edit.patch }
+    session.view.stale = true
+    session.view.errors = { _section: TEST_PAGE.staleEdit }
+  }
 }
 
 function stage(session: Session, partial: TestDocumentPatch, documentRead = session.view.documentRead, status = session.saved?.status) {
-  if (!session.saved || session.view.stale || session.reloading || session.view.loadState !== 'ready' || session.controller.signal.aborted) return false
+  if (!session.saved || session.view.stale || session.view.loadState !== 'ready' || session.controller.signal.aborted) return false
   const staleRead = documentRead !== session.view.documentRead
   const patch = editablePatch(staleRead ? status ?? session.saved.status : session.saved.status, partial)
   if (!Object.keys(patch).length) return false
+  const key = session.submittingDraft
+  if (staleRead) {
+    // React may still show the previous read when an input event reaches the field.
+    if (!key) refuseEdit(session, { patch, drafts: {}, untracked: true })
+    session.publish()
+    return false
+  }
   if (patch.pageCollection !== undefined && patch.pageCollection !== optimistic(session)?.pageCollection) session.view.chosenPages = {}
-  session.pending = { ...session.pending, ...patch }
+  session.pending.patch = { ...session.pending.patch, ...patch }
+  if (key && session.drafts[key]) {
+    const submitted = { ...session.drafts[key], saving: true, retry: false }
+    session.pending.drafts[key] = submitted
+    session.drafts[key] = submitted
+  } else session.pending.untracked = true
   session.view.errors = clearErrors(session.view.errors, patch)
   if (!session.queue.length) session.view.saving = 'idle'
-  // A background read may finish just before the field receives an input event,
-  // while React still shows the previous document. Keep that edit for Reload.
-  if (staleRead) refuseStale(session)
   session.publish()
   return true
 }
 
-function adoptDocumentRead(session: Session, doc: TestDocument, unsent: TestDocumentPatch[]) {
+function adoptDocumentRead(session: Session, doc: TestDocument, unsent: QueuedEdit[]) {
   const previous = session.saved
   if (previous) {
     const changed = (key: string) => !sameTestValue(previous[key], doc[key])
     const statusChanged = changed('status')
-    if (statusChanged || Object.keys(editablePatch(previous.status, { ...previous, ...doc })).some(changed)) {
-      session.view.documentRead++
-      if (unsent.some(patch => Object.keys(patch).some(key => statusChanged || changed(key)))) refuseStale(session, unsent)
+    if (statusChanged || Object.keys(editablePatch(previous.status, { ...previous, ...doc })).some(changed)) session.view.documentRead++
+    if (changed('pageCollection') || changed('arms')) session.view.chosenPages = {}
+    const active = session.activePatch ? session.queue[0] : undefined
+    if (active) active.hidden = [...new Set([...(active.hidden ?? []), ...Object.keys(active.patch).filter(changed)])]
+    for (const edit of unsent) {
+      const editable = editablePatch(doc.status, edit.patch)
+      if (!edit.cancelled && Object.keys(edit.patch).some(key =>
+        !Object.hasOwn(editable, key) || changed(key) && !sameTestValue(edit.patch[key as keyof TestDocumentPatch], doc[key]))) {
+        refuseEdit(session, edit)
+        if (edit === session.pending) session.pending = emptyEdit()
+      }
+    }
+    for (const [key, value] of Object.entries(session.discardedPatch)) {
+      if (typeof value === 'object' && changed(key)) delete session.discardedPatch[key as keyof TestDocumentPatch]
     }
   }
   session.saved = doc
@@ -109,21 +149,23 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
   const documentId = String(id)
   const key = JSON.stringify([base, documentId])
   const current = useRef<Session | null>(null)
-  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshDocument: () => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void> } | null>(null)
+  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshDocument: (options?: RefreshDocumentOptions) => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void> } | null>(null)
   const defaultAttempts = useRef(new Set<string>())
   const [state, setState] = useState<{ key: string; view: View }>(() => ({ key, view: initialView() }))
-  const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     const session: Session = {
-      key, saved: current.current?.key === key ? current.current.saved : null, pending: {}, queue: [], drafts: [], deferredDocumentRead: false, activePatch: false, tail: Promise.resolve(), view: reloadCount && current.current?.key === key ? { ...current.current.view } : initialView(),
-      controller, reloading: false, preflightReads: 0, preflightLoading: true, preflightFailures: current.current?.key === key ? current.current.preflightFailures : 0,
+      key, saved: null, pending: emptyEdit(), queue: [], drafts: {}, mountedFields: {}, discardedPatch: {}, documentReads: 0, activePatch: false, tail: Promise.resolve(), view: initialView(),
+      controller, preflightReads: 0, preflightLoading: true, preflightFailures: current.current?.key === key ? current.current.preflightFailures : 0,
       publish() {
         if (controller.signal.aborted) return
         session.view.doc = session.view.loadState === 'ready' ? optimistic(session) : null
-        session.view.hasUnsaved = session.drafts.length > 0 || session.queue.length > 0 || Object.keys(session.pending).length > 0
+        session.view.fieldDrafts = { ...session.drafts }
+        session.view.detachedDrafts = Object.keys(session.drafts).filter(key => !session.mountedFields[key])
+        session.view.hasUnsaved = Object.keys(session.drafts).length > 0 || session.queue.some(edit => !edit.cancelled)
+          || Object.keys(session.pending.patch).length > 0 || session.view.stale
         session.view.preflightPending = session.preflightReads > 0 || session.preflightLoading
         setState({ key, view: { ...session.view } })
       },
@@ -142,7 +184,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
       let body: unknown
       let status = 0
       try {
-        const { response, body: answerBody } = await readPreflight(signal => observers.current.requestPreflight?.(signal, supersede || initial && reloadCount > 0) ?? fetch(contentLocaleURL(`${base}/xp/experiments/${encodeURIComponent(documentId)}/preflight`, requestedLocale), {
+        const { response, body: answerBody } = await readPreflight(signal => observers.current.requestPreflight?.(signal, supersede) ?? fetch(contentLocaleURL(`${base}/xp/experiments/${encodeURIComponent(documentId)}/preflight`, requestedLocale), {
           method: 'GET', credentials: 'include', cache: 'no-store', signal,
         }), controller.signal)
         status = response.status
@@ -169,68 +211,102 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
     }
 
     async function readDocument(forSave = false): Promise<TestDocument> {
-      const response = await fetch(url, { method: 'GET', credentials: 'include', cache: 'no-store', ...(forSave ? {} : { signal: controller.signal }) })
-      if (!response.ok) throw new Error(API_MESSAGES.unreadable)
-      const doc = await response.json() as TestDocument | null
+      const { response, body } = await readPreflight(signal => fetch(url, {
+        method: 'GET', credentials: 'include', cache: 'no-store', signal,
+      }), forSave ? new AbortController().signal : controller.signal)
+      if (!response.ok) throw new DocumentReadError(response.status)
+      const doc = body as TestDocument | undefined
       if (!doc || doc.id == null || !doc.status) throw new Error(API_MESSAGES.unreadable)
       return doc
     }
 
+    const unsent = () => [...session.queue.slice(session.activePatch ? 1 : 0), session.pending]
+
+    function acceptRead(doc: TestDocument, previous: TestDocument | null, edits = unsent()) {
+      // Parallel reads and PATCH responses can finish in either order.
+      const latest = session.saved
+      if (latest && typeof latest.updatedAt === 'string' && typeof doc.updatedAt === 'string') {
+        if (doc.updatedAt < latest.updatedAt) return false
+      } else if (latest !== previous) return false
+      if (latest && sameTestValue(latest, doc)) return false
+      adoptDocumentRead(session, doc, edits)
+      session.publish()
+      observers.current.onDocument?.(doc)
+      return true
+    }
+
     async function recoverDocument(forSave: boolean) {
+      const previous = session.saved
       const doc = await readDocument(forSave)
-      adoptDocumentRead(session, doc, [...session.queue.slice(forSave ? 0 : 1), session.pending])
-      return doc
+      acceptRead(doc, previous, [...session.queue.slice(forSave ? 0 : 1), session.pending])
     }
 
     let documentRevision = 0
-    const canRefreshDocument = () => session.view.loadState === 'ready' && !session.view.stale && !session.view.hasUnsaved
-      && !session.reloading && !controller.signal.aborted
-    async function refreshDocument() {
-      const saved = session.saved
-      if (!saved || !canRefreshDocument()) {
-        if (session.drafts.length) session.deferredDocumentRead = true
-        return
+    const draining = drainingSaves.get(key)
+    const drain = draining ? waitForDrain(draining, controller.signal) : undefined
+    async function refreshDocument({ reload = false, discardDrafts = false, checkReadiness = false }: RefreshDocumentOptions = {}) {
+      if (controller.signal.aborted) return
+      if (discardDrafts) {
+        // Reset the edits present when the person clicks Reload. Typing during the read starts a new draft.
+        session.drafts = {}
+        for (const edit of unsent()) if (!edit.untracked) edit.cancelled = true
+        session.pending = emptyEdit()
+        session.discardedPatch = {}
+        session.view.stale = false
+        session.view.errors = {}
+        session.publish()
       }
-      session.deferredDocumentRead = false
       const revision = ++documentRevision
+      if (drain) await drain
+      if (controller.signal.aborted) return
+      const previous = session.saved
+      const initial = session.view.loadState !== 'ready'
+      session.documentReads++
       try {
         const doc = await readDocument()
-        // A focus read can overlap a save or a transition. Keep the newer document and any staged edits.
-        if (documentRevision !== revision || session.saved !== saved) return
-        if (!canRefreshDocument()) {
-          if (session.drafts.length) session.deferredDocumentRead = true
-          return
+        if (controller.signal.aborted || revision !== documentRevision) return
+        if (reload && !session.view.stale) {
+          session.view.errors = {}
+          session.view.chosenPages = {}
         }
-        if (doc.updatedAt === saved.updatedAt && doc.status === saved.status) return
-        session.saved = doc
-        session.view.documentRead++
-        session.view.chosenPages = {}
+        session.view.loadState = 'ready'
+        const refreshChecks = !previous || doc.status !== previous.status || doc.updatedAt !== previous.updatedAt
+        const adopted = acceptRead(doc, previous)
+        if (!adopted && reload) session.publish()
+        if (reload || initial || checkReadiness || adopted && refreshChecks) await refreshPreflight(initial, true)
+      } catch (error) {
+        if (controller.signal.aborted || revision !== documentRevision || session.saved !== previous) return
+        const status = error instanceof DocumentReadError ? error.status : 0
+        const read = classifyReadinessRead(status, undefined, ++session.preflightFailures, { kind: 'document' })
+        session.view.preflightRead = read
+        session.view.loadState = read.loadState
         session.publish()
-        observers.current.onDocument?.(doc)
-      } catch { /* An unsuccessful background read leaves the current test visible. */ }
+      } finally { session.documentReads-- }
     }
 
     // Capture each commit now, then diff against the latest server document when its turn arrives.
     function commit(): Promise<void> {
-      if (!session.saved || session.view.stale || session.reloading || controller.signal.aborted || !Object.keys(session.pending).length) return session.tail
+      if (!session.saved || session.view.stale || controller.signal.aborted || !Object.keys(session.pending.patch).length) return session.tail
       const queued = session.pending
-      session.pending = {}
+      session.pending = emptyEdit()
       session.queue.push(queued)
       session.view.saving = 'saving'
       session.publish()
       const step = async () => {
-        if (session.view.stale) return
         let saved = false
         let changed = false
         let failed = false
+        let refresh = false
         try {
-          if (!session.saved) return
+          if (!session.saved || queued.cancelled) return
+          if (session.view.stale) { refuseEdit(session, queued); return }
           if (typeof session.saved.updatedAt !== 'string' || !session.saved.updatedAt) {
             await recoverDocument(true)
-            if (session.view.stale) return
+            if (session.view.stale || queued.cancelled) return
             if (typeof session.saved.updatedAt !== 'string' || !session.saved.updatedAt) throw new Error(API_MESSAGES.unreadable)
           }
-          const patch = changedPatch(session.saved, queued)
+          const baseline = session.saved
+          const patch = changedPatch(baseline, queued.patch)
           changed = Object.keys(patch).length > 0
           if (changed) {
             const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -245,9 +321,13 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
             const errors = (body as { errors?: Array<{ code?: string; message?: string }> } | undefined)?.errors
             const staleError = response.status === 409 && Array.isArray(errors)
               ? errors.find(error => error?.code === 'stale-edit') : undefined
-            if (staleError) refuseStale(session)
-            else if (!response.ok) {
-              if (!session.view.stale) session.view.errors = { ...session.view.errors, ...payloadFieldErrors(body) }
+            if (!response.ok) {
+              refresh = response.status === 409 || Array.isArray(errors) && errors.some(error => /^\S+ is locked in \w+$/.test(error.message ?? ''))
+              if (!session.view.stale && !staleError) session.view.errors = { ...session.view.errors, ...payloadFieldErrors(body) }
+              if (staleError && queued.untracked) {
+                for (const edit of [...session.queue, session.pending]) if (!edit.cancelled) refuseEdit(session, edit)
+                session.pending = emptyEdit()
+              }
             }
             else {
               // Payload collection PATCH returns { doc, message }; GET returns the doc itself.
@@ -256,8 +336,13 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
               // A 2xx has applied even if its response body was lost. Preserve it while re-reading.
               // The old timestamp is no longer a valid baseline. The next queued save
               // must recover it with a GET before sending another PATCH.
-              session.saved = readable ? doc : { ...session.saved, ...patch, updatedAt: undefined }
-              if (readable) observers.current.onDocument?.(doc)
+              if (readable) {
+                // This write accounts for its own changes; later queued edits can build on it.
+                if (session.saved === baseline || typeof doc.updatedAt === 'string' && typeof session.saved.updatedAt === 'string' && doc.updatedAt >= session.saved.updatedAt) {
+                  session.saved = doc
+                  observers.current.onDocument?.(doc)
+                }
+              } else if (session.saved === baseline) session.saved = { ...baseline, ...patch, updatedAt: undefined }
               saved = true
               // Keep readiness pending even while recovering an unreadable successful PATCH body.
               session.preflightReads++
@@ -267,8 +352,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
                 delete session.view.errors._section
               }
               if (!readable && !controller.signal.aborted) {
-                const recovered = await recoverDocument(false)
-                observers.current.onDocument?.(recovered)
+                await recoverDocument(false)
               }
             }
           }
@@ -279,10 +363,21 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
         } finally {
           session.activePatch = false
           session.queue.shift()
-          // Roll back only a refused commit. Later queued or uncommitted edits remain optimistic.
-          session.view.saving = session.view.stale ? 'error' : session.queue.length ? 'saving' : saved ? 'saved' : changed || failed ? 'error' : 'idle'
+          if (!queued.cancelled) {
+            for (const [key, submitted] of Object.entries(queued.drafts)) {
+              const draft = session.drafts[key]
+              if (draft !== submitted) continue
+              if (saved || !changed && !failed) delete session.drafts[key]
+              else session.drafts[key] = { ...draft, saving: false, retry: true }
+            }
+          }
+          session.view.saving = session.view.stale ? 'error' : session.queue.some(edit => !edit.cancelled) ? 'saving'
+            : saved ? 'saved' : changed || failed || queued.cancelled ? 'error' : 'idle'
+          if (refresh && !controller.signal.aborted) {
+            // Read the current status even when the refused text has to stay onscreen.
+            await refreshDocument()
+          }
           session.publish()
-          if (session.deferredDocumentRead && canRefreshDocument()) void refreshDocument()
         }
         if (saved) {
           // Recovery is complete; readiness now belongs to the latest preflight read.
@@ -303,10 +398,12 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
     session.publish()
     void (async () => {
       try {
-        await waitForDrain(drainingSaves.get(key), controller.signal)
-        if (controller.signal.aborted) return
+        const revision = ++documentRevision
+        // The microtask also lets Strict Mode cancel a probe mount before issuing its GET.
+        await drain
+        if (controller.signal.aborted || revision !== documentRevision) return
         const { response, body } = await readPreflight(signal => fetch(url, { method: 'GET', credentials: 'include', cache: 'no-store', signal }), controller.signal)
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || revision !== documentRevision) return
         if (!response.ok) {
           session.preflightLoading = false
           session.view.preflightRead = classifyReadinessRead(response.status, undefined, session.preflightFailures + 1, { kind: 'document' })
@@ -327,10 +424,11 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
         await refreshPreflight(true)
         if (controller.signal.aborted) return
         session.publish()
+        const latest = session.saved
         if (!defaultAttempts.current.has(key) && session.view.loadState === 'ready' &&
-          (doc.status === 'draft' || doc.status === 'stopped') && doc.analysis?.plannedDurationDays == null) {
+          (latest?.status === 'draft' || latest?.status === 'stopped') && latest.analysis?.plannedDurationDays == null) {
           defaultAttempts.current.add(key)
-          stage(session, { analysis: { ...doc.analysis, plannedDurationDays: 28 } })
+          stage(session, { analysis: { ...latest.analysis, plannedDurationDays: 28 } })
           await commit()
         }
       } catch {
@@ -351,7 +449,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
         if (drainingSaves.get(key) === draining) drainingSaves.delete(key)
       })
     }
-  }, [key, base, documentId, reloadCount, enabled])
+  }, [key, base, documentId, enabled])
 
   const previousLocale = useRef(contentLocale)
   useEffect(() => {
@@ -367,47 +465,43 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
     const session = current.current
     return session?.key === key && documentRead !== undefined ? stage(session, partial, documentRead, status) : false
   }, [key, documentRead, status])
-  const trackDraft = useCallback((id: string, dirty: boolean) => {
+  const trackDraft = useCallback((id: string, draft: FieldDraft | null) => {
     const session = current.current
-    if (session?.key !== key || session.controller.signal.aborted || session.drafts.includes(id) === dirty) return
-    if (dirty) session.drafts.push(id)
-    else session.drafts = session.drafts.filter(draft => draft !== id)
+    if (session?.key !== key || session.controller.signal.aborted) return
+    if (draft) session.drafts[id] = draft
+    else delete session.drafts[id]
     session.publish()
-    if (session.deferredDocumentRead && !session.view.hasUnsaved && !session.view.stale) {
-      // Unmount and StrictMode can unregister a field before the session's cleanup.
-      queueMicrotask(() => {
-        if (current.current === session && !session.controller.signal.aborted) void commitRef.current?.refreshDocument()
-      })
+  }, [key])
+  const mountDraft = useCallback((id: string) => {
+    const session = current.current
+    if (session?.key !== key) return
+    session.mountedFields[id] = true
+    if (session.drafts[id]) session.publish()
+    return () => {
+      delete session.mountedFields[id]
+      if (session.drafts[id]) session.publish()
     }
   }, [key])
+  const submitDraft = useCallback((id: string, submit: () => void) => {
+    const session = current.current
+    const draft = session?.drafts[id]
+    if (session?.key !== key || !draft || draft.saving) return
+    session.submittingDraft = id
+    try { submit() } finally { session.submittingDraft = undefined }
+    if (session.drafts[id] === draft) trackDraft(id, { ...draft, retry: true })
+  }, [key, trackDraft])
   const commit = useCallback(() => {
     const entry = commitRef.current
     return entry?.session.key === key ? entry.commit() : Promise.resolve()
   }, [key])
   const reload = useCallback(async ({ discardDrafts = false } = {}) => {
-    const session = current.current
-    if (session?.key !== key || session.reloading || session.controller.signal.aborted) return
-    const keepDrafts = () => !discardDrafts && (session.drafts.length || Object.keys(session.pending).length || session.view.stale)
-    if (keepDrafts()) {
-      session.deferredDocumentRead = true
-      await commitRef.current?.refreshPreflight(true)
-      return
-    }
-    // Finish submitted saves before reading again; even an unexpected tail failure cannot reject reload.
-    session.reloading = true
-    await session.tail.catch(() => undefined)
-    if (current.current !== session || session.controller.signal.aborted) return
-    if (keepDrafts()) {
-      session.reloading = false
-      session.deferredDocumentRead = true
-      await commitRef.current?.refreshPreflight(true)
-      return
-    }
-    setReloadCount(count => count + 1)
+    const entry = commitRef.current
+    if (entry?.session.key !== key) return
+    await entry.refreshDocument({ reload: true, discardDrafts })
   }, [key])
   const refreshPreflight = useCallback((supersede = false) => {
     const entry = commitRef.current
-    return entry?.session.key === key && entry.session.view.loadState === 'ready' && !entry.session.reloading
+    return entry?.session.key === key && entry.session.view.loadState === 'ready'
       ? entry.refreshPreflight(supersede) : Promise.resolve()
   }, [key])
   const settledRead = state.key === key ? state.view.preflightRead : undefined
@@ -417,31 +511,42 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, refetchPre
   }, !requestPreflight || state.view.loadState === 'error', state.view.preflightPending)
   useOnTestReturn(useCallback(() => {
     const entry = commitRef.current
-    if (refetchDocumentOnFocus && entry?.session.key === key) void entry.refreshDocument()
-    if (refetchPreflightOnFocus) void refreshPreflight()
+    if (refetchDocumentOnFocus && entry?.session.key === key) {
+      void entry.refreshDocument({ checkReadiness: refetchPreflightOnFocus })
+    } else if (refetchPreflightOnFocus) void refreshPreflight()
   }, [key, refetchDocumentOnFocus, refetchPreflightOnFocus, refreshPreflight]), enabled && (refetchDocumentOnFocus || refetchPreflightOnFocus))
+  const watchingStatus = state.key === key && state.view.loadState === 'ready' && state.view.doc?.status !== 'archived'
+  useEffect(() => {
+    if (!enabled || !refetchDocumentOnFocus || !watchingStatus) return
+    const timer = setInterval(() => {
+      const entry = commitRef.current
+      if (document.visibilityState === 'visible' && entry?.session.key === key && !entry.session.documentReads) void entry.refreshDocument()
+    }, 4_000)
+    return () => clearInterval(timer)
+  }, [enabled, refetchDocumentOnFocus, watchingStatus, key])
   const choosePage = useCallback((arm: Arm['key'], page: { id: DocId; path: string; title?: string; published?: boolean }) => {
     const session = current.current
     const doc = session?.key === key ? optimistic(session) : null
     if (!session || !doc) return Promise.resolve()
     session.view.chosenPages = { ...session.view.chosenPages, [arm]: page }
-    stage(session, { arms: doc.arms.map(item => item.key === arm ? { ...item, pageTarget: page.path } : item) })
+    stage(session, { arms: doc.arms.map(item => item.key === arm ? { ...item, pageTarget: page.path } : item) }, documentRead, status)
     return commit()
-  }, [key, commit])
+  }, [key, commit, documentRead, status])
   // Transition responses outlive this mount just like submitted PATCHes. Publish
   // their authoritative document before attempting a mount-dependent reload.
   const transitionActions: { acceptTransition?: (result: unknown) => void } = {
     acceptTransition(result) {
       const doc = (result as { doc?: TestDocument } | undefined)?.doc
       if (!doc || doc.id == null || !doc.status || !Array.isArray(doc.arms) || String(doc.id) !== documentId) return
-      observers.current.onDocument?.(doc)
       const session = current.current
       if (session?.key === key && !session.controller.signal.aborted) {
-        adoptDocumentRead(session, doc, [...session.queue, session.pending])
+        if (typeof doc.updatedAt === 'string' && typeof session.saved?.updatedAt === 'string' && doc.updatedAt < session.saved.updatedAt) return
+        adoptDocumentRead(session, doc, [...session.queue.slice(session.activePatch ? 1 : 0), session.pending])
         session.publish()
       }
+      observers.current.onDocument?.(doc)
     },
   }
   const { documentRead: _documentRead, ...view } = state.key === key ? state.view : initialView()
-  return { ...transitionActions, ...view, stage: stagePartial, commit, reload, refreshPreflight, choosePage, trackDraft, draftReset: reloadCount }
+  return { ...transitionActions, ...view, stage: stagePartial, commit, reload, refreshPreflight, choosePage, trackDraft, mountDraft, submitDraft }
 }

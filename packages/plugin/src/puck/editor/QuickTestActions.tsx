@@ -3,14 +3,15 @@ import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { canStartTest, readyToStart } from '../../testSurface/readinessRead.js'
 import { useState } from 'react'
 import { Button } from '../../ui/Button.js'
-import type { SectionProps } from '../../testSurface/surface/contracts.js'
+import type { ActionTestApi, SurfaceProps } from '../../testSurface/surface/contracts.js'
 import { availableActions } from '../../testSurface/actions/actions.model.js'
 import { ConfirmAction } from '../../testSurface/surface/readiness/ActionDialogs.js'
+import { actionWaitMessage } from '../../testSurface/surface/readiness/SaveStatus.js'
 import { useTransition } from '../../testSurface/surface/readiness/useTransition.js'
 import { createApi } from '../../testSurface/api.js'
 
 /** Same transition runner and confirmation as the drawer; Decide stays there. */
-export function QuickTestActions({ test, surface }: SectionProps) {
+export function QuickTestActions({ test, surface }: { test: ActionTestApi; surface: SurfaceProps }) {
   const [confirm, setConfirm] = useState(false)
   const transition = useTransition(test, undefined, surface)
   const doc = test.doc!
@@ -19,7 +20,9 @@ export function QuickTestActions({ test, surface }: SectionProps) {
   if (!action) return null
   const ready = !transition.checking && canStartTest(test, surface.editorPlacementMessage)
   const showAction = action.id !== 'start' || readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
+  const wait = actionWaitMessage(test)
   return <>
+    {wait ? <p role="status">{wait}</p> : null}
     {showAction && action.id === 'start' ? <p role="status">{READINESS_COPY.ready}</p> : null}
     {showAction ? <Button disabled={transition.busy || confirm || test.hasUnsaved || action.id === 'start' && !ready} busy={transition.busy} onClick={() => {
       if (action.id === 'start' && doc.status !== 'stopped') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id))

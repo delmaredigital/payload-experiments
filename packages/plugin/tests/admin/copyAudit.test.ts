@@ -373,3 +373,13 @@ test('nested test guidance participates in the copy audit', async () => {
     nestedTestCopy.readiness([null, {}, { outer: ' ', inner: '' }, { outer: 'Outer', inner: 'Inner', title: 'Home · All languages' }]),
   ])).toEqual([])
 })
+
+test('draft choices explain what will be saved or discarded without blaming another person', async () => {
+  const { TEST_PAGE } = await import('../../src/testSurface/copy/testPage.js')
+  const { finishEditCopy } = await import('../../src/testSurface/copy/readiness.js')
+  const { editorCopy } = await import('../../src/puck/editor/copy.js')
+  expect(TEST_PAGE.staleEdit).toContain('discard your unfinished edits')
+  expect(TEST_PAGE.conflictChoice).toContain('unsaved')
+  expect(finishEditCopy(TEST_PAGE.name)).toContain(TEST_PAGE.name)
+  expect([TEST_PAGE.staleEdit, TEST_PAGE.savedValueChanged, editorCopy.nameChanged, editorCopy.shareChanged].join(' ')).not.toMatch(/someone else/i)
+})

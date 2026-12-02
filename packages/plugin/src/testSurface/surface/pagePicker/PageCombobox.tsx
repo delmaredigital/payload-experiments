@@ -65,6 +65,12 @@ export function PageCombobox({ collection, test, armKey, apiRoute }: {
   const [error, setError] = useState('')
   const revision = useRef(0)
   const firstNew = useRef<number | null>(null)
+  const [resultsCollection, setResultsCollection] = useState(collection.slug)
+  if (resultsCollection !== collection.slug) {
+    setResultsCollection(collection.slug)
+    setPage(1); setReveal(8); setRows([]); setMore(false); setActive(null)
+    firstNew.current = null
+  }
   const locked = reasonFor(test, 'arms')
   const saving = test.saving === 'saving'
   const blocked = Boolean(locked || saving)
@@ -145,8 +151,9 @@ export function PageCombobox({ collection, test, armKey, apiRoute }: {
   const label = pageFieldCopy(arm?.label ?? armKey)
   return <div ref={root} className="xp-page-combobox">
     <TextInput id={id} label={label} role="combobox" aria-autocomplete="list" autoComplete="off"
-      aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={open && activeKey ? `${id}-option-${activeKey}` : undefined}
-      placeholder={C.choose} value={open ? search : value} disabled={Boolean(locked)} readOnly={saving} aria-disabled={saving || undefined}
+      aria-expanded={open && !locked} aria-controls={`${id}-list`} aria-activedescendant={open && !locked && activeKey ? `${id}-option-${activeKey}` : undefined}
+      placeholder={C.choose} value={open ? search : value} readOnly={blocked} aria-disabled={blocked || undefined}
+      aria-describedby={locked ? `${id}-lock` : undefined}
       onClick={() => show()} onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node)) close() }}
       onPaste={event => {
         if (blocked || open) return
@@ -177,7 +184,8 @@ export function PageCombobox({ collection, test, armKey, apiRoute }: {
           event.preventDefault(); setActive(optionKeys[event.key === 'Home' ? 0 : optionKeys.length - 1] ?? null)
         } else if (open && activeKey && event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); choose(activeKey) }
       }} />
-    {open ? <div className="xp-page-combobox-popup">
+    {locked ? <p id={`${id}-lock`}>{locked}</p> : null}
+    {open && !locked ? <div className="xp-page-combobox-popup">
       <div id={`${id}-list`} role="listbox" aria-label={label}>
         {visibleRows.map(row => {
           const reason = disabled(row)

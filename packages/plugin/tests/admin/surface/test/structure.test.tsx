@@ -196,8 +196,8 @@ test('general save failures explain reload without pretending a field is invalid
 })
 
 test('stale pending edits ask for Reload instead of waiting for an impossible save', () => {
-  render(bar(props({}, { stale: true, hasUnsaved: true, saving: 'error', errors: { _section: 'Someone else changed this test.' } })))
-  expect(screen.getByText('Reload to see the latest test settings before starting.')).toBeTruthy()
+  render(bar(props({}, { stale: true, hasUnsaved: true, saving: 'error', errors: { _section: 'This test changed.' } })))
+  expect(screen.getByText('Reload to see the latest settings and discard your unfinished edits.')).toBeTruthy()
   expect(screen.queryByText('Wait for your changes to save.')).toBeNull()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
 })

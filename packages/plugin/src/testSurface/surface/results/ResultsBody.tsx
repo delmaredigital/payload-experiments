@@ -33,15 +33,16 @@ import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 
 export type ResultsPageParts = { children: ReactNode; actions: ReactNode; released: ReactNode; data?: ResultsResponse }
-type ResultsBodyProps = { renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (doc?: Record<string, unknown>) => void; onRecomputed?: () => void; onPagesReleased?: () => void }
+type DecisionRound = Pick<import('../../../types/endpoints.js').PhaseSummary, 'phase' | 'arms'>
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: { status: import('../../../types/contracts.js').Status; phase: unknown }; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (doc?: Record<string, unknown>) => void; onRecomputed?: () => void; onPagesReleased?: () => void }
 
-export function ResultsBody({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged }: ResultsBodyProps) {
+export function ResultsBody({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged, documentVersion, liveDocument }: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
-  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} onPagesReleased={onPagesReleased} renderPage={renderPage} onChanged={onChanged} />
+  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} onPagesReleased={onPagesReleased} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} />
 }
 
-function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged }: ResultsBodyProps) {
-  const results = useResults(id, surface)
+function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged, documentVersion, liveDocument }: ResultsBodyProps) {
+  const results = useResults(id, surface, documentVersion)
   const { api, doc, round, phases, state, data } = results
   const manage = surface.canManage && surface.canReadResults
   const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
@@ -52,7 +53,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const inFlight = useRef(false)
   const mounted = useRef(true)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [deciding, setDeciding] = useState(false)
+  const [deciding, setDeciding] = useState<DecisionRound | null>(null)
   const [releasing, setReleasing] = useState(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
@@ -91,7 +92,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const newestRound = defaultRound({ phases, status: 'running' })
   const latestPhase = phases.find(phase => phase.phase === newestRound)
   const decision = data?.decision ?? doc?.decision
-  const status = doc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
+  const status = liveDocument?.status ?? doc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
   // ADM-06b: an older round never inherits the live test's running status.
   const lineStatus = status === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
@@ -107,10 +108,10 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
   const canDecide = manage && (status === 'running' || status === 'stopped') && phase?.phaseKind === 'test'
-    && round === newestRound && state === 'ready' && Boolean(shown)
+    && (liveDocument?.phase == null || liveDocument.phase === round) && round === newestRound && state === 'ready' && Boolean(shown)
   const actions = <>
-      {canDecide ? <Button disabled={busy || deciding || releasing} onClick={() => setDeciding(true)}>{ACTIONS_COPY.decide}</Button> : null}
-      {manage && doc && canReleasePages(doc) ? <Button variant="secondary" disabled={busy || deciding || releasing} onClick={() => {
+      {canDecide ? <Button disabled={busy || !!deciding || releasing} onClick={() => { if (phase) setDeciding(phase) }}>{ACTIONS_COPY.decide}</Button> : null}
+      {manage && doc && canReleasePages(doc) ? <Button variant="secondary" disabled={busy || !!deciding || releasing} onClick={() => {
         setActionError(null)
         setReleasing(true)
       }}>{C.releasePages}</Button> : null}
@@ -118,10 +119,10 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   // Release details come only from the manager's own document, never the results response.
   const released = manage && doc?.decision?.pagesReleasedAt ? <PagesReleased decision={doc.decision} apiRoute={surface.apiRoute} userId={surface.userId} userCollection={surface.userCollection} /> : null
   const meta = <><div className="xp-round-meta">
-    {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={deciding || releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
+    {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
       {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
-    </div>{/* The decided round shows the decision's numbers, so a recompute would change nothing here. */}{manage && !showingDecision ? <Button variant="quiet" size="sm" disabled={busy || deciding || releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button> : null}</>
+    </div>{/* The decided round shows the decision's numbers, so a recompute would change nothing here. */}{manage && !showingDecision ? <Button variant="quiet" size="sm" disabled={busy || !!deciding || releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button> : null}</>
   const leader = shown?.verdict.recommendedArm
   const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
   const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
@@ -158,11 +159,15 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
     </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
     {manage && placements && actionablePreviewPages(placements, doc?.flagPoint).length > 0 ? <section className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
-    {deciding && manage && phase ? <DecideDialog apiRoute={surface.apiRoute} id={id} arms={phase.arms} checks={checks} onClose={() => setDeciding(false)} onSuccess={onChanged ? doc => { setDeciding(false); onChanged(doc) } : undefined} /> : null}
     {releasing && manage ? <ReleasePagesDialog id={id} apiRoute={surface.apiRoute} onClose={() => setReleasing(false)}
       onRefusal={setActionError} onSuccess={() => { results.reload(); onPagesReleased?.() }} /> : null}
   </div>
-  return <div className="xp-test-surface">{renderPage ? renderPage({ children: content, actions, released, data }) : content}</div>
+  return <div className="xp-test-surface">
+    {renderPage ? renderPage({ children: content, actions, released, data }) : content}
+    {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} arms={deciding.arms} checks={checks}
+      unavailable={status !== 'running' && status !== 'stopped' || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
+      onClose={() => setDeciding(null)} onSuccess={onChanged ? doc => { setDeciding(null); results.reload(); onChanged(doc) } : undefined} /> : null}
+  </div>
 }
 
 function MetricTable({ metric, snapshot, phase, leader }: {

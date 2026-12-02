@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { TEST_PAGE } from '../../../src/testSurface/copy/testPage.js'
 import '../../_helpers/popover.js'
 import { changeField, openSelect } from '../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
@@ -464,14 +465,19 @@ test('sidebar removal mounts its shared modal in the sidebar document and Cancel
 })
 
 
-test('a drawer status transition clears staged draft shares so Stop stays available', async () => {
+test('a drawer status transition keeps unfinished shares until the saved value is chosen', async () => {
   await mount()
   changeField(fields().getByLabelText(C.weight('Original')), { target: { value: '101' } })
   doc = { ...doc, status: 'running', updatedAt: 'newer' }
   act(() => publishExperiment(doc.id, doc))
   const stop = await fields().findByRole('button', { name: 'Stop' })
-  await waitFor(() => expect((stop as HTMLButtonElement).disabled).toBe(false))
-  expect((fields().getByLabelText(C.weight('Original')) as HTMLInputElement).value).toBe('50')
+  expect((stop as HTMLButtonElement).disabled).toBe(true)
+  const share = fields().getByLabelText<HTMLInputElement>(C.weight('Original'))
+  expect(share.value).toBe('101')
+  expect(share.readOnly).toBe(true)
+  fireEvent.click(fields().getByRole('button', { name: TEST_PAGE.useSavedValue }))
+  expect((stop as HTMLButtonElement).disabled).toBe(false)
+  expect(share.value).toBe('50')
   expect(fields().queryByText(C.invalidShare)).toBeNull()
 })
 
@@ -1036,14 +1042,14 @@ test('saving and escaping another Traffic control preserve the first refused dra
   await waitFor(() => expect(doc.arms.map(arm => arm.weight)).toEqual([55, 45]))
   expect(control.value).toBe('60')
   expect(variant.value).toBe('45')
-  expect(fields().getByRole('alert').textContent).toBe("You don't have permission to do this.")
+  expect(fields().getByRole('alert').textContent).toContain(C.shareChanged)
   await waitFor(() => expect(variant.readOnly).toBe(false))
   changeField(variant, { target: { value: '40' } }); fireEvent.keyDown(variant, { key: 'Escape' })
   expect(control.value).toBe('60')
   expect(fields().getByRole('alert')).toBeTruthy()
 })
 
-test('removing a version clears its Traffic draft without retaining a missing control as unsaved', async () => {
+test('removing a version shows its unfinished Traffic edit until explicitly discarded', async () => {
   await mount()
   const original = vi.mocked(fetch).getMockImplementation()!
   let refuse = true
@@ -1056,12 +1062,15 @@ test('removing a version clears its Traffic draft without retaining a missing co
   fireEvent.click(fields().getByRole('button', { name: C.removeVersion }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: C.remove }))
   await waitFor(() => expect(fields().queryByRole('spinbutton', { name: C.weight('Variant A') })).toBeNull())
+  expect(fields().queryByRole('button', { name: 'Start' })).toBeNull()
+  expect(fields().getByText('40', { selector: 'strong' })).toBeTruthy()
+  fireEvent.click(fields().getByRole('button', { name: TEST_PAGE.discardEdit }))
   expect(await fields().findByRole('button', { name: 'Start' })).toBeTruthy()
   expect(fields().queryByRole('alert')).toBeNull()
 })
 
 
-test('a Traffic completion cannot restore a draft pruned by an in-flight external version removal', async () => {
+test('a Traffic completion leaves the removed version’s draft available to copy or discard', async () => {
   await mount()
   const original = vi.mocked(fetch).getMockImplementation()!
   const control = fields().getByRole<HTMLInputElement>('spinbutton', { name: C.weight('Original') })
@@ -1078,6 +1087,9 @@ test('a Traffic completion cannot restore a draft pruned by an in-flight externa
   act(() => publishExperiment(doc.id, doc))
   await waitFor(() => expect(fields().queryByRole('spinbutton', { name: C.weight('Variant A') })).toBeNull())
   await act(async () => finish())
+  expect(fields().queryByRole('button', { name: 'Start' })).toBeNull()
+  expect(fields().getByText('40', { selector: 'strong' })).toBeTruthy()
+  fireEvent.click(fields().getByRole('button', { name: TEST_PAGE.discardEdit }))
   expect(await fields().findByRole('button', { name: 'Start' })).toBeTruthy()
   expect(control.value).toBe('100')
 })
@@ -1309,15 +1321,16 @@ test.each(['Split', 'Traffic', 'Name'] as const)('%s refuses an older read with 
   await fields().findByText('Stopped')
   await act(async () => finish())
   const group = control === 'Split' ? fields() : within(fields().getByRole('group', { name: control === 'Traffic' ? 'Original' : 'Variant A' }))
-  expect((await group.findByRole('alert')).textContent).toBe(C.staleEdit)
+  expect((await group.findByRole('alert')).textContent).toContain(control === 'Traffic' ? C.shareChanged : C.staleEdit)
   expect(fields().queryByText(C.locked.running)).toBeNull()
-  expect(await fields().findByRole('button', { name: 'Start a new round' })).toBeTruthy()
+  expect(Boolean(fields().queryByRole('button', { name: 'Start a new round' }))).toBe(control === 'Split')
   expect((fields().getByLabelText(C.weight('Original')) as HTMLInputElement).readOnly).toBe(false)
   expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0)
   expect(doc.arms.map(arm => arm.weight)).toEqual([70, 30])
 
   vi.mocked(fetch).mockImplementation(original)
-  attempt()
+  if (control === 'Traffic') fireEvent.click(group.getByRole('button', { name: TEST_PAGE.keepEdit }))
+  else attempt()
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1))
   await waitFor(() => expect(fields().queryByRole('alert')).toBeNull())
   const patch = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!

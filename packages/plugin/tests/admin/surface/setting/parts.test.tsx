@@ -42,7 +42,7 @@ function setup(status: Status = 'draft') {
   }
   const testApi: TestDocApi = {
     doc, preflight: null, preflightError: null, preflightPending: false, errors: {}, saving: 'idle', loadState: 'ready', hasUnsaved: false, stale: false,
-    chosenPages: {}, draftReset: 0, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
+    chosenPages: {}, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
   }
   const surface: SurfaceProps = {
     adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false,

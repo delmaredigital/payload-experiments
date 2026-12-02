@@ -37,7 +37,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   onDocument?: (doc: TestDocument) => void; onPreflight?: (preflight: PreflightResult) => void; requestPreflight?: (signal: AbortSignal, supersede?: boolean) => Promise<Response>
 }) {
   const [barHeight, setBarHeight] = useState<number>()
-  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: true, refetchDocumentOnFocus: !embedded, ...(!surface.canManage ? { enabled: false } : {}), ...(onDocument ? { onDocument } : {}), ...(onPreflight ? { onPreflight } : {}), ...(requestPreflight ? { requestPreflight } : {}) })
+  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: true, refetchDocumentOnFocus: true, ...(!surface.canManage ? { enabled: false } : {}), ...(onDocument ? { onDocument } : {}), ...(onPreflight ? { onPreflight } : {}), ...(requestPreflight ? { requestPreflight } : {}) })
   const [placementRead, setPlacementRead] = useState<{ key: string; preflight?: PreflightResult; pending: boolean; blocking: boolean; error?: string; read?: ReadinessRead }>()
   const placementKey = JSON.stringify([surface.apiRoute, String(id), ...(surface.contentLocale ? [surface.contentLocale] : [])])
   const watching = embedded && surface.canManage && documentState.loadState === 'ready'
@@ -66,9 +66,20 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     const children = <div className="xp-test-surface">{body}</div>
     return renderFrame ? renderFrame({ test, children }) : children
   }
+  const detachedEdits = (test.detachedDrafts ?? []).map(key => {
+    const draft = test.fieldDrafts?.[key]
+    return draft && !draft.saving ? <Banner key={key} tone="warning"
+      action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
+      {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
+    </Banner> : null
+  })
   // Results readers have no permission to load the manager-only test/preflight.
   if (!surface.canManage) return frame(<ResultsBody id={id} surface={surface} />)
   if (test.loadState !== 'ready' || !test.doc) return frame(<div className="xp-test-page" role={test.loadState === 'error' ? 'alert' : 'status'}>
+    {Object.entries(test.fieldDrafts ?? {}).map(([key, draft]) => <Banner key={key} tone="warning"
+      action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
+      {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
+    </Banner>)}
     <p>{test.preflightRead?.kind === 'signed-out' ? API_MESSAGES.unauthenticated : test.loadState === 'forbidden' ? C.forbidden : test.loadState === 'missing' ? C.missing : test.loadState === 'error' ? C.error : C.loading}</p>
     {(test.preflightRead?.retry ?? test.loadState === 'error') ? <Button onClick={() => void test.reload()}>{C.retry}</Button> : null}
   </div>)
@@ -77,7 +88,8 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   return frame(
     <div className="xp-test-page xp-test-page--setup" style={{ paddingBottom: embedded || barHeight === undefined ? undefined : `${barHeight}px` }}>
     <div className="xp-test-layout"><Rail test={test} /><div className="xp-test-content">
-    {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload({ discardDrafts: true })}>{C.reload}</Button>}>{test.errors._section}</Banner> : null}
+    {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload({ discardDrafts: true })}>{C.reload}</Button>}>{test.errors._section}{test.stale ? null : <> {C.reloadAfterError}</>}</Banner> : null}
+    {detachedEdits}
     <Section surface={surface} test={test} sectionId="what">
       <TestName {...props} /><parts.Binding {...props} /><Hypothesis {...props} />
     </Section>
@@ -86,7 +98,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     {!embedded ? <div><DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }} onDeleted={outcome => {
       window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))
     }} />{test.doc.status === 'stopped' || test.doc.status === 'decided' ? <p>{DELETE_TEST.archiveFirst}</p> : null}</div> : null}
-    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody key={`${test.doc.id}/${test.doc.phase}/${test.doc.status}`} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
+    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={{ status: test.doc.status, phase: test.doc.phase }} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} onHeightChange={setBarHeight} />
   </div>)

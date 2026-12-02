@@ -263,7 +263,7 @@ test.each([[403, 'forbidden'], [404, 'missing']] as const)('initial preflight %s
   expect(fetcher.mock.calls.map(([input]) => input)).toEqual([url, preflightUrl, url, preflightUrl])
 })
 
-test('reload waits for queued commits before fetching and accepts no edits during that wait', async () => {
+test('reload reads the test while saves are queued and still shows their eventual success', async () => {
   const first = deferred<Response>()
   let serverDoc = document()
   let count = 0
@@ -278,21 +278,23 @@ test('reload waits for queued commits before fetching and accepts no edits durin
     return response(serverDoc)
   })
   const { result } = renderHook(() => useTestDocument('one/two', { apiRoute: '/cms-api' }))
-  await waitFor(() => expect(result.current.loadState).toBe('ready'))
-  let reloaded!: Promise<void>
-  act(() => {
+  await act(async () => {})
+  expect(result.current.loadState).toBe('ready')
+  let saved!: Promise<void>
+  await act(async () => {
     result.current.stage({ name: 'First' }); void result.current.commit()
-    result.current.stage({ hypothesis: 'Second' }); void result.current.commit()
-    reloaded = result.current.reload()
-    result.current.stage({ name: 'Ignored during reload' }); void result.current.commit()
+    result.current.stage({ hypothesis: 'Second' }); saved = result.current.commit()
+    await result.current.reload()
   })
-  await waitFor(() => expect(count).toBe(1))
-  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(2) // Initial doc and preflight only.
-  await act(async () => { first.resolve(response({})); await reloaded })
-  await waitFor(() => expect(result.current.loadState).toBe('ready'))
+  try {
+    expect(count).toBe(1)
+    expect(fetcher.mock.calls.filter(([input, init]) => input === url && init?.method === 'GET')).toHaveLength(2)
+    expect(result.current.doc).toMatchObject({ name: 'First', hypothesis: 'Second' })
+  } finally {
+    await act(async () => { first.resolve(response({})); await saved })
+  }
   expect(count).toBe(2)
-  expect(result.current.doc).toMatchObject({ name: 'First', hypothesis: 'Second' })
-  expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET', 'PATCH', 'GET', 'PATCH', 'GET', 'GET', 'GET'])
+  expect(serverDoc).toMatchObject({ name: 'First', hypothesis: 'Second' })
 })
 
 test('a refused automatic duration default is attempted only once across reloads', async () => {
@@ -662,7 +664,7 @@ test.each([undefined, 'A newer edit was saved. Reload this test.'])('stale-edit 
   expect(result.current.stale).toBe(true)
   expect(result.current.saving).toBe('error')
   // The server's message is never shown, whether or not it sends one.
-  expect(result.current.errors).toEqual({ _section: 'Someone else changed this test. Reload to see their changes.' })
+  expect(result.current.errors).toEqual({ _section: 'This test changed. Reload to see the latest settings and discard your unfinished edits.' })
   expect(result.current.doc).toMatchObject({ name: 'Refused name', hypothesis: 'Queued hypothesis', allocation: 80 })
   await act(async () => { result.current.stage({ name: 'Must not save' }); await result.current.commit() })
   expect(patches()).toHaveLength(1)

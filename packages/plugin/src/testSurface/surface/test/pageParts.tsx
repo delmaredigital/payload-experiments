@@ -17,7 +17,8 @@ export function VersionContent({ test, surface, armIndex }: SectionProps & { arm
   const usesAddress = !collection
   const [wasUsingAddress, setWasUsingAddress] = useState(usesAddress)
   // Readiness can discover a page collection while someone is typing an address.
-  if (!test.hasUnsaved && wasUsingAddress !== usesAddress) setWasUsingAddress(usesAddress)
+  const addressKey = `page-address:${arm?.key}`
+  if (!test.fieldDrafts?.[addressKey] && wasUsingAddress !== usesAddress) setWasUsingAddress(usesAddress)
   if (!arm || !doc) return null
   if (!showsPageTarget(doc.kind, arm.kind)) return <span className="xp-content-chip">{C.holdoutContent}</span>
   const placement = test.preflight?.pagePlacements?.find(entry => entry.arm === arm.key && entry.collection === collection?.slug && entry.id != null && arm.pageTarget && normalisePath(entry.path) === normalisePath(arm.pageTarget))
@@ -32,7 +33,7 @@ export function VersionContent({ test, surface, armIndex }: SectionProps & { arm
     </div>
   }
   const issue = pageTargetIssue(arm.pageTarget, arm.kind)
-  return <div className="xp-version-content"><span className={`xp-content-chip ${issue ? 'xp-content-empty' : 'xp-content-ready'}`}>{issue ? C.addPageAddress : C.pageReady}</span><TextEdit test={test} label={`${arm.label}: ${C.pageAddress}`} value={arm.pageTarget ?? ''} reason={reasonFor(test, 'arms')}
+  return <div className="xp-version-content"><span className={`xp-content-chip ${issue ? 'xp-content-empty' : 'xp-content-ready'}`}>{issue ? C.addPageAddress : C.pageReady}</span><TextEdit test={test} draftKey={addressKey} label={`${arm.label}: ${C.pageAddress}`} value={arm.pageTarget ?? ''} reason={reasonFor(test, 'arms')}
     onCommit={value => save(test, 'arms', () => ({ arms: test.doc!.arms.map(current => current.key === arm.key ? setPageTarget(current, value) : current) }))} />
     {issue ? <p role="alert">{issue}</p> : null}<FieldErrors test={test} path={`arms.${armIndex}.pageTarget`} /></div>
 }

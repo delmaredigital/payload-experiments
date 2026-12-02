@@ -529,7 +529,7 @@ test.each(wizardOutcomes.flatMap(outcome => [false, true].map(pending => ({ outc
   p.test.preflight = read.answer ?? null
   p.test.preflightError = read.answer ? null : read.message ?? null
   p.test.preflightPending = pending
-  vi.spyOn(documents, 'useTestDocument').mockReturnValue(p.test)
+  vi.spyOn(documents, 'useTestDocument').mockReturnValue({ ...p.test, mountDraft: () => undefined, submitDraft: vi.fn() })
   const view = render(<PageWizard id={doc.id} surface={p.surface} />)
   const scope = within(view.container)
   fireEvent.click(scope.getByRole('button', { name: 'Next' }))
@@ -550,7 +550,7 @@ test.each(wizardOutcomes.filter(outcome => outcome.name !== 'answered'))('admin 
   p.test.preflightRead = classifyReadinessRead(outcome.status, undefined, 1, { kind: 'document' })
   p.test.loadState = p.test.preflightRead.loadState
   p.test.doc = null
-  vi.spyOn(documents, 'useTestDocument').mockReturnValue(p.test)
+  vi.spyOn(documents, 'useTestDocument').mockReturnValue({ ...p.test, mountDraft: () => undefined, submitDraft: vi.fn() })
   const view = render(<PageWizard id={doc.id} surface={p.surface} />)
   expect(view.container.textContent).toContain(p.test.preflightRead.message!)
   expect(!!within(view.container).queryByRole('button', { name: 'Try again' })).toBe(outcome.retry)

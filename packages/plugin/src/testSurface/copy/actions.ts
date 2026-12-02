@@ -3,6 +3,7 @@ import { asymmetricGoalsCopy, placementUncheckedCopy } from './readiness.js'
 import type { ContentReportReason } from '../../types/reasons.js'
 
 export const ACTIONS_COPY = {
+  decisionUnavailable: 'This round can no longer be decided here. Copy your note before closing.',
   start: 'Start', restart: 'Start a new round', stop: 'Stop', decide: 'Decide',
   release: 'Release holdout', makeContent: 'Make it the content', finish: 'Finish archiving',
   archive: 'Archive', discard: 'Discard winner',

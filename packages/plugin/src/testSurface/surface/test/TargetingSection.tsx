@@ -8,7 +8,7 @@ import type { TargetingRule } from '../../../types/contracts.js'
 import type { TargetingOp } from '../../../targeting/ops.js'
 import { coerceValue, emptyListHint, humaniseAttribute, opLabel, opsFor, readListValue, readTargetingRules, valueInput } from '../../targeting/targeting.model.js'
 import { TEST_PAGE as C, NUMBER_COMPARISONS } from '../../copy/testPage.js'
-import { CheckboxList, FieldErrors, reasonFor, save, SelectEdit, TextEdit } from './fields.js'
+import { CheckboxList, FieldErrors, reasonFor, save, SavedValueChanged, SelectEdit, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
 import { Section } from './Section.js'
 
 export function TargetingSection({ test, surface }: SectionProps) {
@@ -31,12 +31,13 @@ export function TargetingSection({ test, surface }: SectionProps) {
       const input = valueInput(attribute, rule.op)
       const setRule = (partial: Partial<TargetingRule>) => update(current => current.map((row, i) => i === index ? { ...row, ...partial } : row))
       const hint = emptyListHint(rule.op, rule.value)
+      const draftKey = JSON.stringify(['targeting', rowsRevision, index, rule.attribute, rule.op, rules.length])
       const changeValue = (raw: unknown) => {
         const current = test.doc!.targeting?.[index]
         const schema = current && surface.attributeKeys[current.attribute]
-        if (!current || !schema) return
+        if (!current || !schema) return false
         const value = coerceValue(schema.type, current.op, raw)
-        if (value !== null) return setRule({ value })
+        return value !== null && setRule({ value })
       }
       return <div className="xp-targeting-row" key={`${rowsRevision}-${index}`}>
         <SelectEdit label={C.attribute} reason={reason} value={rule.attribute}
@@ -49,11 +50,11 @@ export function TargetingSection({ test, surface }: SectionProps) {
             const values = readListValue(test.doc!.targeting?.[index]?.value)
             changeValue(checked ? [...new Set([...values, value])] : values.filter(saved => saved !== value))
           }} />
-          : input.kind === 'chips' ? <ChipsInput key={`${rule.attribute}-${rule.op}`} id={`${id}-${index}-value`} label={C.value} value={readListValue(rule.value)}
-          disabled={Boolean(reason)} description={reason ?? AUDIENCE_COPY.listDescription} placeholder={AUDIENCE_COPY.listPlaceholder} onChange={changeValue} />
+          : input.kind === 'chips' ? <TargetingChips key={draftKey} draftKey={draftKey} test={test} id={`${id}-${index}-value`}
+          label={C.targetingValue(humaniseAttribute(rule.attribute))} values={readListValue(rule.value)} reason={reason} onCommit={changeValue} />
           : input.kind === 'select' ? <SelectEdit label={C.value} reason={reason} value={String(rule.value)} options={input.options ?? []} onCommit={changeValue} />
           : input.kind === 'boolean' ? <SelectEdit label={C.value} reason={reason} value={String(rule.value)} options={[{ value: 'true', label: C.yes }, { value: 'false', label: C.no }]} onCommit={changeValue} />
-          : <TextEdit test={test} scope={`${rule.attribute}:${rule.op}`} label={C.value} reason={reason} value={Array.isArray(rule.value) ? rule.value.join(', ') : String(rule.value)} type={input.kind === 'number' ? 'number' : 'text'} onCommit={changeValue} />}
+          : <TextEdit test={test} draftKey={draftKey} label={C.value} reason={reason} value={Array.isArray(rule.value) ? rule.value.join(', ') : String(rule.value)} type={input.kind === 'number' ? 'number' : 'text'} onCommit={changeValue} />}
         {hint ? <p>{hint}</p> : null}<FieldErrors test={test} path={`targeting.${index}`} />
         {!reason ? <div className="xp-ui-button-group"><Button variant="link" size="sm" onClick={remove}>{C.removeRule}</Button></div> : null}
       </div>
@@ -65,4 +66,29 @@ export function TargetingSection({ test, surface }: SectionProps) {
       update(current => [...current, { attribute, op: 'eq', value: type === 'boolean' ? false : type === 'number' ? 0 : '' }])
     }}>{C.addRule}</Button></div> : null}<FieldErrors test={test} path="targeting" />
   </Section>
+}
+
+function TargetingChips({ test, draftKey, id, label, values, reason, onCommit }: {
+  test: SectionProps['test']; draftKey: string; id: string; label: string; values: string[]; reason: string | null; onCommit: (value: string[]) => boolean
+}) {
+  const saved = values.join(', ')
+  const draft = useFieldDraft(test, draftKey, label, '', saved)
+  const [announcement, announce] = useDraftAnnouncement()
+  const choice = draft.dirty && !draft.saving && (draft.conflict || draft.retry || reason)
+  const locked = Boolean(reason || test.stale || draft.saving)
+  const commit = (text: string, confirmed = false) => {
+    if (locked || choice && !confirmed) { announce(); return }
+    const next = [...new Set([...values, ...text.split(',').map(value => value.trim()).filter(Boolean)])]
+    if (next.length === values.length) { draft.discard(); return }
+    if (text !== draft.value || !draft.dirty) draft.change(text)
+    draft.submit(() => onCommit(next))
+  }
+  const choiceId = choice ? `${id}-new-value` : undefined
+  return <>
+    <ChipsInput id={id} label={C.value} value={values} disabled={locked}
+      description={reason ?? AUDIENCE_COPY.listDescription} placeholder={AUDIENCE_COPY.listPlaceholder} onChange={onCommit}
+      draft={{ value: draft.dirty ? draft.value : '', change: draft.change, submit: commit, discard: draft.discard, describedBy: choiceId }} />
+    {choiceId ? <SavedValueChanged id={choiceId} value={saved} reason={reason} conflict={draft.conflict} announce={announcement}
+      onKeep={!locked ? () => commit(draft.value, true) : undefined} onDiscard={draft.discard} /> : null}
+  </>
 }

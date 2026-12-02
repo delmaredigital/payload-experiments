@@ -26,10 +26,10 @@ export function ConfigureTestDrawer({ id, routes, onClose }: {
     let active = true
     setState({})
     void readSurface(routes.api).then(result => {
-      if (active) setState(result.surface ? { surface: { ...result.surface, adminRoute: routes.admin, apiRoute: routes.api, contentLocale: routes.contentLocale } } : result)
+      if (active) setState(result.surface ? { surface: { ...result.surface, adminRoute: routes.admin, apiRoute: routes.api } } : result)
     })
     return () => { active = false }
-  }, [routes.api, routes.admin, routes.contentLocale, attempt])
+  }, [routes.api, routes.admin, attempt])
   // Unknown permissions use the test page's authoritative admin access check.
   const testUrl = `${routes.admin}/experiments/${encodeURIComponent(id)}`
   const openUrl = state.surface && !state.surface.canManage && state.surface.canReadResults ? `${testUrl}/results` : testUrl
@@ -40,7 +40,7 @@ export function ConfigureTestDrawer({ id, routes, onClose }: {
       const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
       if (link && !link.getAttribute('href')?.startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
     }}>
-      {state.surface ? <TestSurface id={id} surface={state.surface} embedded onTitleChange={setTitle}
+      {state.surface ? <TestSurface id={id} surface={{ ...state.surface, contentLocale: routes.contentLocale }} embedded onTitleChange={setTitle}
         onDocument={doc => publishExperiment(id, doc)} requestPreflight={(signal, supersede) => readEditorPreflight(routes.api, id, signal, supersede, routes.contentLocale)} /> : <div role={state.error ? 'alert' : 'status'}><p>{state.error === 'forbidden' ? TEST_PAGE.forbidden : state.error ? C.setupUnavailable : TEST_PAGE.loading}</p>{state.error === 'unavailable' ? <Button onClick={() => setAttempt(value => value + 1)}>{C.retrySetup}</Button> : null}</div>}
     </div>
   </Drawer>

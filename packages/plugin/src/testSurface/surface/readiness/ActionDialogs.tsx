@@ -11,7 +11,7 @@ import { TextInput, Select } from '../../../ui/Inputs.js'
 import { Dialog } from '../../../ui/Dialog.js'
 import type { AddMetricWarning, AddMetricBody, MakeContentResult as ContentResult } from '../../../types/endpoints.js'
 import type { DocId } from '../../../types/contracts.js'
-import type { SectionProps } from '../contracts.js'
+import type { ActionTestApi, SurfaceProps } from '../contracts.js'
 import type { ExperimentAction } from '../../actions/actions.model.js'
 import { MakeContentResult } from '../../actions/MakeContentResult.js'
 import { expectedConfirm, matchesConfirm } from '../../../transitions/confirmPhrases.js'
@@ -21,9 +21,10 @@ import { READINESS_COPY as C } from '../../copy/readiness.js'
 import { API_MESSAGES, refusalMessage } from '../../copy/common.js'
 import { createApi } from '../../api.js'
 import { blockingSteps, pageReadinessContext } from './readiness.model.js'
+import { actionWaitMessage } from './SaveStatus.js'
 import { useTransition } from './useTransition.js'
 
-type Props = SectionProps & { onClose(): void }
+type Props = { test: ActionTestApi; surface: SurfaceProps; onClose(): void }
 
 /** Prop-driven ConfirmDialog adapter: same model/copy, section reload instead of a page reload. */
 export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: Props & { action: ExperimentAction; winnerLabel: string }) {
@@ -32,9 +33,10 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
   const transition = useTransition(test, onClose, surface)
+  const wait = actionWaitMessage(test)
   const phrase = action.confirm.phrase ? expectedConfirm(action.confirm.phrase.action, winnerLabel) : null
   const ready = action.id !== 'start' || (!transition.checking && canStartTest(test, surface.editorPlacementMessage))
-  const enabled = ready && !transition.busy && !test.hasUnsaved && test.saving !== 'saving' && (!phrase || matchesConfirm(phrase, typed))
+  const enabled = ready && !transition.busy && !wait && (!phrase || matchesConfirm(phrase, typed))
   async function submit(finish = false) {
     if (!enabled || !test.doc) return
     const id = test.doc.id
@@ -67,7 +69,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
     </>}
     {transition.busy ? <p role="status">{C.changing}</p> : null}
     {transition.error ? <p role="alert">{transition.error}</p> : null}
-    {!content && (test.hasUnsaved || test.saving === 'saving') ? <p>{test.stale ? C.reloadFirst : C.saveFirst}</p> : !content && action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage) ? <p>{test.preflightError ? test.preflightError : test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence ?? C.checking : C.checking}</p> : null}
+    {!content && wait ? <p>{wait}</p> : !content && action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage) ? <p>{test.preflightError ? test.preflightError : test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence ?? C.checking : C.checking}</p> : null}
     {!content ? <Button busy={transition.busy} disabled={!enabled} onClick={() => { void submit() }}>{action.label}</Button> : null}
     <Button data-dialog-cancel disabled={transition.busy || reportBusy} onClick={close}>{content ? A.done : A.cancel}</Button>
   </Dialog>
@@ -78,14 +80,15 @@ export function AllocateAction({ test, surface, onClose }: Props) {
   const current = test.doc?.allocation ?? 100
   const [value, setValue] = useState(String(Math.min(100, current + 1)))
   const transition = useTransition(test, onClose, surface)
+  const wait = actionWaitMessage(test)
   const allocation = Number(value)
   const valid = value.trim() !== '' && Number.isInteger(allocation) && allocation > current && allocation <= 100
-  const disabled = transition.busy || test.hasUnsaved || test.saving === 'saving'
+  const disabled = transition.busy || !!wait
   return <Dialog open dismissible={!transition.busy} title={C.allocate} onClose={() => { if (!transition.busy) onClose() }}>
     <p>{R.allocationBody}</p>
     <label>{C.participation}<input type="number" min={current + 1} max={100} step={1} value={value} disabled={disabled}
       onChange={event => setValue(event.target.value)} /></label>
-    {test.hasUnsaved || test.saving === 'saving' ? <p>{test.stale ? C.reloadFirst : C.saveFirst}</p> : null}
+    {wait ? <p>{wait}</p> : null}
     {!valid ? <p>{R.allocationInvalid}</p> : null}
     {transition.busy ? <p role="status">{C.changing}</p> : null}
     {transition.error ? <p role="alert">{transition.error}</p> : null}
@@ -107,6 +110,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   const placementLabels = usePlacementLabels({ details: (warnings ?? []).filter(warning => warning.code === 'placement-unchecked').map(warning => warning.detail), preflight: test.preflight, ...surface })
   const [role, setRole] = useState<AddMetricBody['role']>('secondary')
   const transition = useTransition(test, onClose, surface)
+  const wait = actionWaitMessage(test)
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -123,7 +127,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   const attached = new Set([test.doc?.metrics?.primary, ...test.doc?.metrics?.secondary ?? [], ...test.doc?.metrics?.guardrails ?? []].filter(id => id != null).map(String))
   const available = metrics.filter(item => !attached.has(String(item.id)))
   const selected = available.find(item => String(item.id) === metric)
-  const disabled = transition.busy || test.hasUnsaved || test.saving === 'saving'
+  const disabled = transition.busy || !!wait
   function close() {
     if (transition.busy) return
     if (warnings) void test.reload()
@@ -146,7 +150,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
       {!loading && !loadError && !available.length ? <p>{R.noMetrics}</p> : null}
       {transition.busy ? <p role="status">{C.changing}</p> : null}
       {loadError || transition.error ? <p role="alert">{loadError ?? transition.error}</p> : null}
-      {test.hasUnsaved || test.saving === 'saving' ? <p>{test.stale ? C.reloadFirst : C.saveFirst}</p> : !loading && !loadError && available.length > 0 && !selected ? <p>{C.chooseGoalToAdd}</p> : null}
+      {wait ? <p>{wait}</p> : !loading && !loadError && available.length > 0 && !selected ? <p>{C.chooseGoalToAdd}</p> : null}
       <Button busy={transition.busy} disabled={disabled || loading || !!loadError || !selected} onClick={() => {
         // Goal and phase lookups share not-found; prefer the more likely missing goal without reading server text.
         if (selected && test.doc) void transition.run('add-metric', async () => {

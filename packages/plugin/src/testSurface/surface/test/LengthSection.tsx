@@ -13,7 +13,7 @@ export function LengthSection({ test, surface }: SectionProps) {
   const required = ['manual', 'viewport'].includes(doc.exposurePolicy)
   const change = (field: 'reachPerDay' | 'plannedDurationDays', raw: string) => save(test, 'analysis', () => ({ analysis: { ...test.doc!.analysis, [field]: raw.trim() ? Number(raw) : null } }))
   return <Section surface={surface} test={test} sectionId="length">
-    <div className="xp-field-grid"><div><TextEdit test={test} label={required ? `${C.reach} ${C.required}` : C.reach} value={doc.analysis?.reachPerDay ?? ''} type="number" min={1} reason={reason}
+    <div className="xp-field-grid"><div><TextEdit test={test} draftKey="analysis.reachPerDay" label={required ? `${C.reach} ${C.required}` : C.reach} value={doc.analysis?.reachPerDay ?? ''} type="number" min={1} reason={reason}
       required={required} onCommit={value => change('reachPerDay', value)} />
     <p className="xp-ui-help">{C.reachHelp}</p><FieldErrors test={test} path="analysis.reachPerDay" /></div>
     <div><TextEdit test={test} label={C.duration} value={doc.analysis?.plannedDurationDays ?? 28} type="number" min={1} reason={reason} isValid={positiveInteger} onCommit={value => change('plannedDurationDays', value)} help={weeksHint(doc.analysis?.plannedDurationDays ?? 28)} /><FieldErrors test={test} path="analysis.plannedDurationDays" /></div></div>

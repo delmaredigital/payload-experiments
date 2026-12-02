@@ -11,6 +11,7 @@ import { NumberInput, TextInput } from '../../ui/Inputs.js'
 import type { EditorExperiment } from './editor.model.js'
 import { addVersionArms, ArmWriteError, removeVersionArms, renameVersionArms, setVersionTraffic, writeArms } from './armWrites.js'
 import { editorCopy as C } from './copy.js'
+import { SavedValueChanged, useDraftAnnouncement } from '../../testSurface/surface/test/fields.js'
 
 const VersionLockContext = createContext<string | undefined>(undefined)
 
@@ -161,16 +162,21 @@ export function AddVariant({ experiment, writes, onSelect }: { experiment: Edito
 }
 
 /** Always-visible editor for the saved version name. */
-export function VersionName({ arm, writes, editable }: { arm: EditorExperiment['arms'][number]; writes: ArmWrites; editable: boolean }) {
+export type NameEdit = { base: string; draft: string; submitted: boolean }
+export function VersionName({ arm, writes, editable, draftState }: {
+  arm: EditorExperiment['arms'][number]; writes: ArmWrites; editable: boolean
+  draftState?: [NameEdit | null, (edit: NameEdit | null) => void]
+}) {
   const id = useId()
   const lockId = useContext(VersionLockContext)
-  const [edit, setEdit] = useState<{ base: string; draft: string; submitted: boolean } | null>(null)
+  const localDraft = useState<NameEdit | null>(null)
+  const [edit, setEdit] = draftState ?? localDraft
   const pending = useRef<{ started: boolean; cancelled: boolean } | null>(null)
   const [error, setError] = useState<string>()
   const [invalid, setInvalid] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [announcement, announce] = useDraftAnnouncement()
   const changed = edit !== null && edit.base !== arm.label
-  if (changed && edit.submitted) setEdit(null)
   const name = changed && edit.submitted ? arm.label : edit?.draft ?? arm.label
   const conflict = changed && !edit.submitted && name !== arm.label
   useEffect(() => {
@@ -178,29 +184,42 @@ export function VersionName({ arm, writes, editable }: { arm: EditorExperiment['
     const timer = setTimeout(() => setSaved(false), 2000)
     return () => clearTimeout(timer)
   }, [saved])
-  async function commit() {
-    if (!editable || pending.current || !edit || edit.submitted || conflict || name === arm.label) return
+  const unfinished = edit !== null && !edit.submitted
+  const choice = unfinished && (conflict || !editable)
+  const choiceId = choice ? `${id}-new-value` : undefined
+  const discard = () => {
+    if (pending.current?.started) return
+    if (pending.current) pending.current.cancelled = true
+    setEdit(null); setInvalid(false); setError(undefined); setSaved(false)
+  }
+  async function commit(confirmed = false) {
+    if (pending.current || !edit || edit.submitted) return
+    if (!editable || choice && !confirmed) { announce(); return }
+    if (name === arm.label) { discard(); return }
     if (!name.trim()) { setInvalid(true); return }
     const label = name.trim()
+    const base = confirmed ? arm.label : edit.base
     const attempt = { started: false, cancelled: false }
     pending.current = attempt
     setError(undefined); setSaved(false)
     try {
       const result = await writes.write(arms => {
-        if (arms.find(current => current.key === arm.key)?.label !== edit.base) throw new ArmWriteError(C.nameChanged)
+        if (arms.find(current => current.key === arm.key)?.label !== base) throw new ArmWriteError(C.nameChanged)
         return renameVersionArms(arms, arm.key, label)
       }, { onError: setError, queue: true, cancelled: () => attempt.cancelled, onStart: () => { attempt.started = true } })
-      if (result) { setEdit({ ...edit, submitted: true }); setSaved(true) }
+      if (result) { setEdit(draftState ? null : { ...edit, submitted: true }); setSaved(true) }
     } finally { pending.current = null }
   }
-  const message = conflict ? C.nameChanged : invalid ? C.emptyLabel : error
+  const message = !choice ? invalid ? C.emptyLabel : error : undefined
   return <div className="xp-slot-version-name"><TextInput id={id} label={C.name} aria-label={`${arm.label} ${C.name}`} value={name}
-    readOnly={!editable || writes.busy} aria-disabled={!editable || writes.busy || undefined} aria-describedby={[lockId, saved ? `${id}-saved` : undefined].filter(Boolean).join(' ') || undefined} aria-errormessage={message ? `${id}-error` : undefined} error={message}
+    readOnly={!editable || writes.busy} aria-disabled={!editable || writes.busy || undefined} aria-describedby={[lockId, choiceId, saved ? `${id}-saved` : undefined].filter(Boolean).join(' ') || undefined} aria-errormessage={message ? `${id}-error` : undefined} error={message}
     onChange={event => { if (!editable || writes.busy) return; const draft = event.target.value; setEdit(draft === arm.label ? null : { base: edit && !edit.submitted ? edit.base : arm.label, draft, submitted: false }); setInvalid(false); setError(undefined); setSaved(false) }}
     onBlur={() => void commit()} onKeyDown={event => {
-      if (event.key === 'Enter') { event.preventDefault(); void commit() }
-      if (event.key === 'Escape') { event.preventDefault(); if (pending.current?.started) return; if (pending.current) pending.current.cancelled = true; setEdit(null); setInvalid(false); setError(undefined); setSaved(false) }
-    }} /><span id={`${id}-saved`} role="status" className="xp-ui-help xp-slot-version-saved">{saved ? C.saved : ''}</span></div>
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void commit() }
+      if (event.key === 'Escape') { event.preventDefault(); discard() }
+    }} /><span id={`${id}-saved`} role="status" className="xp-ui-help xp-slot-version-saved">{saved ? C.saved : ''}</span>
+    {choiceId && !writes.busy ? <SavedValueChanged id={choiceId} value={arm.label} reason={conflict ? C.nameChanged : error} conflict={conflict}
+      announce={announcement} onDiscard={discard} onKeep={editable && !writes.busy ? () => { void commit(true) } : undefined} /> : null}</div>
 }
 
 export function RemoveVersion({ arm, writes, count, shared, onRemove, onClose }: {
@@ -222,36 +241,73 @@ export function RemoveVersion({ arm, writes, count, shared, onRemove, onClose }:
     </Dialog>
 }
 
-export type WeightEdits = Partial<Record<ArmKey, string>>
+export type WeightEdit = { value: string; base: string; label: string }
+export type WeightEdits = Partial<Record<ArmKey, WeightEdit>>
+const shareBase = (arms: EditorExperiment['arms']) => arms.map(arm => `${arm.key}:${arm.weight}`).join(',')
 export function VersionWeights({ experiment, writes, edits, setEdits, groupId, splitIntent, editable = true, showSplit = editable, beforeSplit, beforeActions, renderRow }: { experiment: EditorExperiment; writes: ArmWrites; edits: WeightEdits; setEdits: Dispatch<SetStateAction<WeightEdits>>; groupId: string; splitIntent: RefObject<boolean>; editable?: boolean; showSplit?: boolean; beforeSplit?: ReactNode; beforeActions?: ReactNode; renderRow?: (arm: EditorExperiment['arms'][number], input: ReactNode) => ReactNode }) {
   const id = useId()
   const lockId = useContext(VersionLockContext)
   const [errors, setErrors] = useState<Partial<Record<ArmKey, string>>>({})
   const armKeys = experiment.arms.map(arm => arm.key).join(',')
+  const base = shareBase(experiment.arms)
+  const [announcement, announce] = useDraftAnnouncement()
   useEffect(() => {
     const keys = new Set(armKeys.split(','))
     setErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => keys.has(key))))
   }, [armKeys])
   const clearErrors = (keys: ArmKey[]) => setErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key as ArmKey))))
-  const invalidKeys = new Set(Object.entries(edits).filter(([, raw]) => raw.trim() === '' || !Number.isInteger(Number(raw)) || Number(raw) < 0 || Number(raw) > 100).map(([key]) => key))
-  const apply = (arms: Arm[], key: ArmKey) => balanceWeight(arms, key, Number(edits[key]))
+  const invalidKeys = new Set(Object.entries(edits).filter(([, edit]) => edit.value.trim() === '' || !Number.isInteger(Number(edit.value)) || Number(edit.value) < 0 || Number(edit.value) > 100).map(([key]) => key))
+  const apply = (arms: Arm[], key: ArmKey) => balanceWeight(arms, key, Number(edits[key]?.value))
   const keys = Object.keys(edits) as ArmKey[]
   const clearDraft = (key: ArmKey) => setEdits(current => Object.fromEntries(Object.entries(current).filter(([candidate]) => candidate !== key)))
-  const live = withSlotsFor(keys.length === 1 && !invalidKeys.has(keys[0]!) && !errors[keys[0]!] ? apply(experiment.arms as Arm[], keys[0]!) : experiment.arms as Arm[], 'block')
+  const live = withSlotsFor(keys.length === 1 && !invalidKeys.has(keys[0]!) && !errors[keys[0]!] && edits[keys[0]!]?.base === base && editable ? apply(experiment.arms as Arm[], keys[0]!) : experiment.arms as Arm[], 'block')
   const issues = checkArms(live, 'block')
-  async function commit(key: ArmKey) {
-    if (!editable || writes.busy || edits[key] === undefined || invalidKeys.has(key)) return
+  async function commit(key: ArmKey, confirmed = false) {
+    const edit = edits[key]
+    if (writes.busy || !edit || invalidKeys.has(key)) return
+    if (!editable || !confirmed && edit.base !== base) { announce(); return }
     clearErrors([key])
-    const saved = await writes.write(arms => setVersionTraffic(arms, key, Number(edits[key])), { onError: message => setErrors(current => ({ ...current, [key]: message })) })
+    const expected = confirmed ? base : edit.base
+    const saved = await writes.write(arms => {
+      if (shareBase(arms) !== expected) throw new ArmWriteError(C.shareChanged)
+      return setVersionTraffic(arms, key, Number(edit.value))
+    }, { onError: message => setErrors(current => ({ ...current, [key]: message })) })
     if (saved) clearDraft(key)
   }
   return <div className="xp-slot-weights">
-    <div className="xp-slot-weight-inputs">{experiment.arms.map(arm => { const input = <NumberInput id={`${id}-${arm.key}`} label={C.traffic} aria-label={C.weight(arm.label)}
-      min={0} max={100} step={1} value={edits[arm.key] ?? live.find(current => current.key === arm.key)?.weight ?? ''} readOnly={!editable || writes.busy} aria-disabled={!editable || writes.busy || undefined} aria-describedby={lockId}
-      error={invalidKeys.has(arm.key) ? C.invalidShare : errors[arm.key]} aria-errormessage={invalidKeys.has(arm.key) || errors[arm.key] ? `${id}-${arm.key}-error` : undefined}
-      onChange={event => { if (!editable || writes.busy) return; clearErrors([arm.key]); const value = event.target.value; setEdits(current => ({ ...current, [arm.key]: value })) }}
-      onBlur={event => { const target = event.relatedTarget as Element | null; if (!splitIntent.current && !(typeof target?.closest === 'function' && target.closest('[data-xp-split]')?.getAttribute('data-xp-split') === groupId)) void commit(arm.key) }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void commit(arm.key) } if (event.key === 'Escape' && !writes.busy) { event.preventDefault(); clearErrors([arm.key]); clearDraft(arm.key) } }} />; return <div key={arm.key} className="xp-slot-version-item">{renderRow ? renderRow(arm, <div className="xp-slot-version-traffic">{input}<span className="xp-slot-percent" aria-hidden="true">{C.percent}</span></div>) : input}</div> })}</div>
-    {Object.keys(edits).length && !invalidKeys.size ? issues.map((issue, i) => <p role="alert" className="xp-ui-error" key={i}>{issueMessage(issue, totalWeight(live))}</p>) : null}
+    <div className="xp-slot-weight-inputs">{experiment.arms.map(arm => {
+      const edit = edits[arm.key]
+      const conflict = !!edit && edit.base !== base
+      const choiceId = edit && (conflict || !editable) ? `${id}-${arm.key}-new-value` : undefined
+      const error = !choiceId ? invalidKeys.has(arm.key) ? C.invalidShare : errors[arm.key] : undefined
+      const errorId = error ? `${id}-${arm.key}-error` : undefined
+      const input = <NumberInput id={`${id}-${arm.key}`} label={C.traffic} aria-label={C.weight(arm.label)}
+        min={0} max={100} step={1} value={edit?.value ?? live.find(current => current.key === arm.key)?.weight ?? ''}
+        readOnly={!editable || writes.busy} aria-disabled={!editable || writes.busy || undefined}
+        aria-describedby={[lockId, choiceId].filter(Boolean).join(' ') || undefined}
+        aria-errormessage={errorId} error={error}
+        onChange={event => {
+          if (!editable || writes.busy) return
+          clearErrors([arm.key])
+          const value = event.target.value
+          if (!conflict && value === String(arm.weight)) clearDraft(arm.key)
+          else setEdits(current => ({ ...current, [arm.key]: { value, base: current[arm.key]?.base ?? base, label: C.weight(arm.label) } }))
+        }}
+        onBlur={event => {
+          const target = event.relatedTarget as Element | null
+          if (!splitIntent.current && !(typeof target?.closest === 'function' && target.closest('[data-xp-split]')?.getAttribute('data-xp-split') === groupId)) void commit(arm.key)
+        }} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); void commit(arm.key) }
+          if (event.key === 'Escape' && !writes.busy) { event.preventDefault(); clearErrors([arm.key]); clearDraft(arm.key) }
+        }} />
+      const notice = choiceId && !writes.busy ? <SavedValueChanged id={choiceId} value={`${arm.weight}%`} reason={conflict ? C.shareChanged : errors[arm.key]} conflict={conflict}
+        announce={announcement} onDiscard={() => clearDraft(arm.key)}
+        onKeep={editable && !invalidKeys.has(arm.key) ? () => { void commit(arm.key, true) } : undefined} /> : null
+      return <div key={arm.key} className="xp-slot-version-item">
+        {renderRow ? renderRow(arm, <><div className="xp-slot-version-traffic">{input}<span className="xp-slot-percent" aria-hidden="true">{C.percent}</span></div>{notice}</>) : <>{input}{notice}</>}
+      </div>
+    })}</div>
+    {keys.length && !invalidKeys.size ? issues.map((issue, i) => <p role="alert" className="xp-ui-error" key={i}>{issueMessage(issue, totalWeight(live))}</p>) : null}
     {beforeActions}
     {beforeSplit || showSplit ? <div className="xp-slot-version-actions">{beforeSplit}
     {showSplit ? <div data-xp-split={groupId} onPointerDownCapture={() => {

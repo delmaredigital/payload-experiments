@@ -74,7 +74,8 @@ async function setupLivePage(initial: TestDocument, transition?: (url: string) =
 test.each(['focus', 'delete impact'] as const)('a stale draft page reloads the stopped test after %s', async trigger => {
   const { setServerDoc } = await setupLivePage(doc)
   const remove = await screen.findByRole('button', { name: 'Delete test' })
-  setServerDoc({ ...doc, status: 'stopped' })
+  fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unfinished name' } })
+  setServerDoc({ ...doc, name: 'Newer saved name', status: 'stopped' })
   if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
   else {
     fireEvent.click(remove)
@@ -83,6 +84,8 @@ test.each(['focus', 'delete impact'] as const)('a stale draft page reloads the s
   }
   await screen.findByText(DELETE_TEST.archiveFirst)
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Unfinished name')
+  expect(screen.getByText('Newer saved name', { selector: '.xp-field-draft-notice strong' })).toBeTruthy()
 })
 
 test.each(['stopped', 'decided'] as const)('a %s test explains delete after archiving only on its own page', async status => {

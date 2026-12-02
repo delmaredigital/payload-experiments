@@ -8,7 +8,7 @@ import { coerceParam, paramIssue, paramsForArm, setParam } from '../../arms/para
 import { SETTING_COPY } from '../../copy/setting.js'
 import { lockedReason } from '../../lockedNotice.model.js'
 import type { KindParts, SectionProps } from '../contracts.js'
-import { SavedValueChanged, useFieldDraft } from '../test/fields.js'
+import { SavedValueChanged, useDraftAnnouncement, useFieldDraft } from '../test/fields.js'
 import { bindSetting, displayParam, paramCheckMessage, paramControl } from './setting.model.js'
 import './setting.css'
 
@@ -48,7 +48,8 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
   const persisted = arm && paramsForArm(arm, point)[paramKey]
   const saved = typeof persisted === 'string' || typeof persisted === 'number' ? String(persisted) : ''
   // Only the edited scalar stays local; the complete group is rebuilt on commit.
-  const draft = useFieldDraft(test, id, saved)
+  const draft = useFieldDraft(test, `params:${doc?.flagPoint}:${arm?.key}:${paramKey}`, field.label, saved)
+  const [announcement, announce] = useDraftAnnouncement()
   if (!doc || !arm) return null
   const value = draft.dirty ? draft.value : persisted
   const path = `arms.${armIndex}.params.${paramKey}`
@@ -71,21 +72,25 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
     void test.commit()
     return true
   }
-  const blur = () => {
-    if (!draft.dirty || draft.conflict || !editable || test.stale) return
-    if (draft.value !== saved && !save(draft.value)) return
-    draft.discard()
+  const commit = (confirmed = false) => {
+    if (!draft.dirty || draft.saving) return
+    if (!editable || test.stale || (draft.conflict || draft.retry) && !confirmed) { announce(); return }
+    if (draft.value === saved) draft.discard()
+    else draft.submit(() => save(draft.value))
   }
   const control = paramControl(field)
   const shared = { id, label: field.label, required: field.required }
   const inlineError = issue ? <p id={`${id}-error`} role="alert">{issue}</p> : null
-  const editDraft = (value: string) => { if (!editable || test.stale) return; setTouched(true); draft.change(value) }
+  const editDraft = (value: string) => { if (!editable || test.stale || draft.saving) return; setTouched(true); draft.change(value) }
   const text = typeof value === 'string' ? value : ''
-  const readOnly = !editable || test.stale
-  const conflictId = draft.conflict || !editable && draft.dirty ? `${id}-new-value` : undefined
+  const readOnly = !editable || test.stale || draft.saving
+  const conflictId = draft.dirty && !draft.saving && (draft.conflict || draft.retry || !editable) ? `${id}-new-value` : undefined
   const draftInput = { readOnly, 'aria-describedby': conflictId }
-  return <div className="xp-setting-parameter" onBlur={blur} onKeyDown={event => {
-    if (event.key === 'Escape' && draft.dirty) { event.preventDefault(); event.stopPropagation(); draft.discard() }
+  return <div className="xp-setting-parameter" onBlur={event => { if (event.target.matches('input, textarea')) commit() }} onKeyDown={event => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing && (conflictId || (event.target as Element).matches('input[type="text"], input[type="number"]'))) {
+      if ((event.target as Element).matches('input, textarea')) { event.preventDefault(); commit() }
+    }
+    if (event.key === 'Escape' && draft.dirty && !draft.saving) { event.preventDefault(); event.stopPropagation(); draft.discard() }
   }}>
     {arm.kind === 'control' || !editable && !draft.dirty ? <div title={reason ?? undefined}>
       <span>{field.label}</span>
@@ -113,7 +118,8 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
         error={issue ?? undefined} onChange={event => editDraft(event.target.value)} />
       : control === 'textarea' ? <Textarea {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />
       : <TextInput {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />}
-    {conflictId ? <SavedValueChanged id={conflictId} value={saved} reason={reason} onDiscard={draft.discard} /> : null}
+    {conflictId ? <SavedValueChanged id={conflictId} value={saved} reason={reason} conflict={draft.conflict} announce={announcement}
+      onKeep={editable && !test.stale ? () => commit(true) : undefined} onDiscard={draft.discard} /> : null}
     {arm.kind === 'control' || !editable || control === 'segmented' ? inlineError : null}
   </div>
 }
