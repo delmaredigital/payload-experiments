@@ -11,6 +11,7 @@ import { handleManifest } from './manifest.js'
 import { handleEvents } from './events.js'
 import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry, handleArchive } from './transitions.js'
 import { handlePreflight } from './preflight.js'
+import { handleTestVersion } from './testVersion.js'
 import { handlePreviewToken } from './previewToken.js'
 import { handleResults } from './results.js'
 import { handleRecompute } from './recompute.js'
@@ -35,6 +36,7 @@ export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: A
   { method: 'post', path: '/xp/experiments/:id/archive', access: 'manage', handler: handleArchive },
   { method: 'get', path: '/xp/experiments/:id/delete-impact', access: 'manage', handler: handleDeleteImpact },
   { method: 'get', path: '/xp/experiments/:id/preflight', access: 'manage', handler: handlePreflight },
+  { method: 'get', path: '/xp/experiments/:id/version', access: 'manage', handler: handleTestVersion },
   { method: 'get', path: '/xp/experiments/:id/preview-token', access: 'manage', handler: handlePreviewToken },
   { method: 'get', path: '/xp/experiments/:id/results', access: 'readResults', handler: handleResults },
   { method: 'post', path: '/xp/experiments/:id/recompute', access: 'manage', handler: handleRecompute },

@@ -83,6 +83,8 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
       }} /> : null}
     </div>
     <div className="xp-readiness__actions">
+      {setup && readinessBlockers.length > 0 && !test.preflightRead?.message && !test.statusReadPending
+        ? <Button variant="quiet" disabled={test.preflightPending || transition.busy} onClick={() => { void test.refreshPreflight(true) }}>{C.refresh}</Button> : null}
       {!test.statusReadPending && actions.map(item => {
         const reason = item.id === 'start' ? startReason : item.id === 'allocate' && doc.allocation >= 100 ? C.everyone : undefined
         const disabled = transition.busy || !!selected || !!reason || item.id === 'start' && !startEnabled

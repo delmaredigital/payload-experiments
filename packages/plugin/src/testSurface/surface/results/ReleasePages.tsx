@@ -10,7 +10,7 @@ import { formatDate } from '../../format/date.js'
 import { pagesReleasedBy, type PageReleaseDecision } from '../../results/releasePages.model.js'
 
 export function ReleasePagesDialog({ id, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
-  id: DocId; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(message: string, status: number): void
+  id: DocId; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(doc?: Record<string, unknown>): void; onRefusal(message: string, status: number): void
 }) {
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
@@ -21,10 +21,9 @@ export function ReleasePagesDialog({ id, phase, disabled, apiRoute, onClose, onS
     inFlight.current = true
     setBusy(true)
     const result = await createApi(apiRoute).releasePages(id, phase)
-    if (!mounted.current) return
-    onClose()
-    if (result.ok) onSuccess()
-    else onRefusal(result.message, result.status)
+    if (mounted.current) onClose()
+    if (result.ok) onSuccess(result.data?.doc)
+    else if (mounted.current) onRefusal(result.message, result.status)
   }
   return <Dialog open title={C.releasePages} initialFocus="cancel" dismissible={!busy} onClose={() => { if (!inFlight.current) onClose() }}>
     <p>{C.releasePagesBody}</p>

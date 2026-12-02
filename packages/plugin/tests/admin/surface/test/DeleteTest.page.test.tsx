@@ -54,10 +54,14 @@ async function setupLivePage(initial: TestDocument, transition?: (url: string) =
   hook.mockImplementation(actual.useTestDocument)
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
-  let serverDoc = initial
+  let serverDoc = { updatedAt: '2026-12-02T00:00:00.000Z', phase: 0, ...initial }
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST' && transition) return transition(url)
     if (url.endsWith('/preflight')) return Response.json(preflight())
+    if (url.endsWith('/version')) {
+      const { updatedAt, status, phase } = serverDoc
+      return Response.json({ updatedAt, status, phase })
+    }
     if (url.endsWith('/delete-impact')) return Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })
     if (url.includes('/results')) return Response.json({ experiment: serverDoc, phases: [], snapshot: null })
     if (url.endsWith(`/xp-experiments/${initial.id}?depth=0`)) return Response.json(serverDoc)
@@ -67,15 +71,15 @@ async function setupLivePage(initial: TestDocument, transition?: (url: string) =
   const surface = { ...props().surface, canReadResults: fromResults }
   const testPage = <TestPage id={initial.id} surface={surface} />
   const view = render(fromResults ? <ResultsRoute id={initial.id} surface={surface} /> : testPage)
-  return { setServerDoc(next: TestDocument) { serverDoc = next }, openTestPage() { view.rerender(testPage) } }
+  return { setServerDoc(next: TestDocument) { serverDoc = { updatedAt: '2026-12-02T00:01:00.000Z', phase: 0, ...next } }, openTestPage() { view.rerender(testPage) } }
 }
 
-test.each(['focus', 'delete impact'] as const)('a stale draft page reloads the stopped test after %s', async trigger => {
+test.each(['becoming visible', 'delete impact'] as const)('a stale draft page reloads the stopped test after %s', async trigger => {
   const { setServerDoc } = await setupLivePage(doc)
   const remove = await screen.findByRole('button', { name: 'Delete test' })
   fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unfinished name' } })
   setServerDoc({ ...doc, name: 'Newer saved name', status: 'stopped' })
-  if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
+  if (trigger === 'becoming visible') act(() => document.dispatchEvent(new Event('visibilitychange')))
   else {
     fireEvent.click(remove)
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveProperty('textContent', DELETE_TEST.archiveFirst))

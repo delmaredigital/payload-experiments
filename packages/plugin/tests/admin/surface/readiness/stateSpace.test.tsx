@@ -353,9 +353,9 @@ test.each(statuses.flatMap(status => flagOutcomes.flatMap(outcome => [false, tru
   expect(p.test.preflightRead.pollDelay).toBe(outcome.retry ? 4_000 : null)
 })
 
-// Exercise real document/preflight fetches and window focus, including refusals
+// Exercise real document/preflight fetches, including refusals
 // absent from readiness. Every test kind uses the same refusal lifetime.
-test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal survives identical ready focus answers until a displayed blocker', async kind => {
+test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal survives identical ready answers until a displayed blocker', async kind => {
   vi.useFakeTimers()
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -370,11 +370,13 @@ test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal 
       if (url.endsWith('/preflight')) { reads++; return Response.json(answer) }
       return Response.json(p.test.doc)
     }))
-    function FocusSurface() {
-      const test = useTestDocument(doc.id, { apiRoute: '/focus', refetchPreflightOnFocus: true })
+    let refresh!: () => Promise<void>
+    function TestSurface() {
+      const test = useTestDocument(doc.id, { apiRoute: '/focus' })
+      refresh = test.refreshPreflight
       return test.doc ? <ReadinessContent test={test} surface={p.surface} /> : null
     }
-    const view = render(<FocusSurface />)
+    const view = render(<TestSurface />)
     await act(async () => {})
     const scope = within(view.container)
     const label = status === 'stopped' ? 'Start a new round' : 'Start'
@@ -383,23 +385,20 @@ test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal 
     await act(async () => {})
     expect(reads).toBe(2) // Initial answer, then the mandatory post-refusal answer.
     expect(scope.getByRole('alert').textContent).toBe(permission)
-    async function focus() {
-      await act(async () => { await vi.advanceTimersByTimeAsync(101); fireEvent.focus(window) })
-    }
-    await focus() // A newly parsed but identical ready answer.
+    await act(refresh) // A newly parsed but identical ready answer.
     expect(reads).toBe(3)
     expect(scope.getByRole('alert').textContent).toBe(permission)
     expect(view.container.textContent).toContain('Ready to start.')
     expect((scope.getAllByRole('button', { name: label }).at(-1) as HTMLButtonElement).disabled).toBe(false)
     answer = preflight([{ code: 'invalid-status', ok: false }]) // No displayed sentence.
-    await focus()
+    await act(refresh)
     expect(scope.getByRole('alert').textContent).toBe(permission)
     answer = preflight([{ code: 'no-primary-metric', ok: false }])
-    await focus()
+    await act(refresh)
     expect(scope.queryByRole('alert')).toBeNull()
     expect(view.container.textContent).toContain('Choose a goal.')
     answer = preflight()
-    await focus()
+    await act(refresh)
     expect(scope.queryByRole('alert')).toBeNull()
     view.unmount()
   }
@@ -446,7 +445,8 @@ test.each([400, 401, 403, 404, 409, 429, 501, 503, 'network', 'unusable'] as con
   let failing = true
   const fetcher = vi.fn(async (url: string) => {
     if (url.endsWith('/preflight')) return Response.json(preflight())
-    if (!failing) return Response.json(doc)
+    if (url.endsWith('/version')) return Response.json({ status: doc.status, phase: 0, updatedAt: '2026-12-02T00:00:00.000Z' })
+    if (!failing) return Response.json({ ...doc, updatedAt: '2026-12-02T00:00:00.000Z' })
     if (outcome === 'network') throw new Error('offline')
     return Response.json({}, { status: typeof outcome === 'number' ? outcome : 200 })
   })
@@ -471,7 +471,8 @@ test.each([400, 401, 403, 404, 409, 429, 501, 503, 'network', 'unusable'] as con
     count = fetcher.mock.calls.length
   }
   await act(async () => { await vi.advanceTimersByTimeAsync(90_000) })
-  expect(fetcher).toHaveBeenCalledTimes(count)
+  expect(fetcher).toHaveBeenCalledTimes(count + (retry ? 18 : 0))
+  expect(fetcher.mock.calls.slice(count).every(([url]) => url.endsWith('/version'))).toBe(true)
   hook.unmount()
   expect(vi.getTimerCount()).toBe(0)
 })

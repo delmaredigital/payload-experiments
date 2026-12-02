@@ -13,6 +13,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Changed: New test uses the same searchable, paged picker for blocks and whole pages. Page choices show their address, publishing status, and last edit so editors can tell duplicate titles apart. Migration impact: none.
 
+- Fixed: The test page updates after saves and actions in another tab. A visible, active tab checks for changes from other browsers about every five seconds. Unfinished edits stay in place, with **Save my edit** and **Use saved value** choices when the field also changed on the server. Migration impact: none.
+
 ## [0.4.0-rc.9] - 2026-12-02
 
 ### plugin

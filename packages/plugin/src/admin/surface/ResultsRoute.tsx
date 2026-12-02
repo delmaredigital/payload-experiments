@@ -16,14 +16,14 @@ export function ResultsRoute(props: { id: DocId; surface: SurfaceProps; onTitleC
 }
 
 function ManagedResults({ id, surface, onTitleChange }: { id: DocId; surface: SurfaceProps; onTitleChange?: (title: string) => void }) {
-  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchDocumentOnFocus: true, refetchPreflightOnFocus: true })
+  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale })
   useEffect(() => { if (test.doc?.name) onTitleChange?.(test.doc.name) }, [test.doc?.name, onTitleChange])
   const [resultsVersion, setResultsVersion] = useState(0)
   // Add-goal changes metrics while status, phase and allocation stay the same.
   const bodyKey = test.doc ? JSON.stringify([test.doc.status, test.doc.phase, test.doc.allocation, test.doc.metrics]) : 'loading'
   if (test.loadState === 'ready' && test.doc) return <ResultsBody documentVersion={bodyKey} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface}
     onRecomputed={() => setResultsVersion(value => value + 1)}
-    onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }}
+    onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }}
     renderPage={parts => <ResultsHeader key={`${test.doc!.id}/${test.doc!.status}/${test.doc!.phase}`} test={test} surface={surface} resultsVersion={resultsVersion} {...parts} />} />
   return <ReaderResultsShell surface={surface}><div className="xp-test-page">
     <p role="status">{test.preflightRead?.message ?? (test.loadState === 'loading' ? C.loading : C.error)}</p>

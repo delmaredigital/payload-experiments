@@ -24,6 +24,7 @@ const routes = [
   ['post', '/xp/experiments/:id/archive', 'manage'],
   ['get', '/xp/experiments/:id/delete-impact', 'manage'],
   ['get', '/xp/experiments/:id/preflight', 'manage'],
+  ['get', '/xp/experiments/:id/version', 'manage'],
   ['get', '/xp/experiments/:id/preview-token', 'manage'],
   ['get', '/xp/experiments/:id/results', 'readResults'],
   ['post', '/xp/experiments/:id/recompute', 'manage'],

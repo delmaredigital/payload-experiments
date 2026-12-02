@@ -537,7 +537,7 @@ test('removing a stopped arm preserves the remaining row ids unchanged in the PA
     .toEqual(['row-original', 'row-variant-b'])
 })
 
-test.each([403, 404, 500, 'throw'] as const)('refreshPreflight only reads readiness and preserves loadState on %s', async failure => {
+test.each([403, 404, 500, 'throw'] as const)('refreshPreflight preserves the loaded test and edits on %s', async failure => {
   const { result, fetcher, patches } = setup()
   await waitFor(() => expect(result.current.loadState).toBe('ready'))
   act(() => result.current.stage({ hypothesis: 'Still typing' }))
@@ -561,7 +561,9 @@ test.each([403, 404, 500, 'throw'] as const)('refreshPreflight only reads readin
   expect(result.current.hasUnsaved).toBe(true)
   expect(result.current.errors).toEqual({})
   expect(patches()).toHaveLength(0)
-  expect(fetcher.mock.calls.map(([input]) => input)).toEqual([url, preflightUrl, preflightUrl])
+  const reads = [url, preflightUrl, preflightUrl]
+  if (failure === 403 || failure === 404) reads.push(url)
+  expect(fetcher.mock.calls.map(([input]) => input)).toEqual(reads)
   fetcher.mockImplementationOnce(async () => response({ ...preflight, trafficPerDay: 321 }))
   await act(async () => { await result.current.refreshPreflight() })
   expect(result.current.preflight?.trafficPerDay).toBe(321)
@@ -754,30 +756,22 @@ test('page collection and raw page choices persist through the same session and 
   expect(reopened.result.current.doc?.pageCollection).toBe('pages')
   expect(reopened.result.current.doc?.arms[1]?.pageTarget).toBe('/copy/')
 })
-test.each([false, true])('focus preflight refetch is opt-in (%s), visibility also refetches and latest request wins', async enabled => {
+test('a superseded preflight response cannot replace the latest answer', async () => {
   const old = deferred<Response>()
   let reads = 0
   const fresh = { ...preflight, checks: [{ code: 'page-target-unpublished' as const, ok: true }] }
-  const fetcher = stubFetch(async url => url.endsWith('/preflight')
+  stubFetch(async url => url.endsWith('/preflight')
     ? ++reads === 1 ? response(preflight) : reads === 2 ? old.promise : response(fresh)
     : response(document()))
-  const hook = renderHook(({ focus }) => useTestDocument('one', { apiRoute: '/data', refetchPreflightOnFocus: focus }), { initialProps: { focus: enabled } })
+  const hook = renderHook(() => useTestDocument('one', { apiRoute: '/data' }))
   await waitFor(() => expect(hook.result.current.loadState).toBe('ready'))
-  act(() => { window.dispatchEvent(new Event('focus')) })
-  if (!enabled) { expect(reads).toBe(1); return }
-  await waitFor(() => expect(reads).toBe(2))
-  act(() => { window.document.dispatchEvent(new Event('visibilitychange')) })
-  expect(reads).toBe(2) // focus and visibility from one tab return coalesce
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 150)
-  act(() => { window.document.dispatchEvent(new Event('visibilitychange')) })
-  clock.mockRestore()
-  await waitFor(() => expect(hook.result.current.preflight).toEqual(fresh))
+  await act(async () => { void hook.result.current.refreshPreflight() })
+  expect(reads).toBe(2)
+  await act(async () => { await hook.result.current.refreshPreflight(true) })
+  expect(hook.result.current.preflight).toEqual(fresh)
   expect(hook.result.current.preflightPending).toBe(false)
   await act(async () => old.resolve(response(preflight)))
   expect(hook.result.current.preflight).toEqual(fresh)
-  hook.rerender({ focus: false })
-  act(() => window.dispatchEvent(new Event('focus')))
-  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/preflight'))).toHaveLength(3)
 })
 
 test('changing page collection invalidates remembered document identities', async () => {

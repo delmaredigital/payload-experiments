@@ -17,7 +17,7 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
   const p = props({ id: 12, status: 'running' })
   mocks.hook.mockReturnValue(p.test)
   render(<ResultsRoute id="12" surface={{ ...p.surface, canReadResults: true }} />)
-  expect(mocks.hook).toHaveBeenCalledWith('12', { apiRoute: '/custom-api', refetchDocumentOnFocus: true, refetchPreflightOnFocus: true })
+  expect(mocks.hook).toHaveBeenCalledWith('12', { apiRoute: '/custom-api', contentLocale: undefined })
   expect(screen.getByRole('heading', { name: 'Headline', level: 1 })).toBeTruthy()
   expect(screen.getAllByText('Running')).toHaveLength(2)
   expect(screen.getByRole('button', { name: 'Stop' }).closest('header')).toBeTruthy()

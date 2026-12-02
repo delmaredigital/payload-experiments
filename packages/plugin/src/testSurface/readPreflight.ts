@@ -1,7 +1,6 @@
 import type { PreflightResult } from '../types/endpoints.js'
 
 export const PREFLIGHT_TIMEOUT_MS = 15_000
-export const READINESS_REFRESH_MS = 30_000
 
 type DocumentVersion = NonNullable<PreflightResult['document']>
 export function statusOrRoundChanged(answer: DocumentVersion | undefined, current: DocumentVersion) {
