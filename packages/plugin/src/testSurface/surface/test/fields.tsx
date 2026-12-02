@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { TextInput, NumberInput, Textarea, Select, CheckboxList as UICheckboxList } from '../../../ui/Inputs.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
 import type { ReactNode } from 'react'
@@ -31,15 +31,17 @@ export function TextEdit({ label, value, onCommit, reason, multiline, placeholde
   isValid?: (value: string) => boolean; invalidMessage?: string; hideLabel?: boolean; disabled?: boolean; help?: string
 }) {
   const id = useId()
-  const [draft, setDraft] = useState(String(value))
+  const [edit, setEdit] = useState({ value, draft: String(value) })
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => setDraft(String(value)), [value])
+  // Reset on a changed value during render so a mount effect cannot overwrite typing.
+  if (!Object.is(edit.value, value)) setEdit({ value, draft: String(value) })
+  const { draft } = edit
   const commit = () => {
     if (draft === String(value)) return
     // Named isValid, not validate: Payload 4's Local API has a validate method, which the access gate flags.
     if (isValid && !isValid(draft)) {
       setError(draft.trim() ? invalidMessage ?? null : null)
-      setDraft(String(value))
+      setEdit({ value, draft: String(value) })
       onDraft?.(String(value))
       return
     }
@@ -49,7 +51,12 @@ export function TextEdit({ label, value, onCommit, reason, multiline, placeholde
   const Input = multiline ? Textarea : type === 'number' ? NumberInput : TextInput
   return <div className={hideLabel ? 'xp-grid-field' : undefined} title={reason ?? undefined}><Input id={id} label={label} aria-label={label} value={draft}
     disabled={disabled} placeholder={placeholder} min={min} max={max} required={required} help={help} error={error ?? undefined}
-    onChange={e => { setError(null); setDraft(e.target.value); onDraft?.(e.target.value) }} onBlur={commit}
+    onChange={e => {
+      const draft = e.target.value
+      setError(null)
+      setEdit({ value, draft })
+      onDraft?.(draft)
+    }} onBlur={commit}
     onKeyDown={e => { if (!multiline && e.key === 'Enter') e.currentTarget.blur() }} /></div>
 
 }

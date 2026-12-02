@@ -19,10 +19,10 @@ const COLOURS = { control: 'var(--xp-series-muted)', variantA: 'var(--xp-series-
 export function VersionsSection({ test, surface, parts, contentOnCanvas = false }: SectionProps & { parts: KindParts; contentOnCanvas?: boolean }) {
   const id = useId()
   const doc = test.doc!
-  const [weightEdit, setWeightEdit] = useState<{ key: Arm['key']; weight: number } | null>(null)
+  const [weightEdit, setWeightEdit] = useState<{ arms: Arm[]; key: Arm['key']; weight: number } | null>(null)
   const releasedAllocation = useRef<number | null>(null)
   const [allocation, setAllocation] = useState(doc.allocation)
-  useEffect(() => setWeightEdit(null), [doc.arms])
+  if (weightEdit && weightEdit.arms !== doc.arms) setWeightEdit(null)
   useEffect(() => setAllocation(doc.allocation), [doc.allocation])
   const reason = reasonFor(test, 'arms')
   const live = weightEdit ? balanceWeight(doc.arms, weightEdit.key, weightEdit.weight) : doc.arms
@@ -45,7 +45,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
         onCommit={label => update(arms => arms.map(current => current.key === arm.key ? { ...current, label } : current))} />}
       <TextEdit label={`${GROUP_LABELS[arm.key]}: ${C.weight}`} type="number" min={0} max={100} value={doc.arms[index]!.weight} reason={reason} hideLabel disabled={Boolean(reason)}
         isValid={raw => raw.trim() !== '' && Number.isInteger(Number(raw)) && Number(raw) >= 0 && Number(raw) <= 100} invalidMessage={C.invalidShare}
-        onDraft={value => setWeightEdit({ key: arm.key, weight: Number(value) })}
+        onDraft={value => setWeightEdit({ arms: doc.arms, key: arm.key, weight: Number(value) })}
         onCommit={value => update(arms => balanceWeight(arms, arm.key, Number(value)))} />
       <parts.VersionContent test={test} surface={surface} armIndex={index} summary={contentOnCanvas} />
       <div className="xp-ui-button-group xp-version-remove">{!contentOnCanvas && arm.kind !== 'control' ? <Button variant="quiet" size="sm" disabled={Boolean(reason)} title={reason ?? undefined} onClick={() => update(arms => splitEvenly(removeArm(arms, arm.key)))}>{C.remove}</Button> : null}</div>
