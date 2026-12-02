@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { TEST_PAGE } from '../../../src/testSurface/copy/testPage.js'
+import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
+import { finishEditCopy } from '../../../src/testSurface/copy/readiness.js'
 import '../../_helpers/popover.js'
 import { changeField, openSelect } from '../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
@@ -466,6 +468,26 @@ test('sidebar removal mounts its shared modal in the sidebar document and Cancel
   expect(actions).toEqual([])
 })
 
+
+test('the sidebar keeps the browser-goal caveat while Start waits for an unfinished share', async () => {
+  const originalFetch = fetch
+  const primary = 42
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith('/preflight')) return Promise.resolve(reply({ placements, checks, browserWritablePrimaryId: primary }))
+    if (url.includes('/xp-experiments/sidebar-test?depth=0')) return Promise.resolve(reply({ ...doc, metrics: { primary } }))
+    return originalFetch(url, init)
+  }))
+  await mount()
+  const testSection = within(fields().getByRole('region', { name: 'Test' }))
+  await testSection.findByRole('button', { name: 'Start' })
+  expect(testSection.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+
+  const label = C.weight('Original')
+  changeField(fields().getByLabelText(label), { target: { value: '51' } })
+  expect(testSection.getByText(finishEditCopy(label))).toBeTruthy()
+  expect(testSection.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(testSection.queryByRole('button', { name: 'Start' })).toBeNull()
+})
 
 test('a drawer status transition keeps unfinished shares until the saved value is chosen', async () => {
   await mount()

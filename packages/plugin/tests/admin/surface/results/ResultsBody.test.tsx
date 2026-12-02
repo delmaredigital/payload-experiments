@@ -490,7 +490,10 @@ test('rounds with different primary sources show the click explanation only for 
   expect(await screen.findByText(RESULTS_COPY.clickPrimary)).toBeTruthy()
   expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '2' } })
-  await waitFor(() => expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull())
+  await waitFor(() => {
+    expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+    expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  })
 })
 
 test('results resolves placement warnings by page path and batched block ids and links their titles', async () => {
