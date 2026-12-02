@@ -55,6 +55,17 @@ test('executor and logger failures never reach the page', async () => {
   expect(error).toHaveBeenCalledOnce()
 })
 
+test.each(['render', 'manual'] as const)('writes a signed-in %s exposure without a visitor ID', async policy => {
+  const { runtime, ctx, execute } = fixture('user')
+  delete ctx.visitorId
+  ctx.bySlug.hero = { ...assignment, policy }
+  await recordExposures(runtime, rendered, ctx)
+  expect(execute).toHaveBeenCalledTimes(2)
+  expect(new PgDialect().sqlToQuery(execute.mock.calls[1]![0]).params).toEqual(expect.arrayContaining([
+    'user', expect.stringMatching(/^exposure:1:2:control:user:/),
+  ]))
+})
+
 
 function insertedDimensions(execute: ReturnType<typeof vi.fn>): unknown {
   const query = new PgDialect().sqlToQuery(execute.mock.calls.at(-1)![0])

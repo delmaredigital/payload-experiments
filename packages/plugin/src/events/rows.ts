@@ -21,7 +21,7 @@ function attributes(value: unknown, keys: ResolvedOptions['attributeKeys']): Rec
 }
 
 export function eventRows<TUser extends { id: string | number }>(events: unknown[], manifest: Manifest, assignments: AssignmentResult,
-  options: ResolvedOptions<TUser>, visitorId: string, userId: string | undefined, ts: string, unitAgeMs: number | null,
+  options: ResolvedOptions<TUser>, visitorId: string, userId: string | undefined, ts: string, unitAgeMs: number | 'legacy' | null,
   requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>): EventRow[] {
   const rows = new Map<string, EventRow>()
   const telemetry = { _xp: { unitAgeMs } }

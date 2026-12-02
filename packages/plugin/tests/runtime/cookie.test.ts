@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest'
 import { NextRequest } from 'next/server.js'
-import { cookieAttributes, encodeUnitCookie, mintUnitId, readUnitCookie, verifySignedUnit, verifyUnitCookie } from '../../src/runtime/cookie.js'
+import { cookieAttributes, encodeUnitCookie, mintUnitId, readUnitCookie, verifySignedUnit } from '../../src/runtime/cookie.js'
 import { defineExperimentsProxyRuntime } from '../../src/runtime/proxyRuntime.js'
 import { signPreviewToken, verifyPreviewToken } from '../../src/runtime/previewToken.js'
 import { sign } from '../../src/runtime/signing.js'
+
+const day = 86_400_000
+const verifyUnitCookie = (value: string | undefined, keys: string[]) => verifySignedUnit(value, keys, day)?.unitId ?? null
 
 test.each(['headers', 'request'])('signed-cookie reader chooses the last named cookie from %s with rotating secrets', mode => {
   const runtime = defineExperimentsProxyRuntime({ secret: ['new'.repeat(11), 'old'.repeat(11)], apiRoute: '/api', rateLimitUnit: false, cookie: { name: 'custom_xp' } })
@@ -34,14 +37,21 @@ test('tampered, truncated, wrong-secret and malformed cookies return null withou
   expect(verifyUnitCookie(cookie, [])).toBeNull()
   expect(() => encodeUnitCookie('id.with.dot', ['key'])).toThrow()
 })
-test('verifies the signed issue time and retains legacy units with unknown age', () => {
+test('verifies both signed times and expires timed and upgraded legacy IDs', () => {
   const old = ['old'], rotated = ['new', ...old], time = 1_800_000_000_123
   const legacy = `visitor.${sign('xp:unit:visitor', old)}`
-  const timed = encodeUnitCookie('visitor', old, time)
-  expect(timed).toBe(`v2.visitor.${time}.${sign(`xp:unit:v2:visitor:${time}`, old)}`)
-  expect(verifySignedUnit(legacy, rotated)).toEqual({ unitId: 'visitor', issuedAtMs: null })
-  expect(verifySignedUnit(timed, rotated)).toEqual({ unitId: 'visitor', issuedAtMs: time })
-  expect(verifySignedUnit(timed.replace(String(time), String(time + 1)), rotated)).toBeNull()
+  const renewed = time + day / 2
+  const timed = encodeUnitCookie('visitor', old, time, renewed)
+  const upgraded = encodeUnitCookie('visitor', old, 'legacy', renewed)
+  const payload = `visitor.${time}.${renewed}`
+  expect(timed).toBe(`v2.${payload}.${sign(`xp:unit:v2:${payload}`, old)}`)
+  expect(verifySignedUnit(legacy, rotated, day, renewed)).toEqual({ unitId: 'visitor', issuedAtMs: null, renewedAtMs: null })
+  expect(verifySignedUnit(timed, rotated, day, renewed + day - 1)).toEqual({ unitId: 'visitor', issuedAtMs: time, renewedAtMs: renewed })
+  expect(verifySignedUnit(upgraded, rotated, day, renewed + day - 1)).toEqual({ unitId: 'visitor', issuedAtMs: 'legacy', renewedAtMs: renewed })
+  for (const value of [timed, upgraded]) expect(verifySignedUnit(value, rotated, day, renewed + day)).toBeNull()
+  expect(verifySignedUnit(timed.replace(String(time), 'legacy'), rotated, day, renewed)).toBeNull()
+  expect(verifySignedUnit(timed.replace(String(renewed), String(renewed + 1)), rotated, day, renewed)).toBeNull()
+  expect(() => encodeUnitCookie('visitor', old, renewed, time)).toThrow('Invalid unit cookie time')
 })
 test('cookie attributes use seconds, defaults and Secure only on https', () => {
   const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })

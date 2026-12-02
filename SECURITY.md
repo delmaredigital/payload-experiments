@@ -26,11 +26,13 @@ Out of scope (report upstream): issues in [Payload CMS](https://github.com/paylo
 
 ## Browser event threat model
 
-The plugin verifies signed visitor identities and assignment context. It sets the visitor cookie's issue time on the server, accepts browser events from the same origin, and checks that each browser exposure matches the current round, policy, and assigned version.
+The plugin verifies signed visitor identities and assignment context, including the visitor cookie's issue and renewal times. It uses Fetch Metadata to check browser event origins, with a configured public origin for older clients that send Origin or Referer. It checks that each browser exposure matches the current round, policy, and assigned version.
 
-Hosts must rate-limit browser events and new visitor IDs by trusted client address and filter automated traffic at their platform. Use a host-only cookie unless every subdomain that receives a shared cookie is trusted.
+Rate-limit both browser events and new visitor IDs by trusted client address, and filter automated traffic at your platform. Set `events.rateLimit` or `rateLimitUnit` to `false` only when an upstream control such as a firewall rule limits the events route or the page requests that issue visitor IDs, respectively. That choice removes the plugin's limiter for that traffic. Without the upstream limit, the plugin places no rate limit on the corresponding browser event requests or visitor ID issuance. Size limits for shared addresses such as campus and office networks.
 
-Someone with many client addresses can still affect browser-reported events. Results flag unusually fast activity when there is enough data to compare versions, and identify browser-reported primary goals. Use a server-recorded goal for decisions that matter.
+The assigned version is visible in the page for browser-reported exposure policies and flag points. Issuance limits, event limits, and server-recorded goals protect results. Activity across many client addresses can still affect browser-reported events. A parent-domain cookie requires trusting every sibling host that can receive or set it.
+
+The timing warning compares activity within seconds of visitor ID issuance across versions. A quicker page design and immediate scripted activity can both produce the warning. Scripted activity that waits beyond the timing window falls outside the check. The warning leaves the verdict and counts unchanged.
 
 ## Supported Versions
 

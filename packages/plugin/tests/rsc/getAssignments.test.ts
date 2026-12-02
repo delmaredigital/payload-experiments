@@ -47,6 +47,21 @@ test.each(['unsigned', 'missing'])('%s cookie gives control, non-exposable even 
   const result = await getAssignments(runtime(m, { getUnit: () => ({ userId: 'user', attributes: {} }) }).rt)
   expect(Object.values(result.bySlug).every(a => a.arm === 'control' && !a.exposable)).toBe(true)
 })
+test.each(['header', 'recomputed', 'deferred'])('visitor issuance refusal preserves user assignment through %s', async source => {
+  const m = manifest([experiment(), experiment({ id: 8, slug: 'signed-in', unitType: 'user', deferrable: true, exposurePolicy: 'render' })])
+  const getUnit = () => source === 'deferred' ? { attributes: {}, sessionUnknown: true } : { userId: 'verified-user', attributes: {} }
+  const { rt } = runtime(m, { rateLimitUnit: () => false, getUnit }, { getUser: async () => ({ id: 'verified-user' }) })
+  const proxy = await resolveExperiments(new NextRequest('https://example.test/'), rt.proxyRuntime)
+  proxy.requestHeaders.forEach((value, name) => requestState.headers.set(name, value))
+  requestState.headers.delete('cookie')
+  if (source === 'recomputed') requestState.headers.delete('x-xp-assignments')
+  expect(await getAssignments(rt)).toMatchObject({
+    visitorId: undefined, userId: 'verified-user', bySlug: {
+      hero: { arm: 'control', exposable: false },
+      'signed-in': { arm: 'variantA', exposable: true, source: source === 'deferred' ? 'recomputed' : source },
+    },
+  })
+})
 test('consent-false proxy request cannot expose even with a header and user', async () => {
   const a = assignments(); a.visitorId = undefined; a.userId = undefined
   for (const entry of Object.values(a.bySlug)) { entry.arm = 'control'; entry.exposable = false }

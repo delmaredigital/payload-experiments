@@ -11,17 +11,20 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Hardened: new visitor cookies carry a signed issue time. Legacy cookies verify with the original signing key and retain their assignments. Migration impact: no schema change. Upgrade proxy and event-serving instances together so they recognize the new format.
-- Added: results warn about unusually fast browser activity across versions. Migration impact: none. Visitor age uses the existing event attributes field.
+- Hardened: visitor cookies carry signed issue and renewal times. The proxy upgrades legacy cookies in place, preserving the visitor ID, and renews active cookies before expiry. The server checks expiry against the signed renewal time. Migration impact: no schema change. See the deployment steps below.
+- Fixed: when visitor ID issuance is limited, visitor tests serve the Original without an exposure and user tests keep their signed-in assignments.
+- Added: results compare unusually fast browser activity across versions and explain that the page design or automated traffic can contribute. Reissued legacy IDs count as known returning visitors. The warning leaves counts and verdicts unchanged. Migration impact: none. Timing uses the existing event attributes field.
 - Added: browser-reported primary goals carry a caveat in setup, readiness, and results. Migration impact: none. Goal provenance uses the existing round metric definitions.
 - Changed: traffic split guidance names automated traffic as a possible cause. Migration impact: none.
-- Hardened: browser events require same-origin request context. Migration impact: serve the browser events route on the same origin as the page and preserve browser request headers. No schema change.
+- Hardened: browser event origin checks prefer Fetch Metadata and use the configured public origin for older clients. Rejections produce a rate-limited server warning with a drop count. Migration impact: see the origin configuration below. No schema change.
 - Fixed: server conversion dedupe scopes the idempotency key to the event name. Migration impact: stop and drain older conversion writers before enabling upgraded writers. Retained rows still dedupe retries for the same event. No schema change or backfill.
 
 ### BREAKING
 
-- Required explicit limits for browser events and visitor ID issuance. Set `events.rateLimit` in `createExperimentsPlugin` and `rateLimitUnit` in `defineExperimentsProxyRuntime`. Key adapters by trusted client address. Pass `false` for a path only if it is rate-limited upstream. Migration impact: host configuration only.
+- Required explicit limits for browser events and visitor ID issuance. Set `events.rateLimit` in `createExperimentsPlugin` and `rateLimitUnit` in `defineExperimentsProxyRuntime`. Key shared adapters by trusted client address and size them for shared networks. Pass `false` only if a firewall or equivalent upstream control limits the corresponding events or page requests. This removes the plugin's rate limit for that traffic. Migration impact: host configuration only.
 - Required at least 32 characters for every experiment signing secret, including previous rotation keys. Replace shorter secrets before upgrading. Cookies signed with a removed key will be reissued. Migration impact: host configuration only.
+- Serve the browser events route on each page's origin and preserve `Sec-Fetch-Site`, `Origin`, and `Referer`. Configure the public HTTP(S) origin in `events.origin` or Payload's `serverURL` for clients without Fetch Metadata. Migration impact: host configuration only.
+- Deploy all proxies and event handlers together. rc.8 and earlier reject the upgraded visitor cookie. A mixed fleet or rollback can issue a different visitor ID to the same person, change their version, and count them as a second visitor. Migration impact: deployment coordination. No data backfill is needed.
 
 ## [0.4.0-rc.8] - 2026-12-01
 

@@ -18,6 +18,8 @@ export interface IdentityRow { anonymousId: string; userId: string; verifiedAt: 
 type PhaseQuery = { experimentId: DocId; phase: number; endedAt?: Timestamp }
 
 function knownAge(unitAgeMs: unknown): { unitAgeMs?: number } {
+  // A reissued legacy ID counts as known and older than the rapid activity window.
+  if (unitAgeMs === 'legacy') return { unitAgeMs: Infinity }
   return typeof unitAgeMs === 'number' && Number.isSafeInteger(unitAgeMs) && unitAgeMs >= 0 ? { unitAgeMs } : {}
 }
 

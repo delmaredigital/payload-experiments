@@ -1,5 +1,6 @@
 import { validateAccent } from './ui/accent.js'
 import { DEFAULT_MAX_BODY_BYTES } from './constants.js'
+import { publicEventOrigin } from './events/request.js'
 import type { ExperimentsPluginOptions, ResolvedOptions } from './types/contracts.js'
 
 const normalisedCollections = new WeakMap<NonNullable<ExperimentsPluginOptions['puck']>['collections'], Array<{ slug: string; field: string }>>()
@@ -18,6 +19,8 @@ export function puckCollections(options: Pick<ExperimentsPluginOptions, 'puck'>)
 
 export function resolveOptions<TUser extends { id: string | number }>(input: ExperimentsPluginOptions<TUser>): ResolvedOptions<TUser> {
   if (typeof input?.access?.manage !== 'function') throw new Error('Experiments access.manage must be a function')
+  const origin = publicEventOrigin(input.events?.origin)
+  if (input.events?.origin !== undefined && !origin) throw new Error('Experiments events.origin must be a public HTTP(S) origin with no path, query or credentials')
   const { manage, admin = manage, readResults = manage, readIdentities = admin } = input.access
   for (const [name, access] of Object.entries({ admin, readResults, readIdentities })) {
     if (typeof access !== 'function') throw new Error(`Experiments access.${name} must be a function`)
@@ -107,7 +110,7 @@ export function resolveOptions<TUser extends { id: string | number }>(input: Exp
     access: { manage, admin, readResults, readIdentities },
     flagPoints: [...(input.flagPoints ?? [])], metricSources: [...(input.metricSources ?? [])], eventSources,
     attributeKeys: Object.fromEntries(Object.entries(input.attributeKeys ?? {}).map(([key, attribute]) => [key, { ...attribute, ...(attribute.values ? { values: [...attribute.values] } : {}) }])),
-    events: { ...input.events, rateLimit: input.events?.rateLimit, retentionDays, maxBodyBytes, dimensions: Array.isArray(dimensions) ? [...dimensions] : dimensions },
+    events: { ...input.events, origin, rateLimit: input.events?.rateLimit, retentionDays, maxBodyBytes, dimensions: Array.isArray(dimensions) ? [...dimensions] : dimensions },
     puck: { ...input.puck, enabled: input.puck?.enabled ?? Boolean(input.puck?.collections?.length), collections: puckCollections(input) },
   }
 }

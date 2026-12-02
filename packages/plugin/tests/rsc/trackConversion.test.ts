@@ -14,7 +14,7 @@ function fixture() {
   const execute = vi.fn().mockResolvedValue({ rows: [{ id: 1 }] })
   const error = vi.fn()
   const warn = vi.fn()
-  const runtime = { proxyRuntime: { secrets: ['secret'], cookie: { name: 'xp_id' } },
+  const runtime = { proxyRuntime: { secrets: ['secret'], cookie: { name: 'xp_id', maxAgeDays: 365 } },
     getPayload: vi.fn().mockResolvedValue({ db: { drizzle: { execute } }, logger: { error, warn } } as unknown as Payload),
     getUser: vi.fn().mockResolvedValue(null), userIdOf: (user: { id: string | number }) => String(user.id),
   } as unknown as ExperimentsServerRuntime

@@ -4,7 +4,7 @@ import { assignArm } from '@delmaredigital/experiments-stats'
 import { applyExperiments } from '../../src/proxy/apply.js'
 import { createExperimentProxy } from '../../src/proxy/createProxy.js'
 import { resolveExperiments, type ExperimentsProxyResult } from '../../src/proxy/resolve.js'
-import { encodeUnitCookie, verifyUnitCookie } from '../../src/runtime/cookie.js'
+import { encodeUnitCookie, readSignedUnit } from '../../src/runtime/cookie.js'
 import { normalisePath } from '../../src/runtime/normalisePath.js'
 import { sign, verify } from '../../src/runtime/signing.js'
 import * as consentFallbackModule from '../../src/proxy/consentFallback.js'
@@ -55,8 +55,8 @@ test('strips every inbound xp header and forwards a minted signed cookie on this
   const result = await resolveExperiments(req, runtime(m))
   expect(result.setCookies).toHaveLength(1)
   const cookie = result.setCookies[0]!
-  expect(cookie.value).toMatch(/^v2\.[A-Za-z0-9_-]+\.\d+\.[A-Za-z0-9_-]{43}$/)
-  const visitorId = verifyUnitCookie(cookie.value, secrets)!
+  expect(cookie.value).toMatch(/^v2\.[A-Za-z0-9_-]+\.\d+\.\d+\.[A-Za-z0-9_-]{43}$/)
+  const visitorId = readSignedUnit(result.requestHeaders, runtime())!.unitId
   expect(visitorId).toBeTruthy()
   expect(result.requestCookies).toEqual([{ name: 'xp_id', value: cookie.value }])
   expect(result.requestHeaders.get('cookie')).toBe(`other=keep%3Bencoded; xp_id=${cookie.value}`)
@@ -67,16 +67,21 @@ test('strips every inbound xp header and forwards a minted signed cookie on this
   expect(req.headers.get('x-xp-assignments')).toBe('attacker')
   expect(req.cookies.has('xp_id')).toBe(false)
 })
-test('legacy and current cookies preserve byte-identical assignment headers', async () => {
+test('reissuing a legacy cookie preserves the ID and byte-identical assignment header', async () => {
+  const issuedAt = 1_800_000_000_123
+  vi.useFakeTimers().setSystemTime(issuedAt)
   const m = manifest(), rt = runtime(m)
   const e = m.experiments[0]!
   for (const id of ['visitor', 'returning', 'mobile-1', 'desktop-2']) {
     const legacy = `${id}.${sign(`xp:unit:${id}`, secrets)}`
-    const current = encodeUnitCookie(id, secrets, 1_800_000_000_123)
+    const current = encodeUnitCookie(id, secrets, issuedAt)
     const results = await Promise.all([legacy, current].map(value => resolveExperiments(request('/', { headers: { cookie: `xp_id=${value}` } }), rt)))
     expect(results[1]!.requestHeaders.get('x-xp-assignments')).toBe(results[0]!.requestHeaders.get('x-xp-assignments'))
+    expect(results[1]!.setCookies).toEqual([])
+    expect(results[0]!.setCookies).toHaveLength(1)
+    expect(readSignedUnit(results[0]!.requestHeaders, rt)).toEqual({ unitId: id, issuedAtMs: 'legacy', renewedAtMs: issuedAt })
+    expect(results[0]!.requestCookies[0]?.value).toBe(results[0]!.setCookies[0]?.value)
     for (const result of results) {
-      expect(result.setCookies).toEqual([])
       const expected = assignArm({ seed: e.seed, unitId: id, weights: e.arms.map(arm => arm.weight), coverage: e.coverage })
       expect(decode(result, m, id).bySlug.hero?.arm).toBe(e.arms[expected]?.key)
     }
@@ -85,7 +90,7 @@ test('legacy and current cookies preserve byte-identical assignment headers', as
 test.each(['unsigned', `${encodeUnitCookie('old', secrets)}x`, encodeUnitCookie('old', ['wrong-key'])])('replaces an invalid cookie: %s', async value => {
   const result = await resolveExperiments(request('/', { headers: { cookie: `xp_id=${value}` } }), runtime())
   expect(result.setCookies).toHaveLength(1)
-  expect(verifyUnitCookie(result.setCookies[0]!.value, secrets)).toBeTruthy()
+  expect(readSignedUnit(result.requestHeaders, runtime())?.unitId).toBeTruthy()
   expect(result.requestHeaders.get('cookie')).not.toContain(value)
 })
 test('keeps a valid cookie without setting it again', async () => {
@@ -96,27 +101,73 @@ test('keeps a valid cookie without setting it again', async () => {
   expect(result.requestHeaders.get('cookie')).toBe(req.headers.get('cookie'))
   expect(decode(result, m, 'visitor').bySlug.hero!.exposable).toBe(true)
 })
-test.each(['refused', 'unavailable'])('serves the Original without assigning when unit issuance is %s', async mode => {
-  const m = manifest([page(), experiment({ id: 'e2', slug: 'user', unitType: 'user', deferrable: true })])
+test.each(['refused', 'unavailable'])('visitor issuance %s serves Original for visitors and preserves the signed-in assignment', async mode => {
+  const m = manifest([page(), experiment({ id: 'e2', slug: 'user', unitType: 'user', deferrable: true, arms: [
+    { key: 'control', kind: 'control', weight: 0 }, { key: 'variantA', kind: 'variant', weight: 100 },
+  ] })])
   const rateLimitUnit = vi.fn(async () => {
     if (mode === 'unavailable') throw new Error('limiter unavailable')
     return false
   })
+  const userId = 'logged-in'
+  const rt = runtime(m, { rateLimitUnit, getUnit: () => ({ userId, attributes: {} }) })
+  const previous = decode(await resolveExperiments(signedRequest('/variant', 'previous-device'), rt), m, 'previous-device', userId)
   const req = request('/variant', { headers: { cookie: 'other=keep; xp_id=invalid' } })
-  const result = await resolveExperiments(req, runtime(m, { rateLimitUnit, getUnit: () => ({ userId: 'logged-in', attributes: {} }) }))
+  const result = await resolveExperiments(req, rt)
   expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
   expect(result.setCookies).toEqual([])
   expect(result.requestCookies).toEqual([])
   expect(result.requestHeaders.get('cookie')).toBe('other=keep')
-  expect(result.requestHeaders.get('x-xp-request')).toContain('|c0|')
+  expect(result.requestHeaders.get('x-xp-request')).toContain('|c1|')
   expect(result.rewrite?.pathname).toBe('/original')
-  const decoded = decode(result, m)
+  const decoded = decode(result, m, undefined, userId)
   expect(decoded.deferred).toEqual([])
-  expect(Object.values(decoded.bySlug)).toEqual([
-    expect.objectContaining({ arm: 'control', exposable: false }),
-    expect.objectContaining({ arm: 'control', exposable: false }),
-  ])
+  expect(decoded.bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+  expect(decoded.bySlug.user).toEqual(previous.bySlug.user)
+  expect(decoded.bySlug.user).toMatchObject({ arm: 'variantA', exposable: true })
 })
+
+test('weekly visitors retain their ID, original issue time and assignment across the default lifetime', async () => {
+  const week = 7 * 86_400_000, issuedAt = 1_800_000_000_000
+  vi.useFakeTimers().setSystemTime(issuedAt)
+  const limit = vi.fn(() => true), m = manifest()
+  const rt = runtime(m, { rateLimitUnit: limit })
+  const first = await resolveExperiments(request(), rt)
+  let value = first.setCookies[0]!.value
+  const id = readSignedUnit(first.requestHeaders, rt)!.unitId
+  let refreshes = 0
+  for (let visit = 1; visit <= 60; visit++) {
+    vi.setSystemTime(issuedAt + visit * week)
+    const result = await resolveExperiments(request('/', { headers: { cookie: `xp_id=${value}` } }), rt)
+    expect(result.requestHeaders.get('x-xp-assignments')).toBe(first.requestHeaders.get('x-xp-assignments'))
+    expect(readSignedUnit(result.requestHeaders, rt)).toMatchObject({ unitId: id, issuedAtMs: issuedAt })
+    if (result.setCookies.length) {
+      expect(result.setCookies[0]?.maxAge).toBe(365 * 86400)
+      value = result.setCookies[0]!.value
+      refreshes++
+    }
+  }
+  expect(refreshes).toBe(2)
+  expect(limit).toHaveBeenCalledOnce()
+})
+
+test.each([true, false])('expired cookies use the normal issuance decision (%s)', async allow => {
+  const now = 1_800_000_000_000, day = 86_400_000
+  vi.useFakeTimers().setSystemTime(now)
+  const value = encodeUnitCookie('expired', secrets, now - day)
+  const req = request('/', { headers: { cookie: `xp_id=${value}; other=keep` } })
+  const limit = vi.fn(() => allow), rt = runtime(manifest(), { cookie: { maxAgeDays: 1 }, rateLimitUnit: limit })
+  const result = await resolveExperiments(req, rt)
+  expect(limit).toHaveBeenCalledExactlyOnceWith(req)
+  expect(result.setCookies).toHaveLength(allow ? 1 : 0)
+  expect(result.requestHeaders.get('cookie')).not.toContain(value)
+  const unit = readSignedUnit(result.requestHeaders, rt)
+  if (allow) {
+    expect(unit).toMatchObject({ issuedAtMs: now, renewedAtMs: now })
+    expect(unit?.unitId).not.toBe('expired')
+  } else expect(unit).toBeNull()
+})
+
 test('unit issuance limiting applies only to requests that would mint a unit', async () => {
   const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
   const req = request()
@@ -137,7 +188,7 @@ test.each(['xp_id', 'custom_id'])('consent refusal runs before reading %s and re
   const m = manifest([page()]), req = request('/original', { headers: {
     cookie: `other=keep%3Bencoded; ${name}=${encodeUnitCookie('visitor', secrets)}; ${name}=duplicate`,
   } })
-  const verify = vi.spyOn(cookies, 'verifyUnitCookie'), mint = vi.spyOn(cookies, 'mintUnitId')
+  const verify = vi.spyOn(cookies, 'readSignedUnit'), mint = vi.spyOn(cookies, 'mintUnitId')
   const consent = vi.fn(() => false)
   const result = await resolveExperiments(req, runtime(m, { cookie: { name, consent } }))
   expect(consent).toHaveBeenCalledExactlyOnceWith(req)
@@ -203,7 +254,7 @@ test.each(consentCases.flatMap(identity => consentContent.map(content => ({ iden
     const req = request(path, { headers: { cookie: identity === 'no cookie' ? 'other=keep'
       : `other=keep; xp_id=${encodeUnitCookie('visitor', secrets)}` } })
     const assign = vi.spyOn(assignment, 'assign')
-    const verify = vi.spyOn(cookies, 'verifyUnitCookie'), mint = vi.spyOn(cookies, 'mintUnitId')
+    const verify = vi.spyOn(cookies, 'readSignedUnit'), mint = vi.spyOn(cookies, 'mintUnitId')
     const result = await resolveExperiments(req, runtime(m, {
       cookie: { consent: () => false },
       getUnit: () => ({ userId: identity === 'user unit' ? 'user-1' : undefined, attributes: {} }),
@@ -271,7 +322,7 @@ test.each(['sync', 'async'])('getUnit %s error logs once and defers unknown sess
 })
 test('consent error logs once, processes no identifier and serves control for user experiments', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const verify = vi.spyOn(cookies, 'verifyUnitCookie'), m = manifest([experiment({ unitType: 'user' })])
+  const verify = vi.spyOn(cookies, 'readSignedUnit'), m = manifest([experiment({ unitType: 'user' })])
   const result = await resolveExperiments(signedRequest(), runtime(m, {
     cookie: { consent: () => { throw new Error('malformed consent') } },
     getUnit: () => ({ userId: 'user-1', attributes: {} }),
@@ -523,7 +574,7 @@ test('apply copies cookies and response headers onto the same response', () => {
 test('wrapper forwards the cookie/header and sets response cookies on NextResponse.next', async () => {
   const response = await createExperimentProxy(runtime())(request())
   const cookie = response.cookies.get('xp_id')!
-  expect(verifyUnitCookie(cookie.value, secrets)).toBeTruthy()
+  expect(readSignedUnit(new Headers({ cookie: `xp_id=${cookie.value}` }), runtime())?.unitId).toBeTruthy()
   expect(response.headers.get('x-middleware-next')).toBe('1')
   expect(response.headers.get('x-middleware-request-cookie')).toBe(`xp_id=${cookie.value}`)
   expect(response.headers.get('x-middleware-request-x-xp-assignments')).toBeTruthy()

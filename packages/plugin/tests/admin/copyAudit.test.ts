@@ -186,10 +186,10 @@ test('the unchosen-page placeholder participates in the copy audit', () => {
   expect(strings(PAGE_COPY)).toContain('Choose a page')
   expect(hits(strings(PAGE_COPY))).toEqual([])
 })
-test('the primary goal and traffic split guidance participate in the copy audit', () => {
+test('the primary goal, timing and traffic split guidance participate in the copy audit', () => {
   expect(copyPaths).toContain(new URL('../../src/testSurface/copy/metrics.ts', import.meta.url).pathname)
   expect(copyPaths).toContain(new URL('../../src/testSurface/copy/results.ts', import.meta.url).pathname)
-  expect(hits([METRICS_COPY.browserWritablePrimary, RESULTS_COPY.srm, RESULTS_COPY.srmAction])).toEqual([])
+  expect(hits([METRICS_COPY.browserWritablePrimary, RESULTS_COPY.srm, RESULTS_COPY.srmAction, RESULTS_COPY.rapidBrowserEvents, RESULTS_COPY.rapidBrowserEventsNext])).toEqual([])
 })
 test('admin and Puck JSX text uses surface vocabulary', () => {
   expect(editorFiles.filter(file => file.endsWith('.tsx')).flatMap(path =>

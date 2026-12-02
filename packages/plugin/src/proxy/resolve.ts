@@ -8,7 +8,7 @@ import { assign, fillFlagPoints, type AssignmentResult } from '../runtime/assign
 import { sign } from '../runtime/signing.js'
 import { normalisePath, requestAttributes } from '../runtime/normalisePath.js'
 import { isBot } from '../runtime/bot.js'
-import { cookieAttributes, encodeUnitCookie, mintUnitId, verifyUnitCookie } from '../runtime/cookie.js'
+import { cookieAttributes, encodeUnitCookie, mintUnitId, readSignedUnit, unitCookieMaxAgeMs } from '../runtime/cookie.js'
 import { encodeAssignmentsHeader } from '../runtime/header.js'
 import { verifyPreviewToken } from '../runtime/previewToken.js'
 import { pageRewrite } from './pageRewrite.js'
@@ -37,35 +37,38 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     console.error('[payload-experiments] consent failed; treating consent as false')
   }
   const name = proxyRuntime.cookie.name
-  let visitorId = consent ? verifyUnitCookie(request.cookies.get(name)?.value, proxyRuntime.secrets) ?? undefined : undefined
-  let canAssign = consent
-  if (canAssign && !visitorId) {
-    canAssign = false
+  const nowMs = Date.now()
+  const signedUnit = consent ? readSignedUnit(request, proxyRuntime, nowMs) : null
+  let visitorId = signedUnit?.unitId
+  let cookieValue: string | undefined
+  if (consent && !signedUnit) {
     try {
       const limit = proxyRuntime.rateLimitUnit
-      canAssign = limit === false || await limit?.(request) === true
+      if (limit === false || await limit?.(request) === true) {
+        const id = mintUnitId()
+        cookieValue = encodeUnitCookie(id, proxyRuntime.secrets)
+        visitorId = id
+      }
     } catch {
-      console.error('[payload-experiments] unit issuance rate limiter failed; serving non-exposable control')
+      console.error('[payload-experiments] visitor ID issuance failed')
     }
+  } else if (signedUnit && (signedUnit.renewedAtMs === null || nowMs - signedUnit.renewedAtMs >= unitCookieMaxAgeMs(proxyRuntime) / 2)) {
+    cookieValue = encodeUnitCookie(signedUnit.unitId, proxyRuntime.secrets, signedUnit.issuedAtMs ?? 'legacy', nowMs)
   }
-  // Identity-free fallback must survive server recomputation and preview handling.
-  const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${canAssign ? 'c1' : 'c0'}`
+  // Consent applies to both unit types. Issuance only controls the visitor ID.
+  const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${consent ? 'c1' : 'c0'}`
   const signedContext = `${requestContext}|${sign(`xp:request:${requestContext}`, proxyRuntime.secrets)}`
   if (Buffer.byteLength(signedContext) <= 2048) requestHeaders.set(XP_REQUEST_HEADER, signedContext)
-  if (!canAssign) {
+  if (!visitorId || cookieValue) {
     const cookies = (requestHeaders.get('cookie') ?? '').split(';')
       .map(cookie => cookie.trim()).filter(cookie => cookie && cookie.split('=', 1)[0]?.trim() !== name)
+    if (cookieValue) {
+      result.requestCookies.push({ name, value: cookieValue })
+      result.setCookies.push({ name, value: cookieValue, ...cookieAttributes(proxyRuntime, { https: request.nextUrl.protocol === 'https:' }) })
+      cookies.push(`${name}=${cookieValue}`)
+    }
     if (cookies.length) requestHeaders.set('cookie', cookies.join('; '))
     else requestHeaders.delete('cookie')
-  } else if (!visitorId) {
-    visitorId = mintUnitId()
-    const value = encodeUnitCookie(visitorId, proxyRuntime.secrets)
-    result.requestCookies.push({ name, value })
-    result.setCookies.push({ name, value, ...cookieAttributes(proxyRuntime, { https: request.nextUrl.protocol === 'https:' }) })
-    const cookies = (request.headers.get('cookie') ?? '').split(';')
-      .map(cookie => cookie.trim()).filter(cookie => cookie && cookie.split('=', 1)[0] !== name)
-    cookies.push(`${name}=${value}`)
-    requestHeaders.set('cookie', cookies.join('; '))
   }
 
   let resolvedUnit: Awaited<ReturnType<NonNullable<ExperimentsProxyRuntime['getUnit']>>> = { attributes: {} }
@@ -74,7 +77,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     resolvedUnit = { attributes: {}, sessionUnknown: true }
   }
   const { attributes: unitAttributes, sessionUnknown } = resolvedUnit
-  const userId = canAssign ? resolvedUnit.userId : undefined
+  const userId = consent ? resolvedUnit.userId : undefined
   const attributes = requestAttributes(unitAttributes, request.nextUrl.pathname)
   let cache = caches.get(proxyRuntime)
   if (!cache && proxyRuntime.loadManifest) {
@@ -94,7 +97,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   }
   let assignments: AssignmentResult
   let assignmentFailed = false
-  if (!canAssign) {
+  if (!consent) {
     try { assignments = consentFallback(currentManifest, attributes, context) } catch {
       console.error('[payload-experiments] identity-free fallback failed; serving non-exposable control')
       assignmentFailed = true
@@ -114,7 +117,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     }
   }
   if (previewExperiment && token) {
-    if (canAssign && !assignmentFailed) {
+    if (visitorId && !assignmentFailed) {
       assignments.deferred = assignments.deferred.filter(slug => slug !== previewExperiment.slug)
       assignments.bySlug[previewExperiment.slug] = {
         slug: previewExperiment.slug, experimentId: previewExperiment.id, arm: token.a, phase: previewExperiment.phase,

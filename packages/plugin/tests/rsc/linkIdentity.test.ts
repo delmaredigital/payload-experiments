@@ -12,7 +12,7 @@ function fixture() {
   const connect = vi.fn().mockResolvedValue({ query, release })
   const transaction = vi.fn()
   const error = vi.fn()
-  const runtime = { proxyRuntime: { secrets: ['new', 'old'], cookie: { name: 'custom_xp' } },
+  const runtime = { proxyRuntime: { secrets: ['new', 'old'], cookie: { name: 'custom_xp', maxAgeDays: 365 } },
     getPayload: vi.fn().mockResolvedValue({ db: { pool: { connect }, schemaName: 'isolated', drizzle: { execute: transaction }, sessions: { caller: { db: { execute: transaction } } } }, logger: { error } } as unknown as Payload),
   } as unknown as ExperimentsServerRuntime
   return { runtime, query, connect, release, transaction, error }

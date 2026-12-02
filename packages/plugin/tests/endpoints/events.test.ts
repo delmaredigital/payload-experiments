@@ -36,18 +36,19 @@ function fixture(patch: Partial<ManifestExperiment> = {}) {
   const runtime = defineExperimentsServerRuntime(proxy, { getPayload: vi.fn(), attributesOf: user => ({ loggedIn: Boolean(user) }) })
   const options: ResolvedOptions = { runtime, events: { rateLimit: false }, access: { manage: () => false }, eventSources: [{ name: 'registration', clientWritable: true }],
     attributeKeys: { campaign: { type: 'string' }, amount: { type: 'number' }, member: { type: 'boolean' } } }
-  const error = vi.fn()
+  const error = vi.fn(), warn = vi.fn()
   const execute = vi.fn(async () => ({ rows: [] }))
+  const payload = { config: { serverURL: 'https://example.test' }, logger: { error, warn }, db: { drizzle: { execute } } }
   function request(body: unknown = { events: [exposure, conversion] }, headers: Record<string, string> = {},
     extra: { raw?: boolean; cookie?: string | null; user?: { id: string | number }; url?: string; omitFetchMetadata?: boolean } = {}): PayloadRequest {
     const req = new Request(extra.url ?? 'https://example.test/api/xp/events', {
       method: 'POST', headers: { ...(extra.omitFetchMetadata ? {} : { 'sec-fetch-site': 'same-origin' }), ...(extra.cookie === null ? {} : { cookie: `xp_id=${extra.cookie ?? signed}` }), ...headers },
       body: extra.raw ? body as BodyInit : JSON.stringify(body), duplex: 'half',
     } as RequestInit)
-    return Object.assign(req, { payload: { logger: { error }, db: { drizzle: { execute } } }, user: extra.user }) as unknown as PayloadRequest
+    return Object.assign(req, { payload, user: extra.user }) as unknown as PayloadRequest
   }
   const run = (req: PayloadRequest) => handleEvents(req, { options })
-  return { options, manifest, load, request, run, error, execute }
+  return { options, manifest, load, request, run, error, warn, execute, payload }
 }
 async function accepted(response: Response) {
   expect(response.status).toBe(202)
@@ -147,6 +148,10 @@ test('records server-derived timing for browser rows and keeps legacy cookie age
   const legacy = `visitor.${sign('xp:unit:visitor', secrets)}`
   await accepted(await f.run(f.request(undefined, {}, { cookie: legacy })))
   expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: null } }, { _xp: { unitAgeMs: null } }])
+  insert.mockClear()
+  const upgraded = encodeUnitCookie('visitor', secrets, 'legacy')
+  await accepted(await f.run(f.request(undefined, {}, { cookie: upgraded })))
+  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: 'legacy' } }, { _xp: { unitAgeMs: 'legacy' } }])
 })
 test.each(['false', 'throws'])('consent %s suppresses all storage with a stale cookie', async mode => {
   const f = fixture()
@@ -179,29 +184,79 @@ test('true rate limiter permits storage', async () => {
   expect(stored()).toHaveLength(2)
 })
 test.each([
-  { 'sec-fetch-site': 'same-site', 'origin': 'https://sibling.example.test' },
-  { 'sec-fetch-site': 'same-site' },
-  { origin: 'https://sibling.example.test' },
+  { 'sec-fetch-site': 'same-site', origin: 'https://example.test', referer: 'https://example.test/page' },
+  { 'sec-fetch-site': 'cross-site' },
+  { 'sec-fetch-site': 'none', origin: 'https://example.test' },
+  { 'sec-fetch-site': 'unexpected' },
+  { origin: 'https://sibling.example.test', referer: 'https://example.test/page' },
   { referer: 'https://sibling.example.test/' },
   { origin: 'null' },
-  {},
-] as Array<Record<string, string>>)('requires same-origin browser request context (%j)', async headers => {
+] as Array<Record<string, string>>)('drops requests with disallowed browser origin context (%j)', async headers => {
   const f = fixture()
   const rateLimit = vi.fn(() => true)
   f.options.events = { rateLimit }
   await accepted(await f.run(f.request(undefined, headers, { omitFetchMetadata: true })))
   expect(rateLimit).not.toHaveBeenCalled()
   expect(insert).not.toHaveBeenCalled()
+  expect(f.warn).toHaveBeenCalledWith({ droppedRequests: 1 }, expect.stringContaining('origin check'))
 })
 test.each([
-  { 'sec-fetch-site': 'same-origin', 'origin': 'null' },
+  { 'sec-fetch-site': 'same-origin', origin: 'null' },
+  { 'sec-fetch-site': 'same-origin', origin: 'https://other.example.test', referer: 'https://example.test/page' },
+  { 'sec-fetch-site': 'same-origin' },
   { origin: 'https://example.test' },
   { referer: 'https://example.test/page' },
-] as Array<Record<string, string>>)('accepts same-origin browser request context (%j)', async headers => {
+  {},
+] as Array<Record<string, string>>)('accepts browser beacons behind a reverse proxy (%j)', async headers => {
   const f = fixture()
-  await accepted(await f.run(f.request(undefined, headers, { omitFetchMetadata: true })))
+  await accepted(await f.run(f.request(undefined, { 'content-type': 'text/plain;charset=UTF-8', ...headers },
+    { omitFetchMetadata: true, url: 'http://internal:3000/api/xp/events' })))
+  expect(stored()).toHaveLength(2)
+  expect(f.warn).not.toHaveBeenCalled()
+})
+test('honors the configured public origin over Payload serverURL and preserves the beacon page path', async () => {
+  const f = fixture({ targeting: [{ attribute: 'path', op: 'eq', value: '/page', type: 'string' }] })
+  f.options.events.origin = 'https://public.example.test'
+  const url = 'http://localhost:3000/api/xp/events'
+  await accepted(await f.run(f.request(undefined, { origin: 'https://example.test' }, { omitFetchMetadata: true, url })))
+  expect(insert).not.toHaveBeenCalled()
+  await accepted(await f.run(f.request(undefined, { origin: 'https://public.example.test', referer: 'https://public.example.test/page' },
+    { omitFetchMetadata: true, url })))
+  expect(stored().map(row => row.type)).toEqual(['exposure', 'conversion'])
+})
+test('origin fallback cannot use an internal server URL or forwarded headers without a public origin', async () => {
+  const f = fixture()
+  f.payload.config.serverURL = ''
+  await accepted(await f.run(f.request(undefined, { origin: 'https://example.test', 'x-forwarded-host': 'example.test', 'x-forwarded-proto': 'https' },
+    { omitFetchMetadata: true })))
+  expect(insert).not.toHaveBeenCalled()
+  await accepted(await f.run(f.request(undefined, {}, { omitFetchMetadata: true })))
   expect(stored()).toHaveLength(2)
 })
+test('origin drop counts are batched into one server warning per minute', async () => {
+  const f = fixture()
+  const send = () => f.run(f.request(undefined, { 'sec-fetch-site': 'same-site' }))
+  for (let index = 0; index < 4; index++) await accepted(await send())
+  expect(f.warn).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(60_000)
+  await accepted(await send())
+  expect(f.warn.mock.calls.map(([data]) => data)).toEqual([{ droppedRequests: 1 }, { droppedRequests: 4 }])
+  expect(insert).not.toHaveBeenCalled()
+})
+test('expired timed cookies cannot write browser events', async () => {
+  const f = fixture()
+  f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, cookie: { name: 'xp_id', maxAgeDays: 1 } }
+  const value = encodeUnitCookie('expired', secrets, Date.parse(ts) - 86_400_000)
+  const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
+  expect((await endpoint.handler(f.request(undefined, {}, { cookie: value }))).status).toBe(401)
+  expect(insert).not.toHaveBeenCalled()
+})
+test.each(['https://example.test/path', 'https://example.test/?q=1', 'https://user@example.test', 'ftp://example.test'])(
+  'events.origin rejects a value other than a public HTTP(S) origin (%s)', origin => {
+    const { options } = fixture()
+    expect(() => resolveOptions({ ...options, events: { ...options.events, origin } })).toThrow('events.origin')
+  },
+)
 test.each(['bot', 'staff', 'proxy-staff', 'preview-query', 'preview-referrer', 'draft-cookie'])('%s suppresses exposures and mismatch diagnostics', async mode => {
   const f = fixture()
   if (mode === 'staff') f.options.runtime.attributesOf = () => ({ staff: true })

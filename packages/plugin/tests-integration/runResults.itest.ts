@@ -74,7 +74,7 @@ test('a visitor conversion credits its exposed browser after account proof makes
   } finally { await harness.teardown() }
 }, 60_000)
 
-test.each(['exposure', 'conversion'] as const)('browser %s ages appear in results health', async type => {
+test.each(['exposure', 'conversion'] as const)('browser %s health includes returning visitors with reissued IDs', async type => {
   const harness = await createIntegrationHarness()
   try {
     const { payload } = harness
@@ -95,7 +95,7 @@ test.each(['exposure', 'conversion'] as const)('browser %s ages appear in result
     const exec = pooledExecutor(payload)
     const rows = ['control', 'variantA'].flatMap(arm => Array.from({ length: 40 }, (_, index): EventRow[] => {
       const unitId = `${arm}-${index}`
-      const unitAgeMs = index < (arm === 'control' ? 4 : 30) ? 2_000 : 20_000
+      const unitAgeMs = index < (arm === 'control' ? 4 : 30) ? 2_000 : 'legacy'
       const attributes = { _xp: { unitAgeMs } }
       return [
         { type: 'exposure', experimentId: experiment.id, phase: 1, arm, unitId, unitType: 'visitor', ts: exposureTs,

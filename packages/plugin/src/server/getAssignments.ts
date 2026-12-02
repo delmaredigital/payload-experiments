@@ -46,7 +46,8 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   }
   if (consent === false) unit = { attributes: unit.attributes, sessionUnknown: unit.sessionUnknown }
   let user = consent === false ? null : suppliedUser
-  const canResolveUser = consent !== false && (suppliedUser !== undefined || Boolean(runtime.getUser))
+  const canAssignUser = consent !== false && (hasContext || Boolean(visitorId))
+  const canResolveUser = canAssignUser && (suppliedUser !== undefined || Boolean(runtime.getUser))
   let userFailed = false
   const resolveUser = async () => {
     if (user !== undefined) return user
@@ -59,10 +60,10 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   }
   const value = requestHeaders.get(XP_HEADER)
   // Consent-false proxy headers are signed without either identity.
-  let headerUserId = visitorId ? unit.userId : undefined
+  let headerUserId = canAssignUser ? unit.userId : undefined
   const authenticate = (userId?: string) => verifiedHeaderRevision(value, { secrets: proxy.secrets, visitorId, userId })
   let revision = authenticate(headerUserId)
-  if (revision === null && visitorId && value && (runtime.getUser || suppliedUser)) {
+  if (revision === null && value && canResolveUser) {
     const resolved = await resolveUser()
     if (resolved) {
       const resolvedId = runtime.userIdOf(resolved)
@@ -85,11 +86,13 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
       attributes = requestAttributes({ ...attributes, ...runtime.attributesOf(user ?? null) } as Attributes, pathname)
     } catch { userFailed = true }
   }
-  const userId = visitorId ? (user === undefined ? unit.userId : user ? runtime.userIdOf(user) : undefined) : undefined
+  const userId = canAssignUser ? (user === undefined ? unit.userId : user ? runtime.userIdOf(user) : undefined) : undefined
+  const token = hasContext ? verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxy.secrets) : null
   const context = {
     visitorId, userId, staff: decoded?.staff === true || unit.attributes.staff === true || attributes.staff === true,
     bot: decoded?.bot === true || isBot(requestHeaders.get('user-agent')),
-    preview: decoded?.preview ?? false, sessionUnknown: needsUser && canResolveUser && !userFailed ? false : decoded?.sessionUnknown ?? unit.sessionUnknown ?? false,
+    preview: decoded?.preview === true || (!visitorId && token !== null),
+    sessionUnknown: needsUser && canResolveUser && !userFailed ? false : decoded?.sessionUnknown ?? unit.sessionUnknown ?? false,
     method: request.method,
   }
   const fillHostDefaults = (result: AssignmentResult) => {
@@ -113,10 +116,10 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   } else if (decoded) {
     result = { ...decoded, ...context, archivedWinners: { ...manifest.archivedWinners } }
     const slugs = new Set(hasContext ? decoded.deferred : [])
-    if (visitorId && user !== undefined && userId !== headerUserId) {
+    if (canAssignUser && user !== undefined && userId !== headerUserId) {
       for (const e of manifest.experiments) if (e.unitType === 'user') slugs.add(e.slug)
     }
-    if (visitorId && slugs.size && canResolveUser && !userFailed) {
+    if (slugs.size && canResolveUser && !userFailed) {
       try {
         const resolved = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now: Math.floor(Date.now() / 1000) })
         for (const slug of slugs) {
@@ -124,7 +127,7 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
         }
       } catch { userFailed = true }
     }
-  } else if (!visitorId || !hasContext) result = controlAssignments(manifest, context)
+  } else if ((!visitorId && !userId) || !hasContext) result = controlAssignments(manifest, context)
   else {
     try { result = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now: Math.floor(Date.now() / 1000) }) } catch {
       console.error('[payload-experiments] assign failed; serving non-exposable control')
@@ -138,7 +141,6 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   }
   fillFlagPoints(result, manifest)
   fillHostDefaults(result)
-  const token = hasContext ? verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxy.secrets) : null
   if (token && visitorId && payload) {
     const live = manifest.experiments.find(e => e.id === token.e && e.phase === token.p && e.arms.some(a => a.key === token.a))
     if (live) {
@@ -147,7 +149,7 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
       fillFlagPoints(result, manifest)
     } else await previewDraft(payload, await resolveUser(), token, result, requestHeaders)
   }
-  if (suppressExposure(result) || !hasContext || !visitorId || payloadFailed || userFailed || (mustResolveStaff && !runtime.getUser && suppliedUser === undefined)) {
+  if (suppressExposure(result) || !hasContext || payloadFailed || userFailed || (mustResolveStaff && !runtime.getUser && suppliedUser === undefined)) {
     for (const assignment of Object.values(result.bySlug)) assignment.exposable = false
     for (const point of Object.values(result.flagPoints)) point.exposable = false
   }

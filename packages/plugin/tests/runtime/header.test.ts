@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { assign, type AssignmentResult } from '../../src/runtime/assign.js'
 import { decodeAssignmentsHeader, encodeAssignmentsHeader } from '../../src/runtime/header.js'
 import { sign, verify } from '../../src/runtime/signing.js'
-import { encodeUnitCookie, verifyUnitCookie } from '../../src/runtime/cookie.js'
+import { encodeUnitCookie, verifySignedUnit } from '../../src/runtime/cookie.js'
 import { signPreviewToken, verifyPreviewToken } from '../../src/runtime/previewToken.js'
 import type { Manifest } from '../../src/types/manifest.js'
 
@@ -117,9 +117,9 @@ test('header MACs use their own domain and cannot authenticate cookies or previe
   const now = 1_800_000_000
   const preview = signPreviewToken({ e: 'experiment', a: 'variantA', p: 1, exp: now + 3600 }, secrets, now)
   const body = preview.split('.')[0]!
-  expect(verifyUnitCookie(`${body}.${mac}`, secrets)).toBeNull()
+  expect(verifySignedUnit(`${body}.${mac}`, secrets, 86_400_000)).toBeNull()
   expect(verifyPreviewToken(`${body}.${mac}`, secrets, now)).toBeNull()
-  for (const replacement of [sign(payload, secrets), preview.split('.')[1], encodeUnitCookie(body, secrets).split('.')[1]]) {
+  for (const replacement of [sign(payload, secrets), preview.split('.')[1], encodeUnitCookie(body, secrets).split('.').at(-1)]) {
     expect(decode(`v1.${revision}.${flags}.${entries}.${replacement}`)).toBeNull()
   }
 })

@@ -65,7 +65,11 @@ export interface ExperimentsPluginOptions<TUser extends { id: string | number } 
   pages?: { collections: ExperimentsPageCollection[] }
   blocks?: { collections: Array<{ slug: string; field: string; blockSlug?: string; appliesTo?: (doc: Record<string, unknown>) => boolean }> }
   puck?: { enabled: boolean; collections: Array<string | { slug: string; field?: string }> }
-  events: { retentionDays?: number; maxBodyBytes?: number; rateLimit: RateLimiter | false; dimensions?: string[] }
+  events: {
+    retentionDays?: number; maxBodyBytes?: number; rateLimit: RateLimiter | false; dimensions?: string[]
+    /** Public HTTP(S) origin for clients without Fetch Metadata. Defaults to Payload's serverURL. */
+    origin?: string
+  }
 }
 /** Options required by the route table; CORE-02c resolves optional defaults. */
 export type ResolvedOptions<TUser extends { id: string | number } = { id: string | number }> = Omit<ExperimentsPluginOptions<TUser>, 'eventSources'> & {

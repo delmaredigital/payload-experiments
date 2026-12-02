@@ -2,7 +2,7 @@
 
 A/B testing for Payload CMS and Next.js, from the content you already manage. Test a block on a page, a whole page against another page, or a setting your developer makes testable. Pick a goal, including click goals you name and attach to buttons and links, then compare the Original with your new versions. Results appear in the admin: they count only people who actually saw the content, warn when traffic looks wrong, and check guardrail goals (goals you don't want to hurt). You pick a winner and can make it permanent. Your data stays in your own Postgres database. There is no vendor.
 
-> ⚠️ Upgrading to 0.4.0-rc.9? Configure `events.rateLimit` and `rateLimitUnit`, and give every experiment signing key at least 32 characters. Review the [upgrade steps](https://plugins.delmaredigital.com/docs/experiments/upgrading) before deploying.
+> ⚠️ Upgrading to 0.4.0-rc.9? Configure `events.rateLimit`, `rateLimitUnit`, and `events.origin` or Payload's `serverURL`. Give every signing key at least 32 characters and deploy proxies and event handlers together. Review the [upgrade steps](https://plugins.delmaredigital.com/docs/experiments/upgrading) before deploying.
 
 > ⚠️ Upgrading from 0.4.0-rc.7? Set the Postgres adapter's `transactionOptions.isolationLevel` to `'read committed'` or remove the override if the database has a supported default. PostgreSQL treats `READ UNCOMMITTED` as `READ COMMITTED`, so both are supported. The app refuses to start with other levels. If your client expects HTTP `403` when a manager deletes a running, stopped, or decided test by ID, handle HTTP `409` with code `invalid-status` and ask the manager to archive the test first. See the [rc.8 release notes](https://github.com/delmaredigital/payload-experiments/blob/main/CHANGELOG.md#040-rc8---2026-12-01).
 
@@ -32,25 +32,20 @@ These examples use your existing Payload app and Pages collection. Imports start
 
 ### 1. Set a secret and create the runtimes
 
-Set a private `XP_SECRET` of at least 32 characters in your server environment. Create a shared `pg` pool for the same database as Payload, with a finite connection timeout:
+Set a private `XP_SECRET` of at least 32 characters in your server environment. Use the shared Postgres pool from the [rate limiter example](https://plugins.delmaredigital.com/docs/experiments/installation#rate-limit-browser-traffic).
 
 ```ts
 // src/experiments/proxyRuntime.ts
-import { Pool } from 'pg'
 import {
   defineExperimentsProxyRuntime,
   createPostgresManifestLoader,
 } from '@delmaredigital/payload-experiments/runtime/proxy'
-import { allowNewExperimentUnit } from '@/experiments/rateLimit'
+import { allowNewVisitor, pool } from '@/experiments/rateLimit'
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URI,
-  connectionTimeoutMillis: 5_000,
-})
 export const proxyRuntime = defineExperimentsProxyRuntime({
   secret: process.env.XP_SECRET!,
   apiRoute: '/api', // match Payload's routes.api
-  rateLimitUnit: allowNewExperimentUnit,
+  rateLimitUnit: allowNewVisitor,
   loadManifest: createPostgresManifestLoader({ pool }),
 })
 ```
@@ -80,16 +75,16 @@ Add this to your existing `payload.config.ts` plugins array. Your permission che
 import { createExperimentsPlugin } from '@delmaredigital/payload-experiments'
 import { serverRuntime } from '@/experiments/serverRuntime'
 import { canManageTests } from '@/access/tests'
-import { sharedRateLimit } from '@/experiments/rateLimit'
+import { allowExperimentEvents } from '@/experiments/rateLimit'
 
 createExperimentsPlugin({
   runtime: serverRuntime,
   access: { manage: canManageTests },
-  events: { rateLimit: sharedRateLimit },
+  events: { rateLimit: allowExperimentEvents },
 })
 ```
 
-Use shared rate limiters keyed by a trusted client address. `events.rateLimit` receives `{ req, unitId }`, with `unitId` available as context only. `rateLimitUnit` receives the `NextRequest` before a new visitor cookie is issued. Each adapter returns `true` to allow the operation. Set either option to `false` only when the corresponding traffic is already rate-limited upstream. Serve the browser events route on the same origin as your pages.
+Use shared rate limiters keyed by a trusted client address. `events.rateLimit` receives `{ req, unitId }`, with `unitId` available as context only. `rateLimitUnit` receives the `NextRequest` before a new visitor cookie is issued. Each adapter returns `true` to allow the operation. Set either option to `false` only when a firewall or equivalent upstream control limits the corresponding events or page requests, since doing so disables the plugin's rate limit for that traffic. Serve the browser events route on the same origin as your pages and set `events.origin` or Payload's `serverURL` to that public origin. See the [shared rate limiter example](https://plugins.delmaredigital.com/docs/experiments/installation#rate-limit-browser-traffic).
 Keep identifying attributes out of `events.dimensions`. Use the proxy runtime's `cookie.consent` to enrol only after consent (`ExperimentsProxyRuntimeOptions`); `eraseUser(payload, { userId })` from `/rsc` handles privacy erasure (typed by that exported function).
 
 ### 3. Run migrations and generate the import map
