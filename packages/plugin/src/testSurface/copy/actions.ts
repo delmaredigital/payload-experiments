@@ -20,7 +20,7 @@ export const ACTIONS_COPY = {
   dismiss: 'Dismiss', dismissed: 'Dismissed', undo: 'Undo',
   contentArchived: 'The winner is now the content and the test is archived.',
   dismissLabel: (page: string) => `Dismiss ${page}`, undoLabel: (page: string) => `Undo dismiss ${page}`,
-  dismissHelp: "Dismiss a page you'll update by hand, then finish archiving.",
+  dismissHelp: "Dismiss each page you plan to update by hand so you can finish archiving.",
   contentEntryNotDecided: "This test isn't decided, so its pages can't be changed.",
   contentEntryMissing: 'This page is no longer in the list. Reload to see the current list.',
   contentEntryDismissed: 'This page was already dismissed.',
@@ -31,14 +31,14 @@ export const ACTIONS_COPY = {
   loading: 'Loading results…', updated: 'Updated', failed: 'Failed',
   contentReasons: {
     localized: "This page has more than one language; Make it the content can't publish it safely yet. Copy the winning version by hand.",
-    locked: 'Someone is editing this page. Wait for them to finish, then retry.',
+    locked: 'Someone is editing this page. Retry when they finish.',
     forbidden: "You can't read or update this page. Ask someone with access to update it by hand. If it was deleted or moved to trash, discard the winner to archive this test.",
     'not-found': 'This page could not be found. Check whether it was deleted.',
-    validation: "This page couldn't be saved automatically. Update it by hand, then retry.",
+    validation: "This page couldn't be saved automatically. Update it by hand.",
     'update-failed': "This page couldn't be updated this time. Retry; if it keeps happening, ask a developer.",
   } satisfies Record<ContentReportReason, string>,
   missingContent: 'This page no longer exists; nothing to change.',
-  partial: "Some pages couldn't be updated. Fix them and retry.",
+  partial: "Some pages still need changes.",
 } as const
 
 export const decideCopy = (winner: string, holdout: boolean, original: boolean) => original ? ACTIONS_COPY.original

@@ -8,15 +8,15 @@ export const API_MESSAGES = {
   goalNotFound: 'That goal no longer exists. Choose another goal.',
   roundChanged: 'This round has changed. Reload the page.',
   roundNotFound: 'That round no longer exists. Choose another round.',
-  commitUnverified: 'The change may not have been saved. Reload and try again.',
+  commitUnverified: 'The change may not have been saved. Reload to check.',
   transactionIsolation: "The site's database settings don't allow this right now. Ask your developer to check the server log.",
   notImplemented: "This isn't available yet.",
   unauthenticated: 'Your session has expired. Sign in again.',
   forbidden: "You don't have permission to do this.",
-  network: "Couldn't reach the server. Check your connection and try again.",
+  network: "Couldn't reach the server. Check your connection.",
   failed: "Couldn't complete this change. Try again.",
-  unreadable: "Couldn't read the server's response. Reload and try again.",
-  deleteImpactUnavailable: "Couldn't check what visitors will see after deletion. Close this dialog and try again.",
+  unreadable: "Couldn't read the server's response. Reload to check.",
+  deleteImpactUnavailable: "Couldn't check what visitors will see after deletion. Reopen this dialog to check again.",
 } as const
 
 export const LOCKED_MESSAGES = {

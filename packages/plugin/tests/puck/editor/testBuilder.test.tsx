@@ -385,7 +385,9 @@ test.each(['missingItem', 'missingSelector'] as const)('successful Remove explai
   await mount(); selectVersion(); fireEvent.click(screen.getByRole('button', { name: C.removeVersion }))
   puck[missing] = true
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: C.remove }))
-  expect((await screen.findByRole('alert')).textContent).toBe(C.removeUncleared)
+  const alert = await screen.findByRole('alert')
+  expect(within(alert).getByText(C.removeUncleared)).toBeTruthy()
+  expect(within(alert).getAllByRole('listitem').map(item => item.textContent)).toEqual(C.removeUnclearedSteps)
   expect(patches()).toHaveLength(1)
   expect(puck.dispatch).not.toHaveBeenCalled()
 })

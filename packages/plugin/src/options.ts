@@ -57,6 +57,9 @@ export function resolveOptions<TUser extends { id: string | number }>(input: Exp
       }
       if (entry.copyUrl !== undefined && !validCopyUrl(entry.copyUrl)) throw new Error('Experiments copyUrl must be a root-relative path')
       if (entry.copyLabel !== undefined && entry.copyUrl === undefined) throw new Error('Experiments copyLabel requires copyUrl')
+      if (entry.copyOverrides !== undefined && entry.copyOverrides !== false && typeof entry.copyOverrides !== 'function') {
+        throw new Error('Experiments copyOverrides must be false or a function')
+      }
       slugs.add(entry.slug)
     }
   }

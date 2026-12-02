@@ -22,7 +22,7 @@ export function puckGoalRefusal(rawKey: string, block: string, malformed: boolea
   // A malformed key can be any length; keep the dialog readable.
   const key = rawKey.length > 64 ? `${rawKey.slice(0, 64)}…` : rawKey
   const sentence = malformed
-    ? `Click goal "${key}" on the ${block} block isn't a valid short name. Use lowercase letters, numbers, - and _, then publish.`
-    : `Click goal "${key}" doesn't exist yet. Create it with "+ New click goal" on the ${block} block, then publish.`
+    ? `Click goal "${key}" on the ${block} block isn't a valid short name. Use lowercase letters, numbers, - and _.`
+    : `Click goal "${key}" doesn't exist yet. Create it with "+ New click goal" on the ${block} block.`
   return sentence + (more > 0 ? ` (and ${more} more)` : '')
 }

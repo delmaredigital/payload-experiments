@@ -12,7 +12,7 @@ export const nestedTestCopy = {
   editor: (outer?: string, inner?: string) => inner ? start(outer, inner)
     : `This test is inside a version of ${outerLabel(outer)}. A test can't go inside another test's version. Move this test out of that version before you start either test.`,
   publish: (outer?: string, inner?: string) =>
-    `${location(outer, inner)} A test can't go inside another test's version, so this page can't be published. Move ${moveLabel(inner)} out of that version, then publish.`,
+    `${location(outer, inner)} A test can't go inside another test's version, so this page can't be published. Move ${moveLabel(inner)} out of that version to publish the page.`,
   hidden: (outer?: string) =>
     `This test is inside a version of ${outerLabel(outer)}. It is hidden, so nothing is blocked now. If you show it again, the page can't be published until you move it out of that version.`,
   readiness: (detail: unknown) => (Array.isArray(detail) && detail.length ? detail : [{}]).map(value => {

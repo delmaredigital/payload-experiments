@@ -5,13 +5,37 @@ export const PAGE_COPY = {
   previous: 'Previous page', next: 'Next page', puckEditor: 'Puck editor', blocksEditor: 'Page editor',
   choose: 'Choose a page', where: 'Where it shows', open: 'Open', preview: 'Preview',
   contentChecksOff: 'Content checks are off for this page type.',
-  duplicateStep: "Choose Duplicate from the document's actions. Keep the Original's title on the copy, unless the title is what you're testing.",
-  ownAddress: "Give the copy its own address and save it as a draft. Publish it when it's ready; the test can't start until it is.",
-  thenChoose: 'Then choose the page you made.',
+  copyIntro: "To create a test of this page, we'll copy the page and use the copy as the test version.",
+  copyVisibility: "The copy stays private as a draft. Visitors at the Original's address can see it once you start the test.",
+  copyTitle: 'Title', copyAddressLabel: 'Address',
+  copyConfirm: 'Make the copy', copyCancel: 'Cancel', copyChecking: 'Checking the title and address…', copying: 'Making the draft…',
+  copyOpen: 'Open draft copy', copyOpenPage: 'Open draft page',
+  copyDraftSelected: 'The selected page is still a draft.',
+  copyPublishWhy: 'The test can start once this copy is published.',
+  copyEdit: 'Edit the copy.', copyPublish: "Publish the copy when it's ready.",
+  copyRouting: "During the test, visitors stay at the Original's address while the test uses the copy's address behind the scenes.",
+  copyExisting: 'Or choose an existing page.',
+  copyUnavailable: "This page needs to be copied by hand because the site couldn't make a draft here.",
+  copyNoAccess: "Someone else needs to make the copy because your account can't create pages here.",
+  copyAsk: 'Ask someone with permission to make the copy.',
+  copyDisabled: 'This page type requires a new page because duplication is disabled.',
+  copyNewPage: 'Create a new page.', copyContent: 'Copy the content from the Original.',
+  copyNoDrafts: "Pages of this type go live as soon as they're saved, so you need to make the copy by hand.",
+  copyLocalized: 'The Original has fields for different languages, so make the copy in the page editor.',
+  copyEmbeddedTest: 'The Original contains a test block, so make the copy in the page editor.',
+  copyOriginal: 'The Original needs a published page with no pending edits before it can be copied here.',
+  copyChooseOriginal: 'Choose the Original before making a test version.',
+  copyAddress: 'The copy needs an available address, so make it in the page editor.',
+  copyChanged: 'The test, the Original, or the proposed address changed. Check the latest details before making the copy.',
+  duplicateStep: 'Choose Duplicate for the Original.',
+  keepTitleStep: "Keep the Original's title unless you're testing a new title.",
+  homepageStep: 'If the copy has a Homepage setting, turn it off.',
+  ownAddress: 'Give the copy its own address.',
+  saveCopy: 'Save the copy.',
+  chooseCopy: 'Choose the copy below.',
 } as const
 export const usedPageCopy = (label: string) => `This is ${label}.`
-export const usedAddressCopy = (label: string, path: string, collection: string) => `Same address as ${label} (${path}). Change this page's address in ${collection}, publish it, then choose it.`
-export const openOriginalCopy = (collection: string) => `Open the Original in ${collection}.`
+export const usedAddressCopy = (label: string, path: string) => `This page needs its own address. It shares ${path} with ${label}.`
 export const openCollectionCopy = (collection: string) => `Open ${collection}`
 export const pageStepCopy = (label: string) => `A page for ${label}`
 
@@ -23,3 +47,7 @@ export const pageRangeCopy = (first: number, last: number, total: number) =>
 export const pageCountCopy = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'} shown`
 export const draftPageAddress = (address: string) => `Draft address: ${address}`
 export const lastEditedCopy = (time: string) => `Edited ${time}`
+
+export const makeCopyLabel = (label: string) => `Make ${label} from the Original`
+export const copyLocation = (collection: string) => `You can find the copy later in ${collection}.`
+export const copiedPage = (title: string, path: string) => `We made a draft copy of “${title}” at ${path}.`

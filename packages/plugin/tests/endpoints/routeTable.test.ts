@@ -16,7 +16,7 @@ const paths = [
   ...['start', 'allocate', 'add-metric', 'stop', 'decide', 'release-holdout', 'release-pages', 'make-content', 'content-report/dismiss', 'content-report/restore', 'archive'].map(action => ['post', `/xp/experiments/:id/${action}`]),
   ['get', '/xp/experiments/:id/delete-impact'], ['get', '/xp/experiments/:id/preflight'], ['get', '/xp/experiments/:id/preview-token'],
   ['get', '/xp/experiments/:id/results'], ['post', '/xp/experiments/:id/recompute'], ['get', '/xp/experiments/summary'],
-  ['post', '/xp/blocks/wrap'], ['get', '/xp/experiments/:id/click-keys'], ['get', '/xp/pages'], ['post', '/xp/placements/status'], ['get', '/xp/editor-surface'],
+  ['post', '/xp/blocks/wrap'], ['get', '/xp/experiments/:id/click-keys'], ['get', '/xp/pages'], ['get', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/placements/status'], ['get', '/xp/editor-surface'],
 ]
 function options(value: unknown = true, readResults?: ExperimentsAccess): ResolvedOptions {
   return {
@@ -28,8 +28,8 @@ function options(value: unknown = true, readResults?: ExperimentsAccess): Resolv
 function request(user = true, headers: Record<string, string> = {}): PayloadRequest {
   return { user: user ? { id: 1 } : null, headers: new Headers(headers) } as PayloadRequest
 }
-async function invoke(path: string, opts: ResolvedOptions, req: PayloadRequest): Promise<Response> {
-  const endpoint = buildEndpoints({ options: opts }).find(route => route.path === path)!
+async function invoke(path: string, opts: ResolvedOptions, req: PayloadRequest, method?: string): Promise<Response> {
+  const endpoint = buildEndpoints({ options: opts }).find(route => route.path === path && (!method || route.method === method))!
   return await endpoint.handler(req)
 }
 async function assertResponse(response: Response, status: number, code: string) {
@@ -39,24 +39,24 @@ async function assertResponse(response: Response, status: number, code: string) 
 }
 test('each frozen route is registered once, with the expected access kind', () => {
   expect(ROUTES.map(({ method, path }) => [method, path])).toEqual(paths)
-  expect(new Set(ROUTES.map(({ method, path }) => `${method}:${path}`)).size).toBe(24)
-  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'browserEvents', ...Array(14).fill('manage'), 'readResults', 'manage', 'readResults', 'manage', 'manage', 'manage', 'manage', 'surface'])
+  expect(new Set(ROUTES.map(({ method, path }) => `${method}:${path}`)).size).toBe(26)
+  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'browserEvents', ...Array(14).fill('manage'), 'readResults', 'manage', 'readResults', ...Array(6).fill('manage'), 'surface'])
   expect(buildEndpoints({ options: options() }).map(({ method, path }) => [method, path])).toEqual(paths)
 })
 for (const route of ROUTES.filter(route => route.access === 'manage' || route.access === 'readResults')) {
-  describe(route.path, () => {
+  describe(`${route.method} ${route.path}`, () => {
     test('no user is 401 before invoking access', async () => {
       const opts = options()
-      await assertResponse(await invoke(route.path, opts, request(false)), 401, 'unauthenticated')
+      await assertResponse(await invoke(route.path, opts, request(false), route.method), 401, 'unauthenticated')
       expect(opts.access.manage).not.toHaveBeenCalled()
     })
     test.each([false, 'yes', {}])('only literal true grants access (%j)', async value => {
-      await assertResponse(await invoke(route.path, options(value), request()), 403, 'forbidden')
+      await assertResponse(await invoke(route.path, options(value), request(), route.method), 403, 'forbidden')
     })
     test('true reaches the handler', async () => {
       // A stand-in handler keeps this test independent of each lane's implementation.
       vi.spyOn(route, 'handler').mockImplementation(async () => new Response(null, { status: 204 }))
-      expect((await invoke(route.path, options(), request())).status).toBe(204)
+      expect((await invoke(route.path, options(), request(), route.method)).status).toBe(204)
     })
     if (route.access === 'readResults') {
       test('explicit readResults overrides manage, also requiring literal true', async () => {
@@ -108,20 +108,20 @@ describe('handler error mapping', () => {
     new XpRefusal('not-found', 'Unknown experiment', undefined, 404),
   ])('maps $code to its status and preserves defined detail', async refusal => {
     vi.spyOn(route, 'handler').mockRejectedValue(refusal)
-    const response = await invoke(route.path, options(), request())
+    const response = await invoke(route.path, options(), request(), route.method)
     expect(response.status).toBe(refusal.status)
     expect(await response.json()).toEqual({ errors: [{ code: refusal.code, message: refusal.message, ...(refusal.detail === undefined ? {} : { detail: refusal.detail }) }] })
   })
   test('maps a synchronous not-implemented throw to 501', async () => {
     vi.spyOn(route, 'handler').mockImplementation(() => { throw new XpNotImplemented('CORE-test') })
-    const response = await invoke(route.path, options(), request())
+    const response = await invoke(route.path, options(), request(), route.method)
     expect(response.status).toBe(501)
     expect(await response.json()).toEqual({ errors: [{ code: 'not-implemented', message: 'CORE-test' }] })
   })
   test('rethrows unexpected errors for Payload to handle', async () => {
     const failure = new Error('unexpected')
     vi.spyOn(route, 'handler').mockRejectedValue(failure)
-    await expect(invoke(route.path, options(), request())).rejects.toBe(failure)
+    await expect(invoke(route.path, options(), request(), route.method)).rejects.toBe(failure)
   })
   test('access denial prevents handler execution', async () => {
     const handler = vi.spyOn(route, 'handler').mockRejectedValue(new Error('must not run'))

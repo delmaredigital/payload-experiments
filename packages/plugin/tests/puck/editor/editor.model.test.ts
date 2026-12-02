@@ -28,7 +28,7 @@ test.each([
   ['stopped', 'This block shows the Original to everyone until the test starts.'],
   ['running', 'Changing this content mid-test mixes two versions in one result'],
   ['decided', "Decided: New headline. Use 'Make it the content' on the test to finish."],
-  ['archived', 'Archived: this block serves New headline, or nothing if that version is empty. To keep the content without the test, move it out of this Experiment block on the canvas, then remove the Experiment block.'],
+  ['archived', 'Archived: this block serves New headline, or nothing if that version is empty.'],
   [undefined, 'This Experiment block has no test yet.'],
 ] as const)('banner for %s', (status, text) => {
   expect(bannerFor(status, 'New headline', undefined, status === 'archived' ? { winnerArm: 'variantA' } : undefined)).toBe(text)
@@ -151,6 +151,6 @@ test('saved first-version names drive tabs and notices, while the default stays 
 })
 
 test('archived Puck guidance distinguishes a discarded winner from no decision', () => {
-  expect(bannerFor('archived', 'New headline', 'Current hero', { winnerArm: 'variantA', discardedAt: 'date' })).toBe('Winner discarded: this block shows Current hero, or nothing if it is empty. To keep it without the test, move its content out on the canvas, then remove this Experiment block.')
-  expect(bannerFor('archived', undefined, 'Current hero', null)).toBe('Archived without a winner: this block shows Current hero, or nothing if it is empty. To keep it without the test, move its content out on the canvas, then remove this Experiment block.')
+  expect(bannerFor('archived', 'New headline', 'Current hero', { winnerArm: 'variantA', discardedAt: 'date' })).toBe('Winner discarded: this block shows Current hero, or nothing if it is empty.')
+  expect(bannerFor('archived', undefined, 'Current hero', null)).toBe('Archived without a winner: this block shows Current hero, or nothing if it is empty.')
 })

@@ -19,7 +19,7 @@ test('matches preflight identity before the normalized address fallback', () => 
   expect(disabledPageReason(row, 'variantA', arms, [], {}, 'Pages')).toBe('This is Original.')
 })
 test('different documents with the same normalized address get address guidance', () => {
-  expect(disabledPageReason({ ...row, id: 11 }, 'variantA', arms, placements, {}, 'Pages')).toBe("Same address as Original (/about). Change this page's address in Pages, publish it, then choose it.")
+  expect(disabledPageReason({ ...row, id: 11 }, 'variantA', arms, placements, {}, 'Pages')).toBe("This page needs its own address. It shares /about with Original.")
 })
 test('control first, then arm order, and never disable the arm being edited', () => {
   const both = [{ ...arms[1]!, pageTarget: '/about' }, arms[0]!]
@@ -28,7 +28,7 @@ test('control first, then arm order, and never disable the arm being edited', ()
 })
 test('uses pathKey, ignores stale remembered paths, and retains server ordering', () => {
   expect(disabledPageReason({ ...row, path: '/raw', pathKey: '/about' }, 'variantA', arms, [], {}, 'Pages')).toBe('This is Original.')
-  expect(disabledPageReason({ ...row, id: 11 }, 'variantA', arms, placements, { control: { id: 11, path: '/old' } }, 'Pages')).toContain('Same address')
+  expect(disabledPageReason({ ...row, id: 11 }, 'variantA', arms, placements, { control: { id: 11, path: '/old' } }, 'Pages')).toContain('shares /about')
   expect(isLatestPageRequest(1, 2)).toBe(false)
   expect(isLatestPageRequest(2, 2)).toBe(true)
 })

@@ -162,10 +162,10 @@ test('only enabled Puck registrations append the goal hook after existing hooks'
 }, 3_000)
 
 // Pins the user-facing copy literally, so a copy change cannot pass by construction. Measured 1 ms.
-test('refusal sentences read exactly as the owner approved', () => {
-  expect(puckGoalRefusal('missing', 'Course CTA', false)).toBe('Click goal "missing" doesn\'t exist yet. Create it with "+ New click goal" on the Course CTA block, then publish.')
-  expect(puckGoalRefusal('BAD', 'Hero Banner', true)).toBe('Click goal "BAD" on the Hero Banner block isn\'t a valid short name. Use lowercase letters, numbers, - and _, then publish.')
-  expect(puckGoalRefusal('missing', 'Page', false, 1)).toBe('Click goal "missing" doesn\'t exist yet. Create it with "+ New click goal" on the Page block, then publish. (and 1 more)')
+test('refusal copy points to the next edit', () => {
+  expect(puckGoalRefusal('missing', 'Course CTA', false)).toBe('Click goal "missing" doesn\'t exist yet. Create it with "+ New click goal" on the Course CTA block.')
+  expect(puckGoalRefusal('BAD', 'Hero Banner', true)).toBe('Click goal "BAD" on the Hero Banner block isn\'t a valid short name. Use lowercase letters, numbers, - and _.')
+  expect(puckGoalRefusal('missing', 'Page', false, 1)).toBe('Click goal "missing" doesn\'t exist yet. Create it with "+ New click goal" on the Page block. (and 1 more)')
   expect(puckGoalRefusal('X'.repeat(80), 'Page', true)).toContain(`"${'X'.repeat(64)}…"`)
 }, 3_000)
 

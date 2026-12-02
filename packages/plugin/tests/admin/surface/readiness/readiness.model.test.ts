@@ -14,9 +14,9 @@ const fixtures = {
   'placement-unchecked': ['versions', { path: '/landing' }, "/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it."],
   'invalid-status': ['header', undefined, null],
   'placement-removed': ['what', undefined, "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page."],
-  'no-placements': ['what', undefined, 'Not on a page yet. Open a page, add an Experiment block and choose this test.'],
+  'no-placements': ['what', undefined, 'This test needs a block on a page. Add it to an Experiment block.'],
   'placement-unpublished': ['versions', [{ title: 'Landing' }], "The block you're testing is only on a draft of Landing. Publish the page before you start."],
-  'duplicate-version-row': ['versions', [{ title: 'Landing' }], 'The Experiment block on Landing has the same version twice. Remove one of them, then save.'],
+  'duplicate-version-row': ['versions', [{ title: 'Landing' }], 'The Experiment block on Landing has the same version twice. Remove the extra version.'],
   'nested-tests': ['versions', [{ outer: 'Outer', inner: 'Inner' }], "“Inner” is inside a version of “Outer”. A test can't go inside another test's version. Move “Inner” out of that version before you start either test."],
   'interacting-tests': ['versions', [{ path: '/landing', name: 'Other', status: 'decided' }], 'This test uses /landing, which the decided test Other also changes. Finish one of them first.'],
   'empty-slot': ['versions', [{ slots: { control: 1, variantA: 0 } }], 'Add content for Short headline on the page.'],
@@ -209,7 +209,7 @@ test('asymmetry refusal names every goal on its own line in readiness and the se
 test.each([
   [true, false, "/copy isn't published, so it can't be the Original. Publish it, or choose another page."],
   [true, true, "/copy isn't published, so it can't be the Original. Publish it, or choose another page."],
-  [false, true, '/copy is still a draft. Publish it in Pages, then start the test.'],
+  [false, true, '/copy is still a draft. Publish it in Pages to get it ready for the test.'],
   [false, false, "/copy isn't published yet, or no page has that address. Publish it in Pages, or choose another page."],
 ] as const)('unpublished readiness distinguishes original=%s found=%s', (original, found, expected) => {
   const key = original ? 'control' : 'variantA'
@@ -222,7 +222,7 @@ test('page conflicts normalize raw targets and distinguish versions from the Ori
   const context = { ...ctx, collectionLabel: 'Pages', arms: ctx.arms.map(arm => ({ ...arm, pageTarget: arm.kind === 'control' ? '/original/' : '/copy/' })) }
   expect(READINESS['page-in-use'].next({ paths: ['/copy'] }, context)).toBe('/copy is already in another running or decided test. Make a new copy of the Original for this version, or finish that test first.')
   expect(READINESS['page-in-use'].next({ paths: ['/original'] }, context)).toBe('Another running or decided test already uses /original. Choose a different page, or finish that test first.')
-  expect(READINESS['version-same-address'].next({ arm: 'variantA', otherArm: 'control', path: '/original' }, context)).toBe('Short headline has the same address (/original) as Original. Choose a different page. Give the copy its own address in Pages, publish it, then choose it.')
+  expect(READINESS['version-same-address'].next({ arm: 'variantA', otherArm: 'control', path: '/original' }, context)).toBe('Short headline has the same address (/original) as Original. Choose a different page.')
 })
 test('unpublished readiness without a known collection uses the server sentence', () => {
   expect(READINESS['page-target-unpublished'].next('/copy', { ...ctx, pagePlacements: [{ arm: 'variantA', path: '/copy', id: 1, published: false }] })).toBe("/copy isn't a published page yet. Publish it, or choose another page.")
@@ -232,7 +232,7 @@ test.each([false, true])('unpublished readiness matches the arm before the path 
     { arm: 'variantB', path: '/copy', id: 99, published: !published },
     { arm: 'variantA', path: '/old-path', id: 1, published },
   ] }
-  const expected = published ? "/copy isn't published yet, or no page has that address. Publish it in Articles, or choose another page." : '/copy is still a draft. Publish it in Articles, then start the test.'
+  const expected = published ? "/copy isn't published yet, or no page has that address. Publish it in Articles, or choose another page." : '/copy is still a draft. Publish it in Articles to get it ready for the test.'
   expect(READINESS['page-target-unpublished'].next('/copy', context)).toBe(expected)
   expect(READINESS['page-target-unpublished'].next({ arm: 'variantA', path: '/copy' }, context)).toBe(expected)
 })
@@ -256,7 +256,7 @@ test.each(['duplicate-version-row', 'placement-unpublished'] as const)('%s rende
 
 test('single-language duplicate details keep their complete baseline text and action', () => {
   const detail = [{ title: 'Home' }, { title: 'Start' }]
-  expect(READINESS['duplicate-version-row'].next(detail, ctx)).toBe('The Experiment block on Home has the same version twice. Remove one of them, then save.')
+  expect(READINESS['duplicate-version-row'].next(detail, ctx)).toBe('The Experiment block on Home has the same version twice. Remove the extra version.')
   const action = READINESS['duplicate-version-row'].nextStep
   expect(typeof action === 'function' && action(detail, ctx)).toBe('Edit Home')
 })

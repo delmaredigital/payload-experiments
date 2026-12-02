@@ -81,6 +81,11 @@ export function PageCombobox({ collection, test, armKey = '', apiRoute, contentL
   const currentId = resolved?.id ?? lookup?.row?.id
 
   const [open, setOpen] = useState(standalone && !target)
+  const [previousTarget, setPreviousTarget] = useState(target)
+  if (previousTarget !== target) {
+    setPreviousTarget(target)
+    if (target) setOpen(false)
+  }
   const [search, setSearch] = useState('')
   const [q, setQuery] = useState('')
   const [page, setPage] = useState(1)

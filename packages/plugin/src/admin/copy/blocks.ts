@@ -2,12 +2,12 @@ import { API_MESSAGES } from '../../testSurface/copy/common.js'
 export const BLOCK_COPY = {
   testBlock: 'Test a block on this page',
   pick: 'Choose a block',
-  empty: 'There are no blocks on this page to test yet. Add one, save, then come back.',
+  empty: 'There are no saved blocks to test yet.',
   blockChanged: 'This block changed while you were working. Nothing was replaced. Try again.',
   replace: 'Replace',
   cancel: 'Cancel',
   retry: 'Try again',
-  saveFirst: 'Save your changes, then try again.',
+  saveFirst: 'Save your changes to test this block.',
   setup: 'Set up the test',
   copy: 'Copy the Original into this version',
   confirmCopy: "Replace this version's content with a copy of the Original? Edits you made to this version will be lost.",
@@ -22,9 +22,11 @@ export const BLOCK_COPY = {
   neverDecided: 'Archived without a winner: this block shows the Original. Use Unwrap to replace it with the Original content.',
   running: "Running: visitors see different versions. Edit a version's tab to change it; the change is noted on the results.",
   stopped: 'Stopped: visitors see the Original.',
+  archivedReplaceWhy: 'To keep the winner on this page without the test, replace the Experiment block.',
+  archivedReplaceSteps: ['Copy the winning content into ordinary page blocks.', 'Remove the Experiment block.'],
   slotLabels: { control: 'Original', variantA: 'Variant A', variantB: 'Variant B', variantC: 'Variant C' } as Record<string, string>,
   wrapRefusals: {
-    'wrap-target-missing': 'Reload the page and try again.',
+    'wrap-target-missing': 'Reload to see the current page.',
     'locked-placement': 'Another editor has this page open. Try again when it is unlocked.',
     'invalid-status': 'This action is not available in the current status.',
     'unknown-collection': "That page type isn't set up for tests.",
@@ -38,7 +40,7 @@ export const blockDecidedStatus = (winner: string, rollout: boolean) => `Decided
 export type BlockLinkedCopy = { before: string; link: string; after: string }
 export const blockRunningUnwrap: BlockLinkedCopy = { before: 'Stop ', link: 'the test', after: ' to unwrap.' }
 export const blockDecidedUnwrap: BlockLinkedCopy = { before: 'To put the winner into this page, use "Make it the content" on ', link: 'the test', after: '.' }
-export const blockFinishedCopy = (winner: string, originalWon = false, emptyWinner = false): BlockLinkedCopy => ({ before: emptyWinner ? 'Archived: the winner has no content here, so visitors see the Original. Unwrap leaves the page as visitors see it now. View the results on ' : originalWon ? `Archived: the Original won. This block shows ${winner}. Use Unwrap to keep its content without the Experiment block. View the results on ` : `Archived: this block keeps serving ${winner}, with the Original as a fallback if it is empty. To replace it, copy the content into ordinary page blocks, then remove this Experiment block. View the results on `, link: 'the test', after: '.' })
+export const blockFinishedCopy = (winner: string, originalWon = false, emptyWinner = false): BlockLinkedCopy => ({ before: emptyWinner ? 'Archived: the winner has no content here, so visitors see the Original. Unwrap leaves the page as visitors see it now. View the results on ' : originalWon ? `Archived: the Original won. This block shows ${winner}. Use Unwrap to keep its content without the Experiment block. View the results on ` : `Archived: this block keeps serving ${winner}, with the Original as a fallback if it is empty. View the results on `, link: 'the test', after: '.' })
 export const blockFinishedStatus = (winner: string, originalWon = false) => { const copy = blockFinishedCopy(winner, originalWon); return copy.before + copy.link + copy.after }
 export const blockDeleteConfirmation = (name: string) => `Delete the draft test ${name} and put the Original back in its place? Deleting the test can't be undone.`
 export const blockUnwrapConfirmation = (name: string) => `Put the Original back in this block's place? The test ${name} and its results are kept; it can't be started again.`

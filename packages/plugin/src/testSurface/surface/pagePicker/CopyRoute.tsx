@@ -1,16 +1,133 @@
 'use client'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { Arm } from '../../../types/contracts.js'
+import type { CopyPagePlan, CopyPageResult } from '../../../types/endpoints.js'
+import { Button } from '../../../ui/Button.js'
+import { Dialog } from '../../../ui/Dialog.js'
+import { createApi } from '../../api.js'
+import { copiedPage, copyLocation, makeCopyLabel, PAGE_COPY as C, openCollectionCopy } from '../../copy/pages.js'
+import { normalisePath } from '../../../runtime/normalisePath.js'
+import type { SurfaceProps, TestDocApi } from '../contracts.js'
 import type { PageCollection } from './pagePicker.model.js'
-import { PAGE_COPY as C, openCollectionCopy, openOriginalCopy } from '../../copy/pages.js'
+import './pagePicker.css'
 
-export function CopyRoute({ collection, children }: { collection: PageCollection; children?: ReactNode }) {
+export function CopyRoute({ collection, arm, test, surface, children, onBusy }: {
+  collection: PageCollection; arm: Arm; test: TestDocApi; surface: SurfaceProps; children?: ReactNode; onBusy?: (busy: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [plan, setPlan] = useState<CopyPagePlan>()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<{ original: string | undefined; message: string }>()
+  const [notice, setNotice] = useState<string>()
+  const [copy, setCopy] = useState<CopyPageResult['copy']>()
+  const pending = useRef(false)
+  const checking = useRef<AbortController | null>(null)
+  const doc = test.doc
+  const editable = doc?.status === 'draft' || doc?.status === 'stopped'
+  const original = doc?.arms.find(item => item.kind === 'control')?.pageTarget
+  const fallback = failure?.original === original ? failure?.message : undefined
+  const disabled = !doc?.updatedAt || test.stale || test.hasUnsaved || test.saving === 'saving' || test.saving === 'error'
+  const title = makeCopyLabel(arm.label)
+
+  useEffect(() => () => checking.current?.abort(), [])
+
+  async function show() {
+    if (!doc || disabled || checking.current || pending.current) return
+    const controller = new AbortController()
+    checking.current = controller
+    setPlan(undefined)
+    setNotice(undefined)
+    setOpen(true)
+    const result = await createApi(surface.apiRoute).previewPageCopy(doc.id, arm.key, controller.signal)
+    if (controller.signal.aborted) return
+    checking.current = null
+    if (result.ok && result.data) setPlan(result.data)
+    else {
+      if (!result.ok && result.retryable) setNotice(result.message)
+      else setFailure({ original, message: result.ok ? C.copyUnavailable : result.message })
+      setOpen(false)
+    }
+  }
+
+  function close() {
+    if (pending.current) return
+    checking.current?.abort()
+    checking.current = null
+    setOpen(false)
+  }
+
+  async function confirm() {
+    if (!doc || disabled || !plan || pending.current || plan.updatedAt !== doc.updatedAt) return
+    pending.current = true
+    setBusy(true)
+    onBusy?.(true)
+    try {
+      const result = await createApi(surface.apiRoute).makePageCopy(doc.id, arm.key, plan)
+      if (result.ok && result.data?.copy && result.data.doc) {
+        setCopy(result.data.copy)
+        test.acceptTransition?.(result.data)
+        await test.refreshPreflight(true)
+      } else {
+        if (result.ok || result.retryable || result.code === 'stale-edit' || result.code === 'round-changed') {
+          setNotice(result.ok ? C.copyChanged : result.message)
+        } else setFailure({ original, message: result.message })
+        await test.reload()
+      }
+    } finally {
+      setOpen(false)
+      pending.current = false
+      setBusy(false)
+      onBusy?.(false)
+    }
+  }
+
+  const copied = copy && arm.pageTarget && normalisePath(arm.pageTarget) === normalisePath(copy.path) ? copy : undefined
+  const showAction = surface.canManage && editable && !arm.pageTarget && original
+  const placement = test.preflight?.pagePlacements?.find(page => page.arm === arm.key && arm.pageTarget &&
+    normalisePath(page.path) === normalisePath(arm.pageTarget))
+  const draftEditorUrl = !placement?.published ? copied?.editorUrl ?? placement?.editorUrl : undefined
+  const makeManually = fallback === C.copyNoDrafts || fallback === C.copyDisabled
   const link = <a href={collection.copyUrl} target="_blank" rel="noopener">{collection.copyLabel ?? openCollectionCopy(collection.label)}</a>
   return <div className="xp-copy-route">
-    {/* ADM-L4a2 puts Duplicate the Original here, with the manual route in a disclosure below. Empty means no space in 0.4.0. */}
-    <div className="xp-copy-route-action" />
-    {collection.copyHint ? <><p>{collection.copyHint}{' '}{link}</p><p>{C.ownAddress}</p></> : <ol>
-      <li>{openOriginalCopy(collection.label)}{' '}{link}</li><li>{C.duplicateStep}</li><li>{C.ownAddress}</li>
-    </ol>}
-    <p>{C.thenChoose}</p>{children}
+    {editable && draftEditorUrl ? <div className="xp-copy-success" role="status">
+      <p>{copied ? copiedPage(copied.title, copied.path) : C.copyDraftSelected}</p>
+      <Button href={draftEditorUrl} target="_blank" rel="noopener">{copied ? C.copyOpen : C.copyOpenPage}</Button>
+      <p>{C.copyPublishWhy}</p>
+      <ol><li>{C.copyEdit}</li><li>{C.copyPublish}</li></ol>
+      <p>{C.copyRouting}</p>
+    </div> : null}
+    {showAction && !fallback ? <Button variant="primary" disabled={disabled} onClick={() => void show()}>{title}</Button> : null}
+    {editable && !arm.pageTarget && !original ? <p>{C.copyChooseOriginal}</p> : null}
+    {showAction && fallback ? <>
+      <p role="status">{fallback}</p>
+      <ol>
+        {fallback === C.copyNoAccess ? <li>{C.copyAsk}</li> : null}
+        <li>{link}</li>
+        {makeManually ? <><li>{C.copyNewPage}</li><li>{C.copyContent}</li></> : <li>{C.duplicateStep}</li>}
+        <li>{C.keepTitleStep}</li>
+        <li>{C.homepageStep}</li>
+        <li>{C.ownAddress}</li>
+        <li>{C.saveCopy}</li>
+        <li>{C.chooseCopy}</li>
+      </ol>
+    </> : null}
+    {notice ? <p role="status">{notice}</p> : null}
+    {showAction && !fallback ? <p>{C.copyExisting}</p> : null}
+    {children}
+    <Dialog open={open} title={title} initialFocus="cancel" onClose={close} dismissible={!busy}>
+      <p>{C.copyIntro}</p>
+      {plan ? <>
+        <dl className="xp-copy-details"><dt>{C.copyTitle}</dt><dd>{plan.title}</dd><dt>{C.copyAddressLabel}</dt><dd>{plan.path}</dd></dl>
+        <p>{C.copyVisibility} {copyLocation(collection.label)}</p>
+        {plan.updatedAt !== doc?.updatedAt ? <p role="status">{C.copyChanged}</p> : null}
+      </> : <p role="status">{C.copyChecking}</p>}
+      <div className="xp-ui-button-group">
+        <Button data-dialog-cancel disabled={busy} onClick={close}>{C.copyCancel}</Button>
+        <Button variant="primary" disabled={disabled || !plan || plan.updatedAt !== doc?.updatedAt || busy} onClick={() => void confirm()}>
+          {busy ? C.copying : C.copyConfirm}
+        </Button>
+      </div>
+    </Dialog>
   </div>
 }

@@ -1,6 +1,7 @@
 import type { PayloadRequest, Where } from 'payload'
 import { flattenTopLevelFields, formatAdminURL } from 'payload/shared'
 import { placementReader } from '../blocks/placementLocale.js'
+import { findDraftPageByPath, PAGE_ADDRESS_FIELDS } from '../transitions/pageAddress.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import { blockPageSlugs, puckCollections } from '../options.js'
 import type { EndpointContext, PageRow, PagesResult } from '../types/endpoints.js'
@@ -40,19 +41,21 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
   const drafts = Boolean(config?.versions && config.versions.drafts)
   if (path !== null && collection) {
     const found = await collection.findByPath(path, req)
-    if (!found) return pageResponse({ docs: [], hasNextPage: false })
-    const main = await req.payload.findByID({ collection: slug, id: found.id, req, overrideAccess: false, depth: 0, draft: false, disableErrors: true })
+    const main = found
+      ? await req.payload.findByID({ collection: slug, id: found.id, req, overrideAccess: false, depth: 0, draft: false, disableErrors: true })
+      : await findDraftPageByPath(req, collection, path)
     if (!main) return pageResponse({ docs: [], hasNextPage: false })
     const published = !drafts || main._status === 'published'
     const row = published ? main : await req.payload.findByID({ collection: slug, id: main.id, req, overrideAccess: false, depth: 0, draft: true, disableErrors: true })
     if (!row) return pageResponse({ docs: [], hasNextPage: false })
     const doc = reader.read(row, input).doc!
     const rawPath = collection.pathOf(doc)
+    if (!found && (!rawPath || normalisePath(rawPath) !== normalisePath(path))) return pageResponse({ docs: [], hasNextPage: false })
     return pageResponse({ docs: [{ id: main.id, title: titleField !== 'id' ? textValue(doc[titleField]) ?? '' : '', path: rawPath, pathKey: rawPath === null ? null : normalisePath(rawPath), published }], hasNextPage: false })
   }
 
   const q = query.get('q')?.trim().slice(0, 100) ?? ''
-  const addressFields = ['path', 'slug', 'pageSegment'].filter(name => fields.some(field => field.name === name))
+  const addressFields = PAGE_ADDRESS_FIELDS.filter(name => fields.some(field => field.name === name))
   const searchFields = new Set([titleField, ...addressFields, ...config?.admin.listSearchableFields ?? []])
   const searchable = q ? await Promise.all(fields.map(async field => {
     if ((field.type !== 'text' && field.type !== 'textarea') || field.hidden || field.virtual || !searchFields.has(field.name)) return

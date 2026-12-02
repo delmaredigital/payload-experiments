@@ -29,7 +29,7 @@ export const READINESS_COPY = {
   addMetric: 'Add a guardrail or something to watch', allocate: 'Let more people in',
   everyone: 'Everyone already takes part.',
   participation: 'How many people take part (%)',
-  noPlacements: 'Not on a page yet. Open a page, add an Experiment block and choose this test.',
+  noPlacements: 'This test needs a block on a page. Add it to an Experiment block.',
   placementRemoved: "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page.",
   noPoint: 'Choose the setting to test.',
   busy: 'Another test is already running on this setting. Stop it first.',
@@ -56,7 +56,7 @@ export const pageInUseCopy = (path: string, version = false) => version
 export const unpublishedPageCopy = (path: string, context?: { original: boolean; found: boolean; collection: string }) => !context
   ? `${path} isn't a published page yet. Publish it, or choose another page.`
   : context.original ? `${path} isn't published, so it can't be the Original. Publish it, or choose another page.`
-    : context.found ? `${path} is still a draft. Publish it in ${context.collection}, then start the test.`
+    : context.found ? `${path} is still a draft. Publish it in ${context.collection} to get it ready for the test.`
       : `${path} isn't published yet, or no page has that address. Publish it in ${context.collection}, or choose another page.`
 /** Old responses may include raw host errors; unknown strings use authored copy. */
 export const placementFailureCopy = (reason: unknown) => PLACEMENT_FAILURE_COPY[typeof reason === 'string' && Object.hasOwn(PLACEMENT_FAILURE_COPY, reason) ? reason as keyof typeof PLACEMENT_FAILURE_COPY : 'placements-failed']
@@ -83,7 +83,7 @@ export const ruleNext = (detail: string) => `Fix the rule: ${withoutPeriod(detai
 export const attributeNext = (attribute: string) => `Remove the rule on ${attribute}: it isn't available.`
 export const firstStartOnlyCopy = (status: string) =>
   `Only a draft that has never started can start this way. The test is currently ${status === 'draft' ? 'a draft' : status}.`
-export const stoppedCopy = (date: string | null) => `Stopped${date ? ` ${date}` : ''}. Edit the versions, goal, audience or length below, then start again (results restart).`
+export const stoppedCopy = (date: string | null) => `Stopped${date ? ` ${date}` : ''}. You can edit the versions, goal, audience or length. Starting again resets the results.`
 export const decidedCopy = (date: string | null, winner: string) => `Decided${date ? ` ${date}` : ''}: ${winner}.`
 export const runningCopy = (date: string | null, people: number | null, days: number | null) => [
   date ? `Running since ${date}` : READINESS_COPY.running,
@@ -104,15 +104,15 @@ export const pendingBlockRemovalCopy = (name: string) => `“${name}” is runni
 /** After archive the guard protects the winner and the Original; only the winner page is "the winner". */
 export const pageGuardCopy = (name: string, status: 'running' | 'decided' | 'archived', role: 'winner' | 'original' = 'winner') => status === 'archived'
   ? role === 'original'
-    ? `This page's address now shows the winner of the finished test "${name}". To free it, open the test and choose "Release pages".`
-    : `This page is shown at other addresses because the finished test "${name}" made it the winner. To free it, open the test and choose "Release pages".`
+    ? `This page's address now shows the winner of the finished test "${name}". Use "Release pages" on the test to free it.`
+    : `This page is shown at other addresses because the finished test "${name}" made it the winner. Use "Release pages" on the test to free it.`
   : status === 'decided'
     ? `This page is part of the decided test "${name}". Choose "Make it the content" or "Discard winner" on the test before you delete, rename or unpublish it.`
     : `This page is part of the running test "${name}". Stop the test before you delete, rename or unpublish it.`
 export const versionPageUnavailableCopy = (path: string, status = 'running') => `${path} isn't published, so visitors assigned to it see an error. Republish it, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
 export const versionPageUncheckedCopy = (path: string, status = 'running') => `Couldn't check whether ${path} is published. Check that it is still published, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
 
-export const sameAddressCopy = (label: string, other: string, path: string, collection?: string) => `${label} has the same address (${path}) as ${other}. Choose a different page.${collection ? ` Give the copy its own address in ${collection}, publish it, then choose it.` : ''}`
+export const sameAddressCopy = (label: string, other: string, path: string) => `${label} has the same address (${path}) as ${other}. Choose a different page.`
 export const identicalVersionCopy = (version: string) => `${version} looks the same as the Original, so the test would compare nothing. Change it before you start.`
 
 /** Keep named actions aligned with the actual transition buttons. */
@@ -145,3 +145,5 @@ export const unpublishedPlacementsCopy = (detail?: unknown) => (Array.isArray(de
 export const unpublishedPlacementCopy = (title = 'this page') => `The block you're testing is only on a draft of ${title}. Publish the page before you start.`
 
 export const finishEditCopy = (field: string) => `Finish your edit to “${field}” before starting the test.`
+
+export const duplicateVersionCopy = (page: string) => `The Experiment block on ${page} has the same version twice. Remove the extra version.`

@@ -19,6 +19,8 @@ export interface TransitionScope {
   audit?: boolean
   /** Trusted server-side Start must commit its own transaction. Preflight passes the request to host callbacks. */
   requireOwnedTransaction?: boolean
+  /** Guard an ordinary access-checked edit without bypassing the collection's lock hook. */
+  edit?: boolean
   excludeIds?: DocId[]
 }
 
@@ -50,7 +52,7 @@ export async function withTransition<T>(
     const exec = txExecutor(req)
     const work = async () => {
       if (!owns) await assertReadCommitted(req)
-      req.context.xpTransition = true
+      if (!scope.edit) req.context.xpTransition = true
       await lockTransitionScope(exec, scope)
       return fn({ exec, req })
     }

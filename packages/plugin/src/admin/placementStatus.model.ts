@@ -13,9 +13,9 @@ export function pageStatusCopy(test: PageTestStatus): string | null {
     case 'running': return `This page is the ${test.armLabel} of a running test: ${test.name}.`
     case 'decided': return `This page is ${test.armLabel} of a decided test; ${test.rollout ? `most visitors see ${winner}; a holdout still sees the Original` : `visitors see ${winner}`}.`
     case 'archived': return test.winner
-      ? `This page is also shown at the other versions' addresses because test ${test.name} made it the winner. To free it, open the test and choose "Release pages".`
+      ? `This page is also shown at the other versions' addresses because test ${test.name} made it the winner. Use "Release pages" on the test to free it.`
       : test.role === 'original'
-        ? `This page's address now shows the winner of test ${test.name}. To free it, open the test and choose "Release pages".`
-        : `This page's address now shows ${winner}. To show this page again, open the test and choose "Release pages".`
+        ? `This page's address now shows the winner of test ${test.name}. Use "Release pages" on the test to free it.`
+        : `This page's address now shows ${winner}. Use "Release pages" on the test to show this page again.`
   }
 }

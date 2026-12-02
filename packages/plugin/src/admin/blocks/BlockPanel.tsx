@@ -72,6 +72,10 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
   return <div>
     {liveStatus(status) && status.status === 'running' ? <Banner>{sentence}</Banner> : linkedCopy && liveStatus(status) && status.status === 'archived' ? null : <p>{sentence}</p>}
     {linkedCopy ? <p>{linkedCopy.before}<a href={href}>{linkedCopy.link}</a>{linkedCopy.after}</p> : null}
+    {linkedCopy && liveStatus(status) && status.status === 'archived' && !canUnwrapOriginal(status, block) ? <>
+      <p>{BLOCK_COPY.archivedReplaceWhy}</p>
+      <ol>{BLOCK_COPY.archivedReplaceSteps.map(step => <li key={step}>{step}</li>)}</ol>
+    </> : null}
     {notice ? <p role="status">{blockSyncNotice(Boolean(collection?.versions?.drafts))}</p> : null}
     {canUnwrapOriginal(status, block) || draft || stopped ? <Button disabled={busy} onClick={() => draft || stopped ? openModal(modalSlug) : void unwrap()}>{draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}</Button> : null}
     {draft || stopped ? <ConfirmationModal modalSlug={modalSlug} heading={draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}

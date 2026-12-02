@@ -390,7 +390,7 @@ test('drafts have no Results link and unplaced blocks explain how to add them', 
   const p = props()
   render(<><TestName {...p} /><pageBlockParts.Binding {...p} /></>)
   expect(screen.queryByRole('link', { name: 'Results' })).toBeNull()
-  expect(screen.getByText('Not on a page yet. Open a page, add an Experiment block and choose this test.')).toBeTruthy()
+  expect(screen.getByText('This test needs a block on a page. Add it to an Experiment block.')).toBeTruthy()
 })
 test.each([
   ['block', ['When rendered', 'When visible']], ['page', ['On a page visit']],

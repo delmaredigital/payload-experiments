@@ -65,7 +65,7 @@ test('a hidden block itself adds no Start blocker when another published place e
 test('without a published place the existing missing-placement blocker remains', async () => {
   checks = [{ code: 'no-placements', ok: false }]
   await mount('draft', { root: { props: {} }, content: [{ ...block, props: { ...block.props, _visibility: { hidden: true } } }] })
-  expect(await sidebar().findByText('Not on a page yet. Open a page, add an Experiment block and choose this test.')).toBeTruthy()
+  expect(await sidebar().findByText('This test needs a block on a page. Add it to an Experiment block.')).toBeTruthy()
   expect(sidebar().queryByRole('button', { name: 'Start' })).toBeNull()
 })
 

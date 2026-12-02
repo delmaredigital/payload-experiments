@@ -185,7 +185,7 @@ test('home renders shared readiness sentences, context and safe fallback copy', 
   const secret = 'pg: password=hunter2'
   const rows = [
     ['goal', 'draft', 'no-primary-metric', { message: secret }, 'Next: Choose a goal.'],
-    ['placement', 'stopped', 'no-placements', secret, 'Next: Not on a page yet. Open a page, add an Experiment block and choose this test.'],
+    ['placement', 'stopped', 'no-placements', secret, 'Next: This test needs a block on a page. Add it to an Experiment block.'],
     ['length', 'draft', 'no-planned-duration', secret, 'Next: Choose how long to run it.'],
     ['versions', 'draft', 'weights-total', { message: secret }, 'Next: Fix the versions: check the group settings.'],
     ['raw-versions', 'draft', 'weights-total', secret, 'Next: Fix the versions: check the group settings.'],
@@ -393,7 +393,7 @@ test.each([true, false])('a list refresh does not dismiss an open delete dialog 
   expect(screen.getByRole('dialog')).toBeTruthy()
   await act(async () => { finishImpact(Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })) })
   const dialog = within(screen.getByRole('dialog'))
-  expect((await dialog.findByRole('alert')).textContent).toBe('Stop the test, then archive it before deleting it.')
+  expect((await dialog.findByRole('alert')).textContent).toBe('You can delete this test after it is archived.')
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull())
 })

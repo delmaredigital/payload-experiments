@@ -60,3 +60,14 @@
   .xp-page-option-main, .xp-page-option-meta { grid-column: 1; }
   .xp-page-option-arrow, .xp-page-option-check { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+
+.xp-copy-route {
+  display: grid; gap: var(--xp-space-3); justify-items: start; width: 100%;
+}
+.xp-copy-route > :is(p, ol), .xp-copy-success > :is(p, ol) { margin-block: 0; }
+.xp-copy-route > .xp-page-combobox { width: 100%; }
+.xp-copy-success { display: grid; justify-items: start; gap: var(--xp-space-2); overflow-wrap: anywhere; }
+.xp-copy-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--xp-space-2) var(--xp-space-4); }
+.xp-copy-details dt { font-weight: 600; }
+.xp-copy-details dd { margin: 0; overflow-wrap: anywhere; }

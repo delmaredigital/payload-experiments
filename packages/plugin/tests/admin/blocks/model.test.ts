@@ -14,7 +14,7 @@ test('picker labels position, excludes wrappers, and name excludes position', ()
   const choices = blockChoices([wrapExperimentBlock(original, 'test', field), original, { blockType: 'plain' }], field, 'xpExperiment')
   expect(choices.map(choice => choice.option)).toEqual(['Hero (block 2)', 'plain (block 3)'])
   expect(blockTestName('About us', choices[0]!.label)).toBe('About us: Hero')
-  expect(BLOCK_COPY.empty).toBe('There are no blocks on this page to test yet. Add one, save, then come back.')
+  expect(BLOCK_COPY.empty).toBe('There are no saved blocks to test yet.')
 })
 test.each([
   [{ ...live }, 'This block is being tested in the draft test Hero test. Visitors see the Original until it starts.'],
@@ -23,7 +23,7 @@ test.each([
   [{ ...live, status: 'decided', winnerArm: 'variantA' }, 'Decided: visitors see New hero.'],
   [{ ...live, status: 'decided', winnerArm: 'variantA', rollout: true }, 'Decided: visitors see New hero; a holdout still sees the Original.'],
   [{ ...live, status: 'archived', winnerArm: 'control' }, 'Archived: the Original won. This block shows Original. Use Unwrap to keep its content without the Experiment block. View the results on the test.'],
-  [{ ...live, status: 'archived', winnerArm: 'variantA' }, 'Archived: this block keeps serving New hero, with the Original as a fallback if it is empty. To replace it, copy the content into ordinary page blocks, then remove this Experiment block. View the results on the test.'],
+  [{ ...live, status: 'archived', winnerArm: 'variantA' }, 'Archived: this block keeps serving New hero, with the Original as a fallback if it is empty. View the results on the test.'],
   [{ ...live, status: 'archived', winnerArm: 'variantA', discarded: true }, 'Winner discarded: this block shows the Original. Use Unwrap to replace it with the Original content.'],
   [{ ...live, status: 'archived' }, 'Archived without a winner: this block shows the Original. Use Unwrap to replace it with the Original content.'],
   [{ missing: true }, "This block's test was deleted; the page shows the Original."],

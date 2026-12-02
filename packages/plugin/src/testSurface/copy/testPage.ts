@@ -1,5 +1,4 @@
 import type { ExperimentKind } from '../../types/contracts.js'
-import { ACTIONS_COPY } from './actions.js'
 import { API_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
 
@@ -27,7 +26,7 @@ export const TEST_PAGE = {
   kinds: { block: 'Page block', page: 'Whole page', flag: 'Setting', code: 'Setting' },
   sections: { what: "What you're testing", versions: 'Versions', win: 'What counts as a win', who: 'Who takes part (optional)', length: 'How long', advanced: 'Advanced settings · for developers' },
   hypothesis: 'Why are you testing this? (optional)', hypothesisPlaceholder: 'We believe … will … because …',
-  notPlaced: 'Not on a page yet. Open a page, add an Experiment block and choose this test.',
+  notPlaced: 'This test needs a block on a page. Add it to an Experiment block.',
   onPage: 'On:', openPage: 'Open the page', editedOnPage: 'Versions are edited on the page.', editOnPage: 'Edit on page',
   empty: 'Empty', pageReady: 'Page ready', addPageAddress: 'Add a page address',
   ready: 'Content ready', emptySlot: 'Nothing in this slot yet', pageBinding: 'Each version is a whole page at its own address.',
@@ -77,18 +76,18 @@ export const DELETE_TEST = {
   unreadablePages: (count: number, total: number) => total === 1 ? "You can't open this page." : count === total ? "You can't open any of these pages." : `You can't open ${count} of these pages.`,
   pageWinner: 'These addresses will change where they send visitors:',
   content: 'Deleting the test does not delete your page content. An Experiment block that used this test stays on its page and says the test was deleted.',
+  runningSteps: ['Stop the test.', 'Archive the test.'],
   archiveFirst: 'You can delete this test after it is archived.',
   close: 'Close',
 } as const
 
 export function deleteStatusCopy(status: string, kind?: ExperimentKind): string {
   switch (status) {
-    case 'running': return 'Stop the test, then archive it before deleting it.'
+    case 'running': return DELETE_TEST.archiveFirst
     case 'stopped': return DELETE_TEST.archiveFirst
     case 'decided':
       if (!kind) return `${DELETE_TEST.archiveFirst} Open the test to see the available archive options.`
-      if (kind === 'code') return `${DELETE_TEST.archiveFirst} To archive it, choose the action that confirms the developer has put the winner in the code, or choose ${ACTIONS_COPY.discard}. Type the confirmation for either choice.`
-      return `${DELETE_TEST.archiveFirst} Choose ${ACTIONS_COPY.makeContent} to keep the winner, or choose ${ACTIONS_COPY.discard} and type the confirmation. If every entry in the content report is updated or dismissed, choose ${ACTIONS_COPY.finish}.`
+      return `${DELETE_TEST.archiveFirst} Use the archive controls on the test.`
     default: return API_MESSAGES.deleteInvalidStatus
   }
 }

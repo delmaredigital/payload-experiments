@@ -1,39 +1,86 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { CopyRoute } from '../../../../src/testSurface/surface/pagePicker/CopyRoute.js'
-const collection = { slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/control/collections/pages', copyLabel: 'Open Pages' }
-afterEach(cleanup)
-test('generic route has three steps, a new-tab link, and a zero-content action slot before the steps', () => {
-  const { container } = render(<CopyRoute collection={collection}><div>Picker</div></CopyRoute>)
-  const steps = container.querySelectorAll('li')
-  expect(steps).toHaveLength(3)
-  expect(steps[0]!.textContent).toContain('Open the Original in Pages.')
-  expect(steps[1]!.textContent).toBe("Choose Duplicate from the document's actions. Keep the Original's title on the copy, unless the title is what you're testing.")
-  expect(steps[2]!.textContent).toBe("Give the copy its own address and save it as a draft. Publish it when it's ready; the test can't start until it is.")
-  const link = screen.getByRole('link', { name: 'Open Pages' })
-  expect(link.getAttribute('href')).toBe('/control/collections/pages')
-  expect(link.getAttribute('target')).toBe('_blank')
-  expect(link.getAttribute('rel')).toBe('noopener')
-  const slot = container.querySelector('.xp-copy-route-action')!
-  expect(slot.childNodes).toHaveLength(0)
-  expect(slot.nextElementSibling?.tagName).toBe('OL')
-  expect(screen.getByText('Then choose the page you made.').nextElementSibling?.textContent).toBe('Picker')
+import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
+import { props } from '../readiness/fixtures.js'
+
+const collection = { slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/tree', copyLabel: 'Open Page Tree' }
+const starting = props({ kind: 'page', updatedAt: '2026-12-02T10:00:00.000Z', arms: [
+  { key: 'control', kind: 'control', label: 'Original', pageTarget: '/', weight: 50 },
+  { key: 'variantA', kind: 'variant', label: 'Variant A', weight: 50 },
+] })
+const plan = { title: 'Home', path: '/home-variant-a-2', phase: 0, updatedAt: starting.test.doc!.updatedAt!, originalId: 10,
+  originalUpdatedAt: '2026-12-02T09:00:00.000Z' }
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
-test('host hint replaces generic instructions entirely and precedes publishing and the picker', () => {
-  const { container } = render(<CopyRoute collection={{ ...collection, copyHint: 'Copy in the page tree.', copyUrl: '/tree', copyLabel: 'Open tree' }}><div>Picker</div></CopyRoute>)
-  expect(container.textContent).not.toContain('Duplicate')
-  expect(container.textContent).not.toContain("Keep the Original's title")
-  expect(container.querySelector('ol')).toBeNull()
-  expect(screen.getByText(/Copy in the page tree/).nextElementSibling?.textContent).toContain('Give the copy its own address')
-  const link = screen.getByRole('link', { name: 'Open tree' })
-  expect(link.getAttribute('href')).toBe('/tree')
-  expect(link.getAttribute('target')).toBe('_blank')
-  expect(container.querySelector('.xp-copy-route-action')?.nextElementSibling?.textContent).toContain('Copy in the page tree.')
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+function View() {
+  const [doc, setDoc] = useState(starting.test.doc!)
+  return <CopyRoute collection={collection} arm={doc.arms[1]!} test={{ ...starting.test, doc,
+    acceptTransition: result => setDoc((result as { doc: TestDocument }).doc) }} surface={starting.surface}><input aria-label="Page picker" /></CopyRoute>
+}
+
+function server(refuse = false) {
+  const fetcher = vi.fn(async (_url: string, options?: RequestInit) => {
+    if (options?.method === 'GET') return Response.json(plan)
+    return refuse ? Response.json({ errors: [{ code: 'copy-unavailable', message: "Your account can't create this page." }] }, { status: 422 })
+      : Response.json({ copy: { id: 12, title: plan.title, path: plan.path, editorUrl: '/puck/12' },
+        doc: { ...starting.test.doc!, arms: [starting.test.doc!.arms[0], { ...starting.test.doc!.arms[1], pageTarget: plan.path }] } })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  return { posts: () => fetcher.mock.calls.filter(([, request]) => request?.method === 'POST') }
+}
+
+async function open() {
+  fireEvent.click(screen.getByRole('button', { name: 'Make Variant A from the Original' }))
+  const dialog = screen.getByRole('dialog')
+  await within(dialog).findByText(plan.path)
+  return within(dialog)
+}
+
+test('opening and canceling confirmation never send a create request', async () => {
+  const api = server()
+  render(<View />)
+  const dialog = await open()
+  expect(dialog.getByText(plan.title)).toBeTruthy()
+  expect(dialog.getByText(/stays private as a draft/)).toBeTruthy()
+  expect(dialog.getByText(/later in Pages/)).toBeTruthy()
+  expect(api.posts()).toHaveLength(0)
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(api.posts()).toHaveLength(0)
+  expect(screen.getByRole('textbox', { name: 'Page picker' })).toBeTruthy()
 })
 
-test('guidance may render without wrapping a field', () => {
-  const { container } = render(<CopyRoute collection={collection} />)
-  expect(screen.getByText('Then choose the page you made.').nextElementSibling).toBeNull()
-  expect(container.querySelectorAll('li')).toHaveLength(3)
+test('double-clicking confirm makes one draft request for the displayed address and shows the editor link', async () => {
+  const api = server()
+  render(<View />)
+  const dialog = await open()
+  const button = dialog.getByRole('button', { name: 'Make the copy' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(api.posts()).toHaveLength(1)
+  expect(JSON.parse(api.posts()[0]![1]!.body as string)).toMatchObject({ ...plan, arm: 'variantA' })
+  expect((await screen.findByRole('link', { name: 'Open draft copy' })).getAttribute('href')).toBe('/puck/12')
+  expect(screen.getByText('The test can start once this copy is published.')).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('a refused copy shows the reason, numbered instructions and the shared picker', async () => {
+  server(true)
+  render(<View />)
+  const dialog = await open()
+  fireEvent.click(dialog.getByRole('button', { name: 'Make the copy' }))
+  const reason = await screen.findByText("Your account can't create this page.")
+  const steps = reason.nextElementSibling!
+  expect(steps.tagName).toBe('OL')
+  expect(within(steps as HTMLElement).getAllByRole('listitem')).toHaveLength(7)
+  expect(steps.firstElementChild?.querySelector('a')?.getAttribute('href')).toBe('/tree')
+  expect(screen.getByRole('textbox', { name: 'Page picker' })).toBeTruthy()
 })

@@ -467,6 +467,10 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         : experimentId === undefined && noAccess ? <p className="xp-ui-help">{pickerCopy.forbiddenUnbound}</p>
         : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
         {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
+        {!statusChanged && experiment?.status === 'archived' ? <>
+          <p>{editorCopy.archivedStepsWhy}</p>
+          <ol>{editorCopy.archivedSteps.map(step => <li key={step}>{step}</li>)}</ol>
+        </> : null}
       </Banner>
 
   const versionLockMessage = editable || !experiment ? undefined : canManage
@@ -524,7 +528,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         </FieldGroup> : null}
         {writes.busy ? <p role="status">{editorCopy.savingVersions}</p> : null}
         {writes.error ? <p role="alert">{writes.error}</p> : null}
-        {clearError?.key === bindingKey ? <p role="alert">{clearError.message}</p> : null}
+        {clearError?.key === bindingKey ? <div role="alert"><p>{clearError.message}</p><ol>{editorCopy.removeUnclearedSteps.map(step => <li key={step}>{step}</li>)}</ol></div> : null}
         {removed?.key === bindingKey && removed.contentRemoved ? <p>{editorCopy.removed}</p> : null}
         {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment}
           onRefresh={canManage && experiment.status === 'stopped' ? () => { void quickTest.refreshPreflight(true) } : undefined} /> : null}

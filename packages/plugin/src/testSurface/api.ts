@@ -1,7 +1,8 @@
+import { XP_IF_UPDATED_AT_HEADER } from '../constants.js'
 import { contentLocaleURL } from './contentLocaleURL.js'
 import type { DocId } from '../types/contracts.js'
 import type {
-  DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
+  CopyPagePlan, CopyPageResult, DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
   AddMetricResult, ClickKeysResult, PreflightResult, PreviewTokenResult, RefusalCode, ResultsResponse, SummaryResponse, TransitionSuccess,
 } from '../types/endpoints.js'
 import { API_MESSAGES, refusalMessage } from './copy/common.js'
@@ -18,11 +19,11 @@ export function createApi(apiBase: string, contentLocale?: string) {
   const base = `${apiBase.replace(/\/$/, '')}/xp/experiments`
   const route = (id: DocId, action: string) => `${base}/${encodeURIComponent(id)}/${action}`
 
-  async function request<T>(path: () => string, method: 'GET' | 'POST' | 'DELETE', body?: unknown, options?: RequestOptions, signal?: AbortSignal): Promise<ApiResult<T>> {
+  async function request<T>(path: () => string, method: 'GET' | 'POST' | 'DELETE', body?: unknown, options?: RequestOptions, signal?: AbortSignal, updatedAt?: string): Promise<ApiResult<T>> {
     try {
       const response = await fetch(path(), {
         method, credentials: 'include', ...(signal ? { signal } : {}),
-        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json', ...(updatedAt ? { [XP_IF_UPDATED_AT_HEADER]: updatedAt } : {}) }, body: JSON.stringify(body) }),
       })
       let data: unknown
       try { data = await response.json() } catch {
@@ -68,6 +69,10 @@ export function createApi(apiBase: string, contentLocale?: string) {
         if (contentLocale) params.set('locale', contentLocale)
         return `${apiBase.replace(/\/$/, '')}/xp/pages?${params}`
       }, 'GET', undefined, undefined, signal),
+    previewPageCopy: (id: DocId, arm: string, signal?: AbortSignal) => request<CopyPagePlan>(
+      () => `${route(id, 'duplicate-original')}?arm=${encodeURIComponent(arm)}`, 'GET', undefined, undefined, signal),
+    makePageCopy: (id: DocId, arm: string, plan: CopyPagePlan) => request<CopyPageResult>(
+      () => route(id, 'duplicate-original'), 'POST', { ...plan, arm }, undefined, undefined, plan.updatedAt),
     placementStatus: (body: PlacementStatusBody) => request<PlacementStatusResult>(() => `${apiBase.replace(/\/$/, '')}/xp/placements/status`, 'POST', body),
     start: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'start', phase === undefined ? undefined : { phase }),
     allocate: (id: DocId, body: AllocateBody, options?: RequestOptions) => post<TransitionSuccess>(id, 'allocate', body, options),

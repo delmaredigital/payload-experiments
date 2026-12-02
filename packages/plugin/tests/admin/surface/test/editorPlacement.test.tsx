@@ -8,7 +8,7 @@ afterEach(cleanup)
 test('admin binding keeps its original instructions; editor context names saving and publishing only for this page', () => {
   const p = props()
   render(<pageBlockParts.Binding {...p} />)
-  expect(screen.getByText('Not on a page yet. Open a page, add an Experiment block and choose this test.')).toBeTruthy()
+  expect(screen.getByText('This test needs a block on a page. Add it to an Experiment block.')).toBeTruthy()
   const page = { collection: 'pages', id: '7' }
   expect(editorPlacementMessage([], undefined, 'draft')).toBeUndefined()
   expect(editorPlacementMessage(undefined, page, 'draft')).toBeUndefined()

@@ -29,8 +29,9 @@ import './newTest.css'
 export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }) {
   const router = useRouter()
   const collections = surface.pageCollections ?? []
+  const [copying, setCopying] = useState(false)
   const [step, setStep] = useState(collections.length > 1 ? 'collection' : 'control')
-  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: step === 'review' })
+  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: step !== 'control' && step !== 'collection' })
   const testUrl = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` })
   const transition = useTransition(test, () => router.push(testUrl), surface)
   useEffect(() => { if (step === 'review') void test.refreshPreflight() }, [step, test.refreshPreflight])
@@ -45,7 +46,7 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   const ctx = pageReadinessContext(doc, test.preflight, surface)
   const next = nextStep(test.preflight, ctx)
   const ready = readyToStart(test)
-  const busy = test.hasUnsaved || test.saving === 'saving' || transition.busy
+  const busy = test.hasUnsaved || test.saving === 'saving' || transition.busy || copying
   const jump = (section: string, key?: string) => {
     if (section === 'versions') setStep(key ?? arms.find(item => !item.pageTarget)?.key ?? 'control')
     else router.push(`${testUrl}#section-${section}`)
@@ -78,7 +79,7 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
         else if (next) jump(next.section, next.arm)
       }}>{ready ? C.start : C.finishSetup}</Button>
       {transition.error ? <p role="alert">{transition.error}</p> : null}
-    </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection ? <CopyRoute collection={collection}>{picker}</CopyRoute> : null}
+    </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection && arm ? <CopyRoute key={`${collection.slug}/${arm?.key}`} collection={collection} arm={arm} test={test} surface={surface} onBusy={setCopying}>{picker}</CopyRoute> : null}
     {arm ? <FieldErrors test={test} path={`arms.${doc.arms.findIndex(item => item.key === arm.key)}.pageTarget`} /> : null}
     <div className="xp-new-test-actions">
       <Button variant="quiet" disabled={busy} onClick={() => {

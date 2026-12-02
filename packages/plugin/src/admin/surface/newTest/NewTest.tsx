@@ -98,7 +98,7 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
           </Select>
         </div> : null}
         <div className="xp-new-test-help">
-          {collection.editors.includes('puck') ? <p>{C.handoff}</p> : null}
+          {collection.editors.includes('puck') ? <><p>{C.handoff}</p><ol>{C.handoffSteps.map(step => <li key={step}>{step}</li>)}</ol></> : null}
           {collection.editors.includes('blocks') ? <p>{C.blocksHandoff}</p> : null}
         </div>
         <PageCombobox collection={collection} apiRoute={surface.apiRoute}

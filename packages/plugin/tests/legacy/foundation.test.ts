@@ -120,9 +120,9 @@ test.each([
   [{ status: 'running' }, 'This page is the Variant A of a running test: Test.'],
   [{ status: 'decided' }, 'This page is Variant A of a decided test; visitors see Original (Home).'],
   [{ status: 'decided', rollout: true }, 'This page is Variant A of a decided test; most visitors see Original (Home); a holdout still sees the Original.'],
-  [{ status: 'archived' }, "This page's address now shows Original (Home). To show this page again, open the test and choose \"Release pages\"."],
-  [{ status: 'archived', winner: true }, "This page is also shown at the other versions' addresses because test Test made it the winner. To free it, open the test and choose \"Release pages\"."],
-  [{ status: 'archived', role: 'original', armLabel: 'Original', winnerLabel: 'Variant A', winnerTitle: 'Version' }, "This page's address now shows the winner of test Test. To free it, open the test and choose \"Release pages\"."],
+  [{ status: 'archived' }, "This page's address now shows Original (Home). Use \"Release pages\" on the test to show this page again."],
+  [{ status: 'archived', winner: true }, "This page is also shown at the other versions' addresses because test Test made it the winner. Use \"Release pages\" on the test to free it."],
+  [{ status: 'archived', role: 'original', armLabel: 'Original', winnerLabel: 'Variant A', winnerTitle: 'Version' }, "This page's address now shows the winner of test Test. Use \"Release pages\" on the test to free it."],
 ] as Array<[Partial<PageTestStatus>, string]>)('status copy is exact for %j', (changes, expected) => {
   expect(pageStatusCopy({ ...statusBase, ...changes })).toBe(expected)
 })

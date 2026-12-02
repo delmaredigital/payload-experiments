@@ -108,7 +108,9 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
   return <>
     {canManage && deletable && (refusal?.reason !== 'invalid-status' || refusal.refusedStatus !== test.status) ? <Button variant="quiet" size="sm" onClick={showDialog}>{C.action}</Button> : null}
     <Dialog open={open} title={C.title(test.name)} initialFocus="cancel" dismissible={!busy} onClose={close}>
-      {blocked ? <p role="alert">{blocked}</p> : <>
+      {blocked ? <><p role="alert">{blocked}</p>
+      {(impact.state === 'blocked' && impact.reason === 'invalid-status' ? impact.refusedStatus : test.status) === 'running' && canManage ?
+        <ol>{C.runningSteps.map(step => <li key={step}>{step}</li>)}</ol> : null}</> : <>
         <p>{C.consequences}</p><p>{C.content}</p>
         <p role="status" aria-atomic="true">{checking ? C.checking : impact.state === 'failed' ? C.checkFailed : impact.state === 'ready' ? impactSummary(impact.data) : ''}</p>
         {impact.state === 'ready' ? <ImpactDetails impact={impact.data} /> : null}

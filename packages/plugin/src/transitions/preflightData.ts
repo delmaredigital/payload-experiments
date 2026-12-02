@@ -1,3 +1,4 @@
+import { findDraftPageByPath } from './pageAddress.js'
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { placementReader } from '../blocks/placementLocale.js'
 import { BLOCK_SLOTS } from '../blocks/model.js'
@@ -376,11 +377,17 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     for (const arm of e.arms.filter(arm => arm.kind !== 'holdout')) {
       const path = arm.pageTarget ?? ''
       let page = null
-      try { page = path && collection ? await collection.findByPath(path, req) : null }
+      let doc
+      try {
+        page = path && collection ? await collection.findByPath(path, req) : null
+        if (path && collection && !page) {
+          doc = await findDraftPageByPath(req, collection, path)
+          if (doc) page = { id: doc.id, published: false }
+        }
+      }
       catch (cause) { onPreviewFailure(cause, { collection: collection!.slug, id: path, title: path, published: false, slots: { control: 0, variantA: 0, variantB: 0, variantC: 0 } }) }
       if (!page || !collection) { pagePlacements.push({ arm: arm.key, path, published: false, id: null, ...(collection ? { collection: collection.slug } : {}) }); continue }
-      let doc
-      try { doc = await req.payload.findByID({ collection: collection.slug, id: page.id, req, overrideAccess: false, depth: 0, draft: !page.published }) }
+      try { doc ??= await req.payload.findByID({ collection: collection.slug, id: page.id, req, overrideAccess: false, depth: 0, draft: !page.published }) }
       catch (cause) {
         onPreviewFailure(cause, { collection: collection.slug, id: page.id, title: path, published: false, slots: { control: 0, variantA: 0, variantB: 0, variantC: 0 } })
         pagePlacements.push({ arm: arm.key, path, collection: collection.slug, published: false, id: null })

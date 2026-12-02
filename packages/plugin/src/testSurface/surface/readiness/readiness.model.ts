@@ -5,7 +5,7 @@ import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
 import { formatDate } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
-import { unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
+import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
@@ -115,7 +115,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'no-placements': row('what', (detail, ctx) => ctx.editorPlacementMessage ?? (detail === undefined ? C.noPlacements : placementFailureCopy(detail))),
   'placement-removed': row('what', () => C.placementRemoved),
   'placement-unpublished': { ...row('versions', unpublishedPlacementsCopy), nextStep: C.publishPage },
-  'duplicate-version-row': { ...row('versions', detail => detailRows(detail).map(value => `The Experiment block on ${text(object(value).title, 'this page')} has the same version twice. Remove one of them, then save.`).join('\n')), nextStep: detail => detailRows(detail).map(value => `Edit ${text(object(value).title, 'this page')}`).join('\n') },
+  'duplicate-version-row': { ...row('versions', detail => detailRows(detail).map(value => duplicateVersionCopy(text(object(value).title, 'this page'))).join('\n')), nextStep: detail => detailRows(detail).map(value => `Edit ${text(object(value).title, 'this page')}`).join('\n') },
   'nested-tests': row('versions', detail => nestedTestCopy.readiness(detail)),
   'interacting-tests': { ...row('versions', detail => interactingTestsCopy(text(first(detail).path, 'this page'), text(first(detail).status, 'running'), text(first(detail).name, 'another test'), first(detail).version === true)), nextStep: detail => `Open ${text(first(detail).name, 'the test')}${first(detail).version === true ? `\nEdit ${text(first(detail).path, 'this page')}` : ''}` },
   'empty-slot': { ...row('versions', (detail, ctx) => emptyContentGuidance(detail, ctx).map(item => item.sentence).join('\n') || null),
@@ -150,7 +150,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'page-no-targets': { ...row('versions', () => C.noTargets), nextStep: 'Choose pages' },
   'unknown-collection': row('versions', () => "That page type isn't set up for tests."),
   'version-identical': { ...row('versions', (detail, ctx) => identicalVersionCopy(text(object(detail).path, object(detail).title ? `${group(object(detail).arm, ctx)} on ${text(object(detail).title, 'this page')}` : group(object(detail).arm, ctx)))), nextStep: (detail, ctx) => `Edit ${text(object(detail).path, group(object(detail).arm, ctx))}` },
-  'version-same-address': { ...row('versions', (detail, ctx) => sameAddressCopy(group(object(detail).arm, ctx), group(object(detail).otherArm, ctx), text(object(detail).path, 'this address'), ctx.collectionLabel)), nextStep: 'Choose pages' },
+  'version-same-address': { ...row('versions', (detail, ctx) => sameAddressCopy(group(object(detail).arm, ctx), group(object(detail).otherArm, ctx), text(object(detail).path, 'this address'))), nextStep: 'Choose pages' },
   'page-target-unpublished': { ...row('versions', (detail, ctx) => {
     const path = text(typeof detail === 'string' ? detail : object(detail).path, 'This page')
     const arm = ctx.arms.find(item => item.key === object(detail).arm) ?? pageArm(path, ctx)

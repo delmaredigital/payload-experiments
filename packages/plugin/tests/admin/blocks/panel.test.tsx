@@ -291,7 +291,7 @@ test.each([true, false])('stopped confirmation preserves the test, replaces then
 test.each([
   ['running', 'Stop the test to unwrap.'],
   ['decided', 'To put the winner into this page, use "Make it the content" on the test.'],
-  ['archived', 'Archived: this block keeps serving New hero, with the Original as a fallback if it is empty. To replace it, copy the content into ordinary page blocks, then remove this Experiment block. View the results on the test.'],
+  ['archived', 'Archived: this block keeps serving New hero, with the Original as a fallback if it is empty. View the results on the test.'],
 ] as const)('%s gives a linked sentence with no Unwrap action', async (status, sentence) => {
   prepare({ ...live, status, winnerArm: 'variantA' }, { slug: 'hero /?' })
   render(<BlockStatusField {...props} />)

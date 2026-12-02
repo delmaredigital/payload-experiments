@@ -64,7 +64,7 @@ test.each(['draft', 'stopped'] as const)('the %s row uses the test-page readines
   const doc = { ...testDoc('setup', status), unitType: 'user' as const }
   for (const [code, sentence] of [
     ['no-primary-metric', 'Choose a goal.'],
-    ['no-placements', 'Not on a page yet. Open a page, add an Experiment block and choose this test.'],
+    ['no-placements', 'This test needs a block on a page. Add it to an Experiment block.'],
     ['no-planned-duration', 'Choose how long to run it.'],
     ['unit-source-mismatch', "This goal can't be measured for signed-in users. Choose another goal."],
   ] as const) {

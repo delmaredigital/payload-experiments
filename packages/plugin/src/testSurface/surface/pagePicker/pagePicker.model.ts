@@ -15,7 +15,7 @@ export function testPageCollection(collections: readonly PageCollection[] | unde
 }
 export const controlFirst = (arms: readonly Arm[]) => [...arms].sort((a, b) => Number(b.kind === 'control') - Number(a.kind === 'control'))
 /** Identity wins over address, so distinct documents sharing an address get actionable copy. */
-export function disabledPageReason(row: PageRow, ownKey: string, arms: readonly Arm[], placements: PreflightResult['pagePlacements'], chosen: PageSelections, collection: string, collectionSlug?: string): string | null {
+export function disabledPageReason(row: PageRow, ownKey: string, arms: readonly Arm[], placements: PreflightResult['pagePlacements'], chosen: PageSelections, _collection: string, collectionSlug?: string): string | null {
   if (row.path === null || row.pathKey === null) return PAGE_COPY.noPath
   const others = controlFirst(arms).filter(arm => arm.key !== ownKey && arm.kind !== 'holdout')
   for (const arm of others) {
@@ -27,7 +27,7 @@ export function disabledPageReason(row: PageRow, ownKey: string, arms: readonly 
     }
   }
   const same = others.find(arm => arm.pageTarget && normalisePath(arm.pageTarget) === row.pathKey)
-  return same ? usedAddressCopy(actionGroupLabel(same.key, same.label), row.path, collection) : null
+  return same ? usedAddressCopy(actionGroupLabel(same.key, same.label), row.path) : null
 }
 /** Pure request revision comparison, also used after an aborted transport resolves. */
 export const isLatestPageRequest = (response: number, latest: number) => response === latest

@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Added: whole-page tests can copy the Original into a draft for a version. Confirm the title and address, then open the selected copy in its editor. Manual setup uses numbered steps and the existing page picker. Migration impact: none.
+
 - Changed: New test uses the same searchable, paged picker for blocks and whole pages. Page choices show their address, publishing status, and last edit so editors can tell duplicate titles apart. Migration impact: none.
 
 ## [0.4.0-rc.9] - 2026-12-02

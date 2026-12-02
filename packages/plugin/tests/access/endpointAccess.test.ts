@@ -30,7 +30,7 @@ const routes = [
   ['get', '/xp/experiments/summary', 'readResults'],
   ['post', '/xp/blocks/wrap', 'manage'],
   ['get', '/xp/experiments/:id/click-keys', 'manage'],
-  ['get', '/xp/pages', 'manage'],
+  ['get', '/xp/pages', 'manage'], ['get', '/xp/experiments/:id/duplicate-original', 'manage'], ['post', '/xp/experiments/:id/duplicate-original', 'manage'],
   ['post', '/xp/placements/status', 'manage'],
   ['get', '/xp/editor-surface', 'surface'],
 ] as const
@@ -53,18 +53,18 @@ test('every endpoint registered by the plugin appears exactly once in the invent
 // A sentinel handler proves the access wrapper let the request through, whatever the
 // owning lane's handler does once implemented (this test must not lag later lanes).
 const REACHED = 299
-function reachHandler(path: string) {
-  const route = ROUTES.find(route => route.path === path)!
+function reachHandler(path: string, method?: string) {
+  const route = ROUTES.find(route => route.path === path && (method === undefined || route.method === method))!
   return vi.spyOn(route, 'handler').mockImplementation(async () => Response.json({ reached: true }, { status: REACHED }))
 }
 
 for (const [method, path, access] of routes) {
   if (access === 'manage' || access === 'readResults' || access === 'surface') {
     test(`${method} ${path}: anonymous 401, learner and truthy access 403, true reaches the handler`, async () => {
-      reachHandler(path)
+      reachHandler(path, method)
       for (const value of [false, 'yes', {}, true]) {
         const config = await endpoints(value)
-        const endpoint = config.endpoints.find(endpoint => endpoint.path === path)!
+        const endpoint = config.endpoints.find(endpoint => endpoint.path === path && endpoint.method === method)!
         const anonymous = await endpoint.handler(fakeReq())
         expect(anonymous.status).toBe(401)
         expect(config.options.access.manage).not.toHaveBeenCalled()
@@ -75,9 +75,9 @@ for (const [method, path, access] of routes) {
     })
   } else if (access === 'manifestKey') {
     test(`${method} ${path}: requires the manifest credential regardless of user role`, async () => {
-      reachHandler(path)
+      reachHandler(path, method)
       const config = await endpoints('yes')
-      const endpoint = config.endpoints.find(endpoint => endpoint.path === path)!
+      const endpoint = config.endpoints.find(endpoint => endpoint.path === path && endpoint.method === method)!
       expect((await endpoint.handler(fakeReq())).status).toBe(401)
       expect((await endpoint.handler(fakeReq({ user: { id: 'learner' } }))).status).toBe(401)
       const key = createHmac('sha256', config.options.runtime.proxyRuntime.secrets[0]!).update('xp:manifest-key').digest('hex')
@@ -87,7 +87,7 @@ for (const [method, path, access] of routes) {
   } else {
     test(`${method} ${path}: requires a verified visitor cookie or signed-in user`, async () => {
       const config = await endpoints('yes')
-      const endpoint = config.endpoints.find(endpoint => endpoint.path === path)!
+      const endpoint = config.endpoints.find(endpoint => endpoint.path === path && endpoint.method === method)!
       expect((await endpoint.handler(fakeReq())).status).toBe(401)
       expect((await endpoint.handler(fakeReq({ headers: { cookie: 'xp=unsigned' } }))).status).toBe(401)
       expect((await endpoint.handler(fakeReq({ user: { id: 'learner' }, body: '{"events":[]}' }))).status).toBe(202)

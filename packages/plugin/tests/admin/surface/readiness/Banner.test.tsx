@@ -122,7 +122,7 @@ test('stopped test shows the date and restart copy, confirms before posting, the
   const fetcher = vi.fn().mockResolvedValue(success())
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
-  expect(screen.getByText('Stopped 1 Nov 2026. Edit the versions, goal, audience or length below, then start again (results restart).')).toBeTruthy()
+  expect(screen.getByText('Stopped 1 Nov 2026. You can edit the versions, goal, audience or length. Starting again resets the results.')).toBeTruthy()
   fireEvent.click(button('Start a new round'))
   expect(fetcher).not.toHaveBeenCalled()
   expect(screen.getByText('Starting again begins a new round; results restart.')).toBeTruthy()

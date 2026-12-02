@@ -47,7 +47,7 @@ test('block handoff opens the shared picker for one collection, with one instruc
   expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
   expect(document.activeElement).toBe(screen.getByRole('searchbox'))
-  expect(screen.getAllByText('In Puck, add an Experiment block where you want it, and choose Set up test.')).toHaveLength(1)
+  expect(screen.getAllByText('Set up a Puck block test from its page so you can place it on the canvas.')).toHaveLength(1)
   expect((await screen.findByRole('link', { name: /Welcome.*welcome/ })).getAttribute('href')).toBe('/editor/1')
   expect(fetcher).toHaveBeenCalledOnce()
   changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })

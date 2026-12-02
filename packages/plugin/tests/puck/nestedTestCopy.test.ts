@@ -18,7 +18,7 @@ for (const [outer, inner, location, move] of cases) {
     const detail = [{ outer: outer ?? '', inner: inner ?? '' }]
     expect(READINESS['nested-tests'].next(detail, context)).toBe(start)
     expect(() => refuse('nested-tests', detail)).toThrow(start)
-    expect(nestedTestCopy.publish(outer, inner)).toBe(`${location} A test can't go inside another test's version, so this page can't be published. Move ${move} out of that version, then publish.`)
+    expect(nestedTestCopy.publish(outer, inner)).toBe(`${location} A test can't go inside another test's version, so this page can't be published. Move ${move} out of that version to publish the page.`)
     expect(editorCopy.nestedHidden(outer)).toBe(`This test is inside a version of ${outer ? `“${outer}”` : 'another test'}. It is hidden, so nothing is blocked now. If you show it again, the page can't be published until you move it out of that version.`)
   })
 }

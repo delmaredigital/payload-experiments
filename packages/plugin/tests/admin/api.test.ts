@@ -34,7 +34,7 @@ test('Payload lock errors may omit a code', async () => {
 })
 test.each([
   ['not-found', 404, 'This test no longer exists.', false],
-  ['commit-unverified', 500, 'The change may not have been saved. Reload and try again.', true],
+  ['commit-unverified', 500, 'The change may not have been saved. Reload to check.', true],
   ['not-implemented', 422, "This isn't available yet.", false],
   ['unauthenticated', 422, 'Your session has expired. Sign in again.', false],
   ['forbidden', 403, "You don't have permission to do this.", false],
@@ -71,7 +71,7 @@ test.each([true, false])('per-request not-found copy covers JSON and non-JSON er
 test('network failure resolves, never rejects', async () => {
   fetchMock.mockRejectedValueOnce(new Error('offline'))
   await expect(api.start(1)).resolves.toEqual({ ok: false, status: 0,
-    message: "Couldn't reach the server. Check your connection and try again.", retryable: true })
+    message: "Couldn't reach the server. Check your connection.", retryable: true })
 })
 test('malformed JSON and malformed error bodies never reject', async () => {
   for (const status of [500, 501]) {
