@@ -374,3 +374,18 @@ test('block browsing retries the same page after a failure and explains an empty
   await screen.findByText('There are no pages here yet.')
   expect(fetcher.mock.calls[0]![0]).toBe(fetcher.mock.calls[1]![0])
 })
+
+test('the shared picker prompts for a narrower search when the paging limit disables Next', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(response([blockRow(1, '/first')], true))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      docs: [blockRow(2, '/last-visible')], hasNextPage: false, pageLimitReached: true,
+    }))))
+  render(blockPicker())
+  await screen.findByRole('link')
+  expect(screen.queryByText('Search to narrow the list.')).toBeNull()
+  const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Next page' })
+  fireEvent.click(next)
+  await screen.findByText('Search to narrow the list.')
+  expect(next.disabled).toBe(true)
+})

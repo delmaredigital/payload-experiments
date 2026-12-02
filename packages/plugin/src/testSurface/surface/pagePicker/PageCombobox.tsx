@@ -265,6 +265,7 @@ export function PageCombobox({ collection, test, armKey = '', apiRoute, contentL
           <Button size="sm" disabled={!hasNext || loading} onClick={() => goToPage(page + 1)}>{C.next}</Button>
         </div> : null}
       </div>
+      {current?.data?.pageLimitReached ? <p className="xp-page-message" role="status">{C.pageLimit}</p> : null}
     </div> : null}
   </div>
 }

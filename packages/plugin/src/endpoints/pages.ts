@@ -3,14 +3,16 @@ import { flattenTopLevelFields, formatAdminURL } from 'payload/shared'
 import { placementReader } from '../blocks/placementLocale.js'
 import { findDraftPageByPath, PAGE_ADDRESS_FIELDS } from '../transitions/pageAddress.js'
 import { normalisePath } from '../runtime/normalisePath.js'
-import { blockPageSlugs, puckCollections } from '../options.js'
+import { blockPageSlugs, hasPuckEditor } from '../options.js'
 import type { EndpointContext, PageRow, PagesResult } from '../types/endpoints.js'
 import { XpRefusal } from '../errors.js'
 
 const PAGE_SIZE = 20
 const MAX_PAGE = 1000
+const MAX_SEARCH_IDS = PAGE_SIZE * MAX_PAGE
 const pageResponse = (body: PagesResult) => Response.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 const textValue = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined
+const anyFilter = (filters: Where[]): Where | undefined => filters.length > 1 ? { or: filters } : filters[0]
 function requiresPublished(where: Where): boolean {
   const status = Array.isArray(where._status) ? undefined : where._status
   const allowed = status?.in
@@ -67,6 +69,7 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
     const term = field === 'slug' || field === 'pageSegment' ? q.replace(/^\/+|\/+$/g, '') : q
     return term ? [{ [field]: { like: term } }] : []
   })
+  const fieldFilter = anyFilter([...filters])
   // A generated address may not have its own queryable field, and a live path
   // can differ from the latest draft. The host's exact lookup covers both cases.
   if (q.startsWith('/') && collection) {
@@ -74,16 +77,25 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
     if (found) filters.push({ id: { equals: found.id } })
   }
   if (q && !filters.length) return pageResponse({ docs: [], hasNextPage: false, totalDocs: 0 })
-  const where = filters.length > 1 ? { or: filters } : filters[0]
-  const block = options.blocks?.collections.find(entry => entry.slug === slug)
-  const puck = options.puck?.enabled && puckCollections(options).some(entry => entry.slug === slug)
-  const hasTimestamp = config?.timestamps !== false
-  const hasDocCallbacks = collection || blockMode && (block?.appliesTo || options.admin?.editorUrl)
-  const metadata = Object.fromEntries([titleField, ...addressFields, ...(hasTimestamp ? ['updatedAt'] : []), ...(drafts ? ['_status'] : [])].map(field => [field, true as const]))
   // Payload applies the read constraint to the latest version when draft is
   // true. A manager scoped to published content needs to browse the live rows.
   const readScope = drafts ? await config?.access?.read?.({ req }) : undefined
   const readDrafts = drafts && !(readScope && typeof readScope === 'object' && requiresPublished(readScope))
+  let searchTruncated = false
+  if (readDrafts && fieldFilter) {
+    // Include live matches in the draft query before sorting and paging.
+    // Cap the ID lookup to the number of rows the picker can show.
+    const matches = await req.payload.find({ collection: slug, req, overrideAccess: false, depth: 0, draft: false,
+      where: { and: [{ _status: { equals: 'published' } }, fieldFilter] }, select: { id: true },
+      pagination: false, sort: '-id', limit: MAX_SEARCH_IDS + 1 })
+    searchTruncated = matches.docs.length > MAX_SEARCH_IDS
+    if (matches.docs.length) filters.push({ id: { in: matches.docs.slice(0, MAX_SEARCH_IDS).map(doc => doc.id) } })
+  }
+  const where = anyFilter(filters)
+  const block = options.blocks?.collections.find(entry => entry.slug === slug)
+  const hasTimestamp = config?.timestamps !== false
+  const hasDocCallbacks = collection || blockMode && (block?.appliesTo || options.admin?.editorUrl)
+  const metadata = Object.fromEntries([titleField, ...addressFields, ...(hasTimestamp ? ['updatedAt'] : []), ...(drafts ? ['_status'] : [])].map(field => [field, true as const]))
   const result = await req.payload.find({ collection: slug, req, overrideAccess: false, depth: 0, draft: readDrafts,
     sort: hasTimestamp ? ['-updatedAt', '-id'] : '-id', limit: PAGE_SIZE, page, where,
     // Host callbacks can inspect arbitrary fields. Only picker metadata leaves this endpoint.
@@ -124,7 +136,9 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
     })
     return [{ ...item, editor, editorUrl }]
   })
-  const mayFilter = blockMode && Boolean(block?.appliesTo) && !puck
-  return pageResponse({ docs, hasNextPage: page < MAX_PAGE && result.hasNextPage,
-    ...(mayFilter ? {} : { totalDocs: result.totalDocs, pagingCounter: result.pagingCounter }) })
+  const mayFilter = blockMode && Boolean(block?.appliesTo) && !hasPuckEditor(options, slug)
+  const hasNextPage = page < MAX_PAGE && result.hasNextPage
+  const pageLimitReached = !hasNextPage && (result.hasNextPage || searchTruncated)
+  return pageResponse({ docs, hasNextPage, ...(pageLimitReached ? { pageLimitReached } : {}),
+    ...(mayFilter || searchTruncated ? {} : { totalDocs: result.totalDocs, pagingCounter: result.pagingCounter }) })
 }

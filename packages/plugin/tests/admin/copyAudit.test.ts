@@ -192,8 +192,9 @@ test('the editor copy catalogs use straight apostrophes', async () => {
     expect(strings(module).filter(value => /[‘’]/.test(value)), path).toEqual([])
   }
 })
-test('the unchosen-page placeholder participates in the copy audit', () => {
+test('the page picker placeholder and paging guidance participate in the copy audit', () => {
   expect(strings(PAGE_COPY)).toContain('Choose a page')
+  expect(strings(PAGE_COPY)).toContain('Search to narrow the list.')
   expect(hits(strings(PAGE_COPY))).toEqual([])
 })
 test('the primary goal, timing and traffic split guidance participate in the copy audit', () => {

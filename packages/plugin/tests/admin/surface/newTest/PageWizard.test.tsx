@@ -137,6 +137,8 @@ test.each([false, true])('Review refreshes readiness once on return and ignores 
   fireEvent.click(screen.getByRole('button', { name: 'Next' })); fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   await screen.findByRole('button', { name: 'Finish setup' })
   expect(reads).toBe(2)
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
   fireEvent.blur(window)
   if (hidden) {
     visibility.mockReturnValue('hidden')
@@ -144,9 +146,11 @@ test.each([false, true])('Review refreshes readiness once on return and ignores 
     visibility.mockReturnValue('visible')
   }
   await act(async () => {
+    clock.mockReturnValue(now + 300)
     fireEvent.focus(window)
     if (hidden) fireEvent(document, new Event('visibilitychange'))
   })
+  clock.mockRestore()
   expect(reads).toBe(3)
   expect(api.fetcher.mock.calls.filter(([url]) => url.endsWith('/version'))).toHaveLength(1)
   expect((await screen.findByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)

@@ -3,6 +3,7 @@ export const PAGE_COPY = {
   error: "Couldn't load pages.", retry: 'Try again', draft: 'Draft', published: 'Published', changed: 'Changed',
   noPath: 'This page has no address yet.', justNow: 'Just now', search: 'Search pages', searchHint: 'Search by title or address',
   previous: 'Previous page', next: 'Next page', puckEditor: 'Puck editor', blocksEditor: 'Page editor',
+  pageLimit: 'Search to narrow the list.',
   choose: 'Choose a page', where: 'Where it shows', open: 'Open', preview: 'Preview',
   contentChecksOff: 'Content checks are off for this page type.',
   copyIntro: "To create a test of this page, we'll copy the page and use the copy as the test version.",

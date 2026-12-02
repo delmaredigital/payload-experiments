@@ -2,6 +2,7 @@ import type { DocId } from '../../types/contracts.js'
 
 const POLL_MS = 5_000
 const IDLE_MS = 10 * 60_000
+const WINDOW_AWAY_MS = 250
 const RETRY_MS = [4_000, 8_000, 16_000, 30_000] as const
 
 function openChannel(apiRoute: string, id: DocId) {
@@ -39,7 +40,8 @@ export function watchTestDocument(apiRoute: string, id: DocId, check: Check) {
   const active = () => Date.now() - lastInput < IDLE_MS
   let wasVisible = visible()
   let awaitingPageShow = false
-  let blurredWhileVisible = false
+  let blurredAt: number | undefined
+  let focusCheck: ReturnType<typeof setTimeout> | undefined
 
   function record(result: CheckResult) {
     polling = result !== 'stop'
@@ -100,26 +102,33 @@ export function watchTestDocument(apiRoute: string, id: DocId, check: Check) {
     if (!nowVisible) {
       requested = false
       returned = false
-      blurredWhileVisible = false
+      blurredAt = undefined
     }
     schedule()
   }
 
   function onBlur() {
-    blurredWhileVisible = visible()
+    clearTimeout(focusCheck)
+    if (!visible()) return
+    blurredAt = Date.now()
+    // Let focus settle. The document still has focus when it moves into
+    // a child frame, including the Puck canvas.
+    focusCheck = setTimeout(() => { if (document.hasFocus()) blurredAt = undefined }, 0)
   }
 
   function onFocus() {
     // Switching windows can leave the document visible the whole time.
-    const returnedToWindow = blurredWhileVisible && wasVisible && visible() && !awaitingPageShow
-    blurredWhileVisible = false
+    clearTimeout(focusCheck)
+    const returnedToWindow = blurredAt !== undefined && Date.now() - blurredAt >= WINDOW_AWAY_MS &&
+      wasVisible && visible() && !awaitingPageShow
+    blurredAt = undefined
     if (returnedToWindow) requestReturn()
   }
 
   function onPageHide(event: PageTransitionEvent) {
     // A restored page can become visible before pageshow. Count it as one return.
     awaitingPageShow = event.persisted
-    blurredWhileVisible = false
+    blurredAt = undefined
   }
 
   function onPageShow(event: PageTransitionEvent) {
@@ -152,6 +161,7 @@ export function watchTestDocument(apiRoute: string, id: DocId, check: Check) {
     close() {
       closed = true
       clearTimeout(timer)
+      clearTimeout(focusCheck)
       channel?.close()
       for (const event of inputEvents) document.removeEventListener(event, onInput, true)
       document.removeEventListener('visibilitychange', onVisibility)

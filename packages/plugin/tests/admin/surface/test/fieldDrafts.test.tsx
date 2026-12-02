@@ -497,6 +497,52 @@ test('returning to a test enables Start if its content was published without cha
   expect(start.disabled).toBe(false)
 })
 
+test('moving focus into the same-origin canvas and back keeps readiness current', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  expect(start.disabled).toBe(false)
+  name().focus()
+  const canvas = document.createElement('iframe')
+  document.body.append(canvas)
+  try {
+    const canvasInput = canvas.contentDocument!.createElement('input')
+    canvas.contentDocument!.body.append(canvasInput)
+    fireEvent.blur(window)
+    canvasInput.focus()
+    expect(document.activeElement).toBe(canvas)
+    expect(document.hasFocus()).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    name().focus()
+    await act(async () => { fireEvent.focus(window) })
+    expect(editor.versionReads).not.toHaveBeenCalled()
+    expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+    expect(start.disabled).toBe(false)
+  } finally {
+    canvas.remove()
+  }
+})
+
+test('while visible, only a sustained departure from the window refreshes readiness', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  fireEvent.blur(window)
+  await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+  await act(async () => { fireEvent.focus(window) })
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  fireEvent.blur(window)
+  await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+  focus.mockReturnValue(true)
+  await act(async () => { fireEvent.focus(window) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+})
+
 test.each([false, true])('a bfcache restore rechecks readiness once (also became visible: %s)', async becameVisible => {
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const editor = setup({ fullPage: true, liveReadiness: true })

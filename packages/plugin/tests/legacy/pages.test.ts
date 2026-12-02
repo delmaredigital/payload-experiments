@@ -13,9 +13,10 @@ function config(fields: Record<string, unknown>[], drafts = true) {
 const titleAndAddress = [{ name: 'title', type: 'text' }, { name: 'path', type: 'text' }, { name: 'slug', type: 'text' }]
 const pickerURL = (query: string) => `https://host/data/xp/pages?collection=pages&${query}`
 
-test('block search and status use one bounded latest page and one metadata-only live match', async () => {
+test('block search and status use bounded published IDs, a latest page and metadata-only live status', async () => {
   const updatedAt = '2026-12-02T12:00:00Z'
   const find = vi.fn()
+    .mockResolvedValueOnce({ docs: [{ id: 3 }] })
     .mockResolvedValueOnce({ docs: [
       { id: 3, title: 'Pay It Forward', slug: 'appeal', _status: 'draft', updatedAt, secret: 'never expose' },
       { id: 2, title: 'Pay It Forward', slug: 'fund', _status: 'draft', updatedAt },
@@ -33,8 +34,12 @@ test('block search and status use one bounded latest page and one metadata-only 
     { id: 1, title: 'Pay It Forward', path: null, pathKey: null, address: 'give', status: 'published', published: true, editor: 'puck', editorUrl: '/control/collections/pages/1', updatedAt },
   ], hasNextPage: true, totalDocs: 2300, pagingCounter: 21 })
   expect(find.mock.calls).toEqual([
+    [{ collection: 'pages', req, overrideAccess: false, depth: 0, draft: false,
+      where: { and: [{ _status: { equals: 'published' } },
+        { or: [{ title: { like: '/pay-it-forward' } }, { path: { like: '/pay-it-forward' } }, { slug: { like: 'pay-it-forward' } }] }] },
+      select: { id: true }, pagination: false, sort: '-id', limit: 20_001 }],
     [{ collection: 'pages', req, overrideAccess: false, depth: 0, draft: true, sort: ['-updatedAt', '-id'], limit: 20, page: 2,
-      where: { or: [{ title: { like: '/pay-it-forward' } }, { path: { like: '/pay-it-forward' } }, { slug: { like: 'pay-it-forward' } }] },
+      where: { or: [{ title: { like: '/pay-it-forward' } }, { path: { like: '/pay-it-forward' } }, { slug: { like: 'pay-it-forward' } }, { id: { in: [3] } }] },
       select: { title: true, path: true, slug: true, updatedAt: true, _status: true } }],
     [{ collection: 'pages', req, overrideAccess: false, depth: 0, draft: false, limit: 20,
       where: { id: { in: [3, 2] }, _status: { equals: 'published' } }, select: { _status: true } }],
@@ -44,6 +49,7 @@ test('block search and status use one bounded latest page and one metadata-only 
 test('whole-page search can find the published path of a changed page and still shows its new draft address', async () => {
   const findByPath = vi.fn(async () => ({ id: 3, published: true }))
   const find = vi.fn()
+    .mockResolvedValueOnce({ docs: [] })
     .mockResolvedValueOnce({ docs: [{ id: 3, title: 'New title', path: '/new/', _status: 'draft' }] })
     .mockResolvedValueOnce({ docs: [{ id: 3, title: 'Live title', path: '/live/', _status: 'published' }] })
   const payload = fakePayload({ config: config(titleAndAddress), overrides: { find } })
@@ -55,7 +61,7 @@ test('whole-page search can find the published path of a changed page and still 
     docs: [{ id: 3, path: '/live/', pathKey: '/live', title: 'New title', address: '/live/', draftAddress: '/new/', published: true, status: 'changed' }],
   })
   expect(findByPath).toHaveBeenCalledWith('/live/', req)
-  expect(find.mock.calls[0]![0].where.or).toContainEqual({ id: { equals: 3 } })
+  expect(find.mock.calls[1]![0].where.or).toContainEqual({ id: { equals: 3 } })
 })
 
 test('filters out hidden, virtual and unreadable fields without breaking searchable titles', async () => {
@@ -89,6 +95,33 @@ test('block-only eligibility uses the latest document and retains paging for spa
   expect(appliesTo).toHaveBeenCalledTimes(2)
   expect(editorUrl).toHaveBeenCalledOnce()
   expect(find).toHaveBeenCalledOnce()
+})
+
+test('Puck is enabled by default for registered collections and preserves the block picker count', async () => {
+  const find = vi.fn(async () => ({ docs: [{ id: 1, title: 'Puck page' }], hasNextPage: false, totalDocs: 1, pagingCounter: 1 }))
+  const payload = fakePayload({ config: config(titleAndAddress, false), overrides: { find } })
+  const req = fakeReq({ payload, url: pickerURL('mode=block') })
+  const options = { ...sampleOptions(), puck: { enabled: true, collections: ['pages'] },
+    blocks: { collections: [{ slug: 'pages', field: 'layout', appliesTo: () => false }] } }
+  // Exercise the runtime default even though the TypeScript option requires the flag.
+  Reflect.deleteProperty(options.puck, 'enabled')
+  expect(await (await handlePages(req, { options })).json()).toMatchObject({
+    docs: [{ id: 1, editor: 'puck' }], totalDocs: 1, pagingCounter: 1,
+  })
+})
+
+test.each([
+  { page: 999, hasNextPage: true, capped: false },
+  { page: 1000, hasNextPage: false, capped: false },
+  { page: 1000, hasNextPage: true, capped: true },
+])('the paging limit is signaled only when it blocks more results ($page, $hasNextPage)', async ({ page, hasNextPage, capped }) => {
+  const find = vi.fn(async () => ({ docs: [], hasNextPage }))
+  const payload = fakePayload({ config: config(titleAndAddress, false), overrides: { find } })
+  const req = fakeReq({ payload, url: pickerURL(`mode=block&page=${page}`) })
+  const options = { ...sampleOptions(), puck: { enabled: true, collections: ['pages'] } }
+  expect(await (await handlePages(req, { options })).json()).toEqual({
+    docs: [], hasNextPage: hasNextPage && !capped, ...(capped ? { pageLimitReached: true } : {}),
+  })
 })
 
 test('block browsing refuses unregistered collections and shares the REST route manager access gate', async () => {

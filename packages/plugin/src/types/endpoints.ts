@@ -73,7 +73,7 @@ export type PageRow = {
   editor?: 'puck' | 'blocks'
   editorUrl?: string
 }
-export type PagesResult = { docs: PageRow[]; hasNextPage: boolean; totalDocs?: number; pagingCounter?: number }
+export type PagesResult = { docs: PageRow[]; hasNextPage: boolean; pageLimitReached?: boolean; totalDocs?: number; pagingCounter?: number }
 export type PlacementStatusBody = { docs?: Array<{ collection: string; id: DocId }>; slugs?: string[] }
 export type PageTestStatus = { slug: string; name: string; status: Status; role: 'original' | 'version'; winner: boolean; armLabel: string; winnerLabel?: string; winnerTitle?: string; winnerPath?: string; originalPath?: string; rollout: boolean; pagesReleased: boolean }
 export type PlacementStatusResult = {

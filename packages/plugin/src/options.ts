@@ -17,6 +17,10 @@ export function puckCollections(options: Pick<ExperimentsPluginOptions, 'puck'>)
   return resolved
 }
 
+function enabledPuckCollections(options: Pick<ExperimentsPluginOptions, 'puck'>) {
+  return options.puck?.enabled === false ? [] : puckCollections(options)
+}
+
 export function resolveOptions<TUser extends { id: string | number }>(input: ExperimentsPluginOptions<TUser>): ResolvedOptions<TUser> {
   if (typeof input?.access?.manage !== 'function') throw new Error('Experiments access.manage must be a function')
   const origin = publicEventOrigin(input.events?.origin)
@@ -127,11 +131,14 @@ function validCopyUrl(value: unknown): boolean {
 /** One published-row rule shared by scans, bindings, writes and editor links. */
 export function documentEditor(options: Pick<ExperimentsPluginOptions, 'puck' | 'blocks'>, collection: string, doc: Record<string, unknown>): 'puck' | 'blocks' | 'page' {
   const block = options.blocks?.collections.find(entry => entry.slug === collection)
-  const puck = options.puck?.enabled !== false && puckCollections(options).some(entry => entry.slug === collection)
   if (block && (block.appliesTo ? block.appliesTo(doc) : true)) return 'blocks'
-  return puck ? 'puck' : 'page'
+  return hasPuckEditor(options, collection) ? 'puck' : 'page'
+}
+
+export function hasPuckEditor(options: Pick<ExperimentsPluginOptions, 'puck'>, collection: string): boolean {
+  return enabledPuckCollections(options).some(entry => entry.slug === collection)
 }
 
 export function blockPageSlugs(options: Pick<ExperimentsPluginOptions, 'puck' | 'blocks'>): string[] {
-  return [...new Set([...(options.puck?.enabled ? puckCollections(options) : []), ...options.blocks?.collections ?? []].map(entry => entry.slug))]
+  return [...new Set([...enabledPuckCollections(options), ...options.blocks?.collections ?? []].map(entry => entry.slug))]
 }
