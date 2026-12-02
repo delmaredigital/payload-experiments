@@ -24,7 +24,7 @@ export function QuickTestActions({ test, surface }: { test: ActionTestApi; surfa
   const showAction = action.id !== 'start' || readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
   const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
   return <>
-    {action.id === 'start' && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+    {!test.statusReadPending && action.id === 'start' && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
       ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
     {wait ? <p role="status">{wait}</p> : null}
     {showAction && action.id === 'start' ? <p role="status">{READINESS_COPY.ready}</p> : null}

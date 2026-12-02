@@ -6,6 +6,7 @@ import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useTestDocument } from '../../../../src/testSurface/surface/useTestDocument.js'
+import { ResultsHeader } from '../../../../src/admin/surface/results/ResultsHeader.js'
 import { ReadinessBar } from '../../../../src/testSurface/surface/test/ReadinessBar.js'
 import { QuickTestActions } from '../../../../src/puck/editor/QuickTestActions.js'
 import type { SectionProps } from '../../../../src/testSurface/surface/contracts.js'
@@ -479,9 +480,16 @@ test('Banner renders click fairness warnings, unchecked placements and outside-g
 test.each([
   { surface: 'test page', Readiness: Banner },
   { surface: 'editor sidebar', Readiness: QuickTestActions },
-])('the $surface goal reporting warning leaves Start available and follows the selected goal', ({ Readiness }) => {
+  { surface: 'results header', Readiness: (p: SectionProps) => <ResultsHeader {...p} actions={null} released={null}>Results content</ResultsHeader> },
+])('the $surface goal reporting warning follows the current status and selected goal', ({ Readiness }) => {
   const checked = { ...preflight(), browserWritablePrimaryId: 1 }
   const view = render(<Readiness {...props({}, { preflight: checked })} />)
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(button('Start').disabled).toBe(false)
+  view.rerender(<Readiness {...props({}, { preflight: checked, statusReadPending: true })} />)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+  view.rerender(<Readiness {...props({}, { preflight: checked, statusReadPending: false })} />)
   expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
   expect(button('Start').disabled).toBe(false)
   view.rerender(<Readiness {...props({ metrics: { primary: 2 } }, { preflight: checked })} />)

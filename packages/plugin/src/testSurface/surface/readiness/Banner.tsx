@@ -63,7 +63,7 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : C.archived
   return <div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length && !transition.busy ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>
     {setup && test.preflight?.checks.some(check => check.code === 'page-targets-unchecked' && check.warning) ? <p>{C.uncheckedPages}</p> : null}
-    {setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+    {!test.statusReadPending && setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
       ? <p className="xp-readiness__warning"><span aria-hidden="true">⚠ </span>{METRICS_COPY.browserWritablePrimary}</p> : null}
     {test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map(check => <p key={check.code}>{READINESS[check.code].next(check.detail, doc)}</p>)}
     {test.preflight?.checks.filter(check => check.warning && ['goal-in-some-versions', 'placement-unchecked'].includes(check.code)).map((check, index) => {

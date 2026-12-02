@@ -64,7 +64,7 @@ export function ResultsHeader({ test, surface, resultsVersion, children, actions
     {test.errors._section ? <Banner tone="error">{test.errors._section}</Banner> : null}
     <ReadinessReadStatus test={test} messageInBlockerList={setup && !!test.preflight && !test.preflightError} />
     {setup ? <BlockerList steps={blockers} /> : null}
-    {setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+    {!test.statusReadPending && setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
       ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
     {children}
     {action?.id === 'allocate' ? <AllocateAction test={test} surface={surface} onClose={() => setSelected(null)} />
