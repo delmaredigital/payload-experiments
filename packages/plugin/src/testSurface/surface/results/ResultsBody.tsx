@@ -34,14 +34,14 @@ import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 
 export type ResultsPageParts = { children: ReactNode; actions: ReactNode; released: ReactNode; data?: ResultsResponse }
 type DecisionRound = Pick<import('../../../types/endpoints.js').PhaseSummary, 'phase' | 'arms'>
-type ResultsBodyProps = { documentVersion?: string; liveDocument?: { status: import('../../../types/contracts.js').Status; phase: unknown }; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (doc?: Record<string, unknown>) => void; onRecomputed?: () => void; onPagesReleased?: () => void }
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (doc?: Record<string, unknown>) => void; onRecomputed?: () => void }
 
-export function ResultsBody({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged, documentVersion, liveDocument }: ResultsBodyProps) {
+export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
-  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} onPagesReleased={onPagesReleased} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} />
+  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
 }
 
-function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage, onChanged, documentVersion, liveDocument }: ResultsBodyProps) {
+function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   const results = useResults(id, surface, documentVersion)
   const { api, doc, round, phases, state, data } = results
   const manage = surface.canManage && surface.canReadResults
@@ -54,7 +54,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const mounted = useRef(true)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deciding, setDeciding] = useState<DecisionRound | null>(null)
-  const [releasing, setReleasing] = useState(false)
+  const [releasing, setReleasing] = useState<{ phase?: number } | null>(null)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
     let active = true
@@ -82,6 +82,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
         onRecomputed?.()
       }
       else setActionError(result.message)
+      onChanged?.()
     } finally {
       inFlight.current = false
       if (mounted.current) setBusy(false)
@@ -94,7 +95,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const decision = data?.decision ?? doc?.decision
   const status = liveDocument?.status ?? doc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
   // ADM-06b: an older round never inherits the live test's running status.
-  const lineStatus = status === 'running' && round === newestRound ? 'running' : 'stopped'
+  const lineStatus = !statusReadPending && status === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
   const showingDecision = isDecidedTestRound && Boolean(data?.decisionSnapshot)
   const shown = showingDecision ? data!.decisionSnapshot! : snapshot
@@ -107,22 +108,31 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
   const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
-  const canDecide = manage && (status === 'running' || status === 'stopped') && phase?.phaseKind === 'test'
+  const canDecide = manage && !statusReadPending && (status === 'running' || status === 'stopped') && phase?.phaseKind === 'test'
     && (liveDocument?.phase == null || liveDocument.phase === round) && round === newestRound && state === 'ready' && Boolean(shown)
+  const releaseDoc = liveDocument
+    ? { kind: liveDocument.kind, status: liveDocument.status, phase: liveDocument.phase, decision: liveDocument.decision as import('../../results/releasePages.model.js').PageReleaseDecision | undefined }
+    : doc
+  const canRelease = manage && !!releaseDoc && canReleasePages(releaseDoc)
+  if (releasing && (!canRelease || releaseDoc.phase !== releasing.phase)) setReleasing(null)
+  function refreshDocument() {
+    results.reload()
+    onChanged?.()
+  }
   const actions = <>
-      {canDecide ? <Button disabled={busy || !!deciding || releasing} onClick={() => { if (phase) setDeciding(phase) }}>{ACTIONS_COPY.decide}</Button> : null}
-      {manage && doc && canReleasePages(doc) ? <Button variant="secondary" disabled={busy || !!deciding || releasing} onClick={() => {
+      {canDecide ? <Button disabled={busy || !!deciding || !!releasing} onClick={() => { if (phase) setDeciding(phase) }}>{ACTIONS_COPY.decide}</Button> : null}
+      {canRelease && !statusReadPending ? <Button variant="secondary" disabled={busy || !!deciding || !!releasing} onClick={() => {
         setActionError(null)
-        setReleasing(true)
+        setReleasing({ phase: releaseDoc.phase })
       }}>{C.releasePages}</Button> : null}
     </>
   // Release details come only from the manager's own document, never the results response.
-  const released = manage && doc?.decision?.pagesReleasedAt ? <PagesReleased decision={doc.decision} apiRoute={surface.apiRoute} userId={surface.userId} userCollection={surface.userCollection} /> : null
+  const released = manage && releaseDoc?.decision?.pagesReleasedAt ? <PagesReleased decision={releaseDoc.decision} apiRoute={surface.apiRoute} userId={surface.userId} userCollection={surface.userCollection} /> : null
   const meta = <><div className="xp-round-meta">
-    {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
+    {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || !!releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
       {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
-    </div>{/* The decided round shows the decision's numbers, so a recompute would change nothing here. */}{manage && !showingDecision ? <Button variant="quiet" size="sm" disabled={busy || !!deciding || releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button> : null}</>
+    </div>{/* The decided round shows the decision's numbers, so a recompute would change nothing here. */}{manage && !showingDecision ? <Button variant="quiet" size="sm" disabled={busy || !!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button> : null}</>
   const leader = shown?.verdict.recommendedArm
   const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
   const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
@@ -159,14 +169,14 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
     </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
     {manage && placements && actionablePreviewPages(placements, doc?.flagPoint).length > 0 ? <section className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
-    {releasing && manage ? <ReleasePagesDialog id={id} apiRoute={surface.apiRoute} onClose={() => setReleasing(false)}
-      onRefusal={setActionError} onSuccess={() => { results.reload(); onPagesReleased?.() }} /> : null}
+    {releasing && canRelease && releaseDoc.phase === releasing.phase ? <ReleasePagesDialog id={id} disabled={statusReadPending} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
+      onRefusal={(message, status) => { setActionError(message); if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={refreshDocument} /> : null}
   </div>
   return <div className="xp-test-surface">
     {renderPage ? renderPage({ children: content, actions, released, data }) : content}
-    {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} arms={deciding.arms} checks={checks}
-      unavailable={status !== 'running' && status !== 'stopped' || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
-      onClose={() => setDeciding(null)} onSuccess={onChanged ? doc => { setDeciding(null); results.reload(); onChanged(doc) } : undefined} /> : null}
+    {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} phase={deciding.phase} arms={deciding.arms} checks={checks}
+      unavailable={statusReadPending || status !== 'running' && status !== 'stopped' || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
+      onClose={() => setDeciding(null)} onRefusal={refreshDocument} onSuccess={onChanged ? doc => { setDeciding(null); results.reload(); onChanged(doc) } : undefined} /> : null}
   </div>
 }
 

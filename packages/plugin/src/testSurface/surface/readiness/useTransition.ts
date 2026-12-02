@@ -33,38 +33,37 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
     } else if (explained && answer !== refusal.current.answer) clearError()
   }, [answer, checking, error, test.preflightPending, test.preflightError, test.doc?.status])
   function clearError() { refusal.current = null; setError(null) }
-  async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { reloadOnSuccess = true } = {}) {
-    if (inFlight.current || test.hasUnsaved || test.saving === 'saving') return
+  async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { closeOnSuccess = true } = {}) {
+    if (inFlight.current || test.statusReadPending || (kind === 'start' || kind === 'restart') && (test.hasUnsaved || test.saving === 'saving')) return
     clearError()
     inFlight.current = true
     setBusy(true)
     let refused = false
-    let statusChanged = false
+    let readDocument = false
     try {
       const result = await request()
       if (result.ok) {
         test.acceptTransition?.(result.data)
-        if (reloadOnSuccess) {
-          await test.reload()
-          onSuccess?.()
-          if (kind === 'allocate') { setBusy(false); inFlight.current = false }
-          return
-        }
+        await test.reload()
+        if (closeOnSuccess) onSuccess?.()
+        // Keep successful actions latched until the dialog or old status goes away.
+        if (closeOnSuccess && kind !== 'allocate') return
       } else {
         refused = true
-        statusChanged = result.code === 'invalid-status' || result.code === 'stale-draft'
+        readDocument = result.status === 409 || result.status === 403 || result.status === 401 || result.status === 404
+          || result.code === 'invalid-status' || result.code === 'stale-draft'
         setError(result.message)
       }
     } catch {
       refused = true
       setError(API_MESSAGES.network)
     }
-    if (!statusChanged) setBusy(false)
+    if (refused) setBusy(false)
     try {
       if (refused) {
         refusal.current = { kind, status: test.doc?.status, phase: 'rereading', answer: latestAnswer.current }
         setChecking(true)
-        if (statusChanged) await test.reload()
+        if (readDocument) await test.reload()
         else await test.refreshPreflight(true)
       }
     } finally { inFlight.current = false; setBusy(false); setChecking(false) }

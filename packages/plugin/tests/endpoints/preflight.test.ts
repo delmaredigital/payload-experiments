@@ -28,7 +28,7 @@ test('GET preflight has the frozen shape, does not cache, and performs no writes
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('no-store')
   const body = await response.json() as PreflightResult
-  expect(Object.keys(body).sort()).toEqual(['baseline', 'checks', 'estimate', 'placements', 'trafficPerDay'])
+  expect(Object.keys(body).sort()).toEqual(['baseline', 'checks', 'document', 'estimate', 'placements', 'trafficPerDay'])
   expect(body.checks.every(check => check.ok)).toBe(true)
   expect(body.baseline).toEqual({ metricId: 2, value: 0, days: 28 })
   expect(body.trafficPerDay).toBe(100)

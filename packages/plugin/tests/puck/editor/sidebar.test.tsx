@@ -471,7 +471,7 @@ test('a drawer status transition keeps unfinished shares until the saved value i
   doc = { ...doc, status: 'running', updatedAt: 'newer' }
   act(() => publishExperiment(doc.id, doc))
   const stop = await fields().findByRole('button', { name: 'Stop' })
-  expect((stop as HTMLButtonElement).disabled).toBe(true)
+  expect((stop as HTMLButtonElement).disabled).toBe(false)
   const share = fields().getByLabelText<HTMLInputElement>(C.weight('Original'))
   expect(share.value).toBe('101')
   expect(share.readOnly).toBe(true)

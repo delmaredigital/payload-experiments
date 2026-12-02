@@ -47,6 +47,9 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
       preflight: cachedPreflight(surface.apiRoute, id, surface.contentLocale), read: cachedReadinessRead(surface.apiRoute, id, surface.contentLocale), pending: placementsPending(surface.apiRoute, id, surface.contentLocale), blocking: placementsBlocking(surface.apiRoute, id, surface.contentLocale), error: placementReadError(surface.apiRoute, id, surface.contentLocale) }), surface.contentLocale)
   }, [surface.apiRoute, id, embedded, surface.canManage, placementKey, surface.contentLocale])
   const currentRead = documentState.loadState === 'ready' && placementRead?.key === placementKey ? placementRead : undefined
+  const answer = currentRead?.pending ? undefined : currentRead?.read
+  const { syncDocument } = documentState
+  useEffect(() => { syncDocument?.(answer) }, [answer, syncDocument])
   const preflight = currentRead ? currentRead.preflight ?? (currentRead.pending && !currentRead.error ? documentState.preflight : null) : documentState.preflight
   const sharedDocument = currentRead ? { ...documentState, preflight, preflightRead: currentRead.read,
     preflightPending: currentRead.pending || documentState.preflightPending,
@@ -58,7 +61,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   const editorPage = embedded ? currentPuckDocument(window.location.pathname, surface.adminRoute, placements) ?? surface.editorPage : surface.editorPage
   const message = editorPlacementMessage(placements, editorPage, documentState.doc?.status)
   surface = { ...surface, editorPage, editorPlacementMessage: message }
-  usePlacementNotice(surface.apiRoute, id, watching ? sharedDocument.preflightError ?? (placementFailed ? placementReadError(surface.apiRoute, id, surface.contentLocale) : message) : undefined, surface.contentLocale)
+  usePlacementNotice(surface.apiRoute, id, watching ? sharedDocument.preflightError ?? (placementFailed ? placementReadError(surface.apiRoute, id, surface.contentLocale) : message) : undefined, surface.contentLocale, watching)
   const setup = documentState.doc?.status === 'draft' || documentState.doc?.status === 'stopped'
   const test = setup ? { ...sharedDocument, preflight: editorPreflight(preflight, surface) } : sharedDocument
   useEffect(() => { if (test.doc?.name) onTitleChange?.(test.doc.name) }, [test.doc?.name, onTitleChange])
@@ -95,10 +98,10 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     </Section>
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><AdvancedSection {...props} />
-    {!embedded ? <div><DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }} onDeleted={outcome => {
+    {!embedded ? <div><DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage && !test.statusReadPending} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }} onDeleted={outcome => {
       window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))
-    }} />{test.doc.status === 'stopped' || test.doc.status === 'decided' ? <p>{DELETE_TEST.archiveFirst}</p> : null}</div> : null}
-    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={{ status: test.doc.status, phase: test.doc.phase }} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
+    }} />{!test.statusReadPending && (test.doc.status === 'stopped' || test.doc.status === 'decided') ? <p>{DELETE_TEST.archiveFirst}</p> : null}</div> : null}
+    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} onHeightChange={setBarHeight} />
   </div>)

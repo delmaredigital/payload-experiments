@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { useLayoutEffect, useState } from 'react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { XP_IF_UPDATED_AT_HEADER } from '../../../../src/constants.js'
 import { VersionName, type ArmWrites } from '../../../../src/puck/editor/VersionBuilder.js'
 import { editorCopy } from '../../../../src/puck/editor/copy.js'
-import { finishEditCopy } from '../../../../src/testSurface/copy/readiness.js'
+import { READINESS_REFRESH_MS } from '../../../../src/testSurface/readPreflight.js'
+import { API_MESSAGES } from '../../../../src/testSurface/copy/common.js'
 import { TEST_PAGE as C } from '../../../../src/testSurface/copy/testPage.js'
 import type { TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
 import { pageBlockParts } from '../../../../src/testSurface/surface/pageBlock/parts.js'
@@ -19,7 +20,19 @@ import { doc, preflight, props } from '../readiness/fixtures.js'
 vi.mock('../../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   sectionDone: () => ({ what: false, versions: false, win: false, who: true, length: false, advanced: true }),
 } }))
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+const { showModal, close } = HTMLDialogElement.prototype
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+})
+afterEach(() => {
+  cleanup()
+  HTMLDialogElement.prototype.showModal = showModal
+  HTMLDialogElement.prototype.close = close
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 const before = '2026-11-03T10:00:00.000Z'
 const after = '2026-11-03T10:01:00.000Z'
@@ -40,17 +53,29 @@ function deferred() {
   return { promise, resolve }
 }
 
-function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, fullPage = false }: {
-  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean
+function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, fullPage = false, liveReadiness = false }: {
+  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean; liveReadiness?: boolean
 } = {}) {
   let server: TestDocument = { ...doc, updatedAt: before }
   const writes: Array<{ updatedAt: string | undefined; patch: Partial<TestDocument> }> = []
   const reads = vi.fn()
+  const readinessReads = vi.fn()
+  const stop = vi.fn()
+  let documentFailure: number | 'offline' | undefined
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.endsWith('/delete-impact')) return reply({ errors: [{ code: 'invalid-status' }] }, 409)
     if (url.endsWith('/click-keys')) return reply({ keys: [] })
     if (url.includes('/xp-metrics')) return reply({ docs: [] })
-    if (url.endsWith('/preflight')) return reply(preflight())
+    if (url.endsWith('/preflight')) {
+      readinessReads()
+      const { status, phase, updatedAt } = server
+      return reply({ ...preflight(), ...(liveReadiness ? { document: { status, phase, updatedAt } } : {}) })
+    }
+    if (url.endsWith('/stop')) {
+      stop()
+      server = { ...server, status: 'stopped', updatedAt: '2026-11-03T10:03:00.000Z' }
+      return reply({ doc: server, revision: 3 })
+    }
     if (init?.method === 'PATCH') {
       const updatedAt = (init.headers as Record<string, string>)[XP_IF_UPDATED_AT_HEADER]
       const patch = JSON.parse(init.body as string) as Partial<TestDocument>
@@ -63,7 +88,8 @@ function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, full
     }
     reads()
     await beforeRead?.()
-    return reply(server)
+    if (documentFailure === 'offline') throw new Error('offline')
+    return documentFailure === undefined ? reply(server) : reply({}, documentFailure)
   })
   const surface = props().surface
   let testDoc!: TestDocApi
@@ -78,7 +104,7 @@ function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, full
     return ready ? <>{shown ? <TestName surface={surface} test={test} /> : null}<VersionsSection surface={surface} test={test} parts={pageBlockParts} /></> : null
   }
   return {
-    reads, writes, render: (strict = false) => render(fullPage ? <TestSurface id={doc.id} surface={surface}
+    reads, readinessReads, writes, stop, failDocument: (failure?: typeof documentFailure) => { documentFailure = failure }, render: (strict = false) => render(fullPage ? <TestSurface id={doc.id} surface={surface}
       renderFrame={({ test, children }) => { testDoc = test; return children }} /> : <Editor />, { reactStrictMode: strict }),
     toggleField: (visible: boolean) => toggleField(visible), test: () => testDoc, server: () => server,
     saveElsewhere: (patch: Partial<TestDocument>, updatedAt = after) => { server = { ...server, ...patch, updatedAt } },
@@ -174,8 +200,14 @@ test('a 409 while saving a name shows Running and removes Delete, keeping the ed
   expect(editor.test().doc?.hypothesis).toBe('Newer saved note')
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true)
-  expect(screen.getByText(finishEditCopy(C.name))).toBeTruthy()
+  const stopButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Stop' })
+  expect(stopButton.disabled).toBe(false)
+  fireEvent.click(stopButton)
+  const confirm = within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Stop' })
+  expect(confirm.disabled).toBe(false)
+  await act(async () => { fireEvent.click(confirm) })
+  expect(editor.stop).toHaveBeenCalledTimes(1)
+  expect(editor.test().doc?.status).toBe('stopped')
   expect(name().value).toBe('My edit')
   expect(editor.server().name).toBe('Newer saved name')
 })
@@ -296,4 +328,130 @@ test('a canvas version name typed before mount effects survives a later saved na
   expect(writes.write).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: C.useSavedValue }))
   expect(field.value).toBe('Newer saved name')
+})
+
+test('one visible readiness tick adopts a remote status and removes the old actions', async () => {
+  vi.useFakeTimers()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  editor.saveElsewhere({ status: 'running', phase: 1 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS - 1) })
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.test().doc?.phase).toBe(1)
+  expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
+  expect(editor.readinessReads).toHaveBeenCalledTimes(3)
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+})
+
+test('a hidden test makes no background reads and adopts the document when visible', async () => {
+  vi.useFakeTimers()
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  visible.mockReturnValue('hidden')
+  fireEvent(document, new Event('visibilitychange'))
+  fireEvent.focus(window)
+  editor.saveElsewhere({ status: 'running', phase: 1 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(2 * READINESS_REFRESH_MS) })
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  visible.mockReturnValue('visible')
+  await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.test().doc?.status).toBe('running')
+})
+
+test.each([
+  { phase: 2 }, { updatedAt: after },
+])('readiness detects a remote document change with the same status (%j)', async change => {
+  vi.useFakeTimers()
+  const editor = setup({ liveReadiness: true })
+  await act(async () => { editor.render() })
+  editor.saveElsewhere(change, change.updatedAt ?? before)
+  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.test().doc).toMatchObject(change)
+})
+
+test.each([500, 429, 'offline'] as const)('background collection failure %s keeps the focused edit and retries with back-off', async failure => {
+  vi.useFakeTimers()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  const field = name()
+  act(() => input(field, 'My unfinished edit'))
+  editor.failDocument(failure)
+  await act(async () => { fireEvent.focus(window) })
+  expect(name()).toBe(field)
+  expect(document.activeElement).toBe(field)
+  expect(name().value).toBe('My unfinished edit')
+  expect(screen.queryByText(C.error)).toBeNull()
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+  expect(editor.reads).toHaveBeenCalledTimes(3)
+  editor.failDocument()
+  editor.saveElsewhere({ status: 'running', name: 'Saved elsewhere' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_999) })
+  expect(editor.reads).toHaveBeenCalledTimes(3)
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.reads).toHaveBeenCalledTimes(4)
+  expect(editor.test().doc?.status).toBe('running')
+  expect(name().value).toBe('My unfinished edit')
+  expect(editor.writes).toHaveLength(0)
+})
+
+test.each([
+  [401, 'forbidden', API_MESSAGES.unauthenticated],
+  [403, 'forbidden', C.forbidden],
+  [404, 'missing', C.missing],
+] as const)('a collection %s replaces the view but leaves a draft to copy or discard', async (status, state, message) => {
+  const editor = setup({ fullPage: true })
+  await act(async () => { editor.render() })
+  act(() => input(name(), 'My unfinished edit'))
+  editor.failDocument(status)
+  await act(async () => { fireEvent.focus(window) })
+  expect(editor.test().loadState).toBe(state)
+  expect(screen.getByText(message)).toBeTruthy()
+  expect(screen.getByText('My unfinished edit')).toBeTruthy()
+  expect(screen.getByRole('button', { name: C.discardEdit })).toBeTruthy()
+  expect(screen.queryByLabelText(C.name)).toBeNull()
+})
+
+test('a refused staged value cannot replace the saved value of a newly locked field', async () => {
+  const editor = setup()
+  await act(async () => { editor.render() })
+  act(() => { editor.test().stage({ allocation: 70 }) })
+  editor.saveElsewhere({ status: 'running', allocation: 40 })
+  await act(async () => { await editor.test().reload() })
+  expect(editor.test()).toMatchObject({ stale: true, doc: { status: 'running', allocation: 40 } })
+  expect(editor.writes).toHaveLength(0)
+  await act(async () => { await editor.test().reload({ discardDrafts: true }) })
+  expect(editor.test()).toMatchObject({ stale: false, hasUnsaved: false, doc: { status: 'running', allocation: 40 } })
+})
+
+test('a known status change blocks stale actions during a failed read without closing the dialog', async () => {
+  vi.useFakeTimers()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.saveElsewhere({ status: 'running', phase: 1 }, before)
+  await act(async () => { editor.render() })
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  const dialog = screen.getByRole('dialog')
+  editor.saveElsewhere({ status: 'stopped' })
+  editor.failDocument(500)
+  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
+  expect(screen.getByRole('dialog')).toBe(dialog)
+  expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true)
+  expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1)
+  expect(screen.queryByText(/Running since/)).toBeNull()
+  expect(editor.test().loadState).toBe('ready')
+  editor.failDocument()
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+  expect(editor.test().doc?.status).toBe('stopped')
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

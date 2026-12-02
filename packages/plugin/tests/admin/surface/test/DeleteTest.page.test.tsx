@@ -6,7 +6,6 @@ import { TestPage } from '../../../../src/admin/surface/test/TestPage.js'
 import { ResultsRoute } from '../../../../src/admin/surface/ResultsRoute.js'
 import { TestSurface } from '../../../../src/testSurface/surface/test/TestSurface.js'
 import { DELETE_TEST } from '../../../../src/testSurface/copy/testPage.js'
-import { API_MESSAGES } from '../../../../src/testSurface/copy/common.js'
 import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 const hook = vi.hoisted(() => vi.fn())
@@ -79,7 +78,7 @@ test.each(['focus', 'delete impact'] as const)('a stale draft page reloads the s
   if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
   else {
     fireEvent.click(remove)
-    await screen.findByText(API_MESSAGES.deleteInvalidStatus)
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveProperty('textContent', DELETE_TEST.archiveFirst))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
   }
   await screen.findByText(DELETE_TEST.archiveFirst)

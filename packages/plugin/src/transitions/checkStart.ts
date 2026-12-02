@@ -46,7 +46,7 @@ export type ReadinessCode = ArmIssueCode
   | 'invalid-targeting-rule'
 
 export interface StartExperiment {
-  id: DocId; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType; phase?: number
+  id: DocId; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType; phase?: number; updatedAt?: string
   pageCollection?: string | null
   arms: Arm[]; allocation: number; exposurePolicy: ExposurePolicy; flagPoint?: string | null
   layer?: DocId | { id: DocId } | null; targeting?: TargetingRule[] | null

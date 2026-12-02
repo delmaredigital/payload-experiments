@@ -462,7 +462,7 @@ test('a synchronously throwing fetch cannot strand a queued commit or reject rel
   expect(result.current.hasUnsaved).toBe(false)
   fetcher.mockImplementationOnce(() => { throw new TypeError('Failed to fetch') })
   await act(async () => { await expect(result.current.reload()).resolves.toBeUndefined() })
-  await waitFor(() => expect(result.current.loadState).toBe('error'))
+  expect(result.current).toMatchObject({ loadState: 'ready', doc: { name: 'Original test', hypothesis: 'Second' } })
 })
 
 test('an unexpected throw before fetch cannot wedge the queue', async () => {

@@ -12,6 +12,7 @@ export interface ResultsDocument {
   flagPoint?: string
   kind?: string
   status: Status
+  phase?: number
   arms: Array<{ key: string; kind?: string; label?: string }>
   decision?: PageReleaseDecision & { phase: number; winnerArm?: string } | null
   analysis?: { plannedDurationDays?: number | null } | null

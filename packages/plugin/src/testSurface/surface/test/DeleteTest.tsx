@@ -62,8 +62,10 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
           ? { state: 'ready', data: result.data } : { state: 'blocked', message: API_MESSAGES.unreadable })
       } else if (result.status === 0 || result.status >= 500) record({ state: 'failed' })
       else if (result.status === 404) setRefusal({ state: 'blocked', message: C.alreadyDeleted, reason: 'already-deleted' })
-      else if (result.status === 409 && result.code === 'invalid-status') setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status', refusedStatus: test.status })
-      else setRefusal({ state: 'blocked', message: result.message })
+      else if (result.status === 409 && result.code === 'invalid-status') {
+        setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status', refusedStatus: test.status })
+      } else setRefusal({ state: 'blocked', message: result.message })
+      if (!result.ok && !onDialogChange && [401, 403, 404, 409].includes(result.status)) onStatusChanged()
     })
     return () => { current = false; clearTimeout(timer); controller.abort() }
   }, [open, deletable, canManage, refusal, checkKey, test.id, apiRoute, contentLocale])
@@ -81,7 +83,7 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
     onDialogChange?.(false)
     // Keep the refusal visible until dismissed. Reloading can move the row to another group.
     if (impact.state === 'blocked' && impact.reason === 'already-deleted') onDeleted('already')
-    if (impact.state === 'blocked' && impact.reason === 'invalid-status') onStatusChanged()
+    if (onDialogChange && impact.state === 'blocked' && impact.reason === 'invalid-status') onStatusChanged()
   }
   async function remove() {
     if (blocked || checking || pending.current) return
@@ -93,9 +95,14 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
       onDeleted(result.ok ? 'done' : 'already')
     } else if (result.status === 409 && result.code === 'invalid-status') {
       setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status', refusedStatus: test.status })
+      if (!onDialogChange) onStatusChanged()
     } else if (result.status === 401 || result.status === 403) {
       setRefusal({ state: 'blocked', message: result.message })
-    } else setError(result.message)
+      onStatusChanged()
+    } else {
+      setError(result.message)
+      if (result.status === 409) onStatusChanged()
+    }
     pending.current = false; setBusy(false)
   }
   return <>

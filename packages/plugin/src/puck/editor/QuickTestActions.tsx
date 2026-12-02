@@ -20,11 +20,11 @@ export function QuickTestActions({ test, surface }: { test: ActionTestApi; surfa
   if (!action) return null
   const ready = !transition.checking && canStartTest(test, surface.editorPlacementMessage)
   const showAction = action.id !== 'start' || readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
-  const wait = actionWaitMessage(test)
+  const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
   return <>
     {wait ? <p role="status">{wait}</p> : null}
     {showAction && action.id === 'start' ? <p role="status">{READINESS_COPY.ready}</p> : null}
-    {showAction ? <Button disabled={transition.busy || confirm || test.hasUnsaved || action.id === 'start' && !ready} busy={transition.busy} onClick={() => {
+    {showAction && !test.statusReadPending ? <Button disabled={transition.busy || confirm || action.id === 'start' && !ready} busy={transition.busy} onClick={() => {
       if (action.id === 'start' && doc.status !== 'stopped') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id))
       else setConfirm(true)
     }}>{action.label}</Button> : null}

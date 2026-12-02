@@ -44,7 +44,7 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
   const setup = doc.status === 'draft' || doc.status === 'stopped'
   const ready = readyToStart(test, surface.editorPlacementMessage)
   const startEnabled = !transition.checking && canStartTest(test, surface.editorPlacementMessage)
-  const wait = actionWaitMessage(test)
+  const wait = setup ? actionWaitMessage(test) : undefined
   const blockers: Array<{ section: SectionId | 'header'; sentence: string; code: string; arm?: string }> = [...readinessBlockers]
   if (wait && !test.stale) blockers.unshift({ section: 'header', sentence: wait, code: 'unsaved' })
   else if (!test.preflight && !test.preflightError) blockers.unshift({ section: 'header', sentence: C.checking, code: 'checking' })
@@ -57,7 +57,7 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
     .sort((a, b) => doc.status === 'running' ? RUNNING_ACTIONS.indexOf(a.id) - RUNNING_ACTIONS.indexOf(b.id) : 0)
     .map(action => action.id === 'add-metric' ? { ...action, label: C.addGoal } : action.id === 'allocate' ? { ...action, label: C.allocate } : action)
   const action = actions.find(item => item.id === selected)
-  const sentence = transition.busy ? C.changing : setup ? ready && !blockers.length ? C.ready : null
+  const sentence = test.statusReadPending ? C.checking : transition.busy ? C.changing : setup ? ready && !blockers.length ? C.ready : null
     : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt), people, daysRemaining(doc, Date.now()))
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : C.archived
   return <div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length && !transition.busy ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>
@@ -68,11 +68,10 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
       return <p key={`${check.code}:${index}`}>{placement ? placement.href ? <a href={placement.href}>{placementUncheckedCopy(placement.title)}</a> : placementUncheckedCopy(placement.title) : READINESS[check.code].next(check.detail, doc)}</p>
     })}
     {[...new Map(test.preflight?.goalNotes?.map(note => [String(note.metricId), note])).values()].map(note => <p className="xp-readiness__warning" key={note.metricId}><span aria-hidden="true">⚠ </span>{note.message}</p>)}
-    {doc.status === 'stopped' ? <p>{stoppedCopy(displayDate(doc.stoppedAt))}</p> : null}
+    {!test.statusReadPending && doc.status === 'stopped' ? <p>{stoppedCopy(displayDate(doc.stoppedAt))}</p> : null}
     <div className="xp-readiness__state">
       <SaveStatus test={test} messageInBlockerList={setup && !!test.preflight && !test.preflightError} />{sentence && (saveStatusMessage(test) || test.preflightError) ? <span className="xp-readiness__separator" aria-hidden="true">·</span> : null}
       {sentence ? <p role="status">{sentence}</p> : null}
-      {!setup && wait ? <p role="status">{wait}</p> : null}
       {setup ? <BlockerList steps={blockers} renderSentence={(_, index) => {
         const step = blockers[index]!
         return step.section === 'header' ? step.sentence : <a href={`#section-${step.section}`} onClick={event => {
@@ -81,8 +80,8 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
       }} /> : null}
     </div>
     <div className="xp-readiness__actions">
-      {actions.map(item => {
-        const reason = item.id === 'start' ? startReason : wait ?? (item.id === 'allocate' && doc.allocation >= 100 ? C.everyone : undefined)
+      {!test.statusReadPending && actions.map(item => {
+        const reason = item.id === 'start' ? startReason : item.id === 'allocate' && doc.allocation >= 100 ? C.everyone : undefined
         const disabled = transition.busy || !!selected || !!reason || item.id === 'start' && !startEnabled
         return <span key={item.id} title={reason}>
           {reason && reason !== wait && item.id !== 'start' ? <span className="xp-readiness-action-reason">{reason}</span> : null}

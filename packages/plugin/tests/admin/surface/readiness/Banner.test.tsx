@@ -47,7 +47,7 @@ test.each([
   }
   fireEvent.click(dialogButton(action))
   expect((await screen.findByRole('alert')).textContent).toBe(expected)
-  expect(p.test.reload).not.toHaveBeenCalled()
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
 })
 
 test('exports the complete parts and a ready primary Start for a draft', () => {
@@ -77,7 +77,7 @@ test.each([{ hasUnsaved: true }, { saving: 'saving' as const }])('Start disabled
   render(<Banner {...props({}, patch)} />)
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('saving' in patch
-    ? 'Wait for your changes to save.' : 'Finish your edits before continuing. Save them or use the saved values.')
+    ? 'Wait for your changes to save.' : 'Finish your edits before starting the test.')
 })
 test('absent preflight never permits a start; a header refusal has no section link', () => {
   const view = render(<Banner {...props({}, { preflight: null })} />)
@@ -110,9 +110,9 @@ test('a server refusal appears inline and allows a later attempt', async () => {
   render(<Banner {...p} />)
   fireEvent.click(button('Start'))
   expect((await screen.findByRole('alert')).textContent).toBe('Someone else started this test.')
-  expect(p.test.reload).not.toHaveBeenCalled()
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
   fireEvent.click(button('Start'))
-  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(2))
 })
 test('stopped test shows the date and restart copy, confirms before posting, then reloads', async () => {
   const p = props({ status: 'stopped', stoppedAt: '2026-11-01T12:00:00Z' })
@@ -202,7 +202,7 @@ test('Stop uses the established confirmation and displays a refusal inside the d
   expect(screen.getByText('Everyone will see the Original. Starting again begins a new round; results restart.')).toBeTruthy()
   fireEvent.click(dialogButton('Stop'))
   expect((await screen.findByRole('alert')).textContent).toBe('This test was already stopped.')
-  expect(p.test.reload).not.toHaveBeenCalled()
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
 })
 test('decided uses saved winner label and model actions, including typed discard and Archive after content', async () => {
   const p = props({ status: 'decided', decidedAt: '2026-11-01T12:00:00Z',
@@ -245,7 +245,7 @@ test.each([true, false])('make-content shows its per-document report until Done,
   expect(screen.getByText(ok ? 'pages/2: Updated' : `pages/2: Failed — ${ACTIONS_COPY.contentReasons['update-failed']}`)).toBeTruthy()
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher.mock.calls[0]?.[0]).toBe('/custom-api/xp/experiments/xp1/make-content')
-  expect(p.test.reload).not.toHaveBeenCalled()
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(dialogButton('Done').disabled).toBe(false)
   fireEvent.click(dialogButton('Done'))
@@ -315,11 +315,13 @@ test('preflight error has a guarded retry that refreshes only the readiness chec
   await waitFor(() => expect(p.test.refreshPreflight).toHaveBeenCalledTimes(1))
   expect(p.test.reload).not.toHaveBeenCalled()
 })
-test('retry cannot discard staged changes', () => {
+test('readiness retry is available with staged changes and does not reload the document', async () => {
   const p = props({}, { preflightError: "Couldn't check readiness. Try again.", hasUnsaved: true })
   render(<SaveStatus test={p.test} />)
-  expect(button('Try again').disabled).toBe(true)
-  expect(button('Try again').closest('[title]')?.getAttribute('title')).toBe('Finish your edits before continuing. Save them or use the saved values.')
+  expect(button('Try again').disabled).toBe(false)
+  await act(async () => { button('Try again').click() })
+  expect(p.test.refreshPreflight).toHaveBeenCalledOnce()
+  expect(p.test.reload).not.toHaveBeenCalled()
 })
 
 
@@ -397,7 +399,7 @@ test('make-content Dismiss/Undo and Finish use the surface API and existing arch
   fireEvent.click(await screen.findByRole('button', { name: 'Dismiss pages/2' }))
   const finish = await screen.findByRole('button', { name: 'Finish archiving' })
   act(() => { finish.click(); finish.click() })
-  await waitFor(() => expect(p.test.reload).toHaveBeenCalledOnce())
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(5))
   expect(fetcher.mock.calls.map(call => call[0])).toEqual([
     '/custom-api/xp/experiments/xp1/make-content',
     '/custom-api/xp/experiments/xp1/content-report/dismiss',
@@ -496,7 +498,7 @@ test('add-goal dialog shows all three response warnings until Done with real doc
   expect(await screen.findByText("Clicks before this goal was added aren't counted (the same for every version).")).toBeTruthy()
   expect(within(screen.getByRole('dialog')).getByText("Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.")).toBeTruthy()
   expect(within(screen.getByRole('dialog')).getByText("/unreadable couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.")).toBeTruthy()
-  expect(readDocument).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(readDocument).toHaveBeenCalledTimes(2))
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Add a goal' })).toBeNull()
   fireEvent.click(dialogButton('Done'))
   expect(screen.queryByRole('dialog')).toBeNull()

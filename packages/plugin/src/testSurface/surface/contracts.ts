@@ -10,10 +10,10 @@ export const SECTION_ORDER: readonly SectionId[] = ['what', 'versions', 'win', '
 
 /** The data layer's return value; every section takes it as `test`. */
 type DocumentApi = ReturnType<typeof useTestDocument>
-type FieldLifecycle = Pick<DocumentApi, 'mountDraft' | 'submitDraft'>
+type FieldLifecycle = Pick<DocumentApi, 'mountDraft' | 'submitDraft' | 'syncDocument'>
 export type TestDocApi = Omit<DocumentApi, keyof FieldLifecycle> & Partial<FieldLifecycle>
 /** Quick actions have a document reader and transition handlers, with no field editor. */
-export type ActionTestApi = Omit<TestDocApi, 'stage' | 'commit' | 'choosePage' | 'chosenPages' | 'mountDraft' | 'submitDraft' | 'trackDraft'>
+export type ActionTestApi = Omit<TestDocApi, 'stage' | 'commit' | 'choosePage' | 'chosenPages' | 'mountDraft' | 'submitDraft' | 'trackDraft' | 'syncDocument'>
 
 /** Serialisable props the server root view passes to the surface (ADM-20). */
 export interface SurfaceProps {

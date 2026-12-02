@@ -1,6 +1,16 @@
 import type { PreflightResult } from '../types/endpoints.js'
 
 export const PREFLIGHT_TIMEOUT_MS = 15_000
+export const READINESS_REFRESH_MS = 30_000
+
+type DocumentVersion = NonNullable<PreflightResult['document']>
+export function statusOrRoundChanged(answer: DocumentVersion | undefined, current: DocumentVersion) {
+  return !!answer && (answer.status !== current.status || answer.phase !== undefined && answer.phase !== current.phase)
+}
+
+export function documentChanged(answer: DocumentVersion | undefined, current: DocumentVersion) {
+  return statusOrRoundChanged(answer, current) || answer?.updatedAt !== undefined && answer.updatedAt !== current.updatedAt
+}
 
 /** The answer must support both readiness and placement consumers. */
 export function isPreflightResult(value: unknown): value is PreflightResult {

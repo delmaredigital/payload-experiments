@@ -47,6 +47,7 @@ export type {
   PlacementStatusResult,
   PageTestStatus,
   DeleteImpactResult,
+  RoundBody,
   DecideBody,
   ArchiveBody,
   MakeContentResult,

@@ -39,11 +39,9 @@ export function loadArms(testId: DocId, load: (signal: AbortSignal) => Promise<E
     const revision = revisions.get(key) ?? 0
     entry.promise = load(controller.signal).then(doc => {
       if ((revisions.get(key) ?? 0) !== revision) return cache.get(key)?.doc ?? doc
-      if (!controller.signal.aborted) publishExperiment(testId, doc)
-      return doc
+      return controller.signal.aborted ? doc : publishExperiment(testId, doc)
     }, error => {
       if ((revisions.get(key) ?? 0) !== revision && cache.get(key)?.doc) return cache.get(key)!.doc!
-      if (!controller.signal.aborted && (revisions.get(key) ?? 0) === revision) setArms(testId, undefined)
       throw error
     }).finally(() => { if (pending.get(key) === entry) pending.delete(key) })
     pending.set(key, entry)

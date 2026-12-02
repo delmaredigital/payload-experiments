@@ -1,3 +1,5 @@
+import { requireCurrentRound } from './phaseRecord.js'
+import type { RoundBody } from '../types/endpoints.js'
 import { placementReader } from '../blocks/placementLocale.js'
 import { puckExperimentSlug } from '../puck/experimentSlug.js'
 import { puckVisibility, hiddenOnSizes, visibilitySizes } from '../puck/visibility.js'
@@ -190,12 +192,13 @@ export async function hostTransaction(req: PayloadRequest, experimentId: DocId, 
   }
 }
 
-export async function makeContent<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options }: { experimentId: DocId; options: ResolvedOptions<TUser> }) {
+export async function makeContent<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options, phase: expectedPhase }: RoundBody & { experimentId: DocId; options: ResolvedOptions<TUser> }) {
   const before = await readExperiment(req, experimentId)
   const { result } = await withTransition(req, { experimentId, layerId: relationshipId(before.layer),
     flagPointId: before.kind === 'flag' ? before.flagPoint : undefined, bump: false,
   }, async ({ exec }) => {
     const current = await readExperiment(req, experimentId)
+    requireCurrentRound(expectedPhase, current.phase)
     if (current.status !== 'decided' || !['block', 'flag', 'page'].includes(current.kind)) refuse('invalid-status')
     const decision = current.decision as Record<string, unknown> | undefined
     const winner = current.arms.find(arm => arm.key === decision?.winnerArm && arm.kind !== 'holdout')

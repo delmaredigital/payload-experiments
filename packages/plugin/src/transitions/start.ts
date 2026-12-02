@@ -24,7 +24,7 @@ import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 import { findStartDocuments, readStartState } from './startReads.js'
 
 export type TransitionExperiment = StartExperiment & Record<string, unknown> & {
-  phase?: number; seed?: string; updatedAt?: string; layerSlices?: number[] | null
+  seed?: string; layerSlices?: number[] | null
 }
 export async function readExperiment(req: PayloadRequest, id: DocId): Promise<TransitionExperiment> {
   // §7.8: internal lookup serves the authorised transition write. Preserve

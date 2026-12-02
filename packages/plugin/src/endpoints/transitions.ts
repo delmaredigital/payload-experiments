@@ -12,7 +12,7 @@ import { dismissContentEntry } from '../transitions/dismissContentEntry.js'
 import { restoreContentEntry } from '../transitions/restoreContentEntry.js'
 import { makeContent } from '../transitions/makeContent.js'
 import { archive } from '../transitions/archive.js'
-import type { ArchiveBody } from '../types/endpoints.js'
+import type { ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
 import { routeId } from './routeId.js'
 
 const invalidBody = () => Response.json({ errors: [{ code: 'invalid-body', message: 'Enter a valid request body.' }] } satisfies ErrorEnvelope, { status: 400 })
@@ -26,12 +26,13 @@ async function body(req: PayloadRequest): Promise<Record<string, unknown> | null
   } catch { return null }
 }
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
+const validPhase = (phase: unknown) => phase === undefined || typeof phase === 'number' && Number.isSafeInteger(phase) && phase >= 0
 async function respond(req: PayloadRequest, action: (id: string | number) => Promise<unknown>) {
   const id = routeId(req)
   if (id === undefined) return Response.json({ errors: [{ code: 'not-found', message: 'Experiment not found' }] } satisfies ErrorEnvelope, { status: 404 })
   try { return Response.json(await action(id), { headers: { 'Cache-Control': 'no-store' } }) }
   catch (cause) {
-    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 ? 422 : cause.status })
+    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 && cause.code !== 'round-changed' ? 422 : cause.status })
     throw cause
   }
 }
@@ -59,25 +60,24 @@ export async function handleStop<TUser extends { id: string | number } = { id: s
 }
 export async function handleDecide<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, ['winnerArm', 'note', 'confirmation']) || typeof value.winnerArm !== 'string'
+  if (!value || !only(value, ['winnerArm', 'note', 'confirmation', 'phase']) || !validPhase(value.phase) || typeof value.winnerArm !== 'string'
     || value.note !== undefined && typeof value.note !== 'string' || value.confirmation !== undefined && typeof value.confirmation !== 'string') return invalidBody()
-  const { winnerArm, note, confirmation } = value as { winnerArm: string; note?: string; confirmation?: string }
-  return respond(req, id => decide(req, { experimentId: id, winnerArm, note, confirmation }))
+  return respond(req, id => decide(req, { ...value as DecideBody, experimentId: id }))
 }
 export async function handleReleaseHoldout<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, [])) return invalidBody()
-  return respond(req, id => releaseHoldout(req, { experimentId: id }))
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => releaseHoldout(req, { ...value as RoundBody, experimentId: id }))
 }
 export async function handleMakeContent<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, [])) return invalidBody()
-  return respond(req, id => makeContent(req, { experimentId: id, options: ctx.options }))
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => makeContent(req, { ...value as RoundBody, experimentId: id, options: ctx.options }))
 }
 export async function handleReleasePages<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, [])) return invalidBody()
-  return respond(req, id => releasePages(req, { experimentId: id }))
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => releasePages(req, { ...value as RoundBody, experimentId: id }))
 }
 export async function handleDismissContentEntry<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
@@ -95,8 +95,7 @@ export async function handleRestoreContentEntry<TUser extends { id: string | num
 }
 export async function handleArchive<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, ['mode', 'confirmation']) || !['stopped', 'after-content', 'discard', 'hard-coded'].includes(value.mode as string)
+  if (!value || !only(value, ['mode', 'confirmation', 'phase']) || !validPhase(value.phase) || !['stopped', 'after-content', 'discard', 'hard-coded'].includes(value.mode as string)
     || value.confirmation !== undefined && typeof value.confirmation !== 'string') return invalidBody()
-  const { mode, confirmation } = value as ArchiveBody
-  return respond(req, id => archive(req, { experimentId: id, mode, confirmation }))
+  return respond(req, id => archive(req, { ...value as ArchiveBody, experimentId: id }))
 }

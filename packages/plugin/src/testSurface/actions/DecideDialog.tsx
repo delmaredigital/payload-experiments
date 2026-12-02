@@ -15,7 +15,7 @@ import type { ActionGroup } from './actions.model.js'
 import { decideState } from './decide.model.js'
 import { Dialog } from '../../ui/Dialog.js'
 
-export function DecideDialog({ id, arms, checks = [], unavailable, onClose, apiRoute, onSuccess }: { apiRoute: string; unavailable?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms: readonly ActionGroup[]; checks?: PreflightResult['checks']; onClose: () => void }) {
+export function DecideDialog({ id, phase, arms, checks = [], unavailable, onClose, apiRoute, onSuccess, onRefusal }: { apiRoute: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms: readonly ActionGroup[]; checks?: PreflightResult['checks']; onClose: () => void }) {
   const api = useApi(apiRoute)
   const [snapshot, setSnapshot] = useState<ResultsResponse['snapshot']>(null)
   const [chosen, setChosenArm] = useState<string | null>()
@@ -28,10 +28,11 @@ export function DecideDialog({ id, arms, checks = [], unavailable, onClose, apiR
   const refreshing = useRef(false)
   const [error, setError] = useState<Extract<ApiResult<unknown>, { ok: false }> | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  const statusRefused = error?.code === 'round-changed' || error?.code === 'invalid-status'
   const state = decideState({ snapshot, arms, chosenArm, note, typed })
   useEffect(() => {
     let current = true
-    void api.results(id).then(result => {
+    void api.results(id, { phase }).then(result => {
       if (!current) return
       if (result.ok) {
         const next = result.data?.snapshot ?? null
@@ -40,34 +41,35 @@ export function DecideDialog({ id, arms, checks = [], unavailable, onClose, apiR
       setLoading(false)
     })
     return () => { current = false }
-  }, [api, id])
+  }, [api, id, phase])
 
   async function refresh() {
     if (refreshing.current) return
     refreshing.current = true
     setLoading(true)
-    const result = await api.results(id)
+    const result = await api.results(id, { phase })
     refreshing.current = false
     setLoading(false)
     if (result.ok) { setSnapshot(result.data?.snapshot ?? null); setLoadFailed(false) }
     else { setSnapshot(null); setError(result); setLoadFailed(true) }
   }
   async function submit() {
-    if (unavailable || inFlight.current || loading || busy || !state.canSubmit || loadFailed) return
+    if (unavailable || statusRefused || inFlight.current || loading || busy || !state.canSubmit || loadFailed) return
     inFlight.current = true
     setChosenArm(chosenArm)
     setBusy(true)
     setError(null)
-    const result = await api.decide(id, state.body)
+    const result = await api.decide(id, { ...state.body, phase })
     if (result.ok) { if (onSuccess) onSuccess(result.data?.doc); else reloadPage(); return }
     else {
       setError(result)
       if (result.code === 'confirmation-required') { await refresh() }
+      else if (result.status === 409 || result.status === 403 || result.status === 401 || result.status === 404 || result.code === 'invalid-status') onRefusal?.()
     }
     inFlight.current = false
     setBusy(false)
   }
-  const enabled = !unavailable && !busy && !loading && !loadFailed && state.canSubmit
+  const enabled = !unavailable && !statusRefused && !busy && !loading && !loadFailed && state.canSubmit
   const label = state.options.find(option => option.value === chosenArm)?.label
   return <Dialog open dismissible={!busy} initialFocus="cancel" title={C.decide} onClose={() => { if (!busy) onClose() }}>
     {loading ? <p role="status">{C.loading}</p> : null}
@@ -84,7 +86,7 @@ export function DecideDialog({ id, arms, checks = [], unavailable, onClose, apiR
     {state.guarded && label ? <><p>{C.typePhrase} <strong>{state.phrase}</strong></p>
       <TextInput id="xp-decide-confirmation" label={C.confirmation} value={typed} readOnly={busy}
         onChange={event => { setChosenArm(chosenArm); setTyped(event.target.value) }} /></> : null}
-    {unavailable ? <p role="alert">{C.decisionUnavailable}</p> : error ? <p role="alert">{error.message}</p> : null}
+    {error ? <p role="alert">{error.message}</p> : unavailable ? <p role="alert">{C.decisionUnavailable}</p> : null}
     <Button disabled={!enabled} onClick={() => { void submit() }}>{C.decide}</Button>
     {!unavailable && error?.retryable ? <Button disabled={busy || loading || (!loadFailed && !state.canSubmit)}
       onClick={() => { if (loadFailed) { setError(null); void refresh() } else void submit() }}>{C.retry}</Button> : null}

@@ -6,6 +6,7 @@ import type { Arm, DocId, ExperimentKind, ExposurePolicy, Status, TargetingRule,
 /** The depth-zero collection document, including fields owned by the server. */
 export interface TestDocument {
   id: DocId; name: string; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType
+  phase?: number; updatedAt?: string
   hypothesis?: string | null
   arms: Arm[]; targeting?: TargetingRule[] | null; allocation: number
   pageCollection?: string | null

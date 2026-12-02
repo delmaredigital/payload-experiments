@@ -11,7 +11,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- The test page keeps unfinished edits while it updates the test status. When a saved value changes, you can save your edit or use the saved value. Actions wait while a field has an unfinished edit. No migration is required.
+- The test page and Puck retain unfinished edits while readiness checks and tab returns refresh the saved test. Shares save together. When another save changes a field, you can keep your edit or use the saved value. Locked edits can be copied or discarded. Start waits for unfinished edits, and Stop stays available. Collection PATCH refusals with code `stale-edit` now say “This test changed. Read the latest settings and try again.” Preflight includes the saved document version. Decide, archive (including discard winner), release holdout, release pages, and make content accept an optional `phase` and return `409 round-changed` if it no longer matches. No migration is required.
 
 ## [0.4.0-rc.8] - 2026-12-01
 

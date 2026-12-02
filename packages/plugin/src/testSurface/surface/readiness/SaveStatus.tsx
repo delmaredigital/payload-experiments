@@ -22,19 +22,15 @@ export function ReadinessReadStatus({ test, messageInBlockerList = false }: Prop
   const inFlight = useRef(false)
   const [retrying, setRetrying] = useState(false)
   async function retry() {
-    if (inFlight.current || test.preflightPending || test.hasUnsaved || test.saving === 'saving') return
+    if (inFlight.current || test.preflightPending) return
     inFlight.current = true
     setRetrying(true)
     try { await test.refreshPreflight() } finally { inFlight.current = false; setRetrying(false) }
   }
-  const wait = actionWaitMessage(test)
   const read = test.preflightRead ?? (test.preflightError ? readinessRead(test) : undefined)
   return <>
     {read?.message ? <div>{!messageInBlockerList ? <span role="alert">{read.message}</span> : null}{' '}
-      {wait && !messageInBlockerList ? <p>{wait}</p> : null}
-      {read.retry ? <span title={wait}>
-        <Button disabled={retrying || test.preflightPending || test.hasUnsaved || test.saving === 'saving'} onClick={() => { void retry() }}>{C.retry}</Button>
-      </span> : null}</div> : null}
+      {read.retry ? <Button disabled={retrying || test.preflightPending} onClick={() => { void retry() }}>{C.retry}</Button> : null}</div> : null}
   </>
 }
 

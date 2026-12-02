@@ -21,7 +21,7 @@ export const READINESS_COPY = {
   chooseGoalToAdd: 'Choose a goal to add it to this test.',
   reloadFirst: 'Reload to see the latest settings and discard your unfinished edits.',
   ready: 'Ready to start.', saveFirst: 'Wait for your changes to save.',
-  finishEdits: 'Finish your edits before continuing. Save them or use the saved values.',
+  finishEdits: 'Finish your edits before starting the test.',
   saving: 'Saving…', saved: 'Saved', saveError: "Couldn't save — see the highlighted field",
   invalidRequest: "This test's setup couldn't be checked.",
   checkError: "Couldn't check readiness. Try again.", checking: 'Checking readiness…', retry: 'Try again',
@@ -144,4 +144,4 @@ export const unpublishedPlacementsCopy = (detail?: unknown) => (Array.isArray(de
 }).join('\n')
 export const unpublishedPlacementCopy = (title = 'this page') => `The block you're testing is only on a draft of ${title}. Publish the page before you start.`
 
-export const finishEditCopy = (field: string) => `Finish your edit to “${field}” before continuing. Save it or use the saved value.`
+export const finishEditCopy = (field: string) => `Finish your edit to “${field}” before starting the test.`

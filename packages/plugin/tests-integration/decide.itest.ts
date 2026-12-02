@@ -9,6 +9,8 @@ import { releaseHoldout } from '../src/transitions/releaseHoldout.js'
 import { assign } from '../src/runtime/assign.js'
 import { pgPoolExecutor } from '../src/db/executor.js'
 import { readState } from '../src/db/state.js'
+import { handleArchive, handleDecide, handleMakeContent, handleReleaseHoldout, handleReleasePages } from '../src/endpoints/transitions.js'
+import { handlePreflight } from '../src/endpoints/preflight.js'
 
 // Train-only: no network database access in the lane.
 let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
@@ -60,4 +62,54 @@ test.each([false, true])('decide preserves holdout membership, frozen config and
   const released = await releaseHoldout(req, { experimentId: draft.id })
   expect(released.doc.layerSlices).toEqual([])
   expect(released.doc.decision).toHaveProperty('holdoutReleasedAt')
+})
+
+test('round-bound requests refuse the previous round without changing the test, phase records or manifest', async () => {
+  const { payload } = harness
+  const options = sampleOptions()
+  const req = await createLocalReq({}, payload)
+  const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
+    data: { name: 'Round guard', slug: 'round-guard', source: 'binomial', direction: 'increase' } })
+  const draft = await payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {
+    name: 'Round guard', slug: 'round-guard', kind: 'code', unitType: 'visitor', allocation: 100, exposurePolicy: 'manual',
+    arms: [{ key: 'control', label: 'Original', kind: 'control', weight: 50 }, { key: 'variantA', label: 'New title', kind: 'variant', weight: 50 }],
+    metrics: { primary: metric.id }, analysis: { plannedDurationDays: 14, reachPerDay: 100 },
+  } })
+  const first = await start(req, { experimentId: draft.id, options })
+  await stop(req, { experimentId: draft.id })
+  const restarted = await start(req, { experimentId: draft.id, options })
+  expect(restarted.doc.phase).not.toBe(first.doc.phase)
+
+  const call = async (handle: typeof handleDecide, data?: Record<string, unknown>) => {
+    const request = await createLocalReq({}, payload)
+    request.routeParams = { id: String(draft.id) }
+    request.data = data
+    return handle(request, { options })
+  }
+  const preflight = await call(handlePreflight)
+  expect(preflight.status).toBe(200)
+  expect(await preflight.json()).toMatchObject({ document: { status: 'running', phase: restarted.doc.phase, updatedAt: restarted.doc.updatedAt } })
+
+  const exec = Object.assign(pgPoolExecutor(harness.pool), { schemaName: harness.schemaName })
+  const readDoc = () => payload.findByID({ collection: 'xp-experiments', id: draft.id, req, overrideAccess: true })
+  const readPhases = () => payload.find({ collection: 'xp-phases', req, overrideAccess: true, sort: 'phase', where: { experiment: { equals: draft.id } } })
+  const [originalDoc, originalPhases, originalState] = await Promise.all([readDoc(), readPhases(), readState(exec)])
+  for (const [handle, body] of [
+    [handleDecide, { winnerArm: 'variantA', note: 'Ship', confirmation: 'New title' }],
+    [handleArchive, { mode: 'stopped' }],
+    [handleArchive, { mode: 'discard', confirmation: 'discard winner' }],
+    [handleMakeContent, {}], [handleReleaseHoldout, {}], [handleReleasePages, {}],
+  ] as const) {
+    const response = await call(handle, { ...body, phase: first.doc.phase })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ errors: [{ code: 'round-changed',
+      message: 'This test is on a different round. Review the current round and try again.' }] })
+  }
+  expect(await readDoc()).toEqual(originalDoc)
+  expect(await readPhases()).toEqual(originalPhases)
+  expect(await readState(exec)).toEqual(originalState)
+
+  const matching = await call(handleDecide, { phase: restarted.doc.phase, winnerArm: 'variantA', note: 'Ship', confirmation: 'New title' })
+  expect(matching.status).toBe(200)
+  expect((await matching.json()).doc).toMatchObject({ status: 'decided', decision: { winnerArm: 'variantA' } })
 })

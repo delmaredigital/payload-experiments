@@ -1,7 +1,7 @@
 import { contentLocaleURL } from '../../testSurface/contentLocaleURL.js'
 import type { DocId } from '../../types/contracts.js'
 import type { PreflightResult } from '../../types/endpoints.js'
-import { isPreflightResult, readPreflight } from '../../testSurface/readPreflight.js'
+import { isPreflightResult, readPreflight, READINESS_REFRESH_MS } from '../../testSurface/readPreflight.js'
 import { classifyReadinessRead, type ReadinessRead } from '../../testSurface/readinessRead.js'
 
 type Placements = PreflightResult['placements']
@@ -146,7 +146,7 @@ export function placementReadError(api: string, id: DocId, contentLocale?: strin
 
 // One timer per editor document, shared by chrome, sidebar and detached drawers.
 // Save/publish notices poll every four seconds; failures back off until recovery.
-type NoticeRequest = { api: string; contentLocale?: string; id: DocId; subscribers: number; nextAt: number; pending: boolean; release: () => void }
+type NoticeRequest = { api: string; contentLocale?: string; id: DocId; subscribers: number; noticeSubscribers: number; nextAt: number; pending: boolean; release: () => void }
 type NoticeSession = {
   requests: Map<string, NoticeRequest>
   removeRequest: (key: string) => void
@@ -155,15 +155,19 @@ type NoticeSession = {
   schedule: () => void
 }
 const notices = new WeakMap<Document, NoticeSession>()
-const noticeDelay = (api: string, id: DocId, contentLocale?: string) => cachedReadinessRead(api, id, contentLocale)?.pollDelay ?? null
-export function watchPlacementNotice(api: string, id: DocId, doc: Document, contentLocale?: string): () => void {
+const noticeDelay = ({ api, id, contentLocale, noticeSubscribers }: Pick<NoticeRequest, 'api' | 'id' | 'contentLocale' | 'noticeSubscribers'>) => {
+  const read = cachedReadinessRead(api, id, contentLocale)
+  if (read?.pollDelay && (read.failed || noticeSubscribers)) return read.pollDelay
+  return read?.answer?.document ? READINESS_REFRESH_MS : null
+}
+export function watchPlacementNotice(api: string, id: DocId, doc: Document, contentLocale?: string, showingNotice = true): () => void {
   let session = notices.get(doc)
   if (!session) {
     const requests = new Map<string, NoticeRequest>()
     const created: NoticeSession = { requests, removeRequest: key => { requests.delete(key) }, visibility: () => {}, schedule: () => {} }
     created.schedule = () => {
       if (created.timer !== undefined) { clearTimeout(created.timer); created.timer = undefined }
-      const eligible = [...created.requests.values()].filter(request => !request.pending && noticeDelay(request.api, request.id, request.contentLocale) !== null)
+      const eligible = [...created.requests.values()].filter(request => !request.pending && noticeDelay(request) !== null)
       if (doc.visibilityState !== 'visible' || !eligible.length) return
       created.timer = setTimeout(() => {
         created.timer = undefined
@@ -173,7 +177,7 @@ export function watchPlacementNotice(api: string, id: DocId, doc: Document, cont
           request.pending = true
           void refreshPlacements(request.api, request.id, request.contentLocale).then(() => {
             request.pending = false
-            request.nextAt = Date.now() + (noticeDelay(request.api, request.id, request.contentLocale) ?? 0)
+            request.nextAt = Date.now() + (noticeDelay(request) ?? 0)
             if (notices.get(doc) === created) created.schedule()
           })
         }
@@ -181,7 +185,7 @@ export function watchPlacementNotice(api: string, id: DocId, doc: Document, cont
       }, Math.max(0, Math.min(...eligible.map(request => request.nextAt)) - Date.now()))
     }
     created.visibility = () => {
-      for (const request of created.requests.values()) request.nextAt = Date.now() + (noticeDelay(request.api, request.id, request.contentLocale) ?? 0)
+      for (const request of created.requests.values()) request.nextAt = Date.now() + (noticeDelay(request) ?? 0)
       created.schedule()
     }
     session = created
@@ -191,20 +195,23 @@ export function watchPlacementNotice(api: string, id: DocId, doc: Document, cont
   const current = session
   const key = keyFor(api, id, contentLocale)
   const existing = current.requests.get(key)
-  const request = existing ?? { api, id, contentLocale, subscribers: 0, nextAt: Date.now() + (noticeDelay(api, id, contentLocale) ?? 0), pending: false, release: () => {} }
+  const request = existing ?? { api, id, contentLocale, subscribers: 0, noticeSubscribers: 0, nextAt: 0, pending: false, release: () => {} }
   request.subscribers++
+  if (showingNotice) request.noticeSubscribers++
+  if (!existing || request.noticeSubscribers === 1 && showingNotice) request.nextAt = Date.now() + (noticeDelay(request) ?? 0)
   current.requests.set(key, request)
   if (!existing) request.release = subscribePlacements(api, id, () => {
     if (placementsPending(api, id, contentLocale)) return
     // Manual/focus retries also reset the backoff after recovery.
-    request.nextAt = Date.now() + (noticeDelay(api, id, contentLocale) ?? 0)
+    request.nextAt = Date.now() + (noticeDelay(request) ?? 0)
     current.schedule()
   }, contentLocale)
-  if (!existing || current.timer === undefined) current.schedule()
+  current.schedule()
   let active = true
   return () => {
     if (!active) return
     active = false
+    if (showingNotice && --request.noticeSubscribers === 0) request.nextAt = Date.now() + (noticeDelay(request) ?? 0)
     if (--request.subscribers === 0) { current.removeRequest(key); request.release() }
     if (!current.requests.size) {
       if (current.timer !== undefined) clearTimeout(current.timer)

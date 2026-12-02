@@ -2,11 +2,10 @@
 
 import { createPortal } from 'react-dom'
 import { createUsePuck, useGetPuck, FieldGroup, type ComponentConfig } from '@puckeditor/core'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ArmSlot, ExperimentRef, ExperimentSlotProps } from '../../types/puck.js'
 import { defaultArms } from '../../arms/model.js'
 import { BLOCK_SLOTS } from '../../blocks/model.js'
-import { readExperiment } from './armWrites.js'
 import { publishOutlineVersion } from './outlineVersion.js'
 import { LeftoverVersions } from './LeftoverVersions.js'
 import type { Arm, ArmKey } from '../../types/contracts.js'
@@ -18,9 +17,11 @@ import { Dialog } from '../../ui/Dialog.js'
 import { accentVariables, deriveAccent, validateAccent } from '../../ui/accent.js'
 import { ExperimentPicker } from '../ExperimentPicker.js'
 import { TestSidebarField, useSidebarTargets } from './sidebar.js'
-import { readPreflight } from '../../testSurface/readPreflight.js'
+import { documentChanged, readPreflight, statusOrRoundChanged } from '../../testSurface/readPreflight.js'
 import { classifyReadinessRead, type ReadinessRead } from '../../testSurface/readinessRead.js'
+import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { TEST_PAGE } from '../../testSurface/copy/testPage.js'
+import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { useReadinessPolling } from '../../testSurface/useReadinessPolling.js'
 import { PlacementNotice } from './PlacementNotice.js'
 import { QuickTestActions } from './QuickTestActions.js'
@@ -78,7 +79,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   // Without localization or a known locale, omit it and use the server default.
   const contentLocale = access.surface?.contentLanguageLabels?.length ? new URLSearchParams(window.location.search).get('locale') || undefined : undefined
   const root = useRef<HTMLElement>(null)
-  const [readAttempt, setReadAttempt] = useState(0)
+  const loadTest = useRef<() => Promise<void>>(undefined)
+  const readTest = useCallback(() => { void loadTest.current?.() }, [])
   const [mode, setMode] = useState<'light' | 'dark'>('light')
   useEffect(() => {
     const node = root.current
@@ -104,7 +106,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const [documentPending, setDocumentPending] = useState(false)
   const documentFailures = useRef({ key: bindingKey, failures: 0 })
   if (documentFailures.current.key !== bindingKey) documentFailures.current = { key: bindingKey, failures: 0 }
-  useReadinessPolling(loaded?.id === experimentId ? loaded?.read : undefined, () => setReadAttempt(value => value + 1), true, documentPending)
+  useOnTestReturn(readTest, experimentId !== undefined)
+  useReadinessPolling(loaded?.id === experimentId ? loaded?.read : undefined, readTest, true, documentPending)
   const [active, setActive] = useState<{ id: typeof experimentId; slot: ArmSlot }>()
   const [choosing, setChoosing] = useState(false)
   const [clearError, setClearError] = useState<{ key: string; message: string } | null>(null)
@@ -139,12 +142,13 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     }).join(',')
   }).split(',').filter(Boolean) as ArmSlot[]
 
+  useEffect(() => experimentId === undefined ? undefined : acquireArms(experimentId), [experimentId, api])
+
   useEffect(() => {
     if (experimentId === undefined) return
     const controller = new AbortController()
     let current = true
     let request = 0
-    const releaseArms = acquireArms(experimentId)
     async function load() {
       const revision = ++request
       setDocumentPending(true)
@@ -167,16 +171,16 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           const read = classifyReadinessRead(cause instanceof TestReadError ? cause.status : 0, undefined, ++documentFailures.current.failures, { kind: 'document', surface: 'editor' })
           const forbidden = read.loadState === 'forbidden'
           const missing = read.loadState === 'missing'
-          setLoaded(value => ({ id: experimentId, read, forbidden, missing, error: !forbidden && !missing, shared: value?.id === experimentId ? value?.shared : undefined }))
+          setLoaded(value => !forbidden && !missing && value && value.id === experimentId && value.doc
+            ? { ...value, read }
+            : { id: experimentId, read, forbidden, missing, error: !forbidden && !missing, shared: value?.id === experimentId ? value?.shared : undefined })
         }
       } finally { if (current && revision === request) setDocumentPending(false) }
     }
+    loadTest.current = load
     void load()
-    // The linked test opens in another tab; refresh this same document source on return.
-    const onVisible = () => { if (document.visibilityState === 'visible') void load() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => { current = false; controller.abort(); releaseArms(); document.removeEventListener('visibilitychange', onVisible) }
-  }, [experimentId, api, readAttempt])
+    return () => { current = false; controller.abort(); loadTest.current = undefined }
+  }, [experimentId, api])
 
   const cachedExperiment = loaded?.id === experimentId && !loaded?.forbidden && !loaded?.missing ? knownArms?.doc : undefined
   const status = cachedExperiment?.status ?? (loaded?.id === experimentId ? loaded?.doc?.status : undefined)
@@ -232,11 +236,18 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     const checkedStatus = cachedPreflight(api, experimentId, contentLocale)?.checks?.find(check => check.code === 'invalid-status')
     if (checkedStatus && checkedStatus.ok !== setupStatus) invalidatePlacements(api, experimentId, contentLocale)
   }, [api, experimentId, status, setupStatus, canManage, contentLocale])
-  const statusCheck = preflight?.id === experimentId ? preflight?.value?.checks?.find(check => check.code === 'invalid-status') : undefined
-  const statusChanged = statusCheck?.ok === false && setupStatus
+  const settledPreflight = preflight?.id === experimentId ? preflight?.value : undefined
+  const readinessRead = experimentId === undefined || preflight?.pending ? undefined : cachedReadinessRead(api, experimentId, contentLocale)
+  const checkedVersion = settledPreflight?.document
+  const version = checkedVersion?.updatedAt && experiment?.updatedAt && checkedVersion.updatedAt < experiment.updatedAt ? undefined : checkedVersion
+  const legacyStatusChanged = !checkedVersion && setupStatus && settledPreflight?.checks.some(check => check.code === 'invalid-status' && !check.ok)
+  const statusChanged = !!experiment && (statusOrRoundChanged(version, experiment) || legacyStatusChanged)
+  const documentReadRetry = result?.read?.retry
+  const needsRead = !preflight?.pending && !documentReadRetry && canManage && !!experiment && (documentChanged(version, experiment) || legacyStatusChanged
+    || !!readinessRead && [401, 403, 404].includes(readinessRead.status))
   useEffect(() => {
-    if (statusChanged) setReadAttempt(value => value + 1)
-  }, [statusChanged])
+    if (needsRead && document.visibilityState === 'visible') readTest()
+  }, [needsRead, settledPreflight, readinessRead, readTest])
   const editable = canManage && setupStatus && !statusChanged
   const [removed, setRemoved] = useState<{ key: string; revision: number; contentRemoved: boolean } | null>(null)
   useEffect(() => {
@@ -418,25 +429,16 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     }])),
   }
   const hasSidebarDraft = Object.keys(sidebarDrafts).length > 0
-  useEffect(() => {
-    if (!hasSidebarDraft || experimentId === undefined || !canManage || documentPending) return
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') setReadAttempt(value => value + 1)
-    }, 4_000)
-    return () => clearInterval(timer)
-  }, [hasSidebarDraft, experimentId, canManage, documentPending])
   const quickTest: ActionTestApi = {
     doc: experiment ? { ...experiment, id: experimentId!, kind: 'block' } as TestDocument : null,
     preflight: currentPreflight, preflightRead: experimentId === undefined ? undefined : cachedReadinessRead(api, experimentId, contentLocale), preflightError: !currentPreflight ? placementReadError(api, experimentId!, contentLocale) ?? null : null, preflightPending: documentPending || !preflight || preflight.id !== experimentId || preflight.pending,
     hasUnsaved: writes.busy || hasSidebarDraft, fieldDrafts: sidebarDrafts, saving: writes.busy ? 'saving' : 'idle', stale: false, errors: {},
-    loadState: 'ready',
+    loadState: 'ready', statusReadPending: statusChanged,
     refreshPreflight: async supersede => { if (experimentId !== undefined) { if (supersede) invalidatePlacements(api, experimentId, contentLocale); await refreshPlacements(api, experimentId, contentLocale) } },
     reload: async () => {
-      if (experimentId === undefined) return
-      // A transition may succeed without a readable response body; recover its document too.
-      publishExperiment(experimentId, await readExperiment(`${api}/xp-experiments/${encodeURIComponent(experimentId)}?depth=0`))
+      if (experimentId === undefined || !isCurrentBinding()) return
       invalidatePlacements(api, experimentId, contentLocale)
-      await refreshPlacements(api, experimentId, contentLocale)
+      await Promise.all([loadTest.current?.(), refreshPlacements(api, experimentId, contentLocale)])
     },
     acceptTransition: result => {
       const doc = (result as { doc?: EditorExperiment } | undefined)?.doc
@@ -446,7 +448,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const placementNotice = quickTest.preflightRead?.message ?? placementMessage
   const contentNotice = sidebar && editable && surface && quickTest.doc
     ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
-  usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
+  usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale, canManage)
   usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
   const placementNoticeView = <>{nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}{canManage ? <PlacementNotice read={quickTest.preflightRead} message={placementMessage} running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}</>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,
@@ -457,13 +459,13 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const leftoverControls = experiment && orphanSlots.length ? <LeftoverVersions slots={orphanSlots} active={slot} dragging={dragging} experiment={experiment} writes={writes} canManage={canManage}
     countBlocks={slot => countSlotBlocks(getPuck().getItemById(props.id)?.props[slot])} onDelete={removeContent} onSelect={slot => { if (isCurrentBinding()) setActive({ id: experimentId, slot }) }} /> : null
 
-  const documentRead = result?.read ? classifyReadinessRead(result.read.status, undefined, documentFailures.current.failures, { kind: 'document', surface: 'editor', resultsOnly }) : undefined
-  const accessNotice = result?.missing ? <p className="xp-ui-help">{editorCopy.deleted}</p> : documentRead ? documentRead.retry ? <Banner tone="error" action={<Button onClick={() => setReadAttempt(value => value + 1)}>{editorCopy.retrySetup}</Button>}>{documentRead.message}</Banner> : <p className="xp-ui-help">{documentRead.message}</p>
+  const documentRead = !experiment && result?.read ? classifyReadinessRead(result.read.status, undefined, documentFailures.current.failures, { kind: 'document', surface: 'editor', resultsOnly }) : undefined
+  const accessNotice = result?.missing ? <p className="xp-ui-help">{editorCopy.deleted}</p> : documentRead ? documentRead.retry ? <Banner tone="error" action={<Button onClick={readTest}>{editorCopy.retrySetup}</Button>}>{documentRead.message}</Banner> : <p className="xp-ui-help">{documentRead.message}</p>
         : !access.surface && !access.error ? <p className="xp-ui-help" role="status">{editorCopy.loading}</p> : access.error === 'unavailable' ? <p className="xp-ui-help">{editorCopy.controlsUnavailable} <Button onClick={access.retry}>{editorCopy.retrySetup}</Button></p>
         : experimentId === undefined && resultsOnly ? <p className="xp-ui-help">{editorCopy.setupForbidden}</p>
         : experimentId === undefined && noAccess ? <p className="xp-ui-help">{pickerCopy.forbiddenUnbound}</p>
         : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
-        {experimentId === undefined ? bannerFor() : experiment ? bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
+        {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
       </Banner>
 
   const versionLockMessage = editable || !experiment ? undefined : canManage
@@ -476,12 +478,12 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     {sidebar ? <>
       {createPortal(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
         <section aria-label={editorCopy.testGroup}><FieldGroup label={editorCopy.testGroup} collapsible={false}>
-          {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong><StatusChip status={experiment.status} /></div> : null}
+          {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={experiment.status} /> : null}</div> : null}
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
           {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} /> : null}
-          {canManage && !statusChanged && experiment && surface ? <QuickTestActions key={`${experimentId}/${experiment.status}`} test={quickTest} surface={surface} /> : null}
+          {canManage && experiment && surface ? <QuickTestActions key={`${experimentId}/${experiment.status}/${experiment.phase}`} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
           {experimentId === undefined && canManage ? <Button disabled={settingUp} onClick={() => setChoosing(true)}>{editorCopy.existingTest}</Button> : null}
           {setupError && canSetUp ? <p role="alert">{setupError}</p> : null}
@@ -545,7 +547,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           }
         }}>
         <h3 className={experimentId === undefined || result?.missing ? "xp-slot-title xp-slot-title-sentence" : "xp-slot-title"} title={experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}>{experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}</h3>
-        {experiment ? <StatusChip status={experiment.status} /> : null}
+        {experiment && !statusChanged ? <StatusChip status={experiment.status} /> : null}
       </header>
       {canSetUp || result?.missing ? null : accessNotice}
       {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
