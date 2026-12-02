@@ -24,6 +24,14 @@ In scope:
 
 Out of scope (report upstream): issues in [Payload CMS](https://github.com/payloadcms/payload), [Next.js](https://github.com/vercel/next.js), [Puck](https://github.com/puckeditor/puck) or transitive dependencies.
 
+## Browser event threat model
+
+The plugin verifies signed visitor identities and assignment context. It sets the visitor cookie's issue time on the server, accepts browser events from the same origin, and checks that each browser exposure matches the current round, policy, and assigned version.
+
+Hosts must rate-limit browser events and new visitor IDs by trusted client address and filter automated traffic at their platform. Use a host-only cookie unless every subdomain that receives a shared cookie is trusted.
+
+Someone with many client addresses can still affect browser-reported events. Results flag unusually fast activity when there is enough data to compare versions, and identify browser-reported primary goals. Use a server-recorded goal for decisions that matter.
+
 ## Supported Versions
 
 Pre-1.0: fixes are released against the latest published version only.
