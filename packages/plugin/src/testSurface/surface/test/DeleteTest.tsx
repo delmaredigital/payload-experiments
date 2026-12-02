@@ -13,6 +13,7 @@ import { canDeleteTest } from '../../actions/actions.model.js'
 import { READINESS_COPY } from '../../copy/readiness.js'
 import { surfaceUrls } from '../../surfaceUrls.js'
 import type { SectionProps } from '../contracts.js'
+import { notifyTestDocument } from '../watchTestDocument.js'
 
 export type DeleteOutcome = 'done' | 'already'
 type Blocked = { state: 'blocked'; message: string; reason?: 'invalid-status' | 'already-deleted' | 'access'; refusedStatus?: string }
@@ -104,6 +105,7 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
     pending.current = true; setBusy(true); setError(undefined)
     const result = await createApi(apiRoute).deleteTest(test.id)
     if (result.ok || result.status === 404) {
+      if (result.ok) notifyTestDocument(apiRoute, test.id)
       setOpen(false)
       onDialogChange?.(false)
       onDeleted(result.ok ? 'done' : 'already')

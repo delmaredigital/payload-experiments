@@ -1,6 +1,7 @@
 'use client'
 import { canStartTest, readyToStart } from '../../readinessRead.js'
 import { useEffect, useState } from 'react'
+import { Button } from '../../../ui/Button.js'
 import { actionWaitMessage, SaveStatus, saveStatusMessage } from './SaveStatus.js'
 import { jumpToSection } from '../test/jumpToSection.js'
 import type { SectionId, SectionProps } from '../contracts.js'
@@ -68,6 +69,8 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
       }} /> : null}
     </div>
     <div className="xp-readiness__actions">
+      {setup && readinessBlockers.length > 0 && !test.preflightRead?.message && !test.statusReadPending
+        ? <Button variant="quiet" disabled={test.preflightPending || !!selected} onClick={() => { void test.refreshPreflight(true) }}>{C.refresh}</Button> : null}
       {actions.map(item => {
         if (test.statusReadPending) return null
         const reason = item.id === 'start' ? startReason : item.unavailable

@@ -31,7 +31,7 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const original = doc?.arms.find(item => item.kind === 'control')?.pageTarget
   const fallback = failure?.original === original ? failure?.message : undefined
   const fallbackCode = fallback ? failure?.code : undefined
-  const disabled = !doc?.updatedAt || test.stale || test.hasUnsaved || test.saving === 'saving' || test.saving === 'error'
+  const disabled = !doc?.updatedAt || test.statusReadPending || test.stale || test.hasUnsaved || test.saving === 'saving' || test.saving === 'error'
   const title = makeCopyLabel(arm.label)
 
   useEffect(() => () => checking.current?.abort(), [])
@@ -74,9 +74,9 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     onBusy?.(true)
     try {
       const result = await createApi(surface.apiRoute).makePageCopy(doc.id, arm.key, plan)
+      if (result.ok) test.acceptTransition?.(result.data)
       if (result.ok && result.data?.copy && result.data.doc) {
         setCopy(result.data.copy)
-        test.acceptTransition?.(result.data)
         await test.refreshPreflight(true)
         focusNext.current = true
         setOpen(false)

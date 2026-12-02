@@ -15,6 +15,7 @@ import { READINESS_COPY } from '../copy/readiness.js'
 import { isDestructiveAction, type ActionGroup } from './actions.model.js'
 import { decideState } from './decide.model.js'
 import { ConfirmDialog } from '../../ui/Dialog.js'
+import { notifyTestDocument } from '../surface/watchTestDocument.js'
 
 export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, pending, onClose, apiRoute, onSuccess, onRefusal }: { apiRoute: string; name?: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; pending?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms?: readonly ActionGroup[]; checks?: PreflightResult['checks']; onClose: () => void }) {
   const api = useApi(apiRoute)
@@ -69,12 +70,17 @@ export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, 
     setBusy(true)
     setError(null)
     const result = await api.decide(id, { ...state.body, phase })
-    if (result.ok) { if (onSuccess) onSuccess(result.data?.doc); else reloadPage(); return }
-    else {
-      setError(result)
-      if (result.code === 'confirmation-required') { await refresh() }
-      else if (result.status === 409 || result.code === 'invalid-status') onRefusal?.()
+    if (result.ok) {
+      if (onSuccess) onSuccess(result.data?.doc)
+      else {
+        notifyTestDocument(apiRoute, id)
+        reloadPage()
+      }
+      return
     }
+    setError(result)
+    if (result.code === 'confirmation-required') { await refresh() }
+    else if (result.status === 409 || result.code === 'invalid-status') onRefusal?.()
     inFlight.current = false
     setBusy(false)
   }

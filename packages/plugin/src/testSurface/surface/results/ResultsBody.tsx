@@ -31,10 +31,11 @@ import { Banner } from '../../../ui/Banner.js'
 import { availableActions, type ActionDecision } from '../../actions/actions.model.js'
 import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
+import { notifyTestDocument } from '../watchTestDocument.js'
 
 export type ResultsPageParts = { children: ReactNode; actions: ReactNode; released: ReactNode; data?: ResultsResponse }
 type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
-type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (doc?: Record<string, unknown>) => void; onRecomputed?: () => void }
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
 
 export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
@@ -120,9 +121,10 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ? phase : !phases.length && liveDocument?.phase != null ? { phase: liveDocument.phase } : null
   const canDecide = lifecycle.some(action => action.id === 'decide') && !!decisionRound
   const canRelease = lifecycle.some(action => action.id === 'release-pages')
-  function refreshDocument() {
+  function refreshDocument(transition?: { doc?: Record<string, unknown> }) {
+    if (transition && !onChanged) notifyTestDocument(surface.apiRoute, id)
     results.reload()
-    onChanged?.()
+    onChanged?.(transition)
   }
   const actions = <>
       {canDecide && !statusReadPending ? <Button disabled={busy || !!releasing} onClick={event => {
@@ -180,13 +182,13 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     {manage && placements && actionablePreviewPages(placements, doc?.flagPoint).length > 0 ? <section className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
     {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
-      onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={refreshDocument} /> : null}
+      onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
   return <div className="xp-test-surface">
     {renderPage ? renderPage({ children: content, actions, released, data }) : content}
     {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} name={managerDoc?.name ?? data?.experiment?.name} phase={deciding.phase} arms={deciding.arms} checks={checks}
       pending={statusReadPending} unavailable={!lifecycle.some(action => action.id === 'decide') || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
-      onClose={() => setDeciding(null)} onRefusal={refreshDocument} onSuccess={onChanged ? doc => { setDeciding(null); results.reload(); onChanged(doc) } : undefined} /> : null}
+      onClose={() => setDeciding(null)} onRefusal={() => refreshDocument()} onSuccess={onChanged ? doc => { setDeciding(null); refreshDocument({ doc }) } : undefined} /> : null}
   </div>
 }
 

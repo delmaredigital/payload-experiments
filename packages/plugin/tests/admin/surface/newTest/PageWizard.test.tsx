@@ -13,7 +13,7 @@ import { props, preflight } from '../readiness/fixtures.js'
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks() })
 const collections = [{ slug: 'pages', label: 'Pages', contentChecks: false, copyEnabled: true as const, copyUrl: '/tree', copyLabel: 'Open tree', copyHint: 'Copy from the page tree.' }]
 const surface = { ...props().surface, pageCollections: collections }
 const response = (body: unknown) => new Response(JSON.stringify(body))
@@ -116,34 +116,39 @@ test.each([false, true])('Review either confirms Start or jumps to the affected 
     await screen.findByRole('option', { name: /Welcome/ })
   }
 })
-test('Review refetches on focus and visibility, and late responses cannot restore a stale refusal', async () => {
+test.each([false, true])('Review refreshes readiness once on return and ignores a late refusal (tab hidden: %s)', async hidden => {
   const api = server()
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   let resolve!: (value: Response) => void
   const late = new Promise<Response>(done => { resolve = done })
   const initial = api.fetcher.getMockImplementation()!
   let reads = 0
   api.fetcher.mockImplementation(async (url, init) => {
+    if (url.endsWith('/version')) return response({ status: 'draft', phase: 0, updatedAt: '2026-11-04' })
     if (url.endsWith('/preflight')) {
       reads++
-      if (reads === 3) return late
-      return response(preflight(reads < 4 ? [{ code: 'page-target-unpublished', ok: false, detail: '/copy/' }] : []))
+      if (reads === 2) return late
+      return response(preflight(reads === 1 ? [{ code: 'page-target-unpublished', ok: false, detail: '/copy/' }] : []))
     }
     return initial(url, init)
   })
   render(<PageWizard id="xp1" surface={surface} />)
   await screen.findByText('Choose the page visitors see today.')
-  fireEvent.focus(window)
-  expect(reads).toBe(1) // picker focus refreshes pages only before Review
   fireEvent.click(screen.getByRole('button', { name: 'Next' })); fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   await screen.findByRole('button', { name: 'Finish setup' })
-  fireEvent.focus(window)
-  await waitFor(() => expect(reads).toBe(3))
-  fireEvent(document, new Event('visibilitychange'))
-  expect(reads).toBe(3) // the same return fires focus and visibility
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 150)
-  fireEvent(document, new Event('visibilitychange'))
-  clock.mockRestore()
-  await waitFor(() => expect(reads).toBe(4))
+  expect(reads).toBe(2)
+  fireEvent.blur(window)
+  if (hidden) {
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+  }
+  await act(async () => {
+    fireEvent.focus(window)
+    if (hidden) fireEvent(document, new Event('visibilitychange'))
+  })
+  expect(reads).toBe(3)
+  expect(api.fetcher.mock.calls.filter(([url]) => url.endsWith('/version'))).toHaveLength(1)
   expect((await screen.findByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)
   await act(async () => resolve(response(preflight([{ code: 'page-target-unpublished', ok: false, detail: '/copy/' }]))))
   await screen.findByRole('button', { name: 'Start' })

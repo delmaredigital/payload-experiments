@@ -32,7 +32,7 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   const [copying, setCopying] = useState(false)
   const [confirmation, setConfirmation] = useState<ExperimentAction | null>(null)
   const [step, setStep] = useState(collections.length > 1 ? 'collection' : 'control')
-  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: step !== 'control' && step !== 'collection' })
+  const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale })
   const testUrl = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` })
   useEffect(() => { if (step === 'review') void test.refreshPreflight() }, [step, test.refreshPreflight])
   const leave = () => router.push(testUrl)

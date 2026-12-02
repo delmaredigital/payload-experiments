@@ -15,6 +15,7 @@ import { createApi } from '../../testSurface/api.js'
 import { useBlockStatus, setBlockStatus } from './statusCache.js'
 import { useBlockForm } from './useBlockForm.js'
 import { BlockChangedError, RefusalError } from './formApi.js'
+import { notifyTestDocument } from '../../testSurface/surface/watchTestDocument.js'
 
 function errorMessage(error: unknown): string {
   return error instanceof BlockChangedError || error instanceof RefusalError ? error.message : API_MESSAGES.failed
@@ -60,6 +61,7 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
         const removed = await api.deleteTest(found.data, { draft: true })
         if (!removed.ok) throw new RefusalError(removed.message)
         deleted = true
+        notifyTestDocument(config.routes.api, found.data)
         setBlockStatus(config.routes.api, block.experiment, { deleted: true })
       }
       await replace(unwrapExperimentBlock(block, field))

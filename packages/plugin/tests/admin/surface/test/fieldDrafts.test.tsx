@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { XP_IF_UPDATED_AT_HEADER } from '../../../../src/constants.js'
 import { VersionName, type ArmWrites } from '../../../../src/puck/editor/VersionBuilder.js'
 import { editorCopy } from '../../../../src/puck/editor/copy.js'
-import { READINESS_REFRESH_MS } from '../../../../src/testSurface/readPreflight.js'
+import { ACTIONS_COPY } from '../../../../src/testSurface/copy/actions.js'
 import { API_MESSAGES } from '../../../../src/testSurface/copy/common.js'
 import { TEST_PAGE as C } from '../../../../src/testSurface/copy/testPage.js'
 import type { TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
@@ -34,13 +34,40 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const visibilityChange = () => fireEvent(document, new Event('visibilitychange'))
+
+function returnToTab() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  visibilityChange()
+  visibility.mockReturnValue('visible')
+  visibilityChange()
+  visibility.mockRestore()
+}
+
+function mockBroadcastChannels() {
+  const channels = new Set<TabChannel>()
+  class TabChannel extends EventTarget {
+    constructor(readonly name: string) { super(); channels.add(this) }
+    postMessage(data: unknown) {
+      for (const peer of channels) {
+        if (peer !== this && peer.name === this.name) setTimeout(() => {
+          if (channels.has(peer)) peer.dispatchEvent(new MessageEvent('message', { data }))
+        }, 0)
+      }
+    }
+    close() { channels.delete(this) }
+  }
+  vi.stubGlobal('BroadcastChannel', TabChannel)
+  return TabChannel
+}
+
 const before = '2026-11-03T10:00:00.000Z'
 const after = '2026-11-03T10:01:00.000Z'
 const name = () => screen.getByLabelText<HTMLInputElement>(C.name)
 const originalShare = () => screen.getByLabelText<HTMLInputElement>('Original: Share (%)')
 const variantShare = () => screen.getByLabelText<HTMLInputElement>('Variant A: Share (%)')
 const slider = () => screen.getByRole<HTMLInputElement>('slider', { name: C.allocation })
-function input(element: HTMLInputElement, value: string) {
+function input(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   element.focus()
   element.dispatchEvent(createEvent.input(element, { target: { value } }))
 }
@@ -53,26 +80,38 @@ function deferred() {
   return { promise, resolve }
 }
 
-function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, fullPage = false, liveReadiness = false }: {
-  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean; liveReadiness?: boolean
+function setup({ onMount, beforeRead, beforeVersion, beforeSave, afterSave, loseSaveResponse = false, fullPage = false, liveReadiness = false }: {
+  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeVersion?: () => Promise<void>; beforeSave?: () => Promise<void>; afterSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean; liveReadiness?: boolean
 } = {}) {
-  let server: TestDocument = { ...doc, updatedAt: before }
+  let server: TestDocument = { ...doc, phase: 0, updatedAt: before }
   const writes: Array<{ updatedAt: string | undefined; patch: Partial<TestDocument> }> = []
   const reads = vi.fn()
   const readinessReads = vi.fn()
+  let checks = preflight().checks
+  const versionReads = vi.fn()
+  let versionFailure: number | undefined
   const stop = vi.fn()
   let documentFailure: number | 'offline' | undefined
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.endsWith('/delete-impact')) return reply({ errors: [{ code: 'invalid-status' }] }, 409)
     if (url.endsWith('/click-keys')) return reply({ keys: [] })
     if (url.includes('/xp-metrics')) return reply({ docs: [] })
+    if (url.endsWith('/version')) {
+      versionReads()
+      await beforeVersion?.()
+      const { status, phase, updatedAt } = server
+      return versionFailure === undefined ? reply({ status, phase, updatedAt }) : reply({}, versionFailure)
+    }
     if (url.endsWith('/preflight')) {
       readinessReads()
       const { status, phase, updatedAt } = server
-      return reply({ ...preflight(), ...(liveReadiness ? { document: { status, phase, updatedAt } } : {}) })
+      return reply({ ...preflight(checks), ...(liveReadiness ? { document: { status, phase, updatedAt } } : {}) })
     }
     if (url.endsWith('/stop')) {
-      stop()
+      const { phase } = JSON.parse(init?.body as string)
+      stop(phase)
+      if (phase !== server.phase) return reply({ errors: [{ code: 'round-changed' }] }, 409)
+      if (server.status !== 'running') return reply({ errors: [{ code: 'invalid-status' }] }, 409)
       server = { ...server, status: 'stopped', updatedAt: '2026-11-03T10:03:00.000Z' }
       return reply({ doc: server, revision: 3 })
     }
@@ -84,6 +123,7 @@ function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, full
       if (updatedAt !== server.updatedAt) return reply({ errors: [{ code: 'stale-edit' }] }, 409)
       server = { ...server, ...patch, updatedAt: after }
       if (loseSaveResponse) return reply(undefined)
+      if (afterSave) await afterSave()
       return reply({ doc: server })
     }
     reads()
@@ -97,30 +137,31 @@ function setup({ onMount, beforeRead, beforeSave, loseSaveResponse = false, full
   function Editor() {
     const [shown, setShown] = useState(true)
     toggleField = setShown
-    const test = useTestDocument(doc.id, { apiRoute: surface.apiRoute, refetchDocumentOnFocus: true })
+    const test = useTestDocument(doc.id, { apiRoute: surface.apiRoute })
     testDoc = test
     const ready = test.doc !== null
     useLayoutEffect(() => { if (ready) onMount?.() }, [ready])
     return ready ? <>{shown ? <TestName surface={surface} test={test} /> : null}<VersionsSection surface={surface} test={test} parts={pageBlockParts} /></> : null
   }
   return {
-    reads, readinessReads, writes, stop, failDocument: (failure?: typeof documentFailure) => { documentFailure = failure }, render: (strict = false) => render(fullPage ? <TestSurface id={doc.id} surface={surface}
+    reads, readinessReads, versionReads, writes, stop, failVersion: (status?: number) => { versionFailure = status }, failDocument: (failure?: typeof documentFailure) => { documentFailure = failure }, render: (strict = false) => render(fullPage ? <TestSurface id={doc.id} surface={surface}
       renderFrame={({ test, children }) => { testDoc = test; return children }} /> : <Editor />, { reactStrictMode: strict }),
     toggleField: (visible: boolean) => toggleField(visible), test: () => testDoc, server: () => server,
+    setReadinessChecks: (next: typeof checks) => { checks = next },
     saveElsewhere: (patch: Partial<TestDocument>, updatedAt = after) => { server = { ...server, ...patch, updatedAt } },
   }
 }
 
-test.each([false, true])('focus adopts the latest values and keeps a draft without refreshing on blur (read started first: %s)', async inFlight => {
+test.each([false, true])('returning to the tab adopts the latest values and keeps a draft (read started first: %s)', async inFlight => {
   const read = deferred()
   let refresh = false
   const editor = setup({ beforeRead: () => refresh ? read.promise : undefined })
   await act(async () => { editor.render() })
   editor.saveElsewhere({ name: 'Newer saved name', hypothesis: 'Newer saved note' })
   refresh = true
-  if (inFlight) fireEvent.focus(window)
+  if (inFlight) returnToTab()
   act(() => input(name(), 'My edit'))
-  if (!inFlight) fireEvent.focus(window)
+  if (!inFlight) returnToTab()
   await act(async () => { read.resolve() })
   expect(editor.reads).toHaveBeenCalledTimes(2)
   expect(editor.test().hasUnsaved).toBe(true)
@@ -217,7 +258,7 @@ test('a read while a share is still focused shows the new status and explains th
   await act(async () => { editor.render() })
   act(() => input(originalShare(), '40'))
   editor.saveElsewhere({ status: 'running' })
-  await act(async () => { fireEvent.focus(window) })
+  await act(async () => { returnToTab() })
   expect(editor.test().doc?.status).toBe('running')
   expect(originalShare().readOnly).toBe(true)
   expect(originalShare().value).toBe('40')
@@ -330,12 +371,93 @@ test('a canvas version name typed before mount effects survives a later saved na
   expect(field.value).toBe('Newer saved name')
 })
 
-test('one visible readiness tick adopts a remote status and removes the old actions', async () => {
+test('a save in one tab refreshes the other immediately and preserves only its edited field', async () => {
+  vi.useFakeTimers()
+  mockBroadcastChannels()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  let a!: ReturnType<typeof render>
+  let b!: ReturnType<typeof render>
+  await act(async () => { a = editor.render(); b = editor.render() })
+  const tabA = within(a.container)
+  const tabB = within(b.container)
+  const nameA = tabA.getByLabelText<HTMLInputElement>(C.name)
+  const nameB = tabB.getByLabelText<HTMLInputElement>(C.name)
+  const notes = tabA.getByLabelText<HTMLTextAreaElement>(C.hypothesis)
+  act(() => nameB.dispatchEvent(createEvent.input(nameB, { target: { value: 'My draft' } })))
+  act(() => input(nameA, 'Saved elsewhere'))
+  await act(async () => { nameA.blur() })
+  act(() => input(notes, 'New saved note'))
+  await act(async () => { notes.blur() })
+  expect(nameB.value).toBe('My draft')
+  expect(tabB.queryByRole('alert')).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.versionReads).not.toHaveBeenCalled()
+  expect(tabB.getByLabelText<HTMLTextAreaElement>(C.hypothesis).value).toBe('New saved note')
+  expect(nameB.value).toBe('My draft')
+  expect(tabB.getByRole('alert').textContent).toContain('Saved elsewhere')
+  expect(tabB.getByRole('button', { name: C.keepEdit })).toBeTruthy()
+  await act(async () => { fireEvent.click(tabB.getByRole('button', { name: C.useSavedValue })) })
+  expect(tabB.queryByRole('alert')).toBeNull()
+  expect(nameB.value).toBe('Saved elsewhere')
+  expect(editor.writes).toHaveLength(2)
+})
+
+test('a Stop in one tab disables the stale confirmation in the other before the first poll', async () => {
+  vi.useFakeTimers()
+  mockBroadcastChannels()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.saveElsewhere({ status: 'running', phase: 1 }, before)
+  let a!: ReturnType<typeof render>
+  let b!: ReturnType<typeof render>
+  await act(async () => { a = editor.render(); b = editor.render() })
+  const tabA = within(a.container)
+  const tabB = within(b.container)
+  fireEvent.click(tabB.getByRole('button', { name: 'Stop' }))
+  fireEvent.click(tabA.getByRole('button', { name: 'Stop' }))
+  await act(async () => { fireEvent.click(within(tabA.getByRole('dialog')).getByRole('button', { name: 'Stop' })) })
+  expect(editor.stop).toHaveBeenCalledExactlyOnceWith(1)
+  expect(tabB.getByRole('dialog')).toBeTruthy()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  const stale = within(tabB.getByRole('dialog'))
+  expect(stale.getByRole('alert').textContent).toBe(ACTIONS_COPY.actionChanged)
+  expect(stale.getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true)
+  fireEvent.click(stale.getByRole('button', { name: ACTIONS_COPY.cancel }))
+  expect(tabB.queryByRole('button', { name: 'Stop' })).toBeNull()
+  expect(tabB.getByRole('button', { name: 'Start a new round' })).toBeTruthy()
+  expect(editor.versionReads).not.toHaveBeenCalled()
+})
+
+test.each(['visible', 'hidden'] as const)('a scoped broadcast reads the document and readiness once in a %s tab', async visibility => {
+  vi.useFakeTimers()
+  const Channel = mockBroadcastChannels()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visibility)
+  visibilityChange()
+  for (const [route, id] of [['/other', doc.id], ['/custom-api', 'other']]) {
+    const unrelated = new Channel(`xp-test:${JSON.stringify([route, id])}`)
+    unrelated.postMessage(null)
+    unrelated.close()
+  }
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  const scoped = new Channel(`xp-test:${JSON.stringify(['/custom-api', doc.id])}`)
+  scoped.postMessage({ name: 'Untrusted name', status: 'archived', phase: 20 })
+  scoped.close()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(editor.versionReads).not.toHaveBeenCalled()
+  expect(name().value).toBe(doc.name)
+  expect(editor.test().doc?.status).toBe('draft')
+})
+
+test('a visible test adopts a remote status within five seconds and removes the old actions', async () => {
   vi.useFakeTimers()
   const editor = setup({ fullPage: true, liveReadiness: true })
   await act(async () => { editor.render() })
-  editor.saveElsewhere({ status: 'running', phase: 1 })
-  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS - 1) })
+  editor.saveElsewhere({ status: 'running', phase: 1, name: 'Saved from another browser' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_999) })
   expect(editor.reads).toHaveBeenCalledTimes(1)
   expect(editor.readinessReads).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
@@ -343,11 +465,60 @@ test('one visible readiness tick adopts a remote status and removes the old acti
   expect(editor.readinessReads).toHaveBeenCalledTimes(2)
   expect(editor.reads).toHaveBeenCalledTimes(2)
   expect(editor.test().doc?.phase).toBe(1)
+  expect(name().value).toBe('Saved from another browser')
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
-  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
-  expect(editor.readinessReads).toHaveBeenCalledTimes(3)
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
   expect(editor.reads).toHaveBeenCalledTimes(2)
+})
+
+test('returning to a test enables Start if its content was published without changing the test document', async () => {
+  vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.setReadinessChecks([{ code: 'placement-unpublished', ok: false }])
+  await act(async () => { editor.render() })
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  expect(start.disabled).toBe(true)
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  visibility.mockReturnValue('hidden')
+  visibilityChange()
+  editor.setReadinessChecks([])
+  visibility.mockReturnValue('visible')
+  await act(async () => { visibilityChange() })
+  expect(editor.versionReads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(start.disabled).toBe(false)
+})
+
+test.each([false, true])('a bfcache restore rechecks readiness once (also became visible: %s)', async becameVisible => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.setReadinessChecks([{ code: 'placement-unpublished', ok: false }])
+  await act(async () => { editor.render() })
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  expect(start.disabled).toBe(true)
+  fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+  if (becameVisible) {
+    visibility.mockReturnValue('hidden')
+    visibilityChange()
+  }
+  editor.setReadinessChecks([])
+  if (becameVisible) {
+    visibility.mockReturnValue('visible')
+    await act(async () => { visibilityChange() })
+  }
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  await act(async () => { fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true })) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(start.disabled).toBe(false)
 })
 
 test('a hidden test makes no background reads and adopts the document when visible', async () => {
@@ -357,27 +528,116 @@ test('a hidden test makes no background reads and adopts the document when visib
   await act(async () => { editor.render() })
   visible.mockReturnValue('hidden')
   fireEvent(document, new Event('visibilitychange'))
-  fireEvent.focus(window)
-  editor.saveElsewhere({ status: 'running', phase: 1 })
-  await act(async () => { await vi.advanceTimersByTimeAsync(2 * READINESS_REFRESH_MS) })
+  editor.saveElsewhere({ status: 'running', phase: 1, name: 'Saved in the other tab' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  expect(editor.versionReads).not.toHaveBeenCalled()
   expect(editor.reads).toHaveBeenCalledTimes(1)
   expect(editor.readinessReads).toHaveBeenCalledTimes(1)
   visible.mockReturnValue('visible')
   await act(async () => { fireEvent(document, new Event('visibilitychange')) })
   expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
   expect(editor.test().doc?.status).toBe('running')
+  expect(name().value).toBe('Saved in the other tab')
+})
+
+test('a second tab return catches a save made since the first visibility event', async () => {
+  vi.useFakeTimers()
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  await act(async () => { editor.render() })
+  const show = async (state: DocumentVisibilityState) => {
+    visible.mockReturnValue(state)
+    await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+  }
+  await show('hidden')
+  await show('visible')
+  await show('hidden')
+  editor.saveElsewhere({ name: 'Saved in the other tab' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+  await show('visible')
+  expect(name().value).toBe('Saved in the other tab')
 })
 
 test.each([
   { phase: 2 }, { updatedAt: after },
-])('readiness detects a remote document change with the same status (%j)', async change => {
+])('the version check detects a remote document change with the same status (%j)', async change => {
   vi.useFakeTimers()
   const editor = setup({ liveReadiness: true })
   await act(async () => { editor.render() })
   editor.saveElsewhere(change, change.updatedAt ?? before)
-  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
   expect(editor.reads).toHaveBeenCalledTimes(2)
   expect(editor.test().doc).toMatchObject(change)
+})
+
+test('a version check between a local commit and its response lets both queued edits save', async () => {
+  vi.useFakeTimers()
+  const version = deferred()
+  const response = deferred()
+  const editor = setup({ fullPage: true, liveReadiness: true, beforeVersion: () => version.promise, afterSave: () => response.promise })
+  await act(async () => { editor.render() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  const hypothesis = 'Two quick edits to this note'
+  let saving!: Promise<void>
+  await act(async () => {
+    editor.test().stage({ hypothesis: 'First edit' })
+    void editor.test().commit()
+    editor.test().stage({ hypothesis })
+    saving = editor.test().commit()
+  })
+  expect(editor.server().hypothesis).toBe('First edit')
+  expect(editor.writes).toHaveLength(1)
+  await act(async () => { version.resolve() })
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(C.staleEdit)).toBeNull()
+  await act(async () => { response.resolve(); await saving })
+  expect(editor.writes).toEqual([
+    { updatedAt: before, patch: { hypothesis: 'First edit' } },
+    { updatedAt: after, patch: { hypothesis } },
+  ])
+  expect(editor.server().hypothesis).toBe(hypothesis)
+  expect(editor.test()).toMatchObject({ stale: false, hasUnsaved: false, saving: 'saved' })
+  expect(screen.queryByText(C.staleEdit)).toBeNull()
+})
+
+test('idle polling stops at ten minutes and scroll resumes with an immediate check', async () => {
+  vi.useFakeTimers()
+  const editor = setup({ liveReadiness: true })
+  await act(async () => { editor.render() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(119)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  editor.saveElsewhere({ name: 'Saved while idle' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(50 * 60_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(119)
+  expect(name().value).toBe(doc.name)
+  await act(async () => { fireEvent.scroll(document) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(120)
+  expect(name().value).toBe('Saved while idle')
+})
+
+test('a pending version request coalesces returns and backoff keeps retries from overlapping', async () => {
+  vi.useFakeTimers()
+  const version = deferred()
+  const editor = setup({ beforeVersion: () => version.promise })
+  await act(async () => { editor.render() })
+  editor.failVersion(503)
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  await act(async () => { returnToTab(); await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  await act(async () => { version.resolve() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_999) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(2)
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_999) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(2)
+  editor.failVersion()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(3)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
 })
 
 test.each([500, 429, 'offline'] as const)('background collection failure %s keeps the focused edit and retries with back-off', async failure => {
@@ -387,7 +647,8 @@ test.each([500, 429, 'offline'] as const)('background collection failure %s keep
   const field = name()
   act(() => input(field, 'My unfinished edit'))
   editor.failDocument(failure)
-  await act(async () => { fireEvent.focus(window) })
+  editor.saveElsewhere({ hypothesis: 'A remote edit' })
+  await act(async () => { returnToTab() })
   expect(name()).toBe(field)
   expect(document.activeElement).toBe(field)
   expect(name().value).toBe('My unfinished edit')
@@ -414,8 +675,8 @@ test.each([
   const editor = setup({ fullPage: true })
   await act(async () => { editor.render() })
   act(() => input(name(), 'My unfinished edit'))
-  editor.failDocument(status)
-  await act(async () => { fireEvent.focus(window) })
+  editor.failVersion(status)
+  await act(async () => { returnToTab() })
   expect(editor.test().loadState).toBe(state)
   expect(screen.getByText(message)).toBeTruthy()
   expect(screen.getByText('My unfinished edit')).toBeTruthy()
@@ -444,9 +705,12 @@ test('a known status change blocks stale actions during a failed read without cl
   const dialog = screen.getByRole('dialog')
   editor.saveElsewhere({ status: 'stopped' })
   editor.failDocument(500)
-  await act(async () => { await vi.advanceTimersByTimeAsync(READINESS_REFRESH_MS) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
   expect(screen.getByRole('dialog')).toBe(dialog)
-  expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true)
+  const stop = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Stop' })
+  expect(stop.disabled).toBe(true)
+  fireEvent.click(stop)
+  expect(editor.stop).not.toHaveBeenCalled()
   expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1)
   expect(screen.queryByText(/Running since/)).toBeNull()
   expect(editor.test().loadState).toBe('ready')
@@ -458,4 +722,25 @@ test('a known status change blocks stale actions during a failed read without cl
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy()
+})
+
+test.each([
+  { status: 'stopped', phase: 1 },
+  { status: 'running', phase: 2 },
+] as const)('Stop confirmation still sends its original round after a remote Stop (%j)', async remote => {
+  vi.useFakeTimers()
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.saveElsewhere({ status: 'running', phase: 1 }, before)
+  await act(async () => { editor.render() })
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  editor.saveElsewhere(remote)
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop' })) })
+  expect(editor.stop).toHaveBeenCalledExactlyOnceWith(1)
+  expect(editor.server()).toMatchObject(remote)
+  expect(editor.test().doc).toMatchObject(remote)
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByRole('alert').textContent).toBe(API_MESSAGES.failed)
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true)
+  fireEvent.click(dialog.getByRole('button', { name: ACTIONS_COPY.cancel }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

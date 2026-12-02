@@ -170,6 +170,6 @@ test('a stuck draining save delays reopening for at most 15 seconds', async () =
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(reopened.result.current.loadState).toBe('ready')
   expect(reads()).toBe(4)
-  expect(vi.getTimerCount()).toBe(0)
+  expect(vi.getTimerCount()).toBe(1) // Only the new document watcher remains armed.
   await act(async () => { save.resolve(); await completed })
 })

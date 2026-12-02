@@ -56,7 +56,7 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
         else expect(within(main).queryByLabelText('Test name')).toBeNull()
-        expect(hook).toHaveBeenCalledWith('123', { apiRoute: '/data', refetchDocumentOnFocus: true, refetchPreflightOnFocus: true })
+        expect(hook).toHaveBeenCalledWith('123', { apiRoute: '/data', contentLocale: undefined, ...(route === 'test' ? { enabled: true, onDocument: undefined, onPreflight: undefined, requestPreflight: undefined } : {}) })
         if (route === 'results') expect(within(main).getByText('Results body')).toBeTruthy()
         else expect(within(main).getByRole('region', { name: /What you're testing/ })).toBeTruthy()
       }

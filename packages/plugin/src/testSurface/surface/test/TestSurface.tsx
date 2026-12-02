@@ -36,7 +36,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   onDocument?: (doc: TestDocument) => void; onPreflight?: (preflight: PreflightResult) => void; requestPreflight?: (signal: AbortSignal, supersede?: boolean) => Promise<Response>
 }) {
   const [barHeight, setBarHeight] = useState<number>()
-  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchPreflightOnFocus: true, refetchDocumentOnFocus: true, ...(!surface.canManage ? { enabled: false } : {}), ...(onDocument ? { onDocument } : {}), ...(onPreflight ? { onPreflight } : {}), ...(requestPreflight ? { requestPreflight } : {}) })
+  const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, enabled: surface.canManage, onDocument, onPreflight, requestPreflight })
   const [placementRead, setPlacementRead] = useState<{ key: string; preflight?: PreflightResult; pending: boolean; blocking: boolean; error?: string; read?: ReadinessRead }>()
   const placementKey = JSON.stringify([surface.apiRoute, String(id), ...(surface.contentLocale ? [surface.contentLocale] : [])])
   const watching = embedded && surface.canManage && documentState.loadState === 'ready'
@@ -60,7 +60,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   const editorPage = embedded ? currentPuckDocument(window.location.pathname, surface.adminRoute, placements) ?? surface.editorPage : surface.editorPage
   const message = editorPlacementMessage(placements, editorPage, documentState.doc?.status)
   surface = { ...surface, editorPage, editorPlacementMessage: message }
-  usePlacementNotice(surface.apiRoute, id, watching ? sharedDocument.preflightError ?? (placementFailed ? placementReadError(surface.apiRoute, id, surface.contentLocale) : message) : undefined, surface.contentLocale, watching)
+  usePlacementNotice(surface.apiRoute, id, watching ? sharedDocument.preflightError ?? (placementFailed ? placementReadError(surface.apiRoute, id, surface.contentLocale) : message) : undefined, surface.contentLocale)
   const setup = documentState.doc?.status === 'draft' || documentState.doc?.status === 'stopped'
   const test = setup ? { ...sharedDocument, preflight: editorPreflight(preflight, surface) } : sharedDocument
   useEffect(() => { if (test.doc?.name) onTitleChange?.(test.doc.name) }, [test.doc?.name, onTitleChange])
@@ -98,7 +98,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><AdvancedSection {...props} />
     {!embedded ? <DeleteTestAction {...props} /> : null}
-    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
+    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} embedded={embedded} onHeightChange={setBarHeight} />
   </div>)

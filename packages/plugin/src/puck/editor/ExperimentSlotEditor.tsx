@@ -49,6 +49,7 @@ import type { PreflightResult } from '../../types/endpoints.js'
 import { localPlacements, localBlockVisibility, localNestedTests } from './localPlacements.js'
 import { usePageSaveReadiness } from './usePageSaveReadiness.js'
 import { usePlacementNotice } from './usePlacementNotice.js'
+import { notifyTestDocument } from '../../testSurface/surface/watchTestDocument.js'
 import { useEditorSurface } from './editorSurface.js'
 import { createBlockTest, CreateRefused } from './createTest.js'
 import { ConfigureTestControl, openConfigureTestDrawer } from './ConfigureTestDrawer.js'
@@ -442,14 +443,16 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       await Promise.all([loadTest.current?.(), refreshPlacements(api, experimentId, contentLocale)])
     },
     acceptTransition: result => {
+      if (experimentId === undefined) return
+      notifyTestDocument(api, experimentId)
       const doc = (result as { doc?: EditorExperiment } | undefined)?.doc
-      if (doc && experimentId !== undefined) publishExperiment(experimentId, doc)
+      if (doc) publishExperiment(experimentId, doc)
     },
   }
   const placementNotice = quickTest.preflightRead?.message ?? placementMessage
   const contentNotice = sidebar && editable && surface && quickTest.doc
     ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
-  usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale, canManage)
+  usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
   usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
   const placementNoticeView = <>{nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}{canManage ? <PlacementNotice read={quickTest.preflightRead} message={placementMessage} running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}</>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,

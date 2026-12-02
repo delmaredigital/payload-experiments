@@ -303,6 +303,12 @@ async function openDeleteMenu(name: string) {
 }
 
 test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP %s)', async status => {
+  const publish = vi.fn()
+  vi.stubGlobal('BroadcastChannel', class {
+    constructor(private readonly name: string) {}
+    postMessage(value: unknown) { publish(this.name, value) }
+    close() {}
+  })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => init?.method === 'DELETE' ? Response.json({ id: 1 }, { status })
@@ -318,6 +324,7 @@ test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP 
   expect(screen.getByTestId('delete-notice')).toBe(live)
   expect(document.activeElement).toBe(live)
   expect(screen.queryByRole('article')).toBeNull()
+  expect(publish.mock.calls).toEqual(status === 200 ? [['xp-test:["/api","1"]', null]] : [])
 })
 
 test('a missing test during the delete check is announced in the dialog and removed from the list', async () => {

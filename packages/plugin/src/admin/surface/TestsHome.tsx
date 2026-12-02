@@ -218,7 +218,7 @@ function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canRea
 }
 
 function ListLifecycleDialog({ selection: { row, action }, surface, onClose }: { selection: Selection; surface: SurfaceProps; onClose: () => void }) {
-  const test = useTestDocument(row.id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchDocumentOnFocus: true })
+  const test = useTestDocument(row.id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale })
   const doc = test.doc
   const [opened, setOpened] = useState(false)
   const canOpen = !!doc && doc.status === row.status && (row.phase === undefined || doc.phase === row.phase) &&

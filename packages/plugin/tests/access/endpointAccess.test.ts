@@ -24,6 +24,7 @@ const routes = [
   ['post', '/xp/experiments/:id/archive', 'manage'],
   ['get', '/xp/experiments/:id/delete-impact', 'manage'],
   ['get', '/xp/experiments/:id/preflight', 'manage'],
+  ['get', '/xp/experiments/:id/version', 'manage'],
   ['get', '/xp/experiments/:id/preview-token', 'manage'],
   ['get', '/xp/experiments/:id/results', 'readResults'],
   ['post', '/xp/experiments/:id/recompute', 'manage'],
@@ -97,12 +98,12 @@ for (const [method, path, access] of routes) {
 }
 
 test('manage and readResults routes enforce their distinct declared access levels', async () => {
-  for (const [, path, access] of routes) if (access === 'readResults' || access === 'manage') reachHandler(path)
+  for (const [method, path, access] of routes) if (access === 'readResults' || access === 'manage') reachHandler(path, method)
   const config = await endpoints(false, () => true)
-  for (const [, path, access] of routes) {
+  for (const [method, path, access] of routes) {
     if (access !== 'readResults' && access !== 'manage') continue
-    const endpoint = config.endpoints.find(endpoint => endpoint.path === path)!
-    expect((await endpoint.handler(fakeReq({ user: { id: 'reader' } }))).status, path).toBe(access === 'manage' ? 403 : REACHED)
+    const endpoint = config.endpoints.find(endpoint => endpoint.path === path && endpoint.method === method)!
+    expect((await endpoint.handler(fakeReq({ user: { id: 'reader' } }))).status, `${method} ${path}`).toBe(access === 'manage' ? 403 : REACHED)
   }
   expect(config.options.access.manage).toHaveBeenCalledTimes(routes.filter(([, , access]) => access === 'manage').length)
 })

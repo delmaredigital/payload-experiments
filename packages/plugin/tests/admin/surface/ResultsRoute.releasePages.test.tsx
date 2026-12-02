@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { BroadcastChannel } from 'node:worker_threads'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
 import type { TestDocument } from '../../../src/testSurface/surface/testDocument.model.js'
+import { watchTestDocument } from '../../../src/testSurface/surface/watchTestDocument.js'
 import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
 import { props } from './readiness/fixtures.js'
 vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
@@ -130,6 +132,29 @@ test('refusal stays in the dialog with the mapped error until dismissed', async 
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('button', { name: 'Release pages' })).toBeTruthy()
+})
+
+test('a successful release notifies another watcher after the results view unmounts', async () => {
+  vi.stubGlobal('BroadcastChannel', BroadcastChannel)
+  const fetcher = setup()
+  const original = fetcher.getMockImplementation()!
+  let finish!: () => void
+  fetcher.mockImplementation((url, init) => url.endsWith('/release-pages') ? new Promise(resolve => {
+    finish = () => { void original(url, init).then(resolve) }
+  }) : original(url, init))
+  const check = vi.fn(async () => 'ok' as const)
+  const watcher = watchTestDocument('/custom-api/', eligible.id, check)
+  watcher.start('ok')
+  try {
+    const view = render(<ResultsRoute id={eligible.id} surface={surface} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Release pages' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release pages' }))
+    view.unmount()
+    await act(async () => finish())
+    await waitFor(() => expect(check).toHaveBeenCalledWith({ broadcast: true, returned: false }))
+  } finally {
+    watcher.close()
+  }
 })
 
 test.each([

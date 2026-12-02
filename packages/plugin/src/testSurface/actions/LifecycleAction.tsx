@@ -36,7 +36,8 @@ export function LifecycleDialog({ action, test, surface, onClose }: {
     onSuccess={result => { test.acceptTransition?.({ doc: result }); onClose(); void test.reload() }} />
   if (action.id === 'release-pages') return <ReleasePagesDialog name={opened.name} id={opened.id} phase={opened.phase} apiRoute={surface.apiRoute}
     disabled={test.statusReadPending || changed} onClose={onClose}
-    onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) void test.reload() }} onSuccess={() => { void test.reload() }} />
+    onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) void test.reload() }}
+    onSuccess={doc => { test.acceptTransition?.({ doc }); void test.reload() }} />
   if (action.id === 'allocate') return <AllocateAction {...props} />
   if (action.id === 'add-metric') return <AddMetricAction {...props} />
   return <ConfirmAction {...props} action={action} winnerLabel={winner} />

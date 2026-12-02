@@ -64,6 +64,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
         return result
       }
       if (result.ok) {
+        test.acceptTransition?.(undefined)
         await test.reload()
         return { ok: false, status: 0, retryable: true, message: API_MESSAGES.unreadable }
       }

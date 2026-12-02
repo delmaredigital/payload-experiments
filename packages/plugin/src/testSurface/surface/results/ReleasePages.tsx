@@ -11,7 +11,7 @@ import { formatDate } from '../../format/date.js'
 import { pagesReleasedBy, type PageReleaseDecision } from '../../results/releasePages.model.js'
 
 export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
-  id: DocId; name?: string; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(status: number): void
+  id: DocId; name?: string; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(doc?: Record<string, unknown>): void; onRefusal(status: number): void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -25,15 +25,17 @@ export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClos
     setBusy(true)
     setError(undefined)
     const result = await createApi(apiRoute).releasePages(id, phase)
-    if (!mounted.current) return
-    if (result.ok) { onClose(); onSuccess() }
-    else {
-      setError(result.message)
-      setBusy(false)
-      inFlight.current = false
-      if ([401, 403, 404].includes(result.status)) setAccessStatus(result.status)
-      else onRefusal(result.status)
+    if (result.ok) {
+      if (mounted.current) onClose()
+      onSuccess(result.data?.doc)
+      return
     }
+    if (!mounted.current) return
+    setError(result.message)
+    setBusy(false)
+    inFlight.current = false
+    if ([401, 403, 404].includes(result.status)) setAccessStatus(result.status)
+    else onRefusal(result.status)
   }
   return <ConfirmDialog title={name ? actionTitle(ACTIONS_COPY.titleLead['release-pages'], name) : C.releasePages} description={C.releasePagesBody}
     onClose={() => { onClose(); if (accessStatus) onRefusal(accessStatus) }} busy={busy} busyLabel={READINESS_COPY.changing}

@@ -11,7 +11,7 @@ export const RUNNING_SAVE_PAGE = "This test is running, but visitors won't see i
 
 export const READINESS_COPY = {
   beforeStart: 'Before you can start:',
-  label: 'Readiness', addGoal: 'Add a goal',
+  label: 'Readiness', refresh: 'Refresh readiness', addGoal: 'Add a goal',
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
   addMissingVersionContent: 'Add content to the empty versions.',
