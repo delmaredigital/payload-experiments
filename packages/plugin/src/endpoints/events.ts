@@ -8,7 +8,7 @@ import { pooledExecutor } from '../db/executor.js'
 import { insertEvents } from '../db/events.js'
 import { EventsBodyError, readEvents } from '../events/body.js'
 import { isPreview } from '../events/preview.js'
-import { sourceRequest } from '../events/request.js'
+import { isSameOriginEventRequest, sourceRequest } from '../events/request.js'
 import { eventRows } from '../events/rows.js'
 import { assign } from '../runtime/assign.js'
 import { isBot } from '../runtime/bot.js'
@@ -25,6 +25,8 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
   if (!visitorId) return Response.json({ errors: [{ code: 'unauthenticated', message: 'Invalid unit cookie' }] } satisfies ErrorEnvelope, { status: 401 })
   try {
     const request = new NextRequest(req.url ?? 'https://xp.invalid/', { headers: req.headers, method: req.method })
+    const source = sourceRequest(request)
+    if (!isSameOriginEventRequest(request, source)) return accepted()
     // API paths bypass the proxy: re-check consent even when a stale signed cookie exists.
     try { if (proxy.cookie.consent?.(request) === false) return accepted() } catch { return accepted() }
     const limit = options.events?.rateLimit
@@ -32,7 +34,6 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     const events = await readEvents(req.body, options.events?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
     const manifest = await serverManifest(proxy)
     if (!manifest) return accepted()
-    const source = sourceRequest(request)
     const unit = await proxy.getUnit?.(source ?? request)
     const user = (req.user ?? null) as TUser | null
     const userId = user ? runtime.userIdOf(user) : undefined

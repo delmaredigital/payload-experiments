@@ -38,9 +38,9 @@ function fixture(patch: Partial<ManifestExperiment> = {}) {
   const error = vi.fn()
   const execute = vi.fn(async () => ({ rows: [] }))
   function request(body: unknown = { events: [exposure, conversion] }, headers: Record<string, string> = {},
-    extra: { raw?: boolean; cookie?: string | null; user?: { id: string | number }; url?: string } = {}): PayloadRequest {
+    extra: { raw?: boolean; cookie?: string | null; user?: { id: string | number }; url?: string; omitFetchMetadata?: boolean } = {}): PayloadRequest {
     const req = new Request(extra.url ?? 'https://example.test/api/xp/events', {
-      method: 'POST', headers: { ...(extra.cookie === null ? {} : { cookie: `xp_id=${extra.cookie ?? signed}` }), ...headers },
+      method: 'POST', headers: { ...(extra.omitFetchMetadata ? {} : { 'sec-fetch-site': 'same-origin' }), ...(extra.cookie === null ? {} : { cookie: `xp_id=${extra.cookie ?? signed}` }), ...headers },
       body: extra.raw ? body as BodyInit : JSON.stringify(body), duplex: 'half',
     } as RequestInit)
     return Object.assign(req, { payload: { logger: { error }, db: { drizzle: { execute } } }, user: extra.user }) as unknown as PayloadRequest
@@ -163,6 +163,30 @@ test('true rate limiter permits storage', async () => {
   const f = fixture()
   f.options.events = { rateLimit: async () => true }
   await accepted(await f.run(f.request()))
+  expect(stored()).toHaveLength(2)
+})
+test.each([
+  { 'sec-fetch-site': 'same-site', 'origin': 'https://sibling.example.test' },
+  { 'sec-fetch-site': 'same-site' },
+  { origin: 'https://sibling.example.test' },
+  { referer: 'https://sibling.example.test/' },
+  { origin: 'null' },
+  {},
+] as Array<Record<string, string>>)('requires same-origin browser request context (%j)', async headers => {
+  const f = fixture()
+  const rateLimit = vi.fn(() => true)
+  f.options.events = { rateLimit }
+  await accepted(await f.run(f.request(undefined, headers, { omitFetchMetadata: true })))
+  expect(rateLimit).not.toHaveBeenCalled()
+  expect(insert).not.toHaveBeenCalled()
+})
+test.each([
+  { 'sec-fetch-site': 'same-origin', 'origin': 'null' },
+  { origin: 'https://example.test' },
+  { referer: 'https://example.test/page' },
+] as Array<Record<string, string>>)('accepts same-origin browser request context (%j)', async headers => {
+  const f = fixture()
+  await accepted(await f.run(f.request(undefined, headers, { omitFetchMetadata: true })))
   expect(stored()).toHaveLength(2)
 })
 test.each(['bot', 'staff', 'proxy-staff', 'preview-query', 'preview-referrer', 'draft-cookie'])('%s suppresses exposures and mismatch diagnostics', async mode => {
