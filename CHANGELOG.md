@@ -11,6 +11,10 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.0-rc.10] - 2026-12-02
+
+### plugin
+
 - Changed: manage test actions from setup, results, or a row menu in All tests. Stopped tests have their own group, and archive and delete confirmations explain what happens to visitors, content, and results. Starting the first round or a new round always asks for confirmation and shows any readiness warnings. Irreversible actions use the destructive confirmation style. Admin and Puck confirmations share keyboard focus and refusal handling. Migration impact: none. See BREAKING if you mount `TestsSurface` directly.
 
 - Added: whole-page tests can copy the Original into a draft for a version. Omit `pages.collections[].copy` or set it to `false` for manual setup. Set it to `true` for inferred addresses backed by a unique text field, or pass `{ overrides(doc, { req, path, suffix }) }` to customize fields for the proposed address. The callback can run more than once and must be read-only. Return `null` for manual setup. The manual wizard uses numbered steps in place of `copyHint`. `copyUrl` and `copyLabel` still customize the manual link. Migration impact: none. Enabling copying is opt-in and needs no schema migration.
