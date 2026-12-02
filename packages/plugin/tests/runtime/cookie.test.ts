@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { NextRequest } from 'next/server.js'
-import { cookieAttributes, encodeUnitCookie, mintUnitId, readUnitCookie, verifyUnitCookie } from '../../src/runtime/cookie.js'
+import { cookieAttributes, encodeUnitCookie, mintUnitId, readUnitCookie, verifySignedUnit, verifyUnitCookie } from '../../src/runtime/cookie.js'
 import { defineExperimentsProxyRuntime } from '../../src/runtime/proxyRuntime.js'
 import { signPreviewToken, verifyPreviewToken } from '../../src/runtime/previewToken.js'
 import { sign } from '../../src/runtime/signing.js'
@@ -34,6 +34,15 @@ test('tampered, truncated, wrong-secret and malformed cookies return null withou
   expect(verifyUnitCookie(cookie, [])).toBeNull()
   expect(() => encodeUnitCookie('id.with.dot', ['key'])).toThrow()
 })
+test('verifies the signed issue time and retains legacy units with unknown age', () => {
+  const old = ['old'], rotated = ['new', ...old], time = 1_800_000_000_123
+  const legacy = `visitor.${sign('xp:unit:visitor', old)}`
+  const timed = encodeUnitCookie('visitor', old, time)
+  expect(timed).toBe(`v2.visitor.${time}.${sign(`xp:unit:v2:visitor:${time}`, old)}`)
+  expect(verifySignedUnit(legacy, rotated)).toEqual({ unitId: 'visitor', issuedAtMs: null })
+  expect(verifySignedUnit(timed, rotated)).toEqual({ unitId: 'visitor', issuedAtMs: time })
+  expect(verifySignedUnit(timed.replace(String(time), String(time + 1)), rotated)).toBeNull()
+})
 test('cookie attributes use seconds, defaults and Secure only on https', () => {
   const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
   expect(cookieAttributes(runtime, { https: false })).toEqual({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 365 * 86400 })
@@ -45,7 +54,7 @@ test('cookie and preview MACs are domain-separated even with identical valid bod
   const now = 1_800_000_000, secrets = ['key']
   const preview = signPreviewToken({ e: 'experiment', a: 'variantA', p: 1, exp: now + 3600 }, secrets, now)
   const [body, previewMac] = preview.split('.')
-  const cookie = encodeUnitCookie(body!, secrets)
+  const cookie = `${body}.${sign(`xp:unit:${body}`, secrets)}`
   expect(verifyUnitCookie(preview, secrets)).toBeNull()
   expect(verifyPreviewToken(cookie, secrets, now)).toBeNull()
   expect(cookie).toBe(`${body}.${sign(`xp:unit:${body}`, secrets)}`)

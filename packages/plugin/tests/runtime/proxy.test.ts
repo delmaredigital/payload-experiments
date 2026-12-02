@@ -6,7 +6,7 @@ import { createExperimentProxy } from '../../src/proxy/createProxy.js'
 import { resolveExperiments, type ExperimentsProxyResult } from '../../src/proxy/resolve.js'
 import { encodeUnitCookie, verifyUnitCookie } from '../../src/runtime/cookie.js'
 import { normalisePath } from '../../src/runtime/normalisePath.js'
-import { verify } from '../../src/runtime/signing.js'
+import { sign, verify } from '../../src/runtime/signing.js'
 import * as consentFallbackModule from '../../src/proxy/consentFallback.js'
 import * as header from '../../src/runtime/header.js'
 import { signPreviewToken } from '../../src/runtime/previewToken.js'
@@ -55,6 +55,7 @@ test('strips every inbound xp header and forwards a minted signed cookie on this
   const result = await resolveExperiments(req, runtime(m))
   expect(result.setCookies).toHaveLength(1)
   const cookie = result.setCookies[0]!
+  expect(cookie.value).toMatch(/^v2\.[A-Za-z0-9_-]+\.\d+\.[A-Za-z0-9_-]{43}$/)
   const visitorId = verifyUnitCookie(cookie.value, secrets)!
   expect(visitorId).toBeTruthy()
   expect(result.requestCookies).toEqual([{ name: 'xp_id', value: cookie.value }])
@@ -65,6 +66,21 @@ test('strips every inbound xp header and forwards a minted signed cookie on this
   expect(decode(result, m, visitorId).bySlug.hero).toMatchObject({ exposable: true })
   expect(req.headers.get('x-xp-assignments')).toBe('attacker')
   expect(req.cookies.has('xp_id')).toBe(false)
+})
+test('legacy and current cookies preserve byte-identical assignment headers', async () => {
+  const m = manifest(), rt = runtime(m)
+  const e = m.experiments[0]!
+  for (const id of ['visitor', 'returning', 'mobile-1', 'desktop-2']) {
+    const legacy = `${id}.${sign(`xp:unit:${id}`, secrets)}`
+    const current = encodeUnitCookie(id, secrets, 1_800_000_000_123)
+    const results = await Promise.all([legacy, current].map(value => resolveExperiments(request('/', { headers: { cookie: `xp_id=${value}` } }), rt)))
+    expect(results[1]!.requestHeaders.get('x-xp-assignments')).toBe(results[0]!.requestHeaders.get('x-xp-assignments'))
+    for (const result of results) {
+      expect(result.setCookies).toEqual([])
+      const expected = assignArm({ seed: e.seed, unitId: id, weights: e.arms.map(arm => arm.weight), coverage: e.coverage })
+      expect(decode(result, m, id).bySlug.hero?.arm).toBe(e.arms[expected]?.key)
+    }
+  }
 })
 test.each(['unsigned', `${encodeUnitCookie('old', secrets)}x`, encodeUnitCookie('old', ['wrong-key'])])('replaces an invalid cookie: %s', async value => {
   const result = await resolveExperiments(request('/', { headers: { cookie: `xp_id=${value}` } }), runtime())
