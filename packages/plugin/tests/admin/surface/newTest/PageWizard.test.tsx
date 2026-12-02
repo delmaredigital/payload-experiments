@@ -14,7 +14,7 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
-const collections = [{ slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/tree', copyLabel: 'Open tree', copyHint: 'Copy from the page tree.' }]
+const collections = [{ slug: 'pages', label: 'Pages', contentChecks: false, copyEnabled: true as const, copyUrl: '/tree', copyLabel: 'Open tree', copyHint: 'Copy from the page tree.' }]
 const surface = { ...props().surface, pageCollections: collections }
 const response = (body: unknown) => new Response(JSON.stringify(body))
 function server(checks = preflight().checks) {

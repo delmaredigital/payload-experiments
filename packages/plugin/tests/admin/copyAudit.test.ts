@@ -59,6 +59,11 @@ const samples: Record<string, unknown[][]> = {
   pageNotFoundCopy: [['/example', 'Pages']], pageFieldCopy: [['Variant A']],
   noPageMatches: [['Welcome']], pageRangeCopy: [[1, 20, 1000]], pageCountCopy: [[0], [1], [20]], draftPageAddress: [['/example']],
   makeCopyLabel: [['Variant A']], copyLocation: [['Pages']], copiedPage: [['Welcome', '/welcome-variant-a']],
+  orphanedPages: [
+    [[{ id: 1, title: 'Welcome', path: '/welcome-variant-a' }], 'Pages'],
+    [[{ id: 1, title: 'Welcome', path: null }], 'Pages'],
+    [[{ id: 1, path: '/welcome-variant-a' }, { id: 2, path: null }], 'Pages'],
+  ],
   openCollectionCopy: [['Pages']], pageStepCopy: [['Variant A']],
   blockPosition: [['Hero', 2]], blockTestName: [['About us', 'Hero']],
   blockDraftStatus: [['Hero']], blockFinishedStatus: [['Shorter form'], ['Original', true]],

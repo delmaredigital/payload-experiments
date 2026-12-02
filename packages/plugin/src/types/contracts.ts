@@ -45,10 +45,13 @@ export interface ExperimentsPageCollection {
   copyHint?: string
   copyUrl?: string
   copyLabel?: string
-  /** Override draft-copy fields for a proposed address, or return null to use manual setup. This callback can run more than once and must not write. */
-  copyOverrides?: false | ((doc: Record<string, unknown>, context: {
-    req: PayloadRequest; path: string; suffix: string
-  }) => Record<string, unknown> | null | Promise<Record<string, unknown> | null>)
+  /** Enable draft copying for this collection. Omit to use manual setup. */
+  copy?: true | {
+    /** Override fields for the proposed address, or return null for manual setup. Can run more than once and must not write. */
+    overrides: (doc: Record<string, unknown>, context: {
+      req: PayloadRequest; path: string; suffix: string
+    }) => Record<string, unknown> | null | Promise<Record<string, unknown> | null>
+  }
   pathOf: (doc: Record<string, unknown>) => string | null
   /** Lookup with the supplied req and overrideAccess: false. Under an anonymous req (results checks) only published pages are visible, so a hit is { published: true } or null. Under a req that can read drafts (Start), a draft-only page may be reported as { published: false }. */
   findByPath: (path: string, req: PayloadRequest) => Promise<{ id: string | number; published: boolean } | null>

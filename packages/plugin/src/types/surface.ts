@@ -15,7 +15,7 @@ export interface TestsSurfaceProps {
   userCollection?: string
   isAdmin: boolean
   blockPageCollections?: BlockPageCollection[]
-  pageCollections?: Array<{ slug: string; label: string; contentChecks: boolean; copyHint?: string; copyUrl?: string; copyLabel?: string }>
+  pageCollections?: Array<{ slug: string; label: string; contentChecks: boolean; copyEnabled?: true; copyHint?: string; copyUrl?: string; copyLabel?: string }>
   canManage: boolean
   canReadResults: boolean
   flagPoints: SerializedFlagPoint[]

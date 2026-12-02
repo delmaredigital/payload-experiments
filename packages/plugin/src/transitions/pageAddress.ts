@@ -14,10 +14,13 @@ export async function findDraftPageByPath(req: PayloadRequest, entry: Experiment
   if (!config?.versions?.drafts) return undefined
   const key = normalisePath(path)
   const relative = key.replace(/^\/+/, '')
+  const segment = relative.split('/').at(-1)
+  const unprefixed = relative.slice(relative.indexOf('/') + 1)
   const filters: Where[] = flattenTopLevelFields(config.fields).flatMap(field => {
     if (field.type !== 'text' || field.virtual || !PAGE_ADDRESS_FIELDS.includes(field.name)) return []
-    const value = field.name === 'pageSegment' ? relative.split('/').at(-1) : relative
-    return value ? [{ [field.name]: { in: [value, '/' + value, value + '/', '/' + value + '/'] } }] : []
+    const values = field.name === 'pageSegment' ? [segment] : [relative, unprefixed, segment]
+    const candidates = [...new Set(values.flatMap(value => value ? [value, '/' + value, value + '/', '/' + value + '/'] : []))]
+    return candidates.length ? [{ [field.name]: { in: candidates } }] : []
   })
   if (!filters.length) return undefined
   const result = await req.payload.find({ collection: entry.slug, req, overrideAccess: false, depth: 0, draft: false,

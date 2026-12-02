@@ -13,11 +13,15 @@ export const PAGE_COPY = {
   copyDraftSelected: 'The selected page is still a draft.',
   copyPublishWhy: 'The test can start once this copy is published.',
   copyEdit: 'Edit the copy.', copyPublish: "Publish the copy when it's ready.",
+  copyPublishedAddress: 'Publishing the copy also makes it reachable at its own address until the test starts.',
   copyRouting: "During the test, visitors stay at the Original's address while the test uses the copy's address behind the scenes.",
   copyExisting: 'Or choose an existing page.',
   copyUnavailable: "This page needs to be copied by hand because the site couldn't make a draft here.",
+  copyNotEnabled: 'Your site uses manual copies for this page type.',
+  copyProtected: 'Some fields have read restrictions, so make the copy in the page editor.',
   copyNoAccess: "Someone else needs to make the copy because your account can't create pages here.",
-  copyAsk: 'Ask someone with permission to make the copy.',
+  copyAsk: 'Ask someone with permission to make a copy of the Original.',
+  copyChooseAfterAsk: 'Then choose the copy below.',
   copyDisabled: 'This page type requires a new page because duplication is disabled.',
   copyNewPage: 'Create a new page.', copyContent: 'Copy the content from the Original.',
   copyNoDrafts: "Pages of this type go live as soon as they're saved, so you need to make the copy by hand.",
@@ -26,6 +30,8 @@ export const PAGE_COPY = {
   copyOriginal: 'The Original needs a published page with no pending edits before it can be copied here.',
   copyChooseOriginal: 'Choose the Original before making a test version.',
   copyAddress: 'The copy needs an available address, so make it in the page editor.',
+  copyUnique: "Another page already uses a value the copy needs to change, so the copy wasn't made. If it's an earlier copy, choose it in the page list.",
+  copyTransactionLost: 'Something went wrong, and nothing was copied. Try again.',
   copyChanged: 'The test, the Original, or the proposed address changed. Check the latest details before making the copy.',
   duplicateStep: 'Choose Duplicate for the Original.',
   keepTitleStep: "Keep the Original's title unless you're testing a new title.",
@@ -51,3 +57,14 @@ export const lastEditedCopy = (time: string) => `Edited ${time}`
 export const makeCopyLabel = (label: string) => `Make ${label} from the Original`
 export const copyLocation = (collection: string) => `You can find the copy later in ${collection}.`
 export const copiedPage = (title: string, path: string) => `We made a draft copy of “${title}” at ${path}.`
+export function orphanedPages(pages: Array<{ id: string | number; title?: string; path: string | null }>, collection: string) {
+  const names = pages.map(({ id, title, path }) => {
+    if (path) return title ? `${title} (${path})` : path
+    return title ? `${title} (ID ${id})` : `page ID ${id}`
+  })
+  if (pages.length === 1) {
+    if (!pages[0]?.path) return `Something went wrong while copying, but a page was made: ${names[0]}. Open it in ${collection} to give it an address, or delete it.`
+    return `Something went wrong while copying, but a page was made: ${names[0]}. Choose it in the page list, or delete it in ${collection}.`
+  }
+  return `Something went wrong while copying, but these pages were made: ${names.join(', ')}. Choose one in the page list, or delete them in ${collection}.`
+}

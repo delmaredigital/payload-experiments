@@ -4,6 +4,7 @@ import { buildCollections } from './collections/index.js'
 import { buildEndpoints } from './endpoints/index.js'
 import { contentChangesBeforeHook, contentChangesHook } from './hooks/contentChanges.js'
 import { puckGoalsBeforeChange } from './hooks/puckGoals.js'
+import { trackPageCopies } from './hooks/trackPageCopies.js'
 import { pageGuardAfterChange, pageGuardAfterOperation, pageGuardEnterOperation, pageGuardBeforeChange, pageGuardBeforeDelete, pageGuardBeforeOperation } from './hooks/pageGuard.js'
 import { createOnInit } from './onInit.js'
 import { puckCollections, resolveOptions } from './options.js'
@@ -40,7 +41,7 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
         ...['xp-experiments', 'xp-metrics'].map(slug => collections.find(collection => collection.slug === slug)!),
         ...(config.collections ?? []).map(collection => {
           const puck = options.puck?.enabled && registrations.find(entry => entry.slug === collection.slug)
-          const page = options.pages?.collections.some(entry => entry.slug === collection.slug)
+          const page = options.pages?.collections.find(entry => entry.slug === collection.slug)
           const blocks = options.blocks?.collections.find(entry => entry.slug === collection.slug)
           if (!puck && !page && !blocks) return collection
           return { ...collection, fields: [...(page ? [{ name: 'xpPlacementStatus', type: 'ui' as const, admin: { position: 'sidebar' as const, components: { Field: paths.XP_PLACEMENT_STATUS } } }] : []), ...(blocks ? injectTestBlock(collection.fields, blocks) : collection.fields)], hooks: { ...collection.hooks,
@@ -48,7 +49,7 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
             beforeOperation: [pageGuardEnterOperation, ...(collection.hooks?.beforeOperation ?? []), pageGuardBeforeOperation],
             beforeDelete: [...(collection.hooks?.beforeDelete ?? []), pageGuardBeforeDelete],
             afterOperation: [pageGuardAfterOperation, ...(collection.hooks?.afterOperation ?? [])],
-            afterChange: [...(collection.hooks?.afterChange ?? []), pageGuardAfterChange, contentChangesHook],
+            afterChange: [...(page?.copy ? [trackPageCopies] : []), ...(collection.hooks?.afterChange ?? []), pageGuardAfterChange, contentChangesHook],
           } }
         }),
         ...collections.filter(collection => collection.slug !== 'xp-experiments' && collection.slug !== 'xp-metrics'),

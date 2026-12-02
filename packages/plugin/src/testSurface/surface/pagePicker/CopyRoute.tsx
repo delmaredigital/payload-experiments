@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Arm } from '../../../types/contracts.js'
-import type { CopyPagePlan, CopyPageResult } from '../../../types/endpoints.js'
+import type { CopyPagePlan, CopyPageResult, RefusalCode } from '../../../types/endpoints.js'
 import { Button } from '../../../ui/Button.js'
 import { ConfirmDialog } from '../../../ui/Dialog.js'
 import { actionTitleFor } from '../../copy/actions.js'
@@ -19,7 +19,7 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const [open, setOpen] = useState(false)
   const [plan, setPlan] = useState<CopyPagePlan>()
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<{ original: string | undefined; message: string }>()
+  const [failure, setFailure] = useState<{ original: string | undefined; message: string; code?: RefusalCode }>()
   const [notice, setNotice] = useState<string>()
   const [copy, setCopy] = useState<CopyPageResult['copy']>()
   const pending = useRef(false)
@@ -30,6 +30,7 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const editable = doc?.status === 'draft' || doc?.status === 'stopped'
   const original = doc?.arms.find(item => item.kind === 'control')?.pageTarget
   const fallback = failure?.original === original ? failure?.message : undefined
+  const fallbackCode = fallback ? failure?.code : undefined
   const disabled = !doc?.updatedAt || test.stale || test.hasUnsaved || test.saving === 'saving' || test.saving === 'error'
   const title = makeCopyLabel(arm.label)
 
@@ -53,7 +54,7 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     if (result.ok && result.data) setPlan(result.data)
     else {
       if (!result.ok && result.retryable) setNotice(result.message)
-      else setFailure({ original, message: result.ok ? C.copyUnavailable : result.message })
+      else setFailure({ original, message: result.ok ? C.copyUnavailable : result.message, code: result.ok ? undefined : result.code })
     }
   }
 
@@ -80,9 +81,11 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
         focusNext.current = true
         setOpen(false)
       } else {
-        if (result.ok || result.retryable || result.code === 'stale-edit' || result.code === 'round-changed') {
+        if (!result.ok && result.code === 'copy-orphaned') {
+          setFailure({ original, message: result.message, code: result.code })
+        } else if (result.ok || result.retryable || result.code === 'stale-edit' || result.code === 'round-changed') {
           setNotice(result.ok ? C.copyChanged : result.message)
-        } else setFailure({ original, message: result.message })
+        } else setFailure({ original, message: result.message, code: result.code })
       }
     } finally {
       pending.current = false
@@ -92,7 +95,8 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   }
 
   const copied = copy && arm.pageTarget && normalisePath(arm.pageTarget) === normalisePath(copy.path) ? copy : undefined
-  const showAction = surface.canManage && editable && !arm.pageTarget && original
+  const needsCopy = surface.canManage && editable && !arm.pageTarget && Boolean(original)
+  const showAction = needsCopy && collection.copyEnabled
   const placement = test.preflight?.pagePlacements?.find(page => page.arm === arm.key && arm.pageTarget &&
     normalisePath(page.path) === normalisePath(arm.pageTarget))
   const draftEditorUrl = !placement?.published ? copied?.editorUrl ?? placement?.editorUrl : undefined
@@ -104,14 +108,19 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
       <Button href={draftEditorUrl} target="_blank" rel="noopener" data-copy-next>{copied ? C.copyOpen : C.copyOpenPage}</Button>
       <p>{C.copyPublishWhy}</p>
       <ol><li>{C.copyEdit}</li><li>{C.copyPublish}</li></ol>
+      <p>{C.copyPublishedAddress}</p>
       <p>{C.copyRouting}</p>
     </div> : null}
     {showAction && (!fallback || open) ? <Button variant="primary" disabled={disabled} onClick={event => { event.currentTarget.focus(); void show() }}>{title}</Button> : null}
     {editable && !arm.pageTarget && !original ? <p>{C.copyChooseOriginal}</p> : null}
-    {showAction && fallback && !open ? <>
-      <p role="status">{fallback}</p>
+    {needsCopy && !open && fallback ? <p role="status" tabIndex={-1}
+      data-copy-next={fallbackCode === 'copy-orphaned' ? true : undefined}>{fallback}</p> : null}
+    {needsCopy && !open && fallbackCode === 'copy-no-access' ? <>
+      <p tabIndex={-1} data-copy-next>{C.copyAsk}</p>
+      <p>{C.copyChooseAfterAsk}</p>
+    </> : null}
+    {needsCopy && !open && (!collection.copyEnabled || fallback && fallbackCode !== 'copy-no-access' && fallbackCode !== 'copy-orphaned') ?
       <ol>
-        {fallback === C.copyNoAccess ? <li>{C.copyAsk}</li> : null}
         <li>{link}</li>
         {makeManually ? <><li>{C.copyNewPage}</li><li>{C.copyContent}</li></> : <li>{C.duplicateStep}</li>}
         <li>{C.keepTitleStep}</li>
@@ -119,11 +128,10 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
         <li>{C.ownAddress}</li>
         <li>{C.saveCopy}</li>
         <li>{C.chooseCopy}</li>
-      </ol>
-    </> : null}
+      </ol> : null}
     {notice && !open ? <p role="status">{notice}</p> : null}
     {showAction && !fallback ? <p>{C.copyExisting}</p> : null}
-    {children}
+    <Fragment key={fallbackCode === 'copy-orphaned' ? 'orphan' : 'picker'}>{children}</Fragment>
     <ConfirmDialog open={open} title={doc?.name ? actionTitleFor(title, doc.name) : title} description={C.copyIntro}
       onClose={close} busy={busy} busyLabel={C.copying}
       cancelLabel={C.copyCancel} error={notice ?? fallback ?? (plan && plan.updatedAt !== doc?.updatedAt ? C.copyChanged : undefined)}
