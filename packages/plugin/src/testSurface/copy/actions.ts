@@ -7,12 +7,23 @@ export const ACTIONS_COPY = {
   start: 'Start', restart: 'Start a new round', stop: 'Stop', decide: 'Decide',
   release: 'Release holdout', makeContent: 'Make it the content', finish: 'Finish archiving',
   archive: 'Archive', discard: 'Discard winner',
-  startBody: 'Start this test?',
-  restartBody: 'Starting again begins a new round; results restart.',
-  stopBody: 'Everyone will see the Original. Starting again begins a new round; results restart.',
+  startBody: 'The test will start showing versions to visitors and collecting results.',
+  restartBody: 'Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.',
+  stopBody: 'Visitors will go back to the Original. The test stops collecting data and keeps its results. Starting again begins a new round.',
   original: 'Everyone will see the Original.',
-  discardBody: 'Everyone goes back to the Original. The decision note is kept.',
-  archiveBody: 'Archive this test?', finishBody: 'The content has been updated. Finish archiving this test.',
+  discardBody: 'Visitors go back to the Original. The test moves to Archived and keeps its results and decision note. You can then delete it.',
+  archiveBody: "The test moves out of the active list into Archived. It won't collect any more data, and visitors will keep seeing the Original. You can still view the results or delete the test later. You can't restart it.",
+  finishBody: 'The updated content stays in place. The test moves to Archived and keeps its results. You can then delete it.',
+  hardCodedBody: 'The test moves to Archived and keeps its results. The site will use the version your developer made permanent. You can then delete the test.',
+  confirmPermanentWinner: 'Confirm permanent winner',
+  titleLead: {
+    restart: 'Start a new round for', decide: 'Decide the winner for', 'release-holdout': 'Release the holdout for',
+    'make-content': 'Make the winner permanent for', discard: 'Discard the winner for', 'hard-coded': 'Confirm the permanent winner for',
+    allocate: 'Let more people into', 'add-metric': 'Add a goal to', 'release-pages': 'Release pages for',
+  },
+  decideBody: 'Choose the version visitors should see going forward. The test round ends and its results are kept.',
+  decideRoundMissing: "Couldn't find the versions from this round. Close this dialog and check the current round.",
+  actionChanged: 'This test changed. Close this dialog to see the current actions.',
   noResults: 'There are no results yet.', noRecommendation: "The results don't recommend a group yet.",
   different: 'You chose a different group than the results recommend.',
   group: 'Group', note: 'Decision note', confirmation: 'Confirmation',
@@ -41,13 +52,18 @@ export const ACTIONS_COPY = {
   partial: "Some pages still need changes.",
 } as const
 
+export const actionTitle = (action: string, test: string) => `${action} “${test}”?`
+export const actionTitleFor = (action: string, test: string) => `${action} for “${test}”?`
+export const actionsForTest = (test: string) => `Actions for ${test}`
+
 export const decideCopy = (winner: string, holdout: boolean, original: boolean) => original ? ACTIONS_COPY.original
   : holdout ? `Everyone except the holdout will see ${winner}. The holdout keeps seeing the Original so we can measure the shipped change.`
     : `Everyone will see ${winner}.`
 export const releaseCopy = (winner: string) => `The holdout will see ${winner} too. Measuring since shipping ends.`
 export const makeContentCopy = (winner: string, kind: 'block' | 'page' | 'flag') => kind === 'flag'
   ? `Saves ${winner}'s settings as the new defaults so the test can be archived.`
-  : `Copies ${winner} into the page content so the test can be archived.`
+  : kind === 'page' ? `Archives the test and keeps serving ${winner} at the test's addresses. The pages and results are kept.`
+    : `Copies ${winner} into the page content so the test can be archived.`
 export const hardCodedLabel = (winner: string) => `The developer has hard-coded ${winner}`
 
 /** Old reports can contain host error text: never interpolate an unknown string. */

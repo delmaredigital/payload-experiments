@@ -1,8 +1,12 @@
 'use client'
-import { Banner, Button, ConfirmationModal, toast, useModal, useFormInitializing, useRowLabel } from '@payloadcms/ui'
+import { Banner, Button, toast, useFormInitializing, useRowLabel } from '@payloadcms/ui'
 import type { UIFieldClientProps } from 'payload'
 import { formatAdminURL } from 'payload/shared'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { ConfirmDialog } from '../../ui/Dialog.js'
+import { actionTitle } from '../../testSurface/copy/actions.js'
+import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
+import '../theme.css'
 import { copyOriginalIntoVersion, syncExperimentSlots, unwrapExperimentBlock } from '../../blocks/formState.js'
 import { BLOCK_COPY, blockSyncNotice, blockUnwrapNotice, blockDeleteConfirmation, blockUnwrapConfirmation, blockRunningUnwrap, blockDecidedUnwrap, blockFinishedCopy } from '../../admin/copy/blocks.js'
 import { API_MESSAGES } from '../../testSurface/copy/common.js'
@@ -23,8 +27,7 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
   const synced = useRef(false), syncing = useRef(false)
   const [notice, setNotice] = useState(false), [error, setError] = useState<string>(), [busy, setBusy] = useState(false)
   const [syncError, setSyncError] = useState<string>()
-  const { openModal } = useModal()
-  const modalSlug = `xp-unwrap-${useId()}`
+  const [confirmation, setConfirmation] = useState<{ name: string; draft: boolean }>()
   const canSync = !initializing && manager && block && field && liveStatus(status) && ['draft', 'stopped'].includes(status.status)
   async function sync() {
     if (!canSync || syncing.current) return
@@ -45,12 +48,12 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
   if (!status || !manager) return null
   const draft = liveStatus(status) && status.status === 'draft'
   const stopped = liveStatus(status) && status.status === 'stopped'
-  async function unwrap() {
+  async function unwrap(deleteDraft = false) {
     if (!block || !field || busy) return
     setBusy(true); setError(undefined)
     let deleted = false
     try {
-      if (draft) {
+      if (deleteDraft) {
         const api = createApi(config.routes.api)
         const found = await api.findTestIdBySlug(block.experiment)
         if (!found.ok) throw new RefusalError(found.message)
@@ -60,6 +63,7 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
         setBlockStatus(config.routes.api, block.experiment, { deleted: true })
       }
       await replace(unwrapExperimentBlock(block, field))
+      setConfirmation(undefined)
       toast.success(blockUnwrapNotice(Boolean(collection?.versions?.drafts), deleted))
     } catch (error) { setError(deleted ? BLOCK_COPY.finishUnwrap : errorMessage(error)) }
     finally { setBusy(false) }
@@ -77,11 +81,21 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
       <ol>{BLOCK_COPY.archivedReplaceSteps.map(step => <li key={step}>{step}</li>)}</ol>
     </> : null}
     {notice ? <p role="status">{blockSyncNotice(Boolean(collection?.versions?.drafts))}</p> : null}
-    {canUnwrapOriginal(status, block) || draft || stopped ? <Button disabled={busy} onClick={() => draft || stopped ? openModal(modalSlug) : void unwrap()}>{draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}</Button> : null}
-    {draft || stopped ? <ConfirmationModal modalSlug={modalSlug} heading={draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}
-      body={draft ? blockDeleteConfirmation(status.name) : blockUnwrapConfirmation(status.name)}
-      confirmLabel={draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap} cancelLabel={BLOCK_COPY.cancel} onConfirm={unwrap} /> : null}
-    {error ? <p role="alert">{error}</p> : null}
+    {canUnwrapOriginal(status, block) || draft || stopped ? <Button disabled={busy} onClick={event => {
+      if (draft || stopped) {
+        (event?.currentTarget as HTMLElement | undefined)?.focus()
+        setError(undefined)
+        setConfirmation({ name: status.name, draft })
+      } else void unwrap()
+    }}>{draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}</Button> : null}
+    {confirmation ? <ConfirmDialog title={actionTitle(confirmation.draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap, confirmation.name)}
+      description={confirmation.draft ? blockDeleteConfirmation(confirmation.name) : blockUnwrapConfirmation(confirmation.name)}
+      cancelLabel={BLOCK_COPY.cancel} onClose={() => setConfirmation(undefined)} busy={busy} busyLabel={READINESS_COPY.changing}
+      error={error} confirm={{
+        label: confirmation.draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap,
+        destructive: true, disabled: confirmation.draft ? !draft : !stopped, onClick: () => unwrap(confirmation.draft),
+      }} /> : null}
+    {error && !confirmation ? <p role="alert">{error}</p> : null}
     {syncError ? <p role="alert">{syncError}</p> : null}
     {syncError && canSync ? <Button disabled={busy} onClick={() => void sync()}>{BLOCK_COPY.retry}</Button> : null}
   </div>
@@ -100,21 +114,24 @@ export function CopyOriginalField({ path }: UIFieldClientProps) {
   const rowPath = path.slice(0, path.lastIndexOf('.'))
   const slot = form.getDataByPath<string>(`${rowPath}.slot`)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
-  const { openModal } = useModal()
-  const modalSlug = `xp-copy-original-${useId()}`
+  const [confirming, setConfirming] = useState(false)
   if (!manager || !field || !block || !slot || slot === 'control' || !liveStatus(status) || !['draft', 'stopped', 'running'].includes(status.status)) return null
   async function copy() {
     if (!block || !field || busy || !slot) return
     setBusy(true); setError(undefined)
-    try { await replace([copyOriginalIntoVersion(block, slot, field)]) } catch (error) { setError(errorMessage(error)) }
+    try { await replace([copyOriginalIntoVersion(block, slot, field)]); setConfirming(false) } catch (error) { setError(errorMessage(error)) }
     finally { setBusy(false) }
   }
-  function requestCopy() {
-    if (block?.slots.find(row => row.slot === slot)?.blocks?.length) openModal(modalSlug)
+  function requestCopy(event?: MouseEvent) {
+    if (block?.slots.find(row => row.slot === slot)?.blocks?.length) {
+      (event?.currentTarget as HTMLElement | undefined)?.focus()
+      setError(undefined); setConfirming(true)
+    }
     else void copy()
   }
   return <div><Button disabled={busy} onClick={requestCopy}>{BLOCK_COPY.copy}</Button>
-    <ConfirmationModal modalSlug={modalSlug} heading={BLOCK_COPY.copy} body={BLOCK_COPY.confirmCopy}
-      confirmLabel={BLOCK_COPY.replace} cancelLabel={BLOCK_COPY.cancel} onConfirm={copy} />
-    {error ? <p role="alert">{error}</p> : null}</div>
+    <ConfirmDialog open={confirming} title={actionTitle(BLOCK_COPY.replaceVersion, status.name)} description={BLOCK_COPY.confirmCopy} cancelLabel={BLOCK_COPY.cancel}
+      onClose={() => setConfirming(false)} busy={busy} busyLabel={READINESS_COPY.changing} error={error}
+      confirm={{ label: BLOCK_COPY.replace, destructive: true, onClick: copy }} />
+    {error && !confirming ? <p role="alert">{error}</p> : null}</div>
 }

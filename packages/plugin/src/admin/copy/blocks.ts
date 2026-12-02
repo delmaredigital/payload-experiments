@@ -5,6 +5,7 @@ export const BLOCK_COPY = {
   empty: 'There are no saved blocks to test yet.',
   blockChanged: 'This block changed while you were working. Nothing was replaced. Try again.',
   replace: 'Replace',
+  replaceVersion: 'Replace a version in',
   cancel: 'Cancel',
   retry: 'Try again',
   saveFirst: 'Save your changes to test this block.',
@@ -43,7 +44,7 @@ export const blockDecidedUnwrap: BlockLinkedCopy = { before: 'To put the winner 
 export const blockFinishedCopy = (winner: string, originalWon = false, emptyWinner = false): BlockLinkedCopy => ({ before: emptyWinner ? 'Archived: the winner has no content here, so visitors see the Original. Unwrap leaves the page as visitors see it now. View the results on ' : originalWon ? `Archived: the Original won. This block shows ${winner}. Use Unwrap to keep its content without the Experiment block. View the results on ` : `Archived: this block keeps serving ${winner}, with the Original as a fallback if it is empty. View the results on `, link: 'the test', after: '.' })
 export const blockFinishedStatus = (winner: string, originalWon = false) => { const copy = blockFinishedCopy(winner, originalWon); return copy.before + copy.link + copy.after }
 export const blockDeleteConfirmation = (name: string) => `Delete the draft test ${name} and put the Original back in its place? Deleting the test can't be undone.`
-export const blockUnwrapConfirmation = (name: string) => `Put the Original back in this block's place? The test ${name} and its results are kept; it can't be started again.`
+export const blockUnwrapConfirmation = (name: string) => `The Original replaces this block when you save the page. The test ${name} and its results are kept.`
 export const blockUnwrapNotice = (drafts: boolean, deleted: boolean) => `${deleted ? 'The draft test was deleted and the block unwrapped.' : 'The block was unwrapped.'} ${drafts ? 'Save draft' : 'Save'} to keep it.`
 export const blockSaveNotice = (drafts: boolean) => drafts ? 'Save a draft of this page to add the test.' : 'Save this page to add the test.'
 export const blockSyncNotice = (drafts: boolean) => drafts ? 'Versions were updated to match the test. Save draft to keep them.' : 'Versions were updated to match the test. Save to keep them.'

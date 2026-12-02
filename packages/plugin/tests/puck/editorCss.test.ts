@@ -183,10 +183,11 @@ test('sidebar chips stay compact, active groups are marked, and narrow headers k
 })
 
 
-test('unbound and deleted sentences wrap and copy confirmation retains warning styling', () => {
+test('unbound and deleted sentences wrap and Puck uses shared confirmation spacing', () => {
   const rules = generatedRules()
   expect(properties(rules.get('.xp-slot-title-sentence')!)).toMatchObject({ 'white-space': 'normal', overflow: 'visible', 'text-overflow': 'clip' })
-  expect(properties(rules.get('.xp-slot-copy-confirm')!)).toMatchObject({ border: '1px solid var(--xp-warning)', background: 'var(--xp-warning-surface)' })
+  expect(properties(rules.get('.xp-ui-confirm-actions')!)).toMatchObject({ gap: 'var(--xp-space-2)', 'justify-content': 'flex-end' })
+  expect(rules.has('.xp-slot-copy-confirm')).toBe(false)
   expect(rules.has('.xp-slot-confirm')).toBe(false)
   expect(rules.has('.xp-slot-sidebar h4')).toBe(false)
 })

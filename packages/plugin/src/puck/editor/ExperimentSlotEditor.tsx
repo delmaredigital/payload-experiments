@@ -13,7 +13,7 @@ import { Button } from '../../ui/Button.js'
 import { StatusChip } from '../../ui/StatusChip.js'
 import { Banner } from '../../ui/Banner.js'
 import { Tabs } from '../../ui/Tabs.js'
-import { Dialog } from '../../ui/Dialog.js'
+import { ConfirmDialog, Dialog } from '../../ui/Dialog.js'
 import { accentVariables, deriveAccent, validateAccent } from '../../ui/accent.js'
 import { ExperimentPicker } from '../ExperimentPicker.js'
 import { TestSidebarField, useSidebarTargets } from './sidebar.js'
@@ -477,18 +477,19 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     ? editorCopy.locked[experiment.status as keyof typeof editorCopy.locked] ?? editorCopy.lockedGeneric
     : editorCopy.readOnlyVersions
 
-  const removeDialog = removing?.key === bindingKey ? <RemoveVersion count={countSlotBlocks(getPuck().getItemById(props.id)?.props[removing.arm.key])} shared={locallyShared ? true : result?.shared} arm={removing.arm} writes={writes} onRemove={removeContent} onClose={() => setRemoving(null)} /> : null
+  const removeDialog = removing?.key === bindingKey ? <RemoveVersion name={experiment?.name} count={countSlotBlocks(getPuck().getItemById(props.id)?.props[removing.arm.key])} shared={locallyShared ? true : result?.shared} arm={removing.arm} writes={writes} onRemove={removeContent} onClose={() => setRemoving(null)} /> : null
+  const replacingLabel = confirming ? tabs.find(tab => tab.slot === confirming)?.label ?? confirming : undefined
 
   return <section ref={root} className="xp-slot-root xp-slot-editor" style={props.accent ? accentVariables(props.accent[mode]) as CSSProperties : undefined}>
     {sidebar ? <>
       {createPortal(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-        <section aria-label={editorCopy.testGroup}><FieldGroup label={editorCopy.testGroup} collapsible={false}>
+        <section aria-label={editorCopy.testGroup} tabIndex={-1} data-dialog-focus-scope><FieldGroup label={editorCopy.testGroup} collapsible={false}>
           {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={experiment.status} /> : null}</div> : null}
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
           {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} /> : null}
-          {canManage && experiment && surface ? <QuickTestActions key={`${experimentId}/${experiment.status}/${experiment.phase}`} test={quickTest} surface={surface} /> : null}
+          {canManage && experiment && surface ? <QuickTestActions key={experimentId} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
           {experimentId === undefined && canManage ? <Button disabled={settingUp} onClick={() => setChoosing(true)}>{editorCopy.existingTest}</Button> : null}
           {setupError && canSetUp ? <p role="alert">{setupError}</p> : null}
@@ -505,7 +506,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
             {TEST_PAGE.detachedEdit(draft.label)} <strong>{draft.value || TEST_PAGE.emptyValue}</strong>
           </Banner>
         })}
-        {showVersions ? <section aria-label={editorCopy.versionsGroup}><FieldGroup label={editorCopy.versionsGroup} collapsible={false}>
+        {showVersions ? <section aria-label={editorCopy.versionsGroup} tabIndex={-1} data-dialog-focus-scope><FieldGroup label={editorCopy.versionsGroup} collapsible={false}>
           <VersionLock key={bindingKey} message={versionLockMessage}>{lockId => <>
           <VersionWeights key={bindingKey} edits={weightEdits} setEdits={setWeightEdits} groupId={props.id} splitIntent={splitIntent} experiment={experiment} writes={writes} editable={editable} showSplit={canManage}
             beforeActions={leftoverControls}
@@ -515,8 +516,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
                 <VersionName key={`${experimentId}-${arm.key}`} arm={arm} writes={writes} editable={editable} draftState={[nameEdits[arm.key] ?? null, edit => { if (isCurrentBinding()) setNameEdit(arm.key, edit) }]} />
                 {input}
               {arm.kind === 'variant' || arm.kind === 'holdout' && editable ? <div className="xp-slot-version-actions">
-                {arm.kind === 'variant' ? <Button size="sm" disabled={originalEmpty} aria-disabled={writes.busy || undefined} onClick={() => { if (!writes.busy) requestCopy(arm.key as ArmSlot) }}>{editorCopy.copy(originalLabel)}</Button> : null}
-                {editable ? <Button size="sm" aria-describedby={lockId} aria-disabled={writes.busy || undefined} onClick={() => { if (!writes.busy) setRemoving({ key: bindingKey, arm }) }}>{editorCopy.removeVersion}</Button> : null}
+                {arm.kind === 'variant' ? <Button size="sm" disabled={originalEmpty} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); requestCopy(arm.key as ArmSlot) } }}>{editorCopy.copy(originalLabel)}</Button> : null}
+                {editable ? <Button size="sm" aria-describedby={lockId} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); setRemoving({ key: bindingKey, arm }) } }}>{editorCopy.removeVersion}</Button> : null}
               </div> : null}
               {arm.kind === 'holdout' ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.holdoutContent}</p> : null}
               {arm.kind === 'variant' && originalEmpty ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.copyEmpty(originalLabel)}</p> : null}
@@ -532,10 +533,10 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         {removed?.key === bindingKey && removed.contentRemoved ? <p>{editorCopy.removed}</p> : null}
         {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment}
           onRefresh={canManage && experiment.status === 'stopped' ? () => { void quickTest.refreshPreflight(true) } : undefined} /> : null}
-        {confirming ? <div className="xp-slot-copy-confirm" role="alert"><p>{editorCopy.replaceConfirm(tabs.find(tab => tab.slot === confirming)?.label ?? confirming, originalLabel)}</p><div className="xp-ui-button-group">
-          <Button variant="primary" onClick={() => copyTo(confirming)}>{editorCopy.replace}</Button>
-          <Button onClick={() => setConfirming(null)}>{editorCopy.cancel}</Button>
-        </div></div> : null}
+        {confirming && replacingLabel ? <ConfirmDialog title={editorCopy.replaceTitle(replacingLabel, experiment?.name)}
+          description={editorCopy.replaceConfirm(replacingLabel, originalLabel)}
+          onClose={() => setConfirming(null)} cancelLabel={editorCopy.cancel}
+          confirm={{ label: editorCopy.replace, destructive: true, onClick: () => copyTo(confirming) }} /> : null}
         {removeDialog}
         {choosing ? <Dialog open title={experimentId === undefined ? editorCopy.existingTest : editorCopy.differentTest} onClose={() => setChoosing(false)}><div className="xp-slot-drawer">
           <ExperimentPicker value={props.experiment ?? null} allowEmpty={false} onChange={value => { if (value && bind(value)) setChoosing(false) }} />

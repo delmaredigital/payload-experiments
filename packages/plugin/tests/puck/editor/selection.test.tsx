@@ -67,7 +67,7 @@ test.each([false, true].flatMap(nested => [false, true].map(fullScreen => ({ nes
   }
   fireEvent.click(canvas.getByRole('tab', { name: 'Variant A' }))
   fireEvent.click(fields.getByRole('button', { name: 'Remove version' }))
-  fireEvent.click(canvas.getByRole('heading', { name: 'Remove Variant A?' }))
+  fireEvent.click(canvas.getByRole('heading', { name: /^Remove Variant A from / }))
   expect(actions).toHaveLength(0)
   expect(read().appState.ui.itemSelector).toEqual(read().getSelectorForId('test-block'))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))

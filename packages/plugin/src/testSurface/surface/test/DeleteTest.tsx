@@ -8,23 +8,36 @@ import { API_MESSAGES } from '../../copy/common.js'
 import { DELETE_TEST as C, deleteStatusCopy } from '../../copy/testPage.js'
 import { useOnTestReturn } from '../../useOnTestReturn.js'
 import { Button } from '../../../ui/Button.js'
-import { Dialog } from '../../../ui/Dialog.js'
+import { ConfirmDialog } from '../../../ui/Dialog.js'
+import { canDeleteTest } from '../../actions/actions.model.js'
+import { READINESS_COPY } from '../../copy/readiness.js'
+import { surfaceUrls } from '../../surfaceUrls.js'
+import type { SectionProps } from '../contracts.js'
 
 export type DeleteOutcome = 'done' | 'already'
-type Blocked = { state: 'blocked'; message: string; reason?: 'invalid-status' | 'already-deleted'; refusedStatus?: string }
+type Blocked = { state: 'blocked'; message: string; reason?: 'invalid-status' | 'already-deleted' | 'access'; refusedStatus?: string }
 type Impact = { state: 'loading' | 'failed' } | { state: 'ready'; data: DeleteImpactResult }
   | Blocked
 const VISIBLE_PAGES = 5
 export const DELETE_IMPACT_TIMEOUT_MS = 15_000
 
+export function DeleteTestAction({ test, surface }: SectionProps) {
+  if (!test.doc) return null
+  return <DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage} statusReadPending={test.statusReadPending}
+    apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }}
+    onDeleted={outcome => window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))} />
+}
+
 /** Matches deleteExperiment's status guard; the server rechecks under its lock. */
-export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted, onStatusChanged, onDialogChange }: {
+export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted, onStatusChanged, onDialogChange, fromMenu = false, statusReadPending }: {
   test: { id: DocId; name: string; status: string; kind?: ExperimentKind; updatedAt?: unknown }; canManage: boolean; apiRoute: string; contentLocale?: string
   onDeleted: (outcome: DeleteOutcome) => void
   onStatusChanged: () => void
   onDialogChange?: (open: boolean) => void
+  fromMenu?: boolean
+  statusReadPending?: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(fromMenu)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const actions = useRef<HTMLDivElement>(null)
@@ -34,7 +47,7 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
   const [checkAttempt, setCheckAttempt] = useState(0)
   const checkKey = JSON.stringify([test.id, apiRoute, contentLocale, test.status, typeof test.updatedAt === 'string' ? test.updatedAt : null, checkAttempt])
   const impact: Impact = refusal ?? (checked?.key === checkKey ? checked.impact : { state: 'loading' })
-  const deletable = test.status === 'draft' || test.status === 'archived'
+  const deletable = canDeleteTest(test.status)
   const statusMessage = deletable ? undefined : deleteStatusCopy(test.status, test.kind)
   const blocked = !canManage ? API_MESSAGES.forbidden : impact.state === 'blocked'
     ? (impact.reason === 'invalid-status' ? statusMessage ?? impact.message : impact.message)
@@ -64,8 +77,8 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
       else if (result.status === 404) setRefusal({ state: 'blocked', message: C.alreadyDeleted, reason: 'already-deleted' })
       else if (result.status === 409 && result.code === 'invalid-status') {
         setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status', refusedStatus: test.status })
-      } else setRefusal({ state: 'blocked', message: result.message })
-      if (!result.ok && !onDialogChange && [401, 403, 404, 409].includes(result.status)) onStatusChanged()
+      } else setRefusal({ state: 'blocked', message: result.message, reason: [401, 403].includes(result.status) ? 'access' : undefined })
+      if (!result.ok && !onDialogChange && result.status === 409) onStatusChanged()
     })
     return () => { current = false; clearTimeout(timer); controller.abort() }
   }, [open, deletable, canManage, refusal, checkKey, test.id, apiRoute, contentLocale])
@@ -83,10 +96,11 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
     onDialogChange?.(false)
     // Keep the refusal visible until dismissed. Reloading can move the row to another group.
     if (impact.state === 'blocked' && impact.reason === 'already-deleted') onDeleted('already')
+    if (impact.state === 'blocked' && impact.reason === 'access') onStatusChanged()
     if (onDialogChange && impact.state === 'blocked' && impact.reason === 'invalid-status') onStatusChanged()
   }
   async function remove() {
-    if (blocked || checking || pending.current) return
+    if (blocked || checking || statusReadPending || pending.current) return
     pending.current = true; setBusy(true); setError(undefined)
     const result = await createApi(apiRoute).deleteTest(test.id)
     if (result.ok || result.status === 404) {
@@ -97,8 +111,7 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
       setRefusal({ state: 'blocked', message: result.message, reason: 'invalid-status', refusedStatus: test.status })
       if (!onDialogChange) onStatusChanged()
     } else if (result.status === 401 || result.status === 403) {
-      setRefusal({ state: 'blocked', message: result.message })
-      onStatusChanged()
+      setRefusal({ state: 'blocked', message: result.message, reason: 'access' })
     } else {
       setError(result.message)
       if (result.status === 409) onStatusChanged()
@@ -106,19 +119,18 @@ export function DeleteTest({ test, canManage, apiRoute, contentLocale, onDeleted
     pending.current = false; setBusy(false)
   }
   return <>
-    {canManage && deletable && (refusal?.reason !== 'invalid-status' || refusal.refusedStatus !== test.status) ? <Button variant="quiet" size="sm" onClick={showDialog}>{C.action}</Button> : null}
-    <Dialog open={open} title={C.title(test.name)} initialFocus="cancel" dismissible={!busy} onClose={close}>
-      {blocked ? <><p role="alert">{blocked}</p>
-      {(impact.state === 'blocked' && impact.reason === 'invalid-status' ? impact.refusedStatus : test.status) === 'running' && canManage ?
-        <ol>{C.runningSteps.map(step => <li key={step}>{step}</li>)}</ol> : null}</> : <>
-        <p>{C.consequences}</p><p>{C.content}</p>
+    {!fromMenu && canManage && deletable && !statusReadPending && (refusal?.reason !== 'invalid-status' || refusal.refusedStatus !== test.status)
+      ? <Button variant="quiet" size="sm" onClick={event => { event.currentTarget.focus(); showDialog() }}>{C.action}</Button> : null}
+    <div ref={actions}><ConfirmDialog open={open} title={C.title(test.name)} description={blocked ? undefined : C.consequences} busy={busy} busyLabel={READINESS_COPY.changing} onClose={close}
+      cancelLabel={blocked ? C.close : C.cancel} error={blocked ?? error}
+      confirm={blocked ? undefined : { label: C.action, destructive: true, disabled: checking || statusReadPending, onClick: remove }}>
+      {blocked ? (impact.state === 'blocked' && impact.reason === 'invalid-status' ? impact.refusedStatus : test.status) === 'running' && canManage ?
+        <ol>{C.runningSteps.map(step => <li key={step}>{step}</li>)}</ol> : null : <>
+        <p>{C.content}</p>
         <p role="status" aria-atomic="true">{checking ? C.checking : impact.state === 'failed' ? C.checkFailed : impact.state === 'ready' ? impactSummary(impact.data) : ''}</p>
         {impact.state === 'ready' ? <ImpactDetails impact={impact.data} /> : null}
-        {error ? <p role="alert">{error}</p> : null}
       </>}
-      <div ref={actions} className="xp-ui-button-group"><Button data-dialog-cancel disabled={busy} onClick={close}>{blocked ? C.close : C.cancel}</Button>
-        {!blocked ? <Button variant="danger" disabled={checking} aria-disabled={busy || checking || undefined} aria-busy={busy || undefined} onClick={() => void remove()}>{C.action}</Button> : null}</div>
-    </Dialog>
+    </ConfirmDialog></div>
   </>
 }
 

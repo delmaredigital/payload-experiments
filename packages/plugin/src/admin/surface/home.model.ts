@@ -9,6 +9,7 @@ import { asymmetricGoalsCopy, nextCopy, READINESS_COPY } from '../../testSurface
 import { READINESS } from '../../testSurface/surface/readiness/readiness.model.js'
 import type { ReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
 import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
+import { type ActionDecision } from '../../testSurface/actions/actions.model.js'
 
 export interface HomeTest {
   id: DocId; name: string; kind: ExperimentKind; status: Status; unitType: UnitType
@@ -16,8 +17,10 @@ export interface HomeTest {
   flagPoint?: string | null
   analysis?: { plannedDurationDays?: number | null } | null
   arms?: Arm[] | null
+  phase?: number
+  allocation?: number
   decidedAt?: string | null
-  decision?: { winnerArm?: string | null; holdoutReleasedAt?: string | null; discardedAt?: string | null; pagesReleasedAt?: string | null } | null
+  decision?: ActionDecision | null
 }
 type Summary = SummaryResponse[DocId] | undefined
 export type Health = 'red' | 'amber' | 'green'
@@ -29,24 +32,24 @@ export function healthDot(test: HomeTest, summary: Summary): Health | undefined 
   return code ? 'green' : undefined
 }
 export function groupTests(tests: readonly HomeTest[], summaries: SummaryResponse, search = '') {
-  const groups = SURFACE_COPY.groups.map(label => ({ label, tests: [] as HomeTest[] }))
+  const groups = new Map(Object.entries(SURFACE_COPY.groups).map(([key, label]) => [key, { key, label, tests: [] as HomeTest[] }]))
   const query = search.trim().toLocaleLowerCase('en-US')
   for (const test of tests) {
     if (!test.name.toLocaleLowerCase('en-US').includes(query)) continue
     const summary = summaries[test.id]
     const health = healthDot(test, summary)
-    const index = test.status === 'running' ? health === 'red' || health === 'amber' ? 0 : 1
-      : test.status === 'decided' ? 4 : test.status === 'archived' ? 5 : summary?.ready === true ? 2 : 3
-    groups[index]!.tests.push(test)
+    const group = test.status === 'running' && (health === 'red' || health === 'amber') ? 'attention'
+      : test.status === 'draft' && summary?.ready === true ? 'ready' : test.status
+    ;(groups.get(group) ?? groups.get('draft')!).tests.push(test)
   }
-  return groups
+  return [...groups.values()]
 }
 const number = (value: number | null | undefined) => value != null && Number.isFinite(value)
   ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value) : '—'
-export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, flagPoints?: ReadinessContext['flagPoints'], goalNames: Readonly<Record<string, string>> = {}) {
-  const results = ['running', 'stopped', 'decided', 'archived'].includes(test.status)
+export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, flagPoints?: ReadinessContext['flagPoints'], goalNames: Readonly<Record<string, string>> = {}, canReadResults = true) {
+  const results = canReadResults && test.status !== 'draft'
   const href = formatAdminURL({ adminRoute, path: `/experiments/${encodeURIComponent(test.id)}${results ? '/results' : ''}` })
-  let line: string = summary?.ready === true ? SURFACE_COPY.ready : nextCopy(SURFACE_COPY.next)
+  let line: string = summary?.ready === true ? test.status === 'stopped' ? SURFACE_COPY.readyAgain : SURFACE_COPY.ready : nextCopy(SURFACE_COPY.next)
   const next = summary?.next
   if ((test.status === 'draft' || test.status === 'stopped') && summary?.ready !== true && next && Object.hasOwn(READINESS, next.code)) {
     // Keep unexpected text out of authored copy, including responses from older servers.
@@ -68,6 +71,6 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, f
   return {
     kind: SURFACE_COPY.kinds[test.kind], pill: statusPill(test), line,
     health: healthDot(test, summary), href,
-    action: results ? SURFACE_COPY.results : test.status === 'draft' || test.status === 'stopped' ? SURFACE_COPY.continue : SURFACE_COPY.open,
+    action: results ? SURFACE_COPY.results : test.status !== 'draft' || summary?.ready === true ? SURFACE_COPY.open : SURFACE_COPY.continue,
   }
 }

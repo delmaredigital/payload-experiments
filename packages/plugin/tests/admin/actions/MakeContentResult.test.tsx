@@ -91,14 +91,14 @@ test('make-content and Retry each POST once on rapid clicks while pending', asyn
   const submit = screen.getByRole('button', { name: 'Make it the content' }) as HTMLButtonElement
   act(() => { submit.click(); submit.click() })
   expect(fetcher).toHaveBeenCalledTimes(1)
-  expect(submit.disabled).toBe(true)
-  expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(submit.getAttribute('aria-disabled')).toBe('true')
+  expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true')
   resolveFirst(new Response(JSON.stringify(partial)))
   const retry = await screen.findByRole('button', { name: 'Retry' }) as HTMLButtonElement
   act(() => { retry.click(); retry.click() })
   expect(fetcher).toHaveBeenCalledTimes(2)
   expect(retry.getAttribute('aria-disabled')).toBe('true')
-  expect((screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true')
   resolveRetry(new Response(JSON.stringify({ ...partial, docs: partial.docs.map(doc => ({ ...doc, ok: true })) })))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull())
   expect(fetcher).toHaveBeenCalledTimes(2)

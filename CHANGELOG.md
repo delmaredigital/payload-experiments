@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Changed: manage test actions from setup, results, or a row menu in All tests. Stopped tests have their own group, and archive and delete confirmations explain what happens to visitors, content, and results. Admin and Puck confirmations share keyboard focus, spacing, and refusal handling. The add-goal endpoint accepts an optional round number to prevent writes to a newer round. Migration impact: none.
+
 - Added: whole-page tests can copy the Original into a draft for a version. Confirm the title and address, then open the selected copy in its editor. Manual setup uses numbered steps and the existing page picker. Migration impact: none.
 
 - Changed: New test uses the same searchable, paged picker for blocks and whole pages. Page choices show their address, publishing status, and last edit so editors can tell duplicate titles apart. Migration impact: none.

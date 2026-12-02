@@ -9,10 +9,10 @@ const arms = [{ key: 'control' }, { key: 'variantA', label: ' Short headline ' }
 const ok = { collection: 'pages', id: 1, ok: true }
 const failed = { collection: 'pages', id: 2, ok: false }
 const cases: Case[] = [
-  { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary']] },
-  { name: 'running', input: { status: 'running' }, expected: [['stop', 'Stop', 'danger'], ['decide', 'Decide', 'primary'], ['allocate', 'Raise allocation', 'secondary'], ['add-metric', 'Add a metric', 'secondary']] },
+  { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary'], ['delete', 'Delete test', 'danger']] },
+  { name: 'running', input: { status: 'running' }, expected: [['stop', 'Stop', 'danger'], ['decide', 'Decide', 'primary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary']] },
   { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'primary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
-  { name: 'archived', input: { status: 'archived' }, expected: [] },
+  { name: 'archived', input: { status: 'archived' }, expected: [['delete', 'Delete test', 'danger']] },
   { name: 'draft without permission', input: { status: 'draft', canManage: false }, expected: [] },
   { name: 'running without permission', input: { status: 'running', canManage: false }, expected: [] },
   { name: 'stopped without permission', input: { status: 'stopped', canManage: false }, expected: [] },
@@ -38,26 +38,27 @@ const cases: Case[] = [
 test.each(cases)('$name: literal ordered ids, labels and tones', ({ input, expected }) => {
   const actions = availableActions({ status: 'decided', kind: 'block', arms, decision: { winnerArm: 'variantA' }, canManage: true, ...input })
   expect(actions.map(({ id, label, tone }) => [id, label, tone])).toEqual(expected)
-  for (const action of actions) expect(action.confirm.title).toBe(action.label)
+  for (const action of actions) expect(action.confirm.title).toBe(action.id === 'hard-coded' ? 'Confirm permanent winner' : action.label)
 })
 
 test('transition copy and archive modes', () => {
   const actions = availableActions({ status: 'stopped', kind: 'block', arms, canManage: true })
-  expect(actions[0]?.confirm.body).toBe('Starting again begins a new round; results restart.')
+  expect(actions[0]?.confirm.body).toBe('Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.')
   expect(actions[2]?.archive).toEqual({ mode: 'stopped' })
   expect(availableActions({ status: 'running', kind: 'block', arms, canManage: true })[0]?.confirm.body)
-    .toBe('Everyone will see the Original. Starting again begins a new round; results restart.')
+    .toBe('Visitors will go back to the Original. The test stops collecting data and keeps its results. Starting again begins a new round.')
   const decided = availableActions({ status: 'decided', kind: 'code', arms, canManage: true,
     decision: { winnerArm: 'variantA', contentReport: [ok] } })
   expect(decided.map(action => action.archive)).toEqual([undefined, { mode: 'after-content' }, { mode: 'discard' }, { mode: 'hard-coded' }])
   expect(decided[0]?.confirm.body).toBe('The holdout will see Short headline too. Measuring since shipping ends.')
-  expect(decided[2]?.confirm.body).toBe('Everyone goes back to the Original. The decision note is kept.')
+  expect(decided[2]?.confirm.body).toBe('Visitors go back to the Original. The test moves to Archived and keeps its results and decision note. You can then delete it.')
   expect(decided[3]?.confirm.phrase).toEqual({ action: 'hard-coded' })
 })
 test.each(['block', 'page', 'flag'] as const)('make-content copy for %s', kind => {
   const expected = kind === 'flag'
     ? "Saves Short headline's settings as the new defaults so the test can be archived."
-    : 'Copies Short headline into the page content so the test can be archived.'
+    : kind === 'page' ? "Archives the test and keeps serving Short headline at the test's addresses. The pages and results are kept."
+      : 'Copies Short headline into the page content so the test can be archived.'
   expect(makeContentCopy('Short headline', kind)).toBe(expected)
   expect(availableActions({ status: 'decided', kind, arms, canManage: true, decision: { winnerArm: 'variantA' } })
     .find(action => action.id === 'make-content')?.confirm.body).toBe(expected)

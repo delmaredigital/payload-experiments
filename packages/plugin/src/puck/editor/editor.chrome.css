@@ -98,13 +98,6 @@
   gap: var(--xp-space-4);
 }
 
-.xp-slot-copy-confirm {
-  padding: var(--xp-space-2) var(--xp-space-3);
-  border: 1px solid var(--xp-warning);
-  border-radius: var(--xp-radius);
-  background: var(--xp-warning-surface);
-}
-
 /* Tailwind's preflight runs before these controls in the canvas document. */
 .xp-slot-editor .xp-ui-button,
 .xp-slot-editor .xp-ui-tab,

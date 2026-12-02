@@ -19,7 +19,7 @@ export type StartExperimentResult =
   | { status: 'not-found' }
 export type AddMetricWarning = { code: 'goal-in-some-versions' | 'goal-added-mid-test' | 'placement-unchecked'; detail?: unknown }
 export type AddMetricResult = TransitionSuccess & { warnings: AddMetricWarning[] }
-export type AddMetricBody = { metric: DocId; role: 'secondary' | 'guardrail' }
+export type AddMetricBody = RoundBody & { metric: DocId; role: 'secondary' | 'guardrail' }
 /** When omitted, the action applies to the current round. */
 export type RoundBody = { phase?: number }
 export type AllocateBody = RoundBody & { allocation: number }

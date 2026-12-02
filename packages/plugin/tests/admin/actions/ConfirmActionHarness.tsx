@@ -4,7 +4,7 @@ import type { DocId } from '../../../src/types/contracts.js'
 import { props } from '../surface/readiness/fixtures.js'
 import { reloadPage } from '../../../src/testSurface/reload.js'
 
-export function ConfirmActionHarness({ id, action, winnerLabel, onClose, canManage = false, isDecided = false, apiRoute }: {
+export function ConfirmActionHarness({ id, action, winnerLabel, onClose, canManage = true, isDecided = false, apiRoute }: {
   apiRoute: string; canManage?: boolean; isDecided?: boolean; id: DocId; action: ExperimentAction; winnerLabel: string; onClose: () => void
 }) {
   const p = props({ id, status: isDecided ? 'decided' : 'stopped' }, { reload: async () => { reloadPage() } })

@@ -2,46 +2,76 @@ import type { ExperimentKind, Status } from '../../types/contracts.js'
 import type { ArchiveBody, ContentReport } from '../../types/endpoints.js'
 import { contentDone } from '../../contentDone.js'
 import { armLabel } from '../labels.js'
-import { ACTIONS_COPY as C, hardCodedLabel, makeContentCopy, releaseCopy } from '../copy/actions.js'
+import { ACTIONS_COPY as C, actionTitle, hardCodedLabel, makeContentCopy, releaseCopy } from '../copy/actions.js'
 import { REVIEW_COPY } from '../copy/review.js'
+import { READINESS_COPY } from '../copy/readiness.js'
+import { DELETE_TEST } from '../copy/testPage.js'
+import { RESULTS_COPY } from '../copy/results.js'
+import { canReleasePages, type PageReleaseDecision } from '../results/releasePages.model.js'
 
 export type ActionGroup = { key: string; label?: string; kind?: string }
 export type { ContentReport } from '../../types/endpoints.js'
-export type ActionDecision = { winnerArm?: string | null; holdoutReleasedAt?: string | null; contentReport?: ContentReport | null }
-export type ActionId = 'start' | 'stop' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric'
+export type ActionDecision = PageReleaseDecision & { holdoutReleasedAt?: string | null; contentReport?: ContentReport | null }
+export type ActionId = 'start' | 'stop' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
 export type ExperimentAction = {
   id: ActionId; label: string; tone: 'primary' | 'secondary' | 'danger'
-  confirm: { title: string; body: string; phrase?: { action: 'discard' | 'hard-coded' } }
+  confirm: { title: string; body: string; label?: string; phrase?: { action: 'discard' | 'hard-coded' } }
   archive?: ArchiveBody
+  hint?: string
+  unavailable?: string
 }
 
 export function actionGroupLabel(key: string, storedLabel?: string): string {
   return storedLabel?.trim() || armLabel(key)
 }
 
-export function availableActions({ status, kind, arms, decision, canManage }: {
-  status: Status; kind: ExperimentKind; arms: readonly ActionGroup[]; decision?: ActionDecision | null; canManage: boolean
+export function canDeleteTest(status: string) {
+  return status === 'draft' || status === 'archived'
+}
+
+export function availableActions({ name, status, kind, arms = [], allocation, decision, canManage, canReadResults = canManage }: {
+  name?: string; status: Status; kind: ExperimentKind; arms?: readonly ActionGroup[] | null; allocation?: number; decision?: ActionDecision | null
+  canManage: boolean; canReadResults?: boolean
 }): ExperimentAction[] {
   if (!canManage) return []
   const action = (id: ActionId, label: string, body: string, tone: ExperimentAction['tone'] = 'secondary', archive?: ArchiveBody,
-    phrase?: 'discard' | 'hard-coded'): ExperimentAction => ({ id, label, tone,
-    confirm: { title: label, body, ...(phrase ? { phrase: { action: phrase } } : {}) }, ...(archive ? { archive } : {}) })
+    phrase?: 'discard' | 'hard-coded'): ExperimentAction => {
+    const confirmLabel = id === 'hard-coded' ? C.confirmPermanentWinner : label
+    const titleKey = id === 'start' && status === 'stopped' ? 'restart' : id
+    const titleLead = Object.hasOwn(C.titleLead, titleKey) ? C.titleLead[titleKey as keyof typeof C.titleLead] : confirmLabel
+    return { id, label, tone,
+      confirm: { title: name ? actionTitle(titleLead, name) : confirmLabel, label: confirmLabel, body, ...(phrase ? { phrase: { action: phrase } } : {}) },
+      ...(archive ? { archive } : {}),
+    }
+  }
   const start = action('start', status === 'stopped' ? C.restart : C.start, status === 'stopped' ? C.restartBody : C.startBody, 'primary')
-  const decide = action('decide', C.decide, '', 'primary')
-  if (status === 'draft') return [start]
-  if (status === 'running') return [action('stop', C.stop, C.stopBody, 'danger'), decide,
-    action('allocate', REVIEW_COPY.raise, REVIEW_COPY.allocationBody), action('add-metric', REVIEW_COPY.addMetric, '')]
-  if (status === 'stopped') return [start, decide, action('archive', C.archive, C.archiveBody, 'secondary', { mode: 'stopped' })]
+  const decide = canReadResults ? [action('decide', C.decide, C.decideBody, 'primary')] : []
+  const remove = action('delete', DELETE_TEST.action, DELETE_TEST.consequences, 'danger')
+  if (canDeleteTest(status)) return status === 'draft' ? [start, remove] : [
+    ...(canReleasePages({ status, kind, decision }) ? [action('release-pages', RESULTS_COPY.releasePages, RESULTS_COPY.releasePagesBody)] : []), remove,
+  ]
+  if (status === 'running') return [action('stop', C.stop, C.stopBody, 'danger'), ...decide,
+    action('add-metric', READINESS_COPY.addGoal, ''), {
+      ...action('allocate', READINESS_COPY.allocate, REVIEW_COPY.allocationBody),
+      unavailable: allocation !== undefined && allocation >= 100 ? READINESS_COPY.everyone : undefined,
+    }]
+  if (status === 'stopped') return [start, ...decide, {
+    ...action('archive', C.archive, C.archiveBody, 'secondary', { mode: 'stopped' }), hint: DELETE_TEST.archiveFirst,
+  }]
   if (status !== 'decided') return []
-  const winner = arms.find(group => group.key === decision?.winnerArm)
+  const groups = arms ?? []
+  const winner = groups.find(group => group.key === decision?.winnerArm)
   const label = actionGroupLabel(decision?.winnerArm ?? 'control', winner?.label)
-  const rolloutOpen = arms.some(group => group.key === 'holdout') && Boolean(decision?.winnerArm)
+  const rolloutOpen = groups.some(group => group.key === 'holdout') && Boolean(decision?.winnerArm)
     && decision?.winnerArm !== 'control' && !decision?.holdoutReleasedAt
-  return [
+  const actions = [
     ...(rolloutOpen ? [action('release-holdout', C.release, releaseCopy(label))] : []),
     ...(kind !== 'code' ? [action('make-content', C.makeContent, makeContentCopy(label, kind), 'primary')] : []),
     ...(contentDone(decision?.contentReport) ? [action('after-content', C.finish, C.finishBody, 'secondary', { mode: 'after-content' })] : []),
     action('discard', C.discard, C.discardBody, 'danger', { mode: 'discard' }, 'discard'),
-    ...(kind === 'code' ? [action('hard-coded', hardCodedLabel(label), hardCodedLabel(label), 'primary', { mode: 'hard-coded' }, 'hard-coded')] : []),
+    ...(kind === 'code' && winner && winner.kind !== 'holdout' ? [action('hard-coded', hardCodedLabel(label), C.hardCodedBody, 'primary', { mode: 'hard-coded' }, 'hard-coded')] : []),
   ]
+  const archiveOption = actions.find(item => item.id === 'after-content') ?? actions.find(item => item.archive || item.id === 'make-content')
+  if (archiveOption) archiveOption.hint = DELETE_TEST.archiveFirst
+  return actions
 }

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { ArmSlot } from '../../types/puck.js'
 import { Button } from '../../ui/Button.js'
-import { Dialog } from '../../ui/Dialog.js'
+import { ConfirmDialog } from '../../ui/Dialog.js'
 import { slotLabels } from '../copy.js'
 import { editorCopy as C } from './copy.js'
 import type { EditorExperiment } from './editor.model.js'
@@ -26,16 +26,13 @@ export function LeftoverVersions({ slots, experiment, writes, canManage, countBl
         const saved = await writes.write(arms => addLeftoverArms(arms, slot), { draftOnly: true, errorKey: `leftover:${slot}` })
         if (saved) onSelect(slot)
       }}>{C.addLeftover}</Button> : null}
-      <Button size="sm" onClick={() => setDeleting(slot)}>{C.deleteContent}</Button>
+      <Button size="sm" onClick={event => { event.currentTarget.focus(); setDeleting(slot) }}>{C.deleteContent}</Button>
     </div>
   </VersionCard>
   return <>
     {slots.map(notice)}
-    {deleting ? <Dialog open title={C.deleteContentTitle(slotLabels[deleting])} initialFocus="cancel" onClose={() => setDeleting(null)}>
-      <div className="xp-slot-drawer"><p>{C.deleteContentHelp(slotLabels[deleting], countBlocks(deleting))}</p><div className="xp-ui-button-group">
-        <Button data-dialog-cancel onClick={() => setDeleting(null)}>{C.cancel}</Button>
-        <Button variant="danger" onClick={() => { onDelete(deleting); setDeleting(null) }}>{C.deleteContent}</Button>
-      </div></div>
-    </Dialog> : null}
+    {deleting ? <ConfirmDialog title={C.deleteContentTitle(slotLabels[deleting], experiment.name)} onClose={() => setDeleting(null)}
+      description={C.deleteContentHelp(slotLabels[deleting], countBlocks(deleting))}
+      cancelLabel={C.cancel} confirm={{ label: C.deleteContent, destructive: true, onClick: () => { onDelete(deleting); setDeleting(null) } }} /> : null}
   </>
 }

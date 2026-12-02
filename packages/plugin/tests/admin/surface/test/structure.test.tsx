@@ -54,7 +54,7 @@ test('mobile rail stays visible as a horizontally scrollable chip row at 960px',
   expect(mobile).not.toMatch(/display:\s*none/)
 })
 test.each([
-  ['draft', ['Start']], ['stopped', ['Start a new round']],
+  ['draft', ['Start']], ['stopped', ['Start a new round', 'Archive']],
   ['running', ['Stop', 'Add a goal', 'Let more people in']],
   ['decided', ['Make it the content', 'Discard winner']], ['archived', []],
 ] as const)('readiness bar selects the existing %s action set and ordering', (status, labels) => {

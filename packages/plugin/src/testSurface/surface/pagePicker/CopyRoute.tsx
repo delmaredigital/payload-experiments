@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import type { Arm } from '../../../types/contracts.js'
 import type { CopyPagePlan, CopyPageResult } from '../../../types/endpoints.js'
 import { Button } from '../../../ui/Button.js'
-import { Dialog } from '../../../ui/Dialog.js'
+import { ConfirmDialog } from '../../../ui/Dialog.js'
+import { actionTitleFor } from '../../copy/actions.js'
 import { createApi } from '../../api.js'
 import { copiedPage, copyLocation, makeCopyLabel, PAGE_COPY as C, openCollectionCopy } from '../../copy/pages.js'
 import { normalisePath } from '../../../runtime/normalisePath.js'
@@ -23,6 +24,8 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const [copy, setCopy] = useState<CopyPageResult['copy']>()
   const pending = useRef(false)
   const checking = useRef<AbortController | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const focusNext = useRef(false)
   const doc = test.doc
   const editable = doc?.status === 'draft' || doc?.status === 'stopped'
   const original = doc?.arms.find(item => item.kind === 'control')?.pageTarget
@@ -31,6 +34,11 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const title = makeCopyLabel(arm.label)
 
   useEffect(() => () => checking.current?.abort(), [])
+  useEffect(() => {
+    if (open || !focusNext.current) return
+    focusNext.current = false
+    root.current?.querySelector<HTMLElement>('[data-copy-next]')?.focus()
+  }, [open])
 
   async function show() {
     if (!doc || disabled || checking.current || pending.current) return
@@ -46,7 +54,6 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     else {
       if (!result.ok && result.retryable) setNotice(result.message)
       else setFailure({ original, message: result.ok ? C.copyUnavailable : result.message })
-      setOpen(false)
     }
   }
 
@@ -54,7 +61,9 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     if (pending.current) return
     checking.current?.abort()
     checking.current = null
+    focusNext.current = !!fallback
     setOpen(false)
+    if (notice && plan) void test.reload()
   }
 
   async function confirm() {
@@ -68,14 +77,14 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
         setCopy(result.data.copy)
         test.acceptTransition?.(result.data)
         await test.refreshPreflight(true)
+        focusNext.current = true
+        setOpen(false)
       } else {
         if (result.ok || result.retryable || result.code === 'stale-edit' || result.code === 'round-changed') {
           setNotice(result.ok ? C.copyChanged : result.message)
         } else setFailure({ original, message: result.message })
-        await test.reload()
       }
     } finally {
-      setOpen(false)
       pending.current = false
       setBusy(false)
       onBusy?.(false)
@@ -88,18 +97,18 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     normalisePath(page.path) === normalisePath(arm.pageTarget))
   const draftEditorUrl = !placement?.published ? copied?.editorUrl ?? placement?.editorUrl : undefined
   const makeManually = fallback === C.copyNoDrafts || fallback === C.copyDisabled
-  const link = <a href={collection.copyUrl} target="_blank" rel="noopener">{collection.copyLabel ?? openCollectionCopy(collection.label)}</a>
-  return <div className="xp-copy-route">
+  const link = <a href={collection.copyUrl} target="_blank" rel="noopener" data-copy-next>{collection.copyLabel ?? openCollectionCopy(collection.label)}</a>
+  return <div className="xp-copy-route" ref={root}>
     {editable && draftEditorUrl ? <div className="xp-copy-success" role="status">
       <p>{copied ? copiedPage(copied.title, copied.path) : C.copyDraftSelected}</p>
-      <Button href={draftEditorUrl} target="_blank" rel="noopener">{copied ? C.copyOpen : C.copyOpenPage}</Button>
+      <Button href={draftEditorUrl} target="_blank" rel="noopener" data-copy-next>{copied ? C.copyOpen : C.copyOpenPage}</Button>
       <p>{C.copyPublishWhy}</p>
       <ol><li>{C.copyEdit}</li><li>{C.copyPublish}</li></ol>
       <p>{C.copyRouting}</p>
     </div> : null}
-    {showAction && !fallback ? <Button variant="primary" disabled={disabled} onClick={() => void show()}>{title}</Button> : null}
+    {showAction && (!fallback || open) ? <Button variant="primary" disabled={disabled} onClick={event => { event.currentTarget.focus(); void show() }}>{title}</Button> : null}
     {editable && !arm.pageTarget && !original ? <p>{C.copyChooseOriginal}</p> : null}
-    {showAction && fallback ? <>
+    {showAction && fallback && !open ? <>
       <p role="status">{fallback}</p>
       <ol>
         {fallback === C.copyNoAccess ? <li>{C.copyAsk}</li> : null}
@@ -112,22 +121,17 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
         <li>{C.chooseCopy}</li>
       </ol>
     </> : null}
-    {notice ? <p role="status">{notice}</p> : null}
+    {notice && !open ? <p role="status">{notice}</p> : null}
     {showAction && !fallback ? <p>{C.copyExisting}</p> : null}
     {children}
-    <Dialog open={open} title={title} initialFocus="cancel" onClose={close} dismissible={!busy}>
-      <p>{C.copyIntro}</p>
+    <ConfirmDialog open={open} title={doc?.name ? actionTitleFor(title, doc.name) : title} description={C.copyIntro}
+      onClose={close} busy={busy} busyLabel={C.copying}
+      cancelLabel={C.copyCancel} error={notice ?? fallback ?? (plan && plan.updatedAt !== doc?.updatedAt ? C.copyChanged : undefined)}
+      confirm={{ label: C.copyConfirm, disabled: disabled || !plan || plan.updatedAt !== doc?.updatedAt || !!notice || !!fallback, onClick: confirm }}>
       {plan ? <>
         <dl className="xp-copy-details"><dt>{C.copyTitle}</dt><dd>{plan.title}</dd><dt>{C.copyAddressLabel}</dt><dd>{plan.path}</dd></dl>
         <p>{C.copyVisibility} {copyLocation(collection.label)}</p>
-        {plan.updatedAt !== doc?.updatedAt ? <p role="status">{C.copyChanged}</p> : null}
-      </> : <p role="status">{C.copyChecking}</p>}
-      <div className="xp-ui-button-group">
-        <Button data-dialog-cancel disabled={busy} onClick={close}>{C.copyCancel}</Button>
-        <Button variant="primary" disabled={disabled || !plan || plan.updatedAt !== doc?.updatedAt || busy} onClick={() => void confirm()}>
-          {busy ? C.copying : C.copyConfirm}
-        </Button>
-      </div>
-    </Dialog>
+      </> : !notice && !fallback ? <p role="status">{C.copyChecking}</p> : null}
+    </ConfirmDialog>
   </div>
 }

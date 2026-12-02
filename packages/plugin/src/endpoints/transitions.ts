@@ -12,7 +12,7 @@ import { dismissContentEntry } from '../transitions/dismissContentEntry.js'
 import { restoreContentEntry } from '../transitions/restoreContentEntry.js'
 import { makeContent } from '../transitions/makeContent.js'
 import { archive } from '../transitions/archive.js'
-import type { AllocateBody, ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
+import type { AddMetricBody, AllocateBody, ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
 import { routeId } from './routeId.js'
 
 const invalidBody = () => Response.json({ errors: [{ code: 'invalid-body', message: 'Enter a valid request body.' }] } satisfies ErrorEnvelope, { status: 400 })
@@ -49,9 +49,10 @@ export async function handleAllocate<TUser extends { id: string | number } = { i
 }
 export async function handleAddMetric<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, ['metric', 'role']) || !(typeof value.metric === 'string' && value.metric.trim() || typeof value.metric === 'number' && Number.isSafeInteger(value.metric)) || value.role !== 'secondary' && value.role !== 'guardrail') return invalidBody()
-  const metric = value.metric as string | number, role = value.role
-  return respond(req, id => addMetric(req, { experimentId: id, metric, role, options: ctx.options }))
+  if (!value || !only(value, ['metric', 'role', 'phase']) || !validPhase(value.phase)
+    || !(typeof value.metric === 'string' && value.metric.trim() || typeof value.metric === 'number' && Number.isSafeInteger(value.metric))
+    || value.role !== 'secondary' && value.role !== 'guardrail') return invalidBody()
+  return respond(req, id => addMetric(req, { ...value as AddMetricBody, experimentId: id, options: ctx.options }))
 }
 export async function handleStop<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)

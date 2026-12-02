@@ -77,10 +77,13 @@ test('a refused copy shows the reason, numbered instructions and the shared pick
   render(<View />)
   const dialog = await open()
   fireEvent.click(dialog.getByRole('button', { name: 'Make the copy' }))
+  expect(await dialog.findByRole('alert')).toHaveProperty('textContent', "Your account can't create this page.")
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   const reason = await screen.findByText("Your account can't create this page.")
   const steps = reason.nextElementSibling!
   expect(steps.tagName).toBe('OL')
   expect(within(steps as HTMLElement).getAllByRole('listitem')).toHaveLength(7)
   expect(steps.firstElementChild?.querySelector('a')?.getAttribute('href')).toBe('/tree')
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open Page Tree' }))
   expect(screen.getByRole('textbox', { name: 'Page picker' })).toBeTruthy()
 })

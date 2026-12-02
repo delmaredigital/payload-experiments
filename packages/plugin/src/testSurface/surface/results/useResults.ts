@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import type { DocId, Status } from '../../../types/contracts.js'
+import type { DocId, ExperimentKind, Status } from '../../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../../types/endpoints.js'
 import { createApi, type ApiResult } from '../../api.js'
 import { API_MESSAGES, refusalMessage } from '../../copy/common.js'
@@ -9,8 +9,9 @@ import { defaultRound } from '../../results/results.model.js'
 import type { PageReleaseDecision } from '../../results/releasePages.model.js'
 
 export interface ResultsDocument {
+  name?: string
   flagPoint?: string
-  kind?: string
+  kind?: ExperimentKind
   status: Status
   phase?: number
   arms: Array<{ key: string; kind?: string; label?: string }>

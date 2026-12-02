@@ -25,7 +25,7 @@ test('loading then empty state with the creation and Goals links', async () => {
     depth: '0', sort: 'id', limit: '100', page: '1',
     'select[name]': 'true', 'select[kind]': 'true', 'select[status]': 'true',
     'select[analysis]': 'true', 'select[arms]': 'true', 'select[decidedAt]': 'true',
-    'select[updatedAt]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
+    'select[updatedAt]': 'true', 'select[phase]': 'true', 'select[allocation]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
   })
   expect(fetch).toHaveBeenCalledOnce()
   expect(screen.queryByText('Showing the 200 most recent tests.')).toBeNull()
@@ -42,7 +42,7 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   const fetch = fetchData(docs, { a: { exposures: 42, days: 3, verdict: { code: 'data-problem', headline: 'Check the data' } }, c: { ready: true } })
   const { container } = render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
   await screen.findByText('Trouble')
-  expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Draft', 'Decided'])
+  expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Stopped', 'Decided'])
   expect(screen.getByText('Running 3 days of 28 · 42 people so far')).toBeTruthy()
   expect(screen.queryByText('Check the data')).toBeNull()
   expect(within(screen.getByText('Trouble').closest('article')!).getByText('Needs attention')).toBeTruthy()
@@ -52,7 +52,7 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   const trouble = screen.getByText('Trouble').closest('article')!
   expect(within(trouble).getByRole('link', { name: 'View results' }).getAttribute('href')).toBe('/admin/experiments/a/results')
   const draft = screen.getByText('Ready draft').closest('article')!
-  expect(within(draft).getByRole('link', { name: 'Continue setup' }).getAttribute('href')).toBe('/admin/experiments/c')
+  expect(within(draft).getByRole('button', { name: 'Start' })).toBeTruthy()
   expect(fetch.mock.calls[1]?.[0]).toBe('/api/xp/experiments/summary?ids=a,b,c,d,e,f')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HEALTHY' } })
   expect(screen.queryByText('Trouble')).toBeNull()
@@ -169,7 +169,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
   expect(screen.getByText('Decided 12 Oct 2026: Short form')).toBeTruthy()
   expect(screen.getByText('Next: Review setup')).toBeTruthy()
   for (const [name, id, action, suffix] of [
-    ['Data trouble', 'red', 'View results', '/results'], ['Ready test', 'ready', 'Continue setup', ''],
+    ['Data trouble', 'red', 'View results', '/results'],
     ['Setup test', 'next', 'Continue setup', ''], ['Decided test', 'decided', 'View results', '/results'],
     ['Archived test', 'old', 'View results', '/results'],
   ] as const) {
@@ -177,6 +177,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
     expect(link.getAttribute('href')).toBe(`/control/experiments/${id}${suffix}`)
     expect(within(link.closest('article')!).getByText(action).getAttribute('href')).toBe(link.getAttribute('href'))
   }
+  expect(within(screen.getByText('Ready test').closest('article')!).getByRole('button', { name: 'Start' })).toBeTruthy()
   expect(container.querySelector('details')!.open).toBe(false)
   expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
 })
@@ -252,9 +253,9 @@ test.each(['known', 'unknown', 'failed'])('home resolves asymmetric goal names i
   expect(first.textContent).not.toContain('metricId')
 })
 test('home makes no goal-name request when no card needs asymmetric-goal copy', async () => {
-  const fetch = fetchData([{ id: 1, name: 'Ready', kind: 'block', status: 'draft' }], { 1: { ready: true } })
+  const fetch = fetchData([{ id: 1, name: 'Ready example', kind: 'block', status: 'draft' }], { 1: { ready: true } })
   render(<TestsHome adminRoute="/admin" apiRoute="/data" canManage />)
-  await screen.findByText('Ready')
+  await screen.findByText('Ready example')
   expect(fetch.mock.calls.some(([url]) => url.includes('xp-metrics'))).toBe(false)
 })
 
@@ -265,7 +266,15 @@ test.each([false, true])('row delete is offered only to managers in guard-allowe
   await screen.findByText('draft test')
   for (const status of ['draft', 'running', 'stopped', 'decided', 'archived']) {
     const row = screen.getByText(`${status} test`).closest('article')!
-    expect(Boolean(row.querySelector('button'))).toBe(canManage && ['draft', 'archived'].includes(status))
+    const group = row.closest('details')
+    if (group) group.open = true
+    const trigger = within(row).queryByRole('button', { name: `Actions for ${status} test` })
+    expect(!!trigger).toBe(canManage)
+    if (trigger) {
+      fireEvent.click(trigger)
+      expect(!!within(row).queryByRole('menuitem', { name: 'Delete test' })).toBe(['draft', 'archived'].includes(status))
+      fireEvent.keyDown(within(row).getByRole('menu'), { key: 'Escape' })
+    }
   }
   view.unmount()
 })
@@ -283,6 +292,14 @@ test('returning after a deletion shows confirmation on the tests list', async ()
 })
 
 
+async function openDeleteMenu(name: string) {
+  const row = (await screen.findByText(name)).closest('article')!
+  const group = row.closest('details')
+  if (group) group.open = true
+  fireEvent.click(within(row).getByRole('button', { name: `Actions for ${name}` }))
+  return within(row).getByRole('menuitem', { name: 'Delete test' })
+}
+
 test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP %s)', async status => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
@@ -292,7 +309,7 @@ test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP 
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
   const live = screen.getByTestId('delete-notice')
   expect(live.textContent).toBe('')
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete test' }))
+  fireEvent.click(await openDeleteMenu('Draft test'))
   await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(false))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete test' }))
   await screen.findByText(status === 404 ? 'This test was already deleted.' : 'Test deleted.')
@@ -312,8 +329,7 @@ test('a missing test during the delete check is announced in the dialog and remo
     ] }))
   vi.stubGlobal('fetch', fetch)
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
-  const row = (await screen.findByText('Deleted elsewhere')).closest('article')!
-  fireEvent.click(within(row).getByRole('button', { name: 'Delete test' }))
+  fireEvent.click(await openDeleteMenu('Deleted elsewhere'))
   const dialog = within(screen.getByRole('dialog'))
   expect((await dialog.findByRole('alert')).textContent).toBe('This test was already deleted.')
   expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
@@ -334,7 +350,7 @@ test('list loads current delete impact before warning about an archived page win
   const original = fetch.getMockImplementation()!
   fetch.mockImplementation((url: string) => url.endsWith('/delete-impact') ? Promise.resolve(Response.json({ effect: 'page', winnerPath: '/new', addresses: ['/original'] })) : original(url))
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete test' }))
+  fireEvent.click(await openDeleteMenu('Archived winner'))
   expect(new URL(fetch.mock.calls[0]![0], 'https://test.local').searchParams.get('select[decision]')).toBe('true')
   await screen.findByText(/These addresses will change where they send visitors/)
   expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/1/delete-impact', expect.objectContaining({ method: 'GET' }))
@@ -350,7 +366,7 @@ test.each(['focus', 'delete impact'] as const)('a stale draft row reloads the st
   })
   vi.stubGlobal('fetch', fetch)
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
-  const remove = await screen.findByRole('button', { name: 'Delete test' })
+  const remove = await openDeleteMenu('Welcome test')
   status = 'stopped'
   if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
   else {
@@ -360,7 +376,7 @@ test.each(['focus', 'delete impact'] as const)('a stale draft row reloads the st
     expect(within(dialog).queryByRole('button', { name: 'Delete test' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
   }
-  await screen.findByText('Stopped')
+  await screen.findByRole('heading', { name: 'Stopped' })
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
 })
 
@@ -382,7 +398,7 @@ test.each([true, false])('a list refresh does not dismiss an open delete dialog 
     return refreshStarted && listReads === 2 ? refresh : running()
   }))
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
-  const remove = await screen.findByRole('button', { name: 'Delete test' })
+  const remove = await openDeleteMenu('Welcome test')
   if (refreshStarted) {
     act(() => window.dispatchEvent(new Event('focus')))
     await waitFor(() => expect(listReads).toBe(2))
@@ -413,7 +429,7 @@ test('returning to an open draft delete dialog rechecks the visitor impact of an
     return Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Welcome test', kind: 'page', status }] })
   }))
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete test' }))
+  fireEvent.click(await openDeleteMenu('Welcome test'))
   const dialog = within(screen.getByRole('dialog'))
   await dialog.findByText('Deleting this test will not change what visitors see.')
   status = 'archived'
@@ -432,7 +448,7 @@ test('home route passes the selected content language through list rows to the d
   const props: TestsSurfaceProps = { route: 'home', adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
   const { rerender } = render(<TestsSurface {...props} contentLocale="fr" />)
   await screen.findByText('Localized draft')
-  fireEvent.click(screen.getByRole('button', { name: 'Delete test' }))
+  fireEvent.click(await openDeleteMenu('Localized draft'))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=fr', expect.objectContaining({ method: 'GET' })))
   rerender(<TestsSurface {...props} contentLocale="en" />)
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=en', expect.objectContaining({ method: 'GET' })))

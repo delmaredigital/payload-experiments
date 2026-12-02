@@ -22,7 +22,10 @@ const props = { path: 'layout.0.xpBlockStatus' } as any
 const actionProps = { path: 'layout.0.slots.1.xpCopyOriginal' } as any
 const live: LiveBlockStatus = { name: 'Hero', kind: 'block', status: 'running', arms: [{ key: 'control', label: 'Old hero' }, { key: 'variantA', label: 'New hero' }], rollout: false }
 let fetch: ReturnType<typeof vi.fn>
-beforeEach(() => { resetPayloadUiMock(); mocks.adapt.mockClear(); mocks.replace.mockReset().mockResolvedValue(undefined); fetch = vi.fn(); vi.stubGlobal('fetch', fetch); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  resetPayloadUiMock(); mocks.adapt.mockClear(); mocks.replace.mockReset().mockResolvedValue(undefined); fetch = vi.fn(); vi.stubGlobal('fetch', fetch); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(async () => { cleanup(); await Promise.resolve(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 function prepare(status: unknown = live, options: { slug?: string; empty?: boolean } = {}) {
   const wrapped = wrapExperimentBlock(original, options.slug ?? 'hero-test', field)
@@ -87,7 +90,7 @@ test.each(['draft', 'stopped', 'running', 'decided', 'archived'] as const)('copy
   expect(Boolean(screen.queryByText(BLOCK_COPY.copy))).toBe(['draft', 'stopped', 'running'].includes(status))
   expect(Boolean(screen.queryByRole('button', { name: BLOCK_COPY.unwrap }))).toBe(status === 'stopped')
 })
-test.each([true, false])('copy uses Payload confirmation only for populated rows (empty=%s)', async empty => {
+test.each([true, false])('copy uses the shared confirmation only for populated rows (empty=%s)', async empty => {
   prepare(live, { empty })
   render(all()); const button = await screen.findByText(BLOCK_COPY.copy); fireEvent.click(button)
   if (!empty) {
@@ -113,18 +116,18 @@ test('Original row has no copy action', async () => {
   await screen.findByText(BLOCK_COPY.running); expect(screen.queryByText(BLOCK_COPY.copy)).toBeNull()
 })
 
-test('each copy row has a stable unique modal slug', async () => {
+test('each copy row has a stable unique dialog heading', async () => {
   prepare({ ...live, arms: [...live.arms, { key: 'variantB', label: 'Third' }] })
   render(<><BlockStatusField {...props} /><CopyOriginalField {...actionProps} /><CopyOriginalField {...actionProps} /></>)
   const buttons = await screen.findAllByText(BLOCK_COPY.copy)
   fireEvent.click(buttons[0]!)
-  const first = screen.getByRole('dialog').getAttribute('data-modal-slug')
+  const first = screen.getByRole('dialog').getAttribute('aria-labelledby')
   fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.cancel }))
   fireEvent.click(buttons[1]!)
-  expect(screen.getByRole('dialog').getAttribute('data-modal-slug')).not.toBe(first)
+  expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).not.toBe(first)
   fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.cancel }))
   fireEvent.click(buttons[0]!)
-  expect(screen.getByRole('dialog').getAttribute('data-modal-slug')).toBe(first)
+  expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).toBe(first)
 })
 test.each(['draft', 'stopped'] as const)('failed %s sync offers a working retry', async status => {
   prepare({ ...live, status, arms: [{ key: 'control', label: 'Original' }] })
@@ -205,10 +208,10 @@ test.each(['draft', 'stopped'] as const)('same-commit %s owner replacement syncs
 async function confirmUnwrap(draft: boolean) {
   fireEvent.click(await screen.findByRole('button', { name: draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap }))
   const dialog = screen.getByRole('dialog')
-  expect(dialog.getAttribute('aria-label')).toBe(draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap)
+  expect(dialog).toBe(screen.getByRole('dialog', { name: `${draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap} “Hero”?` }))
   expect(dialog.textContent).toContain(draft
     ? "Delete the draft test Hero and put the Original back in its place? Deleting the test can't be undone."
-    : "Put the Original back in this block's place? The test Hero and its results are kept; it can't be started again.")
+    : "The Original replaces this block when you save the page. The test Hero and its results are kept.")
   expect(mocks.replace).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap }))
 }
@@ -273,6 +276,7 @@ test('replacement failure after deleting a draft shows the exact retry message a
   expect(screen.queryByRole('button', { name: BLOCK_COPY.removeAndUnwrap })).toBeNull()
   expect(screen.getByText(BLOCK_COPY.deleted)).toBeTruthy()
   expect(toast.success).not.toHaveBeenCalled()
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: BLOCK_COPY.cancel }))
   fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.unwrap }))
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(2))
   expect(fetch).toHaveBeenCalledTimes(3)
@@ -323,8 +327,6 @@ test.each(['copy', 'sync', 'orphan unwrap', 'stopped unwrap'] as const)('%s show
   if (path === 'copy') fireEvent.click(screen.getByText(BLOCK_COPY.copy))
   else if (path === 'orphan unwrap') fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.unwrap }))
   else if (path === 'stopped unwrap') {
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.unwrap }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: BLOCK_COPY.unwrap }))
   } else fireEvent.click(screen.getByRole('button', { name: BLOCK_COPY.retry }))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(API_MESSAGES.failed))

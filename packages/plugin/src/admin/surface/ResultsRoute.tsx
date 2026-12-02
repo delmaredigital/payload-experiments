@@ -24,7 +24,7 @@ function ManagedResults({ id, surface, onTitleChange }: { id: DocId; surface: Su
   if (test.loadState === 'ready' && test.doc) return <ResultsBody documentVersion={bodyKey} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface}
     onRecomputed={() => setResultsVersion(value => value + 1)}
     onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }}
-    renderPage={parts => <ResultsHeader key={`${test.doc!.id}/${test.doc!.status}/${test.doc!.phase}`} test={test} surface={surface} resultsVersion={resultsVersion} {...parts} />} />
+    renderPage={parts => <ResultsHeader key={test.doc!.id} test={test} surface={surface} resultsVersion={resultsVersion} {...parts} />} />
   return <ReaderResultsShell surface={surface}><div className="xp-test-page">
     <p role="status">{test.preflightRead?.message ?? (test.loadState === 'loading' ? C.loading : C.error)}</p>
     {test.preflightRead?.retry ? <Button onClick={() => void test.reload()}>{C.retry}</Button> : null}

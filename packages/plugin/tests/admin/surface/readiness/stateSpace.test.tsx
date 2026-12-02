@@ -186,14 +186,14 @@ test.each(rows)('$surface / $status / $outcome.name / $pageState / pending=$pend
   const start = scope().queryAllByRole('button', { name: row.status === 'stopped' ? 'Start a new round' : 'Start' })
     .filter(button => row.surface !== 'sidebar' || !button.closest('dialog')).at(-1) as HTMLButtonElement | undefined
   const ready = row.outcome.name === 'answered' && row.pageState === 'published'
-  const offered = row.surface === 'chrome' ? false : row.surface === 'sidebar' ? setup && ready : setup
+  const modal = scope().queryByRole('dialog')
+  const offered = row.surface === 'chrome' ? false : row.surface === 'sidebar' ? setup && (ready || !!modal) : setup
   expect(!!start).toBe(offered)
   if (start) {
-    const dialog = scope().queryByRole('dialog')
-    const effective = row.surface === 'sidebar' && row.status === 'stopped' && dialog
-      ? within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Start a new round' }) : start
+    const effective = row.surface === 'sidebar' && row.status === 'stopped' && modal
+      ? within(modal).getByRole<HTMLButtonElement>('button', { name: 'Start a new round' }) : start
     expect(effective.disabled).toBe(!ready || row.pending)
-    if (effective !== start) expect(start.disabled).toBe(true)
+    if (effective !== start) expect(start.getAttribute('aria-disabled')).toBe('true')
   }
   const displayedBlocker = row.outcome.status === 200 && row.outcome.name !== 'unusable 200' && row.outcome.name !== 'placements-failed' && (row.outcome.name !== 'answered' || row.pageState !== 'published')
   const alertExpected = row.history !== 'none' && (!setup || !row.history.startsWith('blocker') && !displayedBlocker)
@@ -381,6 +381,18 @@ test.each(['block', 'page', 'flag', 'code'] as const)('%s Start/Restart refusal 
     fireEvent.click(scope.getByRole('button', { name: label }))
     if (status === 'stopped') fireEvent.click(scope.getAllByRole('button', { name: label })[1]!)
     await act(async () => {})
+    if (status === 'stopped') {
+      // Keep access refusals readable instead of replacing the open dialog with an error page.
+      expect(reads).toBe(1)
+      const dialog = within(scope.getByRole('dialog'))
+      expect(dialog.getByRole('alert').textContent).toBe(permission)
+      expect(dialog.getByRole<HTMLButtonElement>('button', { name: label }).disabled).toBe(true)
+      await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Cancel' })) })
+      expect(reads).toBe(2)
+      expect(scope.queryByRole('dialog')).toBeNull()
+      view.unmount()
+      continue
+    }
     expect(reads).toBe(2) // Initial answer, then the mandatory post-refusal answer.
     expect(scope.getByRole('alert').textContent).toBe(permission)
     async function focus() {

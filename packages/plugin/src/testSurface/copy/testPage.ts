@@ -62,7 +62,7 @@ export const placementCount = (count: number) => ` (placed ${count} times)`
 export const DELETE_TEST = {
   action: 'Delete test', cancel: 'Cancel', deleted: 'Test deleted.',
   title: (name: string) => `Delete “${name}”?`,
-  consequences: 'This permanently deletes the test and all its rounds and results.',
+  consequences: "This permanently deletes the test and all its rounds and results. You can't undo this.",
   alreadyDeleted: 'This test was already deleted.',
   checking: 'Checking what visitors will see…',
   checkFailed: "Couldn't check what visitors will see after deletion. You can still choose to delete this test.",

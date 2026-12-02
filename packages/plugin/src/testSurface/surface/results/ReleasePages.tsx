@@ -1,38 +1,42 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import type { DocId } from '../../../types/contracts.js'
-import { Button } from '../../../ui/Button.js'
-import { Dialog } from '../../../ui/Dialog.js'
+import { ConfirmDialog } from '../../../ui/Dialog.js'
 import { createApi } from '../../api.js'
-import { ACTIONS_COPY } from '../../copy/actions.js'
+import { ACTIONS_COPY, actionTitle } from '../../copy/actions.js'
+import { READINESS_COPY } from '../../copy/readiness.js'
 import { RESULTS_COPY as C, pagesReleasedCopy } from '../../copy/results.js'
 import { formatDate } from '../../format/date.js'
 import { pagesReleasedBy, type PageReleaseDecision } from '../../results/releasePages.model.js'
 
-export function ReleasePagesDialog({ id, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
-  id: DocId; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(message: string, status: number): void
+export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
+  id: DocId; name?: string; phase?: number; disabled?: boolean; apiRoute: string; onClose(): void; onSuccess(): void; onRefusal(status: number): void
 }) {
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [accessStatus, setAccessStatus] = useState<number>()
   const inFlight = useRef(false)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   async function submit() {
-    if (disabled || inFlight.current) return
+    if (disabled || accessStatus || inFlight.current) return
     inFlight.current = true
     setBusy(true)
+    setError(undefined)
     const result = await createApi(apiRoute).releasePages(id, phase)
     if (!mounted.current) return
-    onClose()
-    if (result.ok) onSuccess()
-    else onRefusal(result.message, result.status)
+    if (result.ok) { onClose(); onSuccess() }
+    else {
+      setError(result.message)
+      setBusy(false)
+      inFlight.current = false
+      if ([401, 403, 404].includes(result.status)) setAccessStatus(result.status)
+      else onRefusal(result.status)
+    }
   }
-  return <Dialog open title={C.releasePages} initialFocus="cancel" dismissible={!busy} onClose={() => { if (!inFlight.current) onClose() }}>
-    <p>{C.releasePagesBody}</p>
-    <div className="xp-ui-button-group">
-      <Button data-dialog-cancel disabled={busy} onClick={onClose}>{ACTIONS_COPY.cancel}</Button>
-      <Button variant="primary" disabled={disabled} busy={busy} onClick={() => { void submit() }}>{C.releasePages}</Button>
-    </div>
-  </Dialog>
+  return <ConfirmDialog title={name ? actionTitle(ACTIONS_COPY.titleLead['release-pages'], name) : C.releasePages} description={C.releasePagesBody}
+    onClose={() => { onClose(); if (accessStatus) onRefusal(accessStatus) }} busy={busy} busyLabel={READINESS_COPY.changing}
+    cancelLabel={ACTIONS_COPY.cancel} error={error} confirm={{ label: C.releasePages, disabled: disabled || !!accessStatus, onClick: submit }} />
 }
 
 /** An inaccessible or deleted author never hides the recorded release date. */

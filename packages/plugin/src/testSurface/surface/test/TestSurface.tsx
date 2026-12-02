@@ -1,13 +1,12 @@
 'use client'
-import { DeleteTest } from './DeleteTest.js'
-import { surfaceUrls } from '../../surfaceUrls.js'
+import { DeleteTestAction } from './DeleteTest.js'
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import type { DocId } from '../../../types/contracts.js'
 import type { SurfaceProps, TestDocApi } from '../contracts.js'
 import { useTestDocument } from '../useTestDocument.js'
 import type { ReadinessRead } from '../../readinessRead.js'
 import { API_MESSAGES } from '../../copy/common.js'
-import { DELETE_TEST, TEST_PAGE as C } from '../../copy/testPage.js'
+import { TEST_PAGE as C } from '../../copy/testPage.js'
 import { pageBlockParts } from '../pageBlock/parts.js'
 import { settingParts } from '../setting/parts.js'
 import { pageParts } from './pageParts.js'
@@ -98,11 +97,9 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     </Section>
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><AdvancedSection {...props} />
-    {!embedded ? <div><DeleteTest key={test.doc.id} test={test.doc} canManage={surface.canManage && !test.statusReadPending} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} onStatusChanged={() => { void test.reload() }} onDeleted={outcome => {
-      window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))
-    }} />{!test.statusReadPending && (test.doc.status === 'stopped' || test.doc.status === 'decided') ? <p>{DELETE_TEST.archiveFirst}</p> : null}</div> : null}
+    {!embedded ? <DeleteTestAction {...props} /> : null}
     {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={doc => { test.acceptTransition?.({ doc }); void test.reload() }} /> : null}
     </div></div>
-    <ReadinessBar {...props} onHeightChange={setBarHeight} />
+    <ReadinessBar {...props} embedded={embedded} onHeightChange={setBarHeight} />
   </div>)
 }

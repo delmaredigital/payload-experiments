@@ -8,8 +8,8 @@ const summary = (code: NonNullable<SummaryResponse[string]['verdict']>['code'], 
 test('groups in the decided order, preserving activity order and treating missing ready as draft', () => {
   const docs = [testDoc('red', 'running'), testDoc('green', 'running'), testDoc('ready'), testDoc('stopped-ready', 'stopped'), testDoc('draft'), testDoc('stopped', 'stopped'), testDoc('decided', 'decided'), testDoc('archived', 'archived')]
   const groups = groupTests(docs, { red: summary('data-problem'), ready: { ...summary('collecting'), ready: true }, 'stopped-ready': { ...summary('collecting'), ready: true } })
-  expect(groups.map(group => group.label)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Draft', 'Decided', 'Archived'])
-  expect(groups.map(group => group.tests.map(doc => doc.id))).toEqual([['red'], ['green'], ['ready', 'stopped-ready'], ['draft', 'stopped'], ['decided'], ['archived']])
+  expect(groups.map(group => group.label)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Draft', 'Stopped', 'Decided', 'Archived'])
+  expect(groups.map(group => group.tests.map(doc => doc.id))).toEqual([['red'], ['green'], ['ready'], ['draft'], ['stopped-ready', 'stopped'], ['decided'], ['archived']])
 })
 test.each([
   ['data-problem', 1, 'red'], ['guardrail-failing', 1, 'red'], ['unavailable', 1, 'amber'],
@@ -42,7 +42,7 @@ test('search filters names case-insensitively across groups', () => {
 test('missing summaries and null verdicts stay in Running without a health claim', () => {
   const docs = [testDoc('missing', 'running'), testDoc('null', 'running')]
   const summaries = { null: { exposures: 0, days: 0, verdict: null } }
-  expect(groupTests(docs, summaries).map(group => group.tests.map(doc => doc.id))).toEqual([[], ['missing', 'null'], [], [], [], []])
+  expect(groupTests(docs, summaries).map(group => group.tests.map(doc => doc.id))).toEqual([[], ['missing', 'null'], [], [], [], [], []])
   for (const doc of docs) expect(homeCard(doc, summaries[doc.id as 'null'], '/admin').health).toBeUndefined()
 })
 test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('root admin card URL for %s has no double slash', status => {

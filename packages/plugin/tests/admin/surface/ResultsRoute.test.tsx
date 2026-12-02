@@ -64,9 +64,9 @@ test.each([
 })
 
 test.each([
-  ['running', 'block', ['Let more people in', 'Stop']],
+  ['running', 'block', ['Stop', 'Add a goal', 'Let more people in']],
   ['decided', 'block', ['Make it the content', 'Discard winner']],
-  ['archived', 'page', []],
+  ['archived', 'page', ['Delete test']],
 ] as const)('%s %s has the existing actions in the Shell header', (status, kind, labels) => {
   const p = props({ id: 12, status, kind, decision: { phase: 1, winnerArm: 'variantA' } })
   mocks.hook.mockReturnValue(p.test)

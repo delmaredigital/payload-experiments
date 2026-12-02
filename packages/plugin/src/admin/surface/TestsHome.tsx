@@ -19,8 +19,17 @@ import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
 import { groupTests, homeCard } from './home.model.js'
 import type { HomeTest } from './home.model.js'
 import type { ReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
+import { availableActions, type ActionDecision, type ExperimentAction } from '../../testSurface/actions/actions.model.js'
+import { LifecycleDialog } from '../../testSurface/actions/LifecycleAction.js'
+import { TestRowMenu } from './TestRowMenu.js'
+import { useTestDocument } from '../../testSurface/surface/useTestDocument.js'
+import type { SurfaceProps } from '../../testSurface/surface/contracts.js'
+import { ConfirmDialog } from '../../ui/Dialog.js'
+import { ACTIONS_COPY } from '../../testSurface/copy/actions.js'
+import { API_MESSAGES } from '../../testSurface/copy/common.js'
+import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 
-const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt'] as const
+const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt', 'phase', 'allocation'] as const
 // Typecheck fails if HomeTest gains a field the list request does not select (Payload always returns id).
 const homeFieldsComplete: Exclude<keyof HomeTest, 'id'> extends (typeof HOME_FIELDS)[number] ? true : never = true
 void homeFieldsComplete
@@ -29,8 +38,9 @@ const HOME_SELECT = HOME_FIELDS.map(field => `select[${field}]=true`).join('&')
 type State = { loading: true } | { loading: false; error: true } | {
   loading: false; error: false; tests: HomeTest[]; summaries: SummaryResponse; summaryError: boolean; goalNames: Record<string, string>
 }
-export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, crumbs, flagPoints }: {
-  adminRoute: string; apiRoute: string; contentLocale?: string; canManage?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: ReadinessContext['flagPoints']
+type Selection = { row: HomeTest; action: ExperimentAction }
+export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints }: {
+  adminRoute: string; apiRoute: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: SurfaceProps['flagPoints']
 }) {
   const api = useMemo(() => createApi(apiRoute), [apiRoute])
   const [state, setState] = useState<State>({ loading: true })
@@ -40,10 +50,27 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
   const [notice, setNotice] = useState<{ outcome: DeleteOutcome }>()
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const deletedIds = useRef(new Set<string>())
-  const openDeleteId = useRef<string | undefined>(undefined)
+  const openDialogId = useRef<string | undefined>(undefined)
+  const [selection, setSelection] = useState<Selection>()
   const [dialogTest, setDialogTest] = useState<HomeTest>()
   const refreshDeferred = useRef(false)
+  const returnToRow = useRef<{ id: string; trigger: Element | null } | null>(null)
+  const actionList = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (notice) noticeRef.current?.focus() }, [notice])
+  useEffect(() => {
+    const previous = returnToRow.current
+    const list = actionList.current
+    const doc = noticeRef.current?.ownerDocument
+    if (!previous || !doc || state.loading || openDialogId.current !== undefined) return
+    if (previous.trigger?.isConnected) return
+    returnToRow.current = null
+    if (doc.activeElement !== doc.body && !doc.activeElement?.hasAttribute('data-dialog-focus-fallback')) return
+    const row = [...list?.querySelectorAll<HTMLElement>('[data-test-row]') ?? []].find(item => item.dataset.testRow === previous.id)
+    const archived = row?.closest('details:not([open])')
+    const target = archived?.querySelector('summary') ?? row?.querySelector<HTMLElement>('.xp-tests-row-menu-trigger')
+      ?? row?.querySelector<HTMLElement>('.xp-tests-row-action')
+    ;(target ?? doc.getElementById('xp-tests-search'))?.focus()
+  }, [state])
   useEffect(() => {
     const url = new URL(window.location.href)
     const deleted = url.searchParams.get('deleted')
@@ -61,9 +88,9 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
     function settle(next: State) {
       if (!active) return
       // A new group can remount a row. Let its open dialog finish before replacing the list.
-      if (openDeleteId.current === undefined) { setState(next); return }
+      if (openDialogId.current === undefined) { setState(next); return }
       refreshDeferred.current = true
-      if (!next.loading && !next.error) setDialogTest(next.tests.find(test => String(test.id) === openDeleteId.current))
+      if (!next.loading && !next.error) setDialogTest(next.tests.find(test => String(test.id) === openDialogId.current))
     }
     async function load() {
       try {
@@ -73,8 +100,8 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
         if (!response.ok) throw new Error('list')
         const docs = response.docs.sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0))
         if (!active) return
-        const summary = await api.summary(docs.map(doc => doc.id))
-        const summaries = summary.ok ? summary.data ?? {} : {}
+        const summary = canReadResults ? await api.summary(docs.map(doc => doc.id)) : undefined
+        const summaries = summary?.ok ? summary.data ?? {} : {}
         const ids = [...new Set(docs.flatMap(doc => {
           const item = summaries[doc.id]
           if (!canManage || !['draft', 'stopped'].includes(doc.status) || item?.ready === true || item?.next?.code !== 'goal-in-some-versions') return []
@@ -91,18 +118,24 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
           } catch { /* An unreadable goal keeps the neutral readiness sentence. */ }
         }
         settle({ loading: false, error: false, tests: docs.filter(doc => !deletedIds.current.has(String(doc.id))), goalNames,
-          summaries, summaryError: !summary.ok })
+          summaries, summaryError: summary?.ok === false })
       } catch {
         settle({ loading: false, error: true })
       }
     }
     void load()
     return () => { active = false; controller.abort() }
-  }, [api, apiRoute, attempt, canManage])
-  function handleDialogChange(id: HomeTest['id'], open: boolean) {
-    openDeleteId.current = open ? String(id) : undefined
+  }, [api, apiRoute, attempt, canManage, canReadResults])
+  function showDialog(row: HomeTest, action: ExperimentAction) {
+    openDialogId.current = String(row.id)
+    returnToRow.current = { id: String(row.id), trigger: actionList.current?.ownerDocument.activeElement ?? null }
+    setSelection({ row, action })
+  }
+  function closeDialog() {
+    openDialogId.current = undefined
+    setSelection(undefined)
     setDialogTest(undefined)
-    if (!open && refreshDeferred.current) {
+    if (refreshDeferred.current) {
       refreshDeferred.current = false
       reload()
     }
@@ -115,6 +148,8 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
   }
   const retry = <Button size="sm" onClick={reload}>{SURFACE_COPY.retry}</Button>
   const newTest = <Button variant="primary" href={formatAdminURL({ adminRoute, path: '/experiments/new' })}>{SURFACE_COPY.newTest}</Button>
+  const actionSurface: SurfaceProps = { adminRoute, apiRoute, contentLocale, canManage, canReadResults,
+    isAdmin: false, flagPoints: flagPoints ?? [], attributeKeys: {}, metricSources: [] }
   return <SurfaceShell adminRoute={adminRoute} crumbs={crumbs} actions={<>
     <div className="xp-tests-search">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
@@ -129,15 +164,18 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
       : state.error ? <Banner tone="error" action={retry}>{SURFACE_COPY.loadError}</Banner>
         : <>
           {state.summaryError ? <Banner tone="error" action={retry}>{SURFACE_COPY.summaryError}</Banner> : null}
-          {state.tests.length === 0 ? <EmptyState action={newTest}>{SURFACE_COPY.empty}</EmptyState>
-            : <TestGroups tests={state.tests} dialogTest={dialogTest} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} apiRoute={apiRoute} contentLocale={contentLocale} canManage={canManage} onDeleted={handleDeleted} onDialogChange={handleDialogChange} onStatusChanged={reload} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}
+          <div ref={actionList}>{state.tests.length === 0 ? <EmptyState action={newTest}>{SURFACE_COPY.empty}</EmptyState>
+            : <TestGroups tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} canManage={canManage} canReadResults={canReadResults}
+              onSelect={showDialog} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}</div>
         </>}
+    {selection?.action.id === 'delete' ? <DeleteTest fromMenu test={dialogTest ?? selection.row} canManage={canManage}
+      apiRoute={apiRoute} contentLocale={contentLocale} onDeleted={outcome => handleDeleted(selection.row.id, outcome)}
+      onDialogChange={open => { if (!open) closeDialog() }} onStatusChanged={reload} />
+      : selection ? <ListLifecycleDialog selection={selection} surface={actionSurface} onClose={() => { closeDialog(); reload() }} /> : null}
   </SurfaceShell>
 }
-function TestGroups({ tests, dialogTest, summaries, goalNames, adminRoute, apiRoute, contentLocale, canManage, onDeleted, onDialogChange, onStatusChanged, flagPoints, search, clear }: {
-  apiRoute: string; contentLocale?: string; canManage: boolean; onDeleted: (id: HomeTest['id'], outcome: DeleteOutcome) => void
-  dialogTest?: HomeTest; onDialogChange: (id: HomeTest['id'], open: boolean) => void
-  onStatusChanged: () => void
+function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canReadResults, onSelect, flagPoints, search, clear }: {
+  canManage: boolean; canReadResults: boolean; onSelect: (test: HomeTest, action: ExperimentAction) => void
   tests: HomeTest[]; summaries: SummaryResponse; goalNames: Record<string, string>; adminRoute: string; flagPoints?: ReadinessContext['flagPoints']; search: string; clear: () => void
 }) {
   const groups = groupTests(tests, summaries, search)
@@ -146,24 +184,50 @@ function TestGroups({ tests, dialogTest, summaries, goalNames, adminRoute, apiRo
   return <>{groups.map((group, index) => {
     if (!group.tests.length) return null
     const rows = <div className="xp-tests-list">{group.tests.map(test => {
-      const card = homeCard(test, summaries[test.id], adminRoute, flagPoints, goalNames)
-      return <article className="xp-tests-row" key={test.id}>
+      const summary = summaries[test.id]
+      const card = homeCard(test, summary, adminRoute, flagPoints, goalNames, canReadResults)
+      const ready = test.status === 'draft' && summary?.ready === true
+      const actions = availableActions({ ...test, canManage, canReadResults })
+      const primary = ready ? actions.find(action => action.id === 'start') : undefined
+      const menu = actions.filter(action => action.id !== 'start' || test.status === 'stopped')
+        .map(action => action.id === 'start' && summary?.ready === false ? { ...action, unavailable: card.line } : action)
+      return <article className="xp-tests-row" key={test.id} data-test-row={String(test.id)}>
         <div className="xp-tests-row-main">
           <div className="xp-tests-row-name"><a href={card.href}>{test.name}</a><span className="xp-tests-kind">{card.kind}</span>
-            <span title={card.pill.tooltip}><StatusChip status={test.status} /></span>
+            <span title={card.pill.tooltip}><StatusChip status={ready ? 'ready' : test.status} /></span>
           </div>
           <div className="xp-tests-row-line">
             {test.status === 'running' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`}>{SURFACE_COPY.health[card.health]}</span> : null}
             <span>{card.line}</span>
           </div>
         </div>
-        <div className="xp-ui-button-group"><DeleteTest test={dialogTest?.id === test.id ? dialogTest : test} canManage={canManage} apiRoute={apiRoute} contentLocale={contentLocale} onDeleted={outcome => onDeleted(test.id, outcome)} onDialogChange={open => onDialogChange(test.id, open)} onStatusChanged={onStatusChanged} /><Button className="xp-tests-row-action" size="sm" href={card.href}>{card.action}</Button></div>
+        <div className="xp-ui-button-group xp-tests-row-actions">
+          {primary ? <Button className="xp-tests-row-action" variant="primary" size="sm" onClick={event => {
+            event.currentTarget.focus(); onSelect(test, primary)
+          }}>{primary.label}</Button> : <Button className="xp-tests-row-action" size="sm" href={card.href}>{card.action}</Button>}
+          {menu.length ? <TestRowMenu name={test.name} actions={menu} onSelect={action => onSelect(test, action)} /> : null}
+        </div>
       </article>
     })}</div>
     const heading = <div className="xp-tests-group-head"><h2 id={`xp-tests-group-${index}`}>{group.label}</h2><span>{group.tests.length}</span></div>
-    return index === 5 ? <details className="xp-tests-group" key={group.label}><summary>
+    return group.key === 'archived' ? <details className="xp-tests-group" key={group.label}><summary tabIndex={0}>
       <h2 className="xp-tests-group-head">{group.label}<span>{group.tests.length}</span><span className="xp-tests-group-chevron" aria-hidden="true">›</span></h2>
     </summary>{rows}</details>
       : <section className="xp-tests-group" key={group.label} aria-labelledby={`xp-tests-group-${index}`}>{heading}{rows}</section>
   })}</>
+}
+
+function ListLifecycleDialog({ selection: { row, action }, surface, onClose }: { selection: Selection; surface: SurfaceProps; onClose: () => void }) {
+  const test = useTestDocument(row.id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, refetchDocumentOnFocus: true })
+  const doc = test.doc
+  const [opened, setOpened] = useState(false)
+  const canOpen = !!doc && doc.status === row.status && (row.phase === undefined || doc.phase === row.phase) &&
+    availableActions({ ...doc, decision: doc.decision as ActionDecision, canManage: surface.canManage, canReadResults: surface.canReadResults }).some(item => item.id === action.id && !item.unavailable)
+  if (!opened && canOpen) setOpened(true)
+  if (opened) return <LifecycleDialog action={action} test={test} surface={surface} onClose={onClose} />
+  const checking = test.loadState === 'loading'
+  return <ConfirmDialog title={action.confirm.title} cancelLabel={ACTIONS_COPY.cancel} onClose={onClose}
+    error={checking ? undefined : test.preflightRead?.message ?? (doc ? API_MESSAGES.roundChanged : API_MESSAGES.unreadable)}>
+    {checking ? <p role="status">{READINESS_COPY.checking}</p> : null}
+  </ConfirmDialog>
 }

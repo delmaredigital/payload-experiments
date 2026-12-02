@@ -49,6 +49,29 @@ test('guarded submit requires note and exact typed label; sends wire body and re
   expect(fetcher.mock.calls[1]?.[0]).toBe('/api/xp/experiments/xp1/decide')
   expect(JSON.parse(fetcher.mock.calls[1]?.[1].body)).toEqual({ phase: 2, winnerArm: 'variantA', note: 'We reviewed this.', confirmation: 'Variant A' })
 })
+
+test('Decide can open from setup or the list and uses the frozen arms of the selected round', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(response({
+    phases: [
+      { phase: 2, phaseKind: 'test', arms: [{ key: 'control', label: 'Old Original' }, { key: 'variantA', label: 'Old winner' }] },
+      { phase: 3, phaseKind: 'test', arms: [{ key: 'variantA', label: 'New label' }] },
+    ],
+    snapshot: null,
+  })).mockResolvedValueOnce(response({ doc: {}, revision: 2 }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<DecideDialog apiRoute="/api" id={1} name="Registration" phase={2} onClose={vi.fn()} />)
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  openSelect(screen.getByRole('combobox', { name: 'Group' }))
+  expect(screen.getByRole('option', { name: 'Old winner' })).toBeTruthy()
+  expect(screen.queryByRole('option', { name: 'New label' })).toBeNull()
+  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
+  expect(screen.getByText('Everyone will see Old winner.')).toBeTruthy()
+  changeField(screen.getByLabelText('Decision note'), { target: { value: 'Reviewed.' } })
+  changeField(screen.getByLabelText('Confirmation'), { target: { value: 'Old winner' } })
+  fireEvent.click(submitButton())
+  await waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
+  expect(JSON.parse(fetcher.mock.calls[1]?.[1].body)).toEqual({ phase: 2, winnerArm: 'variantA', note: 'Reviewed.', confirmation: 'Old winner' })
+})
 test('recommended row 7 prefill is unguarded; refusal message stays open without reload', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response({ phases: [], snapshot: T7 }))
     .mockResolvedValueOnce(response({ errors: [{ code: 'future-refusal', message: 'Please review the latest settings.' }] }, 409)))
@@ -121,14 +144,14 @@ test('rapid Decide clicks submit once; pending controls and successful submit st
   const submit = submitButton()
   act(() => { submit.click(); submit.click() })
   expect(fetcher.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1)
-  expect(submit.disabled).toBe(true)
+  expect(submit.getAttribute('aria-disabled')).toBe('true')
   expect((screen.getByRole('combobox', { name: 'Group' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByLabelText('Decision note') as HTMLTextAreaElement).readOnly).toBe(true)
   expect((screen.getByLabelText('Confirmation') as HTMLInputElement).readOnly).toBe(true)
-  expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true')
   resolve(response({ doc: {}, revision: 2 }))
   await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
-  expect(submit.disabled).toBe(true)
+  expect(submit.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(submit)
   expect(fetcher.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1)
 })

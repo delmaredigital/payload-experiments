@@ -6,7 +6,7 @@ import { issueMessage } from '../../arms/copy.js'
 import type { Arm, ArmKey } from '../../types/contracts.js'
 import type { ArmSlot } from '../../types/puck.js'
 import { Button } from '../../ui/Button.js'
-import { Dialog } from '../../ui/Dialog.js'
+import { ConfirmDialog } from '../../ui/Dialog.js'
 import { NumberInput, TextInput } from '../../ui/Inputs.js'
 import type { EditorExperiment } from './editor.model.js'
 import { addVersionArms, ArmWriteError, removeVersionArms, renameVersionArms, setVersionTraffic, writeArms } from './armWrites.js'
@@ -222,23 +222,18 @@ export function VersionName({ arm, writes, editable, draftState }: {
       announce={announcement} onDiscard={discard} onKeep={editable && !writes.busy ? () => { void commit(true) } : undefined} /> : null}</div>
 }
 
-export function RemoveVersion({ arm, writes, count, shared, onRemove, onClose }: {
-  arm: EditorExperiment['arms'][number]; writes: ArmWrites; count: number; shared: boolean | undefined; onRemove: (slot: ArmSlot) => void; onClose: () => void
+export function RemoveVersion({ arm, name, writes, count, shared, onRemove, onClose }: {
+  arm: EditorExperiment['arms'][number]; name?: string; writes: ArmWrites; count: number; shared: boolean | undefined; onRemove: (slot: ArmSlot) => void; onClose: () => void
 }) {
   const slot = arm.key === 'holdout' ? undefined : arm.key as ArmSlot
   const close = () => { writes.clearError(`remove:${arm.key}`); onClose() }
-  return <Dialog open title={C.removeTitle(arm.label)} initialFocus="cancel" dismissible={!writes.busy} onClose={close}>
-      <div className="xp-slot-drawer"><p>{C.removeHelp(count)}</p>{shared === undefined ? <p>{C.removeScopeUnknown}</p> : shared ? <p>{C.removeShared}</p> : null}
-      {writes.errorFor(`remove:${arm.key}`) ? <p role="alert" className="xp-ui-error">{writes.errorFor(`remove:${arm.key}`)}</p> : null}
-      <div className="xp-ui-button-group">
-        <Button data-dialog-cancel aria-disabled={writes.busy || undefined} onClick={() => { if (!writes.busy) close() }}>{C.cancel}</Button>
-        <Button variant="danger" aria-busy={writes.busy || undefined} aria-disabled={writes.busy || undefined} onClick={async () => {
-          if (writes.busy) return
-          const saved = await writes.write(arms => removeVersionArms(arms, arm.key), { errorKey: `remove:${arm.key}` })
-          if (saved) { if (slot) onRemove(slot); close() }
-        }}>{C.remove}</Button>
-      </div></div>
-    </Dialog>
+  return <ConfirmDialog title={C.removeTitle(arm.label, name)} description={C.removeHelp(count)} onClose={close} cancelLabel={C.cancel} busy={writes.busy}
+    error={writes.errorFor(`remove:${arm.key}`)} confirm={{ label: C.remove, destructive: true, onClick: async () => {
+      const saved = await writes.write(arms => removeVersionArms(arms, arm.key), { errorKey: `remove:${arm.key}` })
+      if (saved) { if (slot) onRemove(slot); close() }
+    } }}>
+    {shared === undefined ? <p>{C.removeScopeUnknown}</p> : shared ? <p>{C.removeShared}</p> : null}
+  </ConfirmDialog>
 }
 
 export type WeightEdit = { value: string; base: string; label: string }

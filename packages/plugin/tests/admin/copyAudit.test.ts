@@ -46,6 +46,9 @@ test('the neutral click-goal picker copy participates in the shared copy audit',
   expect(copyPaths).toContain(new URL('../../src/goals/picker/copy.ts', import.meta.url).pathname)
 })
 const samples: Record<string, unknown[][]> = {
+  actionTitle: [['Archive', 'Registration']], actionTitleFor: [['Make a copy', 'Registration']], actionsForTest: [['Registration']],
+  replaceTitle: [['Variant A'], ['Variant A', 'Registration']], removeTitle: [['Variant A'], ['Variant A', 'Registration']],
+  deleteContentTitle: [['Variant A'], ['Variant A', 'Registration']],
   hiddenOn: [['phone'], ['phone and tablet']], hiddenBlockPlacementCopy: [['Example']],
   moreBlockers: [[1], [3]], outsideTest: [['Variant A']],
   removeHelp: [[0], [1], [3]],

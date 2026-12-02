@@ -208,7 +208,7 @@ test('delete asks first, focuses Cancel, closes on Cancel and Escape, then sends
   const fetch = await loadForm()
   const trigger = screen.getByRole('button', { name: 'Delete goal' })
   fireEvent.click(trigger)
-  let dialog = screen.getByRole('dialog', { name: 'Delete this goal?' })
+  let dialog = screen.getByRole('dialog', { name: 'Delete “Register”?' })
   expect(within(dialog).getByText('This cannot be undone.')).toBeTruthy()
   expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(fetch).toHaveBeenCalledTimes(2)

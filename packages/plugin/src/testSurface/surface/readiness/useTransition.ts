@@ -8,11 +8,22 @@ import type { ActionId } from '../../actions/actions.model.js'
 import { API_MESSAGES } from '../../copy/common.js'
 
 /** The ref closes the gap before React renders the disabled button. */
-export function useTransition(test: ActionTestApi, onSuccess?: () => void, surface?: SurfaceProps) {
+export function useTransition(test: ActionTestApi, onSuccess?: () => void, surface?: SurfaceProps, keepRefusal = false) {
   const inFlight = useRef(false)
-  const [busy, setBusy] = useState(false)
+  const [busyRound, setBusyRound] = useState<string>()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reloadRequired, setReloadRequired] = useState(false)
+  const round = JSON.stringify([test.doc?.id, test.doc?.status, test.doc?.phase])
+  const latestRound = useRef(round)
+  latestRound.current = round
+  const completed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (completed.current === undefined || completed.current === round) return
+    completed.current = undefined
+    inFlight.current = false
+    setBusyRound(undefined)
+  }, [round])
   const refusal = useRef<{ kind: ActionId | 'restart'; status: string | undefined; phase: 'rereading' | 'waiting'; answer: ActionTestApi['preflight'] } | null>(null)
   const answer = test.preflightRead?.answer ?? test.preflight
   const latestAnswer = useRef(answer)
@@ -20,7 +31,7 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
   // Dismissal mutates the lifetime once; a later ready answer cannot revive it.
   useEffect(() => {
     if (!refusal.current) return
-    if (refusal.current.status !== test.doc?.status) { clearError(); return }
+    if (refusal.current.status !== test.doc?.status) { if (!keepRefusal) clearError(); return }
     if (refusal.current.kind !== 'start' && refusal.current.kind !== 'restart') return
     const successful = !!answer && !test.preflightError
     const explained = successful && !test.preflightRead?.failed && test.doc && ['draft', 'stopped'].includes(test.doc.status) && blockingSteps(answer, surface ? pageReadinessContext(test.doc, answer, surface) : test.doc).length > 0
@@ -31,13 +42,13 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
         if (explained) clearError()
       }
     } else if (explained && answer !== refusal.current.answer) clearError()
-  }, [answer, checking, error, test.preflightPending, test.preflightError, test.doc?.status])
+  }, [answer, checking, error, keepRefusal, test.preflightPending, test.preflightError, test.doc?.status])
   function clearError() { refusal.current = null; setError(null) }
   async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { closeOnSuccess = true } = {}) {
     if (inFlight.current || test.statusReadPending || (kind === 'start' || kind === 'restart') && (test.hasUnsaved || test.saving === 'saving')) return
     clearError()
     inFlight.current = true
-    setBusy(true)
+    setBusyRound(round)
     let refused = false
     let readDocument = false
     try {
@@ -47,8 +58,18 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
         await test.reload()
         if (closeOnSuccess) onSuccess?.()
         // Keep successful actions latched until the dialog or old status goes away.
-        if (closeOnSuccess && kind !== 'allocate') return
+        if (closeOnSuccess && kind !== 'allocate') {
+          if (onSuccess) return
+          if (latestRound.current === round) { completed.current = round; return }
+        }
       } else {
+        if (keepRefusal && [401, 403, 404].includes(result.status)) {
+          setError(result.message)
+          setReloadRequired(true)
+          inFlight.current = false
+          setBusyRound(undefined)
+          return
+        }
         refused = true
         readDocument = result.status === 409 || result.status === 403 || result.status === 401 || result.status === 404
           || result.code === 'invalid-status' || result.code === 'stale-draft'
@@ -58,7 +79,7 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
       refused = true
       setError(API_MESSAGES.network)
     }
-    if (refused) setBusy(false)
+    if (refused) setBusyRound(undefined)
     try {
       if (refused) {
         refusal.current = { kind, status: test.doc?.status, phase: 'rereading', answer: latestAnswer.current }
@@ -66,7 +87,11 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
         if (readDocument) await test.reload()
         else await test.refreshPreflight(true)
       }
-    } finally { inFlight.current = false; setBusy(false); setChecking(false) }
+    } finally { inFlight.current = false; setBusyRound(undefined); setChecking(false) }
   }
-  return { busy, checking, error, run, clearError }
+  function refreshAfterDismissal() {
+    if (reloadRequired) void test.reload()
+  }
+  const busy = busyRound !== undefined && (onSuccess !== undefined || busyRound === round)
+  return { busy, checking, error, run, clearError, reloadRequired, refreshAfterDismissal }
 }

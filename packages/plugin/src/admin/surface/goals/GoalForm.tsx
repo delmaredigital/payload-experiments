@@ -18,7 +18,8 @@ import { Button } from '../../../ui/Button.js'
 import { TextInput, NumberInput, Select } from '../../../ui/Inputs.js'
 import { Card } from '../../../ui/Card.js'
 import { Banner } from '../../../ui/Feedback.js'
-import { Dialog } from '../../../ui/Dialog.js'
+import { ConfirmDialog } from '../../../ui/Dialog.js'
+import { actionTitle } from '../../../testSurface/copy/actions.js'
 import './goals.css'
 
 type Draft = Omit<Goal, 'id' | 'capping' | 'guardrailThreshold'> & {
@@ -50,6 +51,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const [attempt, setAttempt] = useState(0)
   const inFlight = useRef(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState<string>()
   const listUrl = surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined)
   useEffect(() => {
     const controller = new AbortController()
@@ -117,12 +119,12 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   }
   async function remove() {
     if (inFlight.current || !confirmDelete || !ready || !surface.canManage || usedBy || id === undefined) return
-    inFlight.current = true; setPending('delete'); setError(''); setConfirmDelete(false)
+    inFlight.current = true; setPending('delete'); setDeleteError(undefined)
     try {
       const response = await fetch(`${base}/xp-metrics/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' })
       await goalResponse(response, C.deleteError, { notFound: C.notFound })
       router.push(listUrl)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : C.deleteError); inFlight.current = false; setPending(null) }
+    } catch (cause) { setDeleteError(cause instanceof Error ? cause.message : C.deleteError); inFlight.current = false; setPending(null) }
   }
   const usage = goal ? goalUsageRows(usageTests, goal.id) : []
   const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
@@ -193,18 +195,14 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
               <Button variant="primary" type="submit" disabled={pending !== null || !surface.canManage} busy={pending === 'save'}>{pending === 'save' ? C.saving : C.save}</Button>
               <Button variant="quiet" href={listUrl}>{C.cancel}</Button>
               {id === undefined ? null : <Button variant="danger" disabled={pending !== null || usedBy > 0 || !surface.canManage} aria-describedby={usedBy ? 'xp-goal-used' : undefined}
-                onClick={() => setConfirmDelete(true)}>{pending === 'delete' ? C.deleting : C.remove}</Button>}
+                onClick={event => { event.currentTarget.focus(); setDeleteError(undefined); setConfirmDelete(true) }}>{pending === 'delete' ? C.deleting : C.remove}</Button>}
             </div>
             {id !== undefined && usedBy ? <p className="xp-ui-help" id="xp-goal-used">{goalDeleteLockedStart(usedBy)}<a href="#xp-goal-usage">{C.thoseTests}</a>{C.deleteLockedEnd}</p> : null}
           </Card>
         </form>}
-      <Dialog open={confirmDelete} initialFocus="cancel" title={C.deleteTitle} onClose={() => setConfirmDelete(false)}>
-        <p>{C.deleteBody}</p>
-        <div className="xp-ui-button-group">
-          <Button variant="quiet" data-dialog-cancel onClick={() => setConfirmDelete(false)}>{C.cancel}</Button>
-          <Button variant="danger" disabled={pending !== null} onClick={() => void remove()}>{C.confirmDelete}</Button>
-        </div>
-      </Dialog>
+      <ConfirmDialog open={confirmDelete} title={goal ? actionTitle(C.confirmDelete, goal.name) : C.deleteTitle}
+        onClose={() => setConfirmDelete(false)} cancelLabel={C.cancel} busy={pending === 'delete'} busyLabel={C.deleting}
+        description={C.deleteBody} error={deleteError} confirm={{ label: C.confirmDelete, destructive: true, disabled: pending !== null, onClick: remove }} />
     </div>
   </SurfaceShell>
 }

@@ -93,6 +93,15 @@ test('rechecks running status after the history query', async () => {
   await expect(addMetric(req, { experimentId: 1, metric: 4, role: 'secondary', options })).rejects.toMatchObject({ code: 'invalid-status' })
 })
 
+test.each([1, undefined])('a goal cannot move to a different round during history lookup (phase=%s)', async phase => {
+  const { req, options, experiment, payload } = fixture('running')
+  options.metricSources!.find(source => source.id === 'revenue')!.query = async () => { experiment.phase = 2; return [] }
+  await expect(addMetric(req, { experimentId: 1, metric: 4, role: 'secondary', phase, options }))
+    .rejects.toMatchObject({ code: 'round-changed', status: 409 })
+  expect(experiment.metrics).toEqual({ primary: 2 })
+  expect(payload.documents['xp-phases']![0]!.metricDefinitions).toHaveLength(1)
+})
+
 test('addMetric locks the goal inside the transaction after advisory locks and before appending', async () => {
   const { req, options, executor, payload } = fixture('running')
   const query = executor.query

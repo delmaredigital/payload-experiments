@@ -253,7 +253,7 @@ test.each(['running', 'draft'].flatMap(status => [false, 'other'].map(selection 
     fireEvent.click(await screen.findByRole('tab', { name: 'New headline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))
     expect(puck.dispatch).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toContain('New headline already has content.')
+    expect(screen.getByRole('dialog', { name: /Replace New headline in/ }).textContent).toContain('This replaces the content in New headline')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(puck.dispatch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))

@@ -4,18 +4,17 @@ import { canStartTest, readyToStart } from '../../readinessRead.js'
 import { DocsResponseError, fetchAllDocs } from '../../../lib/fetchAllDocs.js'
 import { usePlacementLabels, placementDetailKey } from '../../placements/usePlacementLabels.js'
 import { placementUncheckedCopy } from '../../copy/readiness.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { Button } from '../../../ui/Button.js'
 import { TextInput, Select } from '../../../ui/Inputs.js'
-import { Dialog } from '../../../ui/Dialog.js'
+import { ConfirmDialog } from '../../../ui/Dialog.js'
 import type { AddMetricWarning, AddMetricBody, MakeContentResult as ContentResult } from '../../../types/endpoints.js'
 import type { DocId } from '../../../types/contracts.js'
 import type { ActionTestApi, SurfaceProps } from '../contracts.js'
 import type { ExperimentAction } from '../../actions/actions.model.js'
 import { MakeContentResult } from '../../actions/MakeContentResult.js'
 import { expectedConfirm, matchesConfirm } from '../../../transitions/confirmPhrases.js'
-import { ACTIONS_COPY as A, addMetricWarningCopy } from '../../copy/actions.js'
+import { ACTIONS_COPY as A, actionTitle, addMetricWarningCopy } from '../../copy/actions.js'
 import { REVIEW_COPY as R } from '../../copy/review.js'
 import { READINESS_COPY as C } from '../../copy/readiness.js'
 import { API_MESSAGES, refusalMessage } from '../../copy/common.js'
@@ -26,21 +25,29 @@ import { useTransition } from './useTransition.js'
 
 type Props = { test: ActionTestApi; surface: SurfaceProps; onClose(): void }
 
+export function dialogTitle(label: string, test: ActionTestApi) {
+  return test.doc?.name ? actionTitle(label, test.doc.name) : label
+}
+
 /** Prop-driven ConfirmDialog adapter: same model/copy, section reload instead of a page reload. */
 export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: Props & { action: ExperimentAction; winnerLabel: string }) {
   const api = createApi(surface.apiRoute)
   const [openedPhase] = useState(test.doc?.phase)
+  const [openedStatus] = useState(test.doc?.status)
+  const confirmationId = useId()
   const [typed, setTyped] = useState('')
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
-  const transition = useTransition(test, onClose, surface)
+  const transition = useTransition(test, onClose, surface, true)
+  const changed = test.doc?.phase !== openedPhase || test.doc?.status !== openedStatus
   const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
   const phrase = action.confirm.phrase ? expectedConfirm(action.confirm.phrase.action, winnerLabel) : null
   const ready = action.id !== 'start' || (!transition.checking && canStartTest(test, surface.editorPlacementMessage))
-  const enabled = ready && !test.statusReadPending && !transition.busy && !wait && (!phrase || matchesConfirm(phrase, typed))
+  const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !wait && (!phrase || matchesConfirm(phrase, typed))
   async function submit(finish = false) {
     if (!enabled || !test.doc) return
-    const { id, phase } = test.doc
+    const { id } = test.doc
+    const phase = openedPhase
     await transition.run(finish ? 'archive' : action.id === 'start' && test.doc.status === 'stopped' ? 'restart' : action.id, async () => {
       if (finish) return api.archive(id, { mode: 'after-content', phase })
       if (action.archive) return api.archive(id, { ...action.archive, phase, ...(phrase ? { confirmation: typed.trim() } : {}) })
@@ -62,22 +69,23 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
   function close() {
     if (transition.busy || reportBusy) return
     onClose()
+    transition.refreshAfterDismissal()
   }
-  return <Dialog open initialFocus={action.id === 'start' ? undefined : 'cancel'} dismissible={!transition.busy && !reportBusy} title={action.confirm.title} onClose={close}>
+  const label = action.confirm.label ?? action.label
+  return <ConfirmDialog title={action.confirm.title === label ? dialogTitle(label, test) : action.confirm.title} onClose={close}
+    description={content ? undefined : action.confirm.body}
+    busy={transition.busy || reportBusy} busyLabel={C.changing} cancelLabel={content ? A.done : A.cancel}
+    error={transition.error ?? (changed && !transition.busy && !content ? A.actionChanged : null)}
+    confirm={content ? undefined : { label, disabled: !enabled, destructive: action.tone === 'danger', onClick: () => submit() }}>
     {content ? <MakeContentResult result={content} id={test.doc?.id} api={api} canManage={surface.canManage} isDecided={(content.doc?.status ?? test.doc?.status) === 'decided'}
       onRetry={() => submit()} onFinish={() => submit(true)} busy={transition.busy || test.statusReadPending} onBusyChange={setReportBusy} onActionStart={transition.clearError}
       onDocumentChange={async result => { if (result.ok) test.acceptTransition?.(result.data); await test.reload() }} /> : <>
-      <p>{action.confirm.body}</p>
       {phrase ? <><p>{A.typePhrase} <strong>{phrase}</strong></p>
-        <TextInput id="xp-confirmation" label={A.confirmation} value={typed} readOnly={transition.busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)} />
+        <TextInput id={confirmationId} label={A.confirmation} value={typed} readOnly={transition.busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)} />
       </> : null}
     </>}
-    {transition.busy ? <p role="status">{C.changing}</p> : null}
-    {transition.error ? <p role="alert">{transition.error}</p> : null}
     {!content && wait ? <p>{wait}</p> : !content && action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage) ? <p>{test.preflightError ? test.preflightError : test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence ?? C.checking : C.checking}</p> : null}
-    {!content ? <Button busy={transition.busy} disabled={!enabled} onClick={() => { void submit() }}>{action.label}</Button> : null}
-    <Button data-dialog-cancel disabled={transition.busy || reportBusy} onClick={close}>{content ? A.done : A.cancel}</Button>
-  </Dialog>
+  </ConfirmDialog>
 }
 
 /** AllocateDialog's validation and copy, with data supplied by the test document. */
@@ -85,27 +93,26 @@ export function AllocateAction({ test, surface, onClose }: Props) {
   const current = test.doc?.allocation ?? 100
   const [openedPhase] = useState(test.doc?.phase)
   const [value, setValue] = useState(String(Math.min(100, current + 1)))
-  const transition = useTransition(test, onClose, surface)
+  const transition = useTransition(test, onClose, surface, true)
   const allocation = Number(value)
   const valid = value.trim() !== '' && Number.isInteger(allocation) && allocation > current && allocation <= 100
-  const disabled = transition.busy || test.statusReadPending
-  return <Dialog open dismissible={!transition.busy} title={C.allocate} onClose={() => { if (!transition.busy) onClose() }}>
-    <p>{R.allocationBody}</p>
+  const changed = test.doc?.status !== 'running' || test.doc?.phase !== openedPhase
+  const disabled = transition.busy || test.statusReadPending || changed || transition.reloadRequired
+  return <ConfirmDialog title={dialogTitle(A.titleLead.allocate, test)} description={R.allocationBody}
+    onClose={() => { onClose(); transition.refreshAfterDismissal() }} busy={transition.busy} busyLabel={C.changing} cancelLabel={A.cancel}
+    error={transition.error ?? (changed && !transition.busy ? A.actionChanged : null)}
+    confirm={{ label: C.allocate, disabled: disabled || !valid, onClick: () => {
+      if (valid && test.doc) return transition.run('allocate', () => createApi(surface.apiRoute).allocate(test.doc!.id, { allocation, phase: openedPhase }, { notFound: API_MESSAGES.roundChanged }))
+    } }}>
     <label>{C.participation}<input type="number" min={current + 1} max={100} step={1} value={value} disabled={disabled}
       onChange={event => setValue(event.target.value)} /></label>
     {!valid ? <p>{R.allocationInvalid}</p> : null}
-    {transition.busy ? <p role="status">{C.changing}</p> : null}
-    {transition.error ? <p role="alert">{transition.error}</p> : null}
-    <Button busy={transition.busy} disabled={disabled || !valid} onClick={() => {
-      // Not-found can also mean the experiment is missing; use round copy for the missing phase record.
-      if (valid && test.doc) void transition.run('allocate', () => createApi(surface.apiRoute).allocate(test.doc!.id, { allocation, phase: openedPhase }, { notFound: API_MESSAGES.roundChanged }))
-    }}>{C.allocate}</Button>
-    <Button disabled={transition.busy} onClick={onClose}>{A.cancel}</Button>
-  </Dialog>
+  </ConfirmDialog>
 }
 
 /** AddMetricDialog adapter; the primary goal is deliberately absent from the role picker. */
 export function AddMetricAction({ test, surface, onClose }: Props) {
+  const [openedPhase] = useState(test.doc?.phase)
   const [metrics, setMetrics] = useState<Array<{ id: DocId; name: string }>>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -113,7 +120,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   const [warnings, setWarnings] = useState<AddMetricWarning[] | null>(null)
   const placementLabels = usePlacementLabels({ details: (warnings ?? []).filter(warning => warning.code === 'placement-unchecked').map(warning => warning.detail), preflight: test.preflight, ...surface })
   const [role, setRole] = useState<AddMetricBody['role']>('secondary')
-  const transition = useTransition(test, onClose, surface)
+  const transition = useTransition(test, onClose, surface, true)
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -130,17 +137,34 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   const attached = new Set([test.doc?.metrics?.primary, ...test.doc?.metrics?.secondary ?? [], ...test.doc?.metrics?.guardrails ?? []].filter(id => id != null).map(String))
   const available = metrics.filter(item => !attached.has(String(item.id)))
   const selected = available.find(item => String(item.id) === metric)
-  const disabled = transition.busy || test.statusReadPending
+  const changed = test.doc?.status !== 'running' || test.doc?.phase !== openedPhase
+  const disabled = transition.busy || test.statusReadPending || changed ||
+    transition.reloadRequired && transition.error !== API_MESSAGES.goalNotFound
   function close() {
     if (transition.busy) return
     onClose()
+    transition.refreshAfterDismissal()
   }
-  return <Dialog open dismissible={!transition.busy} title={C.addGoal} onClose={close}>
+  return <ConfirmDialog title={dialogTitle(A.titleLead['add-metric'], test)} description={warnings ? undefined : C.addMetric}
+    onClose={close} busy={transition.busy} busyLabel={C.changing}
+    cancelLabel={warnings ? A.done : A.cancel} error={warnings ? undefined : loadError ?? transition.error ?? (changed ? A.actionChanged : null)}
+    confirm={warnings ? undefined : {
+      label: C.addGoal, disabled: disabled || loading || !!loadError || !selected, onClick: () => {
+        // Goal and phase lookups share not-found; prefer the more likely missing goal without reading server text.
+        if (selected && test.doc) return transition.run('add-metric', async () => {
+          const result = await createApi(surface.apiRoute).addMetric(test.doc!.id, { metric: selected.id, role, phase: openedPhase }, { notFound: API_MESSAGES.goalNotFound })
+          if (result.ok) {
+            if (result.data?.warnings?.length) setWarnings(result.data.warnings)
+            else onClose()
+          }
+          return result
+        }, { closeOnSuccess: false })
+      },
+    }}>
     {warnings ? warnings.map((warning, index) => {
       const placement = warning.code === 'placement-unchecked' ? placementLabels.get(placementDetailKey(warning.detail)) : undefined
       return <p key={index}>{placement ? placement.href ? <a href={placement.href}>{placementUncheckedCopy(placement.title)}</a> : placementUncheckedCopy(placement.title) : addMetricWarningCopy(warning)}</p>
     }) : <>
-      <p>{C.addMetric}</p>
       {loading ? <p role="status">{R.loadingMetrics}</p> : null}
       <Select id="xp-add-goal-role" label={R.role} value={role} disabled={disabled} onChange={event => setRole(event.target.value as AddMetricBody['role'])}>
         <option value="secondary">{R.supporting}</option><option value="guardrail">{R.guardrail}</option>
@@ -150,21 +174,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
         {available.map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
       </Select>
       {!loading && !loadError && !available.length ? <p>{R.noMetrics}</p> : null}
-      {transition.busy ? <p role="status">{C.changing}</p> : null}
-      {loadError || transition.error ? <p role="alert">{loadError ?? transition.error}</p> : null}
       {!loading && !loadError && available.length > 0 && !selected ? <p>{C.chooseGoalToAdd}</p> : null}
-      <Button busy={transition.busy} disabled={disabled || loading || !!loadError || !selected} onClick={() => {
-        // Goal and phase lookups share not-found; prefer the more likely missing goal without reading server text.
-        if (selected && test.doc) void transition.run('add-metric', async () => {
-          const result = await createApi(surface.apiRoute).addMetric(test.doc!.id, { metric: selected.id, role }, { notFound: API_MESSAGES.goalNotFound })
-          if (result.ok) {
-            if (result.data?.warnings?.length) setWarnings(result.data.warnings)
-            else onClose()
-          }
-          return result
-        }, { closeOnSuccess: false })
-      }}>{C.addGoal}</Button>
     </>}
-    <Button disabled={transition.busy} onClick={close}>{warnings ? A.done : A.cancel}</Button>
-  </Dialog>
+  </ConfirmDialog>
 }
