@@ -539,14 +539,14 @@ test('wrapper rewrites with forwarded headers and applies preview no-store', asy
 
 
 test.each([true, false])('request context is signed with current key and raw path/search (consent %s)', async consent => {
-  const rt = runtime(manifest(), { secret: ['new-key', ...secrets], cookie: { consent: () => consent } })
+  const rt = runtime(manifest(), { secret: ['new-proxy-test-only-experiments-signing-key', ...secrets], cookie: { consent: () => consent } })
   const result = await resolveExperiments(request('/courses/x/?q=a%2Fb'), rt)
   const value = result.requestHeaders.get('x-xp-request')!
   const message = `GET|/courses/x/?q=a%2Fb|${consent ? 'c1' : 'c0'}`
   expect(value.slice(0, -44)).toBe(message)
-  expect(verify(`xp:request:${message}`, value.slice(-43), ['new-key'])).toBe(true)
+  expect(verify(`xp:request:${message}`, value.slice(-43), ['new-proxy-test-only-experiments-signing-key'])).toBe(true)
   expect(verify(`xp:request:${message}`, value.slice(-43), secrets)).toBe(false)
-  expect(verify(message, value.slice(-43), ['new-key'])).toBe(false)
+  expect(verify(message, value.slice(-43), ['new-proxy-test-only-experiments-signing-key'])).toBe(false)
 })
 test.each([2048, 2049])('request context budget counts the entire signed header (%i bytes)', async bytes => {
   // GET + three separators + c1 + the 43-byte MAC = 51 bytes.
@@ -563,7 +563,7 @@ test('consent fallback failure logs and serves control without rewrite or throwi
   const result = await resolveExperiments(signedRequest('/original'), runtime(m, { cookie: { consent: () => false } }))
   expect(decode(result, m).bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
   expect(result.rewrite).toBeUndefined()
-  expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] consent fallback failed; serving non-exposable control')
+  expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] identity-free fallback failed; serving non-exposable control')
 })
 test.each(['/courses/x', '/courses/x/'].flatMap(path => ['/courses/x', '/courses/x/'].map(target => ({ path, target }))))('normalised path attributes and page targets match $path against $target', async ({ path, target }) => {
   const m = manifest([page({ targeting: [rule('path', 'eq', '/courses/x')], arms: [
@@ -603,7 +603,7 @@ test('c0 corrupt arms cannot throw from either consent fallback or its control f
   expect(decode(result, empty)).toMatchObject({ bySlug: {}, flagPoints: {}, deferred: [] })
   expect(result.rewrite).toBeUndefined()
   expect(result.setCookies).toEqual([])
-  expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] consent fallback failed; serving non-exposable control')
+  expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] identity-free fallback failed; serving non-exposable control')
 })
 
 test('consenting assign failure with corrupt arms returns empty assignments without rewriting', async () => {

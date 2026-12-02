@@ -11,7 +11,7 @@ test('resolves access, events and puck defaults without mutating the input', () 
   expect(options.events).toEqual({ rateLimit: false, retentionDays: 180, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, dimensions: [] })
   expect(options.puck).toEqual({ enabled: false, collections: [] })
   expect(input.access.admin).toBeUndefined()
-  expect(input.events).toBeUndefined()
+  expect(input.events).toEqual({ rateLimit: false })
   expect(input.puck).toBeUndefined()
   expect(options.flagPoints).not.toBe(input.flagPoints)
   expect(options.attributeKeys).not.toBe(input.attributeKeys)
@@ -34,8 +34,8 @@ test('preserves overrides and defaults identities to admin', () => {
 })
 
 test('optional registrations default to empty containers', () => {
-  const { runtime, access } = sampleOptions()
-  expect(resolveOptions({ runtime, access })).toMatchObject({ flagPoints: [], metricSources: [], eventSources: [], attributeKeys: {} })
+  const { runtime, access, events } = sampleOptions()
+  expect(resolveOptions({ runtime, access, events })).toMatchObject({ flagPoints: [], metricSources: [], eventSources: [], attributeKeys: {} })
 })
 
 test.each([undefined, null, true, 'yes', {}])('requires a manage function (%j)', manage => {
