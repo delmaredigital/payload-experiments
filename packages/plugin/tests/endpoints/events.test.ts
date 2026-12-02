@@ -19,7 +19,7 @@ import type { Manifest, ManifestExperiment } from '../../src/types/manifest.js'
 vi.mock('../../src/db/events.js', () => ({ insertEvents: vi.fn(async () => 1) }))
 const insert = vi.mocked(insertEvents)
 const ts = '2026-10-31T03:30:00.000Z'
-const secrets = ['current', 'previous']
+const secrets = ['current-experiments-test-signing-key', 'previous-experiments-test-signing-key']
 const signed = encodeUnitCookie('visitor', secrets)
 const conversion = { type: 'conversion', eventName: 'registration', idempotencyKey: 'key' }
 const exposure = { type: 'exposure', experiment: 'example-experiment', phase: 1, arm: 'variantA', policy: 'manual' }
@@ -130,7 +130,7 @@ test.each([null, 'visitor', `${signed.slice(0, -1)}!`, encodeUnitCookie('visitor
 test('accepts rotated secrets and the configured cookie name through the registered endpoint', async () => {
   const f = fixture()
   f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, cookie: { name: 'custom-id', maxAgeDays: 1 } }
-  const req = f.request(undefined, { cookie: `custom-id=${encodeUnitCookie('visitor', ['previous'])}` })
+  const req = f.request(undefined, { cookie: `custom-id=${encodeUnitCookie('visitor', ['previous-experiments-test-signing-key'])}` })
   const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
   await accepted(await endpoint.handler(req))
   expect(stored()).toHaveLength(2)
@@ -282,7 +282,7 @@ test.each([false, true])('unknown session with declared staff suppresses exposur
 })
 test('events endpoint and signedCookie wrapper both select the last signed unit cookie', async () => {
   const f = fixture()
-  const cookie = `xp_id=${signed}; xp_id=${encodeUnitCookie('last', ['previous'])}`
+  const cookie = `xp_id=${signed}; xp_id=${encodeUnitCookie('last', ['previous-experiments-test-signing-key'])}`
   await accepted(await f.run(f.request(undefined, { cookie })))
   const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
   await accepted(await endpoint.handler(f.request(undefined, { cookie })))

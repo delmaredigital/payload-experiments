@@ -329,7 +329,7 @@ test.each([true, false])('xp_preview query is honoured only with verified reques
   expect(result.bySlug.hero).toMatchObject({ exposable: false, source: valid ? 'preview' : 'fallback' })
 })
 test('old request-context secret verifies during rotation, preserving raw path and search', async () => {
-  trustedContext('/courses/%2F/?q=a|b', 'GET', true, ['old'])
+  trustedContext('/courses/%2F/?q=a|b', 'GET', true, [secrets[1]!])
   const context = serverRequest(requestState.headers, secrets)
   expect(context).toMatchObject({ hasContext: true, consent: true })
   expect(context.request.url).toBe('https://xp.invalid/courses/%2F/?q=a|b')

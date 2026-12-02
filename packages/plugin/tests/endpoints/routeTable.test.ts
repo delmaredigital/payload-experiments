@@ -19,7 +19,7 @@ const paths = [
 ]
 function options(value: unknown = true, readResults?: ExperimentsAccess): ResolvedOptions {
   return {
-    runtime: defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: ['first-key', 'previous-key'], apiRoute: '/api' }), { getPayload: vi.fn() }),
+    runtime: defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: ['first-experiments-test-signing-key', 'previous-experiments-test-signing-key'], apiRoute: '/api' }), { getPayload: vi.fn() }),
     access: { manage: vi.fn(async () => value) as ExperimentsAccess, readResults },
   }
 }
@@ -72,10 +72,10 @@ for (const route of ROUTES.filter(route => route.access === 'manage' || route.ac
   })
 }
 test('manifest key is private and uses the first signing secret', async () => {
-  for (const header of [undefined, 'wrong', 'a'.repeat(64), 'é'.repeat(32), createHmac('sha256', 'previous-key').update('xp:manifest-key').digest('hex')]) {
+  for (const header of [undefined, 'wrong', 'a'.repeat(64), 'é'.repeat(32), createHmac('sha256', 'previous-experiments-test-signing-key').update('xp:manifest-key').digest('hex')]) {
     await assertResponse(await invoke('/xp/manifest', options(), request(false, header ? { 'x-xp-manifest-key': header } : {})), 401, 'unauthenticated')
   }
-  const key = createHmac('sha256', 'first-key').update('xp:manifest-key').digest('hex')
+  const key = createHmac('sha256', 'first-experiments-test-signing-key').update('xp:manifest-key').digest('hex')
   // The handler itself belongs to CORE-05; a sentinel proves the wrapper let the key through.
   vi.spyOn(ROUTES.find(route => route.path === '/xp/manifest')!, 'handler').mockImplementation(async () => new Response(null, { status: 204 }))
   expect((await invoke('/xp/manifest', options(), request(false, { 'x-xp-manifest-key': key }))).status).toBe(204)
@@ -133,7 +133,7 @@ describe('verified visitor context', () => {
   const route = ROUTES.find(route => route.access === 'signedCookie')!
   test('duplicate signed cookies forward the last visitor to the handler', async () => {
     const opts = options()
-    const cookie = `xp_id=${unitCookie.encodeUnitCookie('first', ['first-key'])}; xp_id=${unitCookie.encodeUnitCookie('last', ['previous-key'])}`
+    const cookie = `xp_id=${unitCookie.encodeUnitCookie('first', ['first-experiments-test-signing-key'])}; xp_id=${unitCookie.encodeUnitCookie('last', ['previous-experiments-test-signing-key'])}`
     const handler = vi.spyOn(route, 'handler').mockImplementation(async () => Response.json({}))
     const req = request(false, { cookie })
     await invoke(route.path, opts, req)

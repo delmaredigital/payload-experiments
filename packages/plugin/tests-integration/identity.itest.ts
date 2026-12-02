@@ -9,8 +9,8 @@ import { createIntegrationHarness } from './harness.js'
 test('double sign-in creates one identity outside the caller transaction', async () => {
   const harness = await createIntegrationHarness()
   try {
-    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'test-secret', apiRoute: '/api/xp' }), { getPayload: async () => harness.payload })
-    const opts = { verified: true, userId: 'user', headers: new Headers({ cookie: `xp_id=${encodeUnitCookie('visitor', ['test-secret'])}` }) }
+    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'test-only-identity-signing-secret', apiRoute: '/api/xp' }), { getPayload: async () => harness.payload })
+    const opts = { verified: true, userId: 'user', headers: new Headers({ cookie: `xp_id=${encodeUnitCookie('visitor', ['test-only-identity-signing-secret'])}` }) }
     const transactionID = await harness.payload.db.beginTransaction()
     if (transactionID == null) throw new Error('Transactions required')
     try { await Promise.all([linkIdentity(runtime, opts), linkIdentity(runtime, opts)]) }
@@ -23,8 +23,8 @@ test('double sign-in creates one identity outside the caller transaction', async
 test('real-table insert and upgrade outcomes never relink a different account', async () => {
   const harness = await createIntegrationHarness()
   try {
-    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'test-secret', apiRoute: '/api/xp' }), { getPayload: async () => harness.payload })
-    const headers = new Headers({ cookie: `xp_id=${encodeUnitCookie('upgrade-browser', ['test-secret'])}` })
+    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'test-only-identity-signing-secret', apiRoute: '/api/xp' }), { getPayload: async () => harness.payload })
+    const headers = new Headers({ cookie: `xp_id=${encodeUnitCookie('upgrade-browser', ['test-only-identity-signing-secret'])}` })
     expect(await linkIdentity(runtime, { headers, userId: 'owner', verified: false })).toBe('linked')
     expect(await linkIdentity(runtime, { headers, userId: 'other', verified: true })).toBe('skipped')
     expect(await linkIdentity(runtime, { headers, userId: 'owner', verified: true })).toBe('verified')

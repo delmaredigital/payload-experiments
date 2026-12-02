@@ -6,6 +6,14 @@ import { defineExperimentsServerRuntime } from '../src/server/serverRuntime.js'
 import { fakePayload } from './_fakes/payload.js'
 import { sampleOptions } from './collections/fixtures.js'
 
+test('requires 32-character signing secrets at plugin startup', async () => {
+  const options = sampleOptions()
+  options.runtime.proxyRuntime = { ...options.runtime.proxyRuntime, secrets: ['x'.repeat(32), 'x'.repeat(31)] }
+  const payload = fakePayload()
+  await expect(createOnInit(options)(payload)).rejects.toThrow('Each signing secret must contain at least 32 characters')
+  expect(payload.dbCalls).toEqual([])
+})
+
 test('rejects non-Postgres before opening a transaction', async () => {
   const payload = fakePayload()
   Object.assign(payload.db, { packageName: '@payloadcms/db-sqlite' })

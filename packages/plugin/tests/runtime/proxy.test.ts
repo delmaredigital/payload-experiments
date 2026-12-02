@@ -22,7 +22,7 @@ const rule = (attribute: string, op: 'eq', value: string | boolean) =>
 import type { Manifest, ManifestExperiment } from '../../src/types/manifest.js'
 import type { ExperimentsProxyRuntimeOptions } from '../../src/types/runtime.js'
 
-const secrets = ['proxy-test-key']
+const secrets = ['proxy-test-only-experiments-signing-key']
 const experiment = (patch: Partial<ManifestExperiment> = {}): ManifestExperiment => ({
   id: 'e1', slug: 'hero', kind: 'code', unitType: 'visitor', status: 'running',
   phase: 1, phaseKind: 'test', seed: '0123456789abcdef0123456789abcdef|', coverage: 1,

@@ -4,7 +4,7 @@ import { fakePayload } from '../_fakes/payload.js'
 
 export function sampleOptions(): ResolvedOptions {
   return {
-    runtime: { proxyRuntime: { secrets: ['test-only'], apiRoute: '/api', cookie: { name: 'xp', maxAgeDays: 180 } }, getPayload: async () => fakePayload(), userIdOf: user => String(user.id), attributesOf: () => ({}) },
+    runtime: { proxyRuntime: { secrets: ['test-only-experiments-signing-key'], apiRoute: '/api', cookie: { name: 'xp', maxAgeDays: 180 } }, getPayload: async () => fakePayload(), userIdOf: user => String(user.id), attributesOf: () => ({}) },
     access: { manage: () => true },
     flagPoints: [{ id: 'cta', label: 'CTA', params: { title: { type: 'text', label: 'Title' } }, defaultParams: { title: 'Join' }, placements: async () => [], makeContent: async () => {} }],
     metricSources: ['binomial', 'count', 'revenue'].map(kind => ({ id: kind, label: kind, kind: kind as 'binomial' | 'count' | 'revenue', keyedBy: 'user', query: async () => [], covariate: async () => [] })),

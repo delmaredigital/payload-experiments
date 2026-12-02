@@ -6,11 +6,11 @@ import { signPreviewToken, verifyPreviewToken } from '../../src/runtime/previewT
 import { sign } from '../../src/runtime/signing.js'
 
 test.each(['headers', 'request'])('signed-cookie reader chooses the last named cookie from %s with rotating secrets', mode => {
-  const runtime = defineExperimentsProxyRuntime({ secret: ['new', 'old'], apiRoute: '/api', cookie: { name: 'custom_xp' } })
-  const headers = new Headers({ cookie: `xp_id=ignored; custom_xp=${encodeUnitCookie('first', ['new'])}; custom_xp=${encodeUnitCookie('last', ['old'])}` })
+  const runtime = defineExperimentsProxyRuntime({ secret: ['new'.repeat(11), 'old'.repeat(11)], apiRoute: '/api', cookie: { name: 'custom_xp' } })
+  const headers = new Headers({ cookie: `xp_id=ignored; custom_xp=${encodeUnitCookie('first', ['new'.repeat(11)])}; custom_xp=${encodeUnitCookie('last', ['old'.repeat(11)])}` })
   const input = () => mode === 'headers' ? headers : new NextRequest('https://example.test/', { headers })
   expect(readUnitCookie(input(), runtime)).toBe('last')
-  headers.set('cookie', `custom_xp=${encodeUnitCookie('first', ['new'])}; custom_xp=unsigned`)
+  headers.set('cookie', `custom_xp=${encodeUnitCookie('first', ['new'.repeat(11)])}; custom_xp=unsigned`)
   expect(readUnitCookie(input(), runtime)).toBeNull()
   headers.delete('cookie')
   expect(readUnitCookie(input(), runtime)).toBeNull()
@@ -22,7 +22,7 @@ test('minted ids contain 128 random bits and cookies round trip through rotation
   for (const id of ids) {
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/)
     expect(Buffer.from(id, 'base64url')).toHaveLength(16)
-    expect(verifyUnitCookie(encodeUnitCookie(id, ['old']), ['new', 'old'])).toBe(id)
+    expect(verifyUnitCookie(encodeUnitCookie(id, ['old'.repeat(11)]), ['new'.repeat(11), 'old'.repeat(11)])).toBe(id)
   }
 })
 test('tampered, truncated, wrong-secret and malformed cookies return null without throwing', () => {
@@ -35,9 +35,9 @@ test('tampered, truncated, wrong-secret and malformed cookies return null withou
   expect(() => encodeUnitCookie('id.with.dot', ['key'])).toThrow()
 })
 test('cookie attributes use seconds, defaults and Secure only on https', () => {
-  const runtime = defineExperimentsProxyRuntime({ secret: 'key', apiRoute: '/api' })
+  const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
   expect(cookieAttributes(runtime, { https: false })).toEqual({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 365 * 86400 })
-  const custom = defineExperimentsProxyRuntime({ secret: 'key', apiRoute: '/api', cookie: { maxAgeDays: 30, domain: '.example.com' } })
+  const custom = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', cookie: { maxAgeDays: 30, domain: '.example.com' } })
   expect(cookieAttributes(custom, { https: true })).toEqual({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 30 * 86400, domain: '.example.com', secure: true })
   expect(cookieAttributes(custom, { https: false })).not.toHaveProperty('secure')
 })

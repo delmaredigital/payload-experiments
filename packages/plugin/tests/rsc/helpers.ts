@@ -7,7 +7,7 @@ import { assign } from '../../src/runtime/assign.js'
 import { rememberManifest } from '../../src/server/context.js'
 import type { ExperimentsProxyRuntimeOptions, ExperimentsServerRuntimeOptions } from '../../src/types/runtime.js'
 
-export const secrets = ['current', 'old']
+export const secrets = ['current'.repeat(5), 'old'.repeat(11)]
 export const experiment = (patch: Partial<ManifestExperiment> = {}): ManifestExperiment => ({
   id: 7, slug: 'hero', kind: 'block', unitType: 'visitor', status: 'running', phase: 1,
   phaseKind: 'test', seed: '0123456789abcdef0123456789abcdef|', coverage: 1,
