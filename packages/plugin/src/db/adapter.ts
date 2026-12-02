@@ -56,7 +56,9 @@ export async function assertReadCommitted(req: PayloadRequest): Promise<void> {
   if (!checked) {
     checked = isReadCommitted(txExecutor(transaction)).then(valid => {
       if (!valid) {
-        try { console.error(isolationMessage) } catch { /* Preserve the isolation error if logging fails. */ }
+        try {
+          console.error('Experiments requires PostgreSQL READ COMMITTED so it can see changes committed while waiting for locks. Set the Postgres adapter\'s transactionOptions.isolationLevel to "read committed" or remove the override.')
+        } catch { /* Preserve the isolation error if logging fails. */ }
         throw new XpTransactionIsolationError()
       }
     })
