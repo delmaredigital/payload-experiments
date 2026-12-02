@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { exposureDimensions } from '../events/dimensions.js'
 import type { DocId, UnitType } from '../types/contracts.js'
 import type { Executor } from './executor.js'
@@ -25,7 +26,7 @@ export interface EventRow {
   dedupeKey: string
 }
 
-const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
+const quote = quoteIdentifier
 const c = COLUMNS.events
 
 function foreignKeyViolation(error: unknown): boolean {
@@ -49,16 +50,37 @@ function serialiseDimensions(row: EventRow): string | null {
   } catch { return null }
 }
 
+function hasFiniteValue(value: number | undefined, log: (message: string) => void): boolean {
+  if (value === undefined || Number.isFinite(value)) return true
+  log('Experiments: dropped event with non-finite value')
+  return false
+}
+
+type ServerConversion = Pick<EventRow, 'unitId' | 'unitType' | 'userId' | 'ts'> & {
+  eventName: string
+  value: number
+  idempotencyKey: string
+}
+
+/** A retained legacy row suppresses retries for its event name. The scoped key's
+ * unique index handles concurrent writes after the old writers have been drained. */
+export async function insertServerConversion(exec: Executor, event: ServerConversion, log: (message: string) => void): Promise<void> {
+  if (!hasFiniteValue(event.value, log)) return
+  const table = qualifiedTable(exec, TABLES.events)
+  const digest = createHash('sha256').update(JSON.stringify([event.eventName, event.idempotencyKey])).digest('hex')
+  await exec.query(`INSERT INTO ${table} (${[c.type, c.unitId, c.unitType, c.userId, c.eventName, c.value, c.ts,
+    c.dedupeKey, c.createdAt, c.updatedAt].map(quote).join(', ')})
+    SELECT 'conversion', $1, $2, $3, $4, $5, $6, $7, now(), now()
+    WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE ${quote(c.dedupeKey)} = $8 AND ${quote(c.eventName)} = $4)
+    ON CONFLICT (${quote(c.dedupeKey)}) DO NOTHING`, [event.unitId, event.unitType, event.userId ?? null, event.eventName,
+    event.value, event.ts, `conversion:s2:${digest}`, `conversion:s:${event.idempotencyKey}`])
+}
+
 /** Pooled/autocommit executor required: an FK failure must not poison a caller's transaction. */
 export async function insertEvents(exec: Executor, rows: EventRow[], log: (message: string) => void = console.error): Promise<number> {
-  const valid = rows.filter(row => {
-    if (row.value === undefined || Number.isFinite(row.value)) return true
-    log('Experiments: dropped event with non-finite value')
-    return false
-  })
+  const valid = rows.filter(row => hasFiniteValue(row.value, log))
   if (!valid.length) return 0
-  const schema = (exec as Executor & { schemaName?: string }).schemaName
-  const table = `${schema ? `${quote(schema)}.` : ''}${quote(TABLES.events)}`
+  const table = qualifiedTable(exec, TABLES.events)
   async function insert(batch: EventRow[]): Promise<number> {
     const params: unknown[] = []
     const values = batch.map(row => {

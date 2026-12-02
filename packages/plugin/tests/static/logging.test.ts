@@ -16,7 +16,7 @@ const contextKeys = new Set(['experimentId', 'snapshotId', 'metricId', 'flagPoin
 const callbackAllowList = [
   { file: 'src/endpoints/events.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
   { file: 'src/server/recordExposures.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
-  { file: 'src/server/trackConversion.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
+  { file: 'src/server/trackConversion.ts', parameter: 'message', owner: 'insertServerConversion', reason: 'Fixed dropped-event text.' },
   { file: 'src/hooks/hostHook.ts', parameter: 'name', owner: 'neverThrow', reason: 'Plugin hook label supplied by contentChanges.ts.' },
   { file: 'src/hooks/hostHook.ts', parameter: 'name', owner: 'neverThrowBefore', reason: 'Plugin baseline hook label supplied by contentChanges.ts.' },
   { file: 'src/client/beacon.ts', parameter: 'message', owner: 'warnOnce', reason: 'Existing client string-only diagnostics; no error objects.' },
