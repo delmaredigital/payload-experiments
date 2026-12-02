@@ -6,7 +6,7 @@ function openChannel(key: string) {
   try { return new BroadcastChannel(`xp-test:${key}`) } catch { return undefined }
 }
 
-type Check = (broadcast: boolean) => Promise<'ok' | 'retry' | 'stop'>
+type Check = (reasons: { broadcast: boolean; returned: boolean }) => Promise<'ok' | 'retry' | 'stop'>
 type CheckResult = Awaited<ReturnType<Check>>
 
 /** Owns the single background read and its timer for one mounted test. */
@@ -22,10 +22,14 @@ export function watchTestDocument(key: string, check: Check) {
   let inFlight = false
   let requested = false
   let broadcast = false
+  let returned = false
   let polling = true
 
   const visible = () => document.visibilityState === 'visible'
   const active = () => Date.now() - lastInput < IDLE_MS
+  let wasVisible = visible()
+  let awaitingPageShow = false
+  let blurredWhileVisible = false
 
   function record(result: CheckResult) {
     polling = result !== 'stop'
@@ -46,11 +50,12 @@ export function watchTestDocument(key: string, check: Check) {
   async function run() {
     if (closed || inFlight || !broadcast && (!visible() || !requested && !active())) return
     inFlight = true
-    const invalidated = broadcast
+    const reasons = { broadcast, returned }
     requested = false
     broadcast = false
+    returned = false
     try {
-      record(await check(invalidated))
+      record(await check(reasons))
     } catch {
       record('retry')
     } finally {
@@ -68,14 +73,50 @@ export function watchTestDocument(key: string, check: Check) {
     }
   }
 
-  function onVisibility() {
-    if (visible()) requested = true
-    else requested = false
+  function requestReturn() {
+    requested = true
+    returned = true
     schedule()
   }
 
+  function onVisibility() {
+    const nowVisible = visible()
+    const becameVisible = nowVisible && !wasVisible
+    wasVisible = nowVisible
+    if (becameVisible && !awaitingPageShow) {
+      requestReturn()
+      return
+    }
+    if (!nowVisible) {
+      requested = false
+      returned = false
+      blurredWhileVisible = false
+    }
+    schedule()
+  }
+
+  function onBlur() {
+    blurredWhileVisible = visible()
+  }
+
+  function onFocus() {
+    // Switching windows can leave the document visible the whole time.
+    const returnedToWindow = blurredWhileVisible && wasVisible && visible() && !awaitingPageShow
+    blurredWhileVisible = false
+    if (returnedToWindow) requestReturn()
+  }
+
+  function onPageHide(event: PageTransitionEvent) {
+    // A restored page can become visible before pageshow. Count it as one return.
+    awaitingPageShow = event.persisted
+    blurredWhileVisible = false
+  }
+
   function onPageShow(event: PageTransitionEvent) {
-    if (event.persisted) onVisibility()
+    if (!event.persisted) return
+    awaitingPageShow = false
+    wasVisible = visible()
+    if (wasVisible) requestReturn()
   }
 
   channel?.addEventListener('message', () => {
@@ -84,6 +125,9 @@ export function watchTestDocument(key: string, check: Check) {
   })
   for (const event of inputEvents) document.addEventListener(event, onInput, { capture: true, passive: true })
   document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('blur', onBlur)
+  window.addEventListener('focus', onFocus)
+  window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
 
   return {
@@ -103,6 +147,9 @@ export function watchTestDocument(key: string, check: Check) {
       channel?.close()
       for (const event of inputEvents) document.removeEventListener(event, onInput, true)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('pageshow', onPageShow)
     },
   }

@@ -1,12 +1,11 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId } from '../../../types/contracts.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../../testSurface/readinessRead.js'
 import { useTestDocument } from '../../../testSurface/surface/useTestDocument.js'
-import { useOnTestReturn } from '../../../testSurface/useOnTestReturn.js'
 import { CopyRoute } from '../../../testSurface/surface/pagePicker/CopyRoute.js'
 import { PageCombobox } from '../../../testSurface/surface/pagePicker/PageCombobox.js'
 import { testPageCollection, controlFirst } from '../../../testSurface/surface/pagePicker/pagePicker.model.js'
@@ -32,9 +31,6 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   const collections = surface.pageCollections ?? []
   const [step, setStep] = useState(collections.length > 1 ? 'collection' : 'control')
   const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale })
-  const { refreshPreflight } = test
-  // A copied page can be published without changing the test document.
-  useOnTestReturn(useCallback(() => { void refreshPreflight() }, [refreshPreflight]), step === 'review')
   const testUrl = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` })
   const transition = useTransition(test, () => router.push(testUrl), surface)
   useEffect(() => { if (step === 'review') void test.refreshPreflight() }, [step, test.refreshPreflight])

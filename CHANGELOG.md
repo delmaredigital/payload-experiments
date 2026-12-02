@@ -15,6 +15,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: The test page updates after saves and actions in another tab. A visible, active tab checks for changes from other browsers about every five seconds. Unfinished edits stay in place, with **Save my edit** and **Use saved value** choices when the field also changed on the server. Migration impact: none.
 
+- Fixed: Returning to a test rechecks readiness after you publish a version page. Quick successive edits in the same tab save in order without a spurious stale-edit warning from the background check. Migration impact: none.
+
 ## [0.4.0-rc.9] - 2026-12-02
 
 ### plugin

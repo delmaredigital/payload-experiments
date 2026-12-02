@@ -14,7 +14,7 @@ import type { TestDocument, TestDocumentPatch } from './testDocument.model.js'
 import { watchTestDocument } from './watchTestDocument.js'
 
 export type FieldDraft = { label: string; base: string; scope?: string; value: string; saving?: boolean; retry?: boolean }
-type RefreshDocumentOptions = { reload?: boolean; discardDrafts?: boolean; checkReadiness?: boolean; fromPreflight?: boolean }
+type RefreshDocumentOptions = { reload?: boolean; discardDrafts?: boolean; checkReadiness?: boolean; fromPreflight?: boolean; deferWhileSaving?: boolean }
 type QueuedEdit = { patch: TestDocumentPatch; drafts: Record<string, FieldDraft>; untracked: boolean; cancelled?: boolean; hidden?: string[] }
 
 type View = {
@@ -155,7 +155,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
   const documentId = String(id)
   const key = JSON.stringify([base, documentId])
   const current = useRef<Session | null>(null)
-  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshDocument: (options?: RefreshDocumentOptions) => Promise<void>; refreshFromPreflight: (read: ReadinessRead | undefined) => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void>; notifyChange: () => void } | null>(null)
+  const commitRef = useRef<{ session: Session; commit: () => Promise<void>; refreshDocument: (options?: RefreshDocumentOptions) => Promise<true | undefined>; refreshFromPreflight: (read: ReadinessRead | undefined) => Promise<void>; refreshPreflight: (supersede?: boolean) => Promise<void>; notifyChange: () => void } | null>(null)
   const defaultAttempts = useRef(new Set<string>())
   const [state, setState] = useState<{ key: string; view: View }>(() => ({ key, view: initialView() }))
 
@@ -177,9 +177,10 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
     }
     current.current = session
     const url = `${base}/xp-experiments/${encodeURIComponent(documentId)}?depth=0`
+    const hasQueuedSave = () => session.activePatch || session.queue.length > 0
 
     async function refreshFromPreflight(read: ReadinessRead | undefined) {
-      if (!session.saved || !read || document.visibilityState !== 'visible') return
+      if (!session.saved || !read || hasQueuedSave() || document.visibilityState !== 'visible') return
       const answer = read.answer?.document
       if (answer?.updatedAt && session.saved.updatedAt && answer.updatedAt < session.saved.updatedAt) return
       if (!documentChanged(answer, session.saved) && ![401, 403, 404].includes(read.status)) return
@@ -187,7 +188,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
         session.view.statusReadPending = true
         session.publish()
       }
-      if (!session.view.documentFailure?.retry) await refreshDocument({ fromPreflight: true })
+      if (!session.view.documentFailure?.retry) await refreshDocument({ fromPreflight: true, deferWhileSaving: true })
     }
 
     let preflightRevision = 0
@@ -269,7 +270,7 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
     let documentRevision = 0
     const draining = drainingSaves.get(key)
     const drain = draining ? waitForDrain(draining, controller.signal) : undefined
-    async function refreshDocument({ reload = false, discardDrafts = false, checkReadiness = false, fromPreflight = false }: RefreshDocumentOptions = {}) {
+    async function refreshDocument({ reload = false, discardDrafts = false, checkReadiness = false, fromPreflight = false, deferWhileSaving = false }: RefreshDocumentOptions = {}): Promise<true | undefined> {
       if (controller.signal.aborted) return
       if (discardDrafts) {
         // Reset the edits present when the person clicks Reload. Typing during the read starts a new draft.
@@ -290,7 +291,8 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
       const initial = session.view.loadState !== 'ready' && !fromPreflight
       try {
         const doc = await readDocument()
-        if (controller.signal.aborted || revision !== documentRevision) return
+        // A save may have started while the background document read was in flight.
+        if (controller.signal.aborted || revision !== documentRevision || deferWhileSaving && hasQueuedSave()) return
         session.view.statusReadPending = false
         session.documentFailures = 0
         session.view.documentFailure = undefined
@@ -303,7 +305,10 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
           session.view.chosenPages = {}
         }
         if (!adopted || reload) session.publish()
-        if (!fromPreflight && (reload || initial || checkReadiness || adopted)) await refreshPreflight(initial, !initial || reload)
+        if (!fromPreflight && (reload || initial || checkReadiness || adopted)) {
+          await refreshPreflight(initial, !initial || reload)
+          return true
+        }
       } catch (error) {
         if (controller.signal.aborted || revision !== documentRevision || session.saved !== previous) return
         publishDocumentFailure(error instanceof DocumentReadError ? error.status : 0)
@@ -329,24 +334,31 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
     }
 
     const versionUrl = `${base}/xp/experiments/${encodeURIComponent(documentId)}/version`
-    const watch = watchTestDocument(key, async broadcast => {
-      if (broadcast || session.view.documentFailure?.retry) {
-        await refreshDocument({ checkReadiness: session.view.documentFailure?.retry })
+    const watch = watchTestDocument(key, async ({ broadcast, returned }) => {
+      if (broadcast) {
+        await refreshDocument({ checkReadiness: true })
+        return refreshOutcome()
       }
-      else {
-        const { response, body } = await readPreflight(signal => fetch(versionUrl, {
-          method: 'GET', credentials: 'include', cache: 'no-store', signal,
-        }), controller.signal).catch(() => ({ response: undefined, body: undefined }))
-        if (controller.signal.aborted) return 'stop'
-        const version = body as PreflightResult['document']
-        if (!response?.ok || !version?.status || typeof version.updatedAt !== 'string' || typeof version.phase !== 'number') {
-          if (response && [400, 401, 403, 404, 501].includes(response.status)) {
-            publishDocumentFailure(response.status)
-            return 'stop'
-          }
-          return 'retry'
+      if (!returned && session.view.documentFailure?.retry && !hasQueuedSave()) {
+        await refreshDocument({ checkReadiness: true, deferWhileSaving: true })
+        return refreshOutcome()
+      }
+      const { response, body } = await readPreflight(signal => fetch(versionUrl, {
+        method: 'GET', credentials: 'include', cache: 'no-store', signal,
+      }), controller.signal).catch(() => ({ response: undefined, body: undefined }))
+      if (controller.signal.aborted) return 'stop'
+      const version = body as PreflightResult['document']
+      if (!response?.ok || !version?.status || typeof version.updatedAt !== 'string' || typeof version.phase !== 'number') {
+        if (response && [400, 401, 403, 404, 501].includes(response.status)) {
+          publishDocumentFailure(response.status)
+          return 'stop'
         }
-        if (document.visibilityState !== 'visible') return 'ok'
+        if (returned && session.view.loadState === 'ready' && document.visibilityState === 'visible') await refreshPreflight(false, true)
+        return 'retry'
+      }
+      if (document.visibilityState !== 'visible') return 'ok'
+      // The version endpoint can see this tab's write before its PATCH response arrives.
+      if (!hasQueuedSave()) {
         const saved = session.saved
         const currentVersion = saved ? { status: saved.status, phase: saved.phase ?? 0, updatedAt: saved.updatedAt } : undefined
         const changed = currentVersion && (!currentVersion.updatedAt || version.updatedAt >= currentVersion.updatedAt)
@@ -356,10 +368,12 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
           session.publish()
         }
         if (changed || session.view.documentFailure || session.view.loadState !== 'ready') {
-          await refreshDocument({ checkReadiness: true })
-        } else if (session.view.preflightRead?.retry && !session.preflightLoading && !observers.current.requestPreflight) {
-          await refreshPreflight()
+          const readinessRefreshed = await refreshDocument({ checkReadiness: true, deferWhileSaving: true })
+          if (readinessRefreshed || !returned || session.view.loadState !== 'ready') return refreshOutcome()
         }
+      }
+      if (returned || !hasQueuedSave() && session.view.preflightRead?.retry && !session.preflightLoading && !observers.current.requestPreflight) {
+        await refreshPreflight(false, returned)
       }
       return refreshOutcome()
     })

@@ -10,7 +10,7 @@ import type { TestDocument } from '../../../../src/testSurface/surface/testDocum
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 const hook = vi.hoisted(() => vi.fn())
 vi.mock('../../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: hook }))
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 test('test-page delete sits inside measured footer clearance, away from Start', () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ docs: [] })))
   const p = props()
@@ -79,8 +79,12 @@ test.each(['becoming visible', 'delete impact'] as const)('a stale draft page re
   const remove = await screen.findByRole('button', { name: 'Delete test' })
   fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unfinished name' } })
   setServerDoc({ ...doc, name: 'Newer saved name', status: 'stopped' })
-  if (trigger === 'becoming visible') act(() => document.dispatchEvent(new Event('visibilitychange')))
-  else {
+  if (trigger === 'becoming visible') {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+  } else {
     fireEvent.click(remove)
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveProperty('textContent', DELETE_TEST.archiveFirst))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))

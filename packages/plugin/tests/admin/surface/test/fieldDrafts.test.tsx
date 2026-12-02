@@ -35,6 +35,14 @@ afterEach(() => {
 
 const visibilityChange = () => fireEvent(document, new Event('visibilitychange'))
 
+function returnToTab() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  visibilityChange()
+  visibility.mockReturnValue('visible')
+  visibilityChange()
+  visibility.mockRestore()
+}
+
 function mockBroadcastChannels() {
   const channels = new Set<TabChannel>()
   class TabChannel extends EventTarget {
@@ -71,8 +79,8 @@ function deferred() {
   return { promise, resolve }
 }
 
-function setup({ onMount, beforeRead, beforeVersion, beforeSave, loseSaveResponse = false, fullPage = false, liveReadiness = false }: {
-  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeVersion?: () => Promise<void>; beforeSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean; liveReadiness?: boolean
+function setup({ onMount, beforeRead, beforeVersion, beforeSave, afterSave, loseSaveResponse = false, fullPage = false, liveReadiness = false }: {
+  onMount?: () => void; beforeRead?: () => Promise<void> | undefined; beforeVersion?: () => Promise<void>; beforeSave?: () => Promise<void>; afterSave?: () => Promise<void>; loseSaveResponse?: boolean; fullPage?: boolean; liveReadiness?: boolean
 } = {}) {
   let server: TestDocument = { ...doc, phase: 0, updatedAt: before }
   const writes: Array<{ updatedAt: string | undefined; patch: Partial<TestDocument> }> = []
@@ -114,6 +122,7 @@ function setup({ onMount, beforeRead, beforeVersion, beforeSave, loseSaveRespons
       if (updatedAt !== server.updatedAt) return reply({ errors: [{ code: 'stale-edit' }] }, 409)
       server = { ...server, ...patch, updatedAt: after }
       if (loseSaveResponse) return reply(undefined)
+      if (afterSave) await afterSave()
       return reply({ doc: server })
     }
     reads()
@@ -149,9 +158,9 @@ test.each([false, true])('returning to the tab adopts the latest values and keep
   await act(async () => { editor.render() })
   editor.saveElsewhere({ name: 'Newer saved name', hypothesis: 'Newer saved note' })
   refresh = true
-  if (inFlight) visibilityChange()
+  if (inFlight) returnToTab()
   act(() => input(name(), 'My edit'))
-  if (!inFlight) visibilityChange()
+  if (!inFlight) returnToTab()
   await act(async () => { read.resolve() })
   expect(editor.reads).toHaveBeenCalledTimes(2)
   expect(editor.test().hasUnsaved).toBe(true)
@@ -248,7 +257,7 @@ test('a read while a share is still focused shows the new status and explains th
   await act(async () => { editor.render() })
   act(() => input(originalShare(), '40'))
   editor.saveElsewhere({ status: 'running' })
-  await act(async () => { visibilityChange() })
+  await act(async () => { returnToTab() })
   expect(editor.test().doc?.status).toBe('running')
   expect(originalShare().readOnly).toBe(true)
   expect(originalShare().value).toBe('40')
@@ -414,11 +423,13 @@ test('a Stop in one tab removes stale actions in the other before the first poll
   expect(editor.versionReads).not.toHaveBeenCalled()
 })
 
-test('broadcasts are scoped to the API and test and the receiver uses the saved document', async () => {
+test.each(['visible', 'hidden'] as const)('a scoped broadcast reads the document and readiness once in a %s tab', async visibility => {
   vi.useFakeTimers()
   const Channel = mockBroadcastChannels()
   const editor = setup({ fullPage: true, liveReadiness: true })
   await act(async () => { editor.render() })
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visibility)
+  visibilityChange()
   for (const [route, id] of [['/other', doc.id], ['/custom-api', 'other']]) {
     const unrelated = new Channel(`xp-test:${JSON.stringify([route, id])}`)
     unrelated.postMessage(null)
@@ -431,7 +442,8 @@ test('broadcasts are scoped to the API and test and the receiver uses the saved 
   scoped.close()
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(editor.reads).toHaveBeenCalledTimes(2)
-  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(editor.versionReads).not.toHaveBeenCalled()
   expect(name().value).toBe(doc.name)
   expect(editor.test().doc?.status).toBe('draft')
 })
@@ -459,17 +471,48 @@ test('a visible test adopts a remote status within five seconds and removes the 
   expect(editor.reads).toHaveBeenCalledTimes(2)
 })
 
-test('Refresh readiness rechecks content published without changing the test document', async () => {
+test('returning to a test enables Start if its content was published without changing the test document', async () => {
   vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const editor = setup({ fullPage: true, liveReadiness: true })
   editor.setReadinessChecks([{ code: 'placement-unpublished', ok: false }])
   await act(async () => { editor.render() })
   const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Start' })
   expect(start.disabled).toBe(true)
-  editor.setReadinessChecks([])
   await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
   expect(editor.readinessReads).toHaveBeenCalledTimes(1)
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh readiness' })) })
+  visibility.mockReturnValue('hidden')
+  visibilityChange()
+  editor.setReadinessChecks([])
+  visibility.mockReturnValue('visible')
+  await act(async () => { visibilityChange() })
+  expect(editor.versionReads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(start.disabled).toBe(false)
+})
+
+test.each([false, true])('a bfcache restore rechecks readiness once (also became visible: %s)', async becameVisible => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const editor = setup({ fullPage: true, liveReadiness: true })
+  editor.setReadinessChecks([{ code: 'placement-unpublished', ok: false }])
+  await act(async () => { editor.render() })
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Start' })
+  expect(start.disabled).toBe(true)
+  fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+  if (becameVisible) {
+    visibility.mockReturnValue('hidden')
+    visibilityChange()
+  }
+  editor.setReadinessChecks([])
+  if (becameVisible) {
+    visibility.mockReturnValue('visible')
+    await act(async () => { visibilityChange() })
+  }
+  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  await act(async () => { fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true })) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
   expect(editor.readinessReads).toHaveBeenCalledTimes(2)
   expect(start.disabled).toBe(false)
 })
@@ -489,6 +532,7 @@ test('a hidden test makes no background reads and adopts the document when visib
   visible.mockReturnValue('visible')
   await act(async () => { fireEvent(document, new Event('visibilitychange')) })
   expect(editor.reads).toHaveBeenCalledTimes(2)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
   expect(editor.test().doc?.status).toBe('running')
   expect(name().value).toBe('Saved in the other tab')
 })
@@ -523,6 +567,37 @@ test.each([
   expect(editor.test().doc).toMatchObject(change)
 })
 
+test('a version check between a local commit and its response lets both queued edits save', async () => {
+  vi.useFakeTimers()
+  const version = deferred()
+  const response = deferred()
+  const editor = setup({ fullPage: true, liveReadiness: true, beforeVersion: () => version.promise, afterSave: () => response.promise })
+  await act(async () => { editor.render() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+  expect(editor.versionReads).toHaveBeenCalledTimes(1)
+  const hypothesis = 'Two quick edits to this note'
+  let saving!: Promise<void>
+  await act(async () => {
+    editor.test().stage({ hypothesis: 'First edit' })
+    void editor.test().commit()
+    editor.test().stage({ hypothesis })
+    saving = editor.test().commit()
+  })
+  expect(editor.server().hypothesis).toBe('First edit')
+  expect(editor.writes).toHaveLength(1)
+  await act(async () => { version.resolve() })
+  expect(editor.reads).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(C.staleEdit)).toBeNull()
+  await act(async () => { response.resolve(); await saving })
+  expect(editor.writes).toEqual([
+    { updatedAt: before, patch: { hypothesis: 'First edit' } },
+    { updatedAt: after, patch: { hypothesis } },
+  ])
+  expect(editor.server().hypothesis).toBe(hypothesis)
+  expect(editor.test()).toMatchObject({ stale: false, hasUnsaved: false, saving: 'saved' })
+  expect(screen.queryByText(C.staleEdit)).toBeNull()
+})
+
 test('idle polling stops at ten minutes and scroll resumes with an immediate check', async () => {
   vi.useFakeTimers()
   const editor = setup({ liveReadiness: true })
@@ -546,7 +621,7 @@ test('a pending version request coalesces returns and backoff keeps retries from
   await act(async () => { editor.render() })
   editor.failVersion(503)
   await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
-  await act(async () => { visibilityChange(); await vi.advanceTimersByTimeAsync(5_000) })
+  await act(async () => { returnToTab(); await vi.advanceTimersByTimeAsync(5_000) })
   expect(editor.versionReads).toHaveBeenCalledTimes(1)
   await act(async () => { version.resolve() })
   await act(async () => { await vi.advanceTimersByTimeAsync(3_999) })
@@ -558,7 +633,7 @@ test('a pending version request coalesces returns and backoff keeps retries from
   editor.failVersion()
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(editor.versionReads).toHaveBeenCalledTimes(3)
-  expect(editor.readinessReads).toHaveBeenCalledTimes(1)
+  expect(editor.readinessReads).toHaveBeenCalledTimes(2)
 })
 
 test.each([500, 429, 'offline'] as const)('background collection failure %s keeps the focused edit and retries with back-off', async failure => {
@@ -569,7 +644,7 @@ test.each([500, 429, 'offline'] as const)('background collection failure %s keep
   act(() => input(field, 'My unfinished edit'))
   editor.failDocument(failure)
   editor.saveElsewhere({ hypothesis: 'A remote edit' })
-  await act(async () => { visibilityChange() })
+  await act(async () => { returnToTab() })
   expect(name()).toBe(field)
   expect(document.activeElement).toBe(field)
   expect(name().value).toBe('My unfinished edit')
@@ -597,7 +672,7 @@ test.each([
   await act(async () => { editor.render() })
   act(() => input(name(), 'My unfinished edit'))
   editor.failVersion(status)
-  await act(async () => { visibilityChange() })
+  await act(async () => { returnToTab() })
   expect(editor.test().loadState).toBe(state)
   expect(screen.getByText(message)).toBeTruthy()
   expect(screen.getByText('My unfinished edit')).toBeTruthy()
