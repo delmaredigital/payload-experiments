@@ -280,9 +280,11 @@ Other server integrations:
   raw comparison. Without it, the helper normalizes relationships to IDs. Supply
   the hook's transaction request. Puck collections get the hook automatically
   when enabled. Markers compare published content, and collections without drafts
-  record on save. Drafts and autosaves skip recording. Audit failures are logged
-  and the save proceeds. With unsupported isolation, the helper skips the marker
-  and logs the reason once per transaction.
+  record on save. Drafts and autosaves skip recording. The helper logs audit
+  failures without blocking the save. If the audit encounters unsupported
+  isolation, it skips the marker and logs the reason once per transaction. A
+  placement guard that encounters unsupported isolation refuses the save before
+  the audit runs, raising a public `500` error with a plain message for editors.
 - `experimentMetadata(serverRuntime, path)` returns metadata to merge into the
   page's Next metadata: live variant targets get noindex and an Original
   canonical; archived losing paths point canonically to the winner. It reads
