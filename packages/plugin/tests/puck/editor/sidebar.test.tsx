@@ -666,26 +666,40 @@ test.each([false, true])('a named refusal with a ready reread stays visible unti
 
 test('a refused sidebar Start guards the open drawer throughout the shared reread', async () => {
   await mount()
+  const sidebarStart = await fields().findByRole('button', { name: 'Start' })
   render(<ConfigureTestDrawer id={doc.id} routes={{ api: '/api', admin: '/admin' }} onClose={() => {}} />)
   const drawer = within(await screen.findByRole('dialog'))
-  const drawerStart = await drawer.findByRole('button', { name: 'Start' }) as HTMLButtonElement
+  const drawerStart = await drawer.findByRole<HTMLButtonElement>('button', { name: 'Start' })
+  expect(drawerStart.disabled).toBe(false)
+  vi.useFakeTimers()
+  let refuseStart!: (response: Response) => void
+  let finishReread!: (response: Response) => void
+  const startResponse = new Promise<Response>(resolve => { refuseStart = resolve })
+  const rereadResponse = new Promise<Response>(resolve => { finishReread = resolve })
   const original = vi.mocked(fetch).getMockImplementation()!
-  let finish!: (response: Response) => void
+  const preflightReads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/preflight')).length
+  const readsBeforeStart = preflightReads()
   vi.mocked(fetch).mockImplementation((url, init) => {
-    if (String(url).endsWith('/start')) return Promise.resolve(reply({ errors: [{ code: 'future-refusal', message: 'The test could not start.' }] }, 422))
-    if (String(url).endsWith('/preflight')) return new Promise(resolve => { finish = resolve })
+    if (String(url).endsWith('/start')) return startResponse
+    if (String(url).endsWith('/preflight')) return rereadResponse
     return original(url, init)
   })
-  fireEvent.click(fields().getByRole('button', { name: 'Start' }))
+  fireEvent.click(sidebarStart)
   const dialog = within(fields().getByRole('dialog'))
   fireEvent.click(dialog.getByRole('button', { name: 'Start' }))
-  await dialog.findByText('The test could not start.')
+  // The sidebar alert and drawer controls commit in separate React roots.
+  await act(async () => {
+    refuseStart(reply({ errors: [{ code: 'future-refusal', message: 'The test could not start.' }] }, 422))
+  })
+  expect(dialog.getByRole('alert').textContent).toBe('The test could not start.')
+  expect(preflightReads()).toBe(readsBeforeStart + 1)
   expect(drawerStart.disabled).toBe(true)
   expect(drawer.queryByText('Checking readiness…')).toBeNull()
   expect(drawer.getByText('Ready to start.')).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   fireEvent.click(drawerStart)
-  expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/start'))).toHaveLength(1)
-  await act(async () => { finish(reply({ placements: [], checks: [] })) })
+  expect(drawer.queryByRole('dialog')).toBeNull()
+  await act(async () => { finishReread(reply({ placements: [], checks: [] })) })
   expect(drawerStart.disabled).toBe(false)
 })
 
