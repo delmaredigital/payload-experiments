@@ -23,16 +23,13 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
   const runtime = options.runtime, proxy = runtime.proxyRuntime
   const visitorId = readUnitCookie(req.headers, proxy)
   if (!visitorId) return Response.json({ errors: [{ code: 'unauthenticated', message: 'Invalid unit cookie' }] } satisfies ErrorEnvelope, { status: 401 })
-  let events: unknown[]
-  try { events = await readEvents(req.body, options.events?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES) } catch (error) {
-    if (error instanceof EventsBodyError) return Response.json({ errors: [{ code: error.code, message: error.message }] } satisfies ErrorEnvelope, { status: error.status })
-    throw error
-  }
   try {
     const request = new NextRequest(req.url ?? 'https://xp.invalid/', { headers: req.headers, method: req.method })
     // API paths bypass the proxy: re-check consent even when a stale signed cookie exists.
     try { if (proxy.cookie.consent?.(request) === false) return accepted() } catch { return accepted() }
-    if (options.events?.rateLimit && await options.events.rateLimit({ req, unitId: visitorId }) !== true) return accepted()
+    const limit = options.events?.rateLimit
+    if (limit !== false && await limit?.({ req, unitId: visitorId }) !== true) return accepted()
+    const events = await readEvents(req.body, options.events?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
     const manifest = await serverManifest(proxy)
     if (!manifest) return accepted()
     const source = sourceRequest(request)
@@ -55,6 +52,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     // no Local API calls (and hence no implicit overrideAccess defaults).
     if (rows.length) await insertEvents(pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))
   } catch (error) {
+    if (error instanceof EventsBodyError) return Response.json({ errors: [{ code: error.code, message: error.message }] } satisfies ErrorEnvelope, { status: error.status })
     try { req.payload.logger.error({ err: safeError(error) }, 'Experiments: events endpoint failed') } catch { /* Telemetry and logging must never break the request. */ }
   }
   return accepted()

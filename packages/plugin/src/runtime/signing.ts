@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 export function assertSigningSecrets(secrets: readonly string[]): void {
-  if (!Array.isArray(secrets) || !secrets.length || secrets.some(secret => typeof secret !== 'string' || secret.trim().length < 32)) {
+  if (!Array.isArray(secrets) || !secrets.length || Array.from(secrets).some(secret => typeof secret !== 'string' || secret.trim().length < 32)) {
     throw new Error('Experiments requires at least one signing secret. Each signing secret must contain at least 32 characters.')
   }
 }

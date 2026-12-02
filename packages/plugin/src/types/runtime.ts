@@ -6,6 +6,8 @@ import type { Manifest } from './manifest.js'
 export interface ExperimentsProxyRuntimeOptions {
   secret: string | string[]
   apiRoute: string
+  /** Limit new visitor IDs by trusted client address, or pass false when protected upstream. */
+  rateLimitUnit: false | ((req: NextRequest) => boolean | Promise<boolean>)
   cookie?: { name?: string; maxAgeDays?: number; domain?: string; /** Called with a request whose URL is a placeholder outside the proxy; read cookies and headers only. */
     consent?(req: NextRequest): boolean }
   loadManifest?: (opts?: { ifRevision?: number }) => Promise<Manifest | 'not-modified' | null>
@@ -14,6 +16,7 @@ export interface ExperimentsProxyRuntimeOptions {
 export interface ExperimentsProxyRuntime {
   readonly secrets: readonly string[]
   readonly apiRoute: string
+  readonly rateLimitUnit: ExperimentsProxyRuntimeOptions['rateLimitUnit']
   readonly cookie: { name: string; maxAgeDays: number; domain?: string; /** Called with a request whose URL is a placeholder outside the proxy; read cookies and headers only. */
     consent?(req: NextRequest): boolean }
   readonly loadManifest?: ExperimentsProxyRuntimeOptions['loadManifest']

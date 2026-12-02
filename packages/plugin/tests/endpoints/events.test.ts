@@ -31,9 +31,9 @@ function experiment(patch: Partial<ManifestExperiment> = {}): ManifestExperiment
 function fixture(patch: Partial<ManifestExperiment> = {}) {
   const manifest: Manifest = { v: 1, revision: 1, experiments: [experiment(patch)], flagDefaults: {}, archivedWinners: {}, archivedPages: {} }
   const load = vi.fn(async (): Promise<Manifest | null> => manifest)
-  const proxy = defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', loadManifest: load })
+  const proxy = defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', rateLimitUnit: false, loadManifest: load })
   const runtime = defineExperimentsServerRuntime(proxy, { getPayload: vi.fn(), attributesOf: user => ({ loggedIn: Boolean(user) }) })
-  const options: ResolvedOptions = { runtime, access: { manage: () => false }, eventSources: [{ name: 'registration', clientWritable: true }],
+  const options: ResolvedOptions = { runtime, events: { rateLimit: false }, access: { manage: () => false }, eventSources: [{ name: 'registration', clientWritable: true }],
     attributeKeys: { campaign: { type: 'string' }, amount: { type: 'number' }, member: { type: 'boolean' } } }
   const error = vi.fn()
   const execute = vi.fn(async () => ({ rows: [] }))
@@ -110,7 +110,7 @@ test('exactly the default cap is accepted, regardless of declared length', async
 test('custom cap counts UTF-8 bytes, including across chunk boundaries', async () => {
   const f = fixture()
   const bytes = new TextEncoder().encode(JSON.stringify({ events: [{ ...conversion, idempotencyKey: 'é' }] }))
-  f.options.events = { maxBodyBytes: bytes.byteLength }
+  f.options.events = { rateLimit: false, maxBodyBytes: bytes.byteLength }
   const stream = new ReadableStream<Uint8Array>({ start(controller) {
     for (const byte of bytes) controller.enqueue(new Uint8Array([byte]))
     controller.close()
@@ -137,7 +137,7 @@ test('accepts rotated secrets and the configured cookie name through the registe
 })
 test.each(['false', 'throws'])('consent %s suppresses all storage with a stale cookie', async mode => {
   const f = fixture()
-  f.options.events = { dimensions: ['loggedIn', 'path'] }
+  f.options.events = { rateLimit: false, dimensions: ['loggedIn', 'path'] }
   const consent = vi.fn(request => {
     expect(request.cookies.get('xp_id')?.value).toBe(signed)
     expect(request.nextUrl.pathname).toBe('/api/xp/events')
@@ -396,7 +396,7 @@ test('individual unrecognized entries are dropped without rejecting a batch', as
 
 test.each(['manual', 'viewport', 'pageview'] as const)('%s exposure freezes configured server dimensions and ignores body attributes', async policy => {
   const f = fixture({ exposurePolicy: policy })
-  f.options.events = { dimensions: ['campaign', 'amount', 'loggedIn', 'path', 'object', 'array', 'nil', 'missing'] }
+  f.options.events = { rateLimit: false, dimensions: ['campaign', 'amount', 'loggedIn', 'path', 'object', 'array', 'nil', 'missing'] }
   f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, getUnit: async () => ({ attributes: {
     campaign: 's'.repeat(80), amount: 42, loggedIn: true, path: '/spoof', unconfigured: 'drop',
     object: { nested: true }, array: ['drop'], nil: null,
@@ -413,7 +413,7 @@ test.each(['manual', 'viewport', 'pageview'] as const)('%s exposure freezes conf
 
 test.each([undefined, [], ['missing'], ['amount']].map(dimensions => ({ dimensions })))('empty dimension selection %j writes null', async ({ dimensions }) => {
   const f = fixture()
-  f.options.events = { dimensions }
+  f.options.events = { rateLimit: false, dimensions }
   f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, getUnit: async () => ({ attributes: { amount: Infinity } }) }
   await accepted(await f.run(f.request({ events: [{ ...exposure, dimensions: { amount: 1 }, attributes: { amount: 1 } }] })))
   expect(stored()).toMatchObject([{ type: 'exposure', dimensions: null }])

@@ -8,9 +8,10 @@ import { buildCollections } from '../../../src/collections/index.js'
 // Build the collections and global from source so regeneration cannot use stale copies.
 const sampleOptions: ResolvedOptions = {
   access: { manage: () => true },
+  events: { rateLimit: false },
   runtime: {
     proxyRuntime: {
-      secrets: ['schema-fixture-only'], apiRoute: '/api/xp',
+      secrets: ['schema-fixture-only'], apiRoute: '/api/xp', rateLimitUnit: false,
       cookie: { name: 'xp_id', maxAgeDays: 365 },
     },
     getPayload: async () => { throw new Error('Schema generation must not load a live Payload instance') },

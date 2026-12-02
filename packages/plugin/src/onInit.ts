@@ -9,6 +9,7 @@ import { validateDimensions } from './events/dimensions.js'
 import { assertPostgresAdapter, probeTransactions } from './db/adapter.js'
 import { hasHostAttributesOf } from './server/serverRuntime.js'
 import { assertSigningSecrets } from './runtime/signing.js'
+import { assertUnitRateLimit } from './runtime/proxyRuntime.js'
 
 // Diagnostic only: named containers are never accepted by the top-level readers.
 function registeredPaths(fields: readonly Field[], name: string, parent: string[] = []): string[] {
@@ -22,7 +23,12 @@ function registeredPaths(fields: readonly Field[], name: string, parent: string[
 
 export function createOnInit<TUser extends { id: string | number }>(options: ResolvedOptions<TUser>): NonNullable<Config['onInit']> {
   return async payload => {
+    const rateLimit = options.events?.rateLimit
+    if (rateLimit !== false && typeof rateLimit !== 'function') {
+      throw new Error('Experiments requires events.rateLimit to be a client-address rate limiter, or false if you rate-limit the events route upstream.')
+    }
     assertSigningSecrets(options.runtime.proxyRuntime.secrets)
+    assertUnitRateLimit(options.runtime.proxyRuntime.rateLimitUnit)
     const guarded = new Set([...(options.puck?.enabled ? puckCollections(options).map(c => c.slug) : []), ...(options.blocks?.collections ?? []).map(c => c.slug), ...(options.pages?.collections ?? []).map(c => c.slug)])
     for (const collection of payload.config.collections ?? []) {
       if (!guarded.has(collection.slug)) continue

@@ -8,7 +8,7 @@ import { defineFlagPoint, defineMetricSource } from '../../src/define.js'
 import { XpNotImplemented, XpLockedFieldError, XpNoTransactionError, XpRefusal } from '../../src/errors.js'
 
 test('proxy normalises secrets, defaults cookies, and freezes the config', () => {
-  const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
+  const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })
   expect(runtime.secrets).toEqual(['key'.repeat(11)])
   expect(runtime.cookie).toEqual({ name: 'xp_id', maxAgeDays: 365 })
   expect(runtime.apiRoute).toBe('/api')
@@ -17,7 +17,7 @@ test('proxy normalises secrets, defaults cookies, and freezes the config', () =>
   expect(Object.isFrozen(runtime.cookie)).toBe(true)
   const secrets = ['current'.repeat(5), 'old'.repeat(11)]
   const consent = vi.fn(() => false), loadManifest = vi.fn(), getUnit = vi.fn()
-  const custom = defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/custom', cookie: { name: 'custom', maxAgeDays: 30, domain: '.example.com', consent }, loadManifest, getUnit })
+  const custom = defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/custom', rateLimitUnit: false, cookie: { name: 'custom', maxAgeDays: 30, domain: '.example.com', consent }, loadManifest, getUnit })
   secrets.push('new')
   expect(custom.secrets).toEqual(['current'.repeat(5), 'old'.repeat(11)])
   expect(custom.cookie).toEqual({ name: 'custom', maxAgeDays: 30, domain: '.example.com', consent })
@@ -26,16 +26,21 @@ test('proxy normalises secrets, defaults cookies, and freezes the config', () =>
   expect(loadManifest).not.toHaveBeenCalled()
   expect(getUnit).not.toHaveBeenCalled()
 })
-test.each(['', ' '.repeat(32), 'x'.repeat(31), [], [''], ['valid'.repeat(7), 'short']])('invalid signing secrets throw (%j)', secret => {
-  expect(() => defineExperimentsProxyRuntime({ secret, apiRoute: '/api' })).toThrow('at least 32 characters')
+test.each(['', ' '.repeat(32), 'x'.repeat(31), [], [''], ['valid'.repeat(7), 'short'], new Array<string>(1)])('invalid signing secrets throw (%j)', secret => {
+  expect(() => defineExperimentsProxyRuntime({ secret, apiRoute: '/api', rateLimitUnit: false })).toThrow('at least 32 characters')
+})
+test('requires a unit issuance rate-limit decision', () => {
+  const options = { secret: 'x'.repeat(32), apiRoute: '/api', rateLimitUnit: false as const }
+  Reflect.deleteProperty(options, 'rateLimitUnit')
+  expect(() => defineExperimentsProxyRuntime(options)).toThrow('requires rateLimitUnit')
 })
 test('accepts a 32-character signing secret', () => {
   const secret = 'x'.repeat(32)
-  expect(defineExperimentsProxyRuntime({ secret, apiRoute: '/api' }).secrets).toEqual([secret])
+  expect(defineExperimentsProxyRuntime({ secret, apiRoute: '/api', rateLimitUnit: false }).secrets).toEqual([secret])
 })
 test('server payload is lazy; identity and attributes defaults are usable', () => {
   const getPayload = vi.fn()
-  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
+  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })
   const runtime = defineExperimentsServerRuntime(proxy, { getPayload })
   expect(getPayload).not.toHaveBeenCalled()
   expect(runtime.getPayload).toBe(getPayload)
@@ -51,7 +56,7 @@ test('server payload is lazy; identity and attributes defaults are usable', () =
   expect(custom.attributesOf).toBe(opts.attributesOf)
 })
 test.each([false, true])('host attributesOf marker preserves enumerable shape and JSON (supplied: %j)', supplied => {
-  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
+  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })
   const getPayload = vi.fn()
   const opts = { getPayload, ...(supplied ? { attributesOf: () => ({ staff: true }) } : {}) }
   const runtime = defineExperimentsServerRuntime(proxy, opts)
@@ -77,7 +82,7 @@ test('errors carry stable names and refusal metadata', () => {
 
 test('server runtime infers the host session user without a Payload collection', async () => {
   const user = { id: 'x', role: 'user', impersonatedBy: null }
-  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
+  const proxy = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })
   const getPayload = vi.fn(), getUser = vi.fn(async () => user)
   const runtime = defineExperimentsServerRuntime(proxy, {
     getPayload,
@@ -85,7 +90,7 @@ test('server runtime infers the host session user without a Payload collection',
     userIdOf: u => u.id,
     attributesOf: u => ({ loggedIn: Boolean(u), staff: Boolean(u && (u.role !== 'user' || u.impersonatedBy)) }),
   })
-  const pluginOptions = { runtime, access: { manage: () => true } } satisfies ExperimentsPluginOptions<typeof user>
+  const pluginOptions = { runtime, events: { rateLimit: false }, access: { manage: () => true } } satisfies ExperimentsPluginOptions<typeof user>
   const endpoints = buildEndpoints({ options: pluginOptions })
   expect(endpoints).toHaveLength(24)
   expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/editor-surface' }))

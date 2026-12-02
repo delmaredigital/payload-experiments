@@ -6,6 +6,20 @@ import { defineExperimentsServerRuntime } from '../src/server/serverRuntime.js'
 import { fakePayload } from './_fakes/payload.js'
 import { sampleOptions } from './collections/fixtures.js'
 
+test.each([undefined, null, true, 'upstream'])('requires an explicit events rate-limit decision (%j)', async rateLimit => {
+  const options = sampleOptions()
+  Object.assign(options.events, { rateLimit })
+  const payload = fakePayload()
+  await expect(createOnInit(resolveOptions(options))(payload)).rejects.toThrow('requires events.rateLimit to be a client-address rate limiter')
+  expect(payload.dbCalls).toEqual([])
+})
+
+test('requires an explicit rate-limit decision when events are omitted', async () => {
+  const options = sampleOptions()
+  Reflect.deleteProperty(options, 'events')
+  await expect(createOnInit(resolveOptions(options))(fakePayload())).rejects.toThrow('requires events.rateLimit')
+})
+
 test('requires 32-character signing secrets at plugin startup', async () => {
   const options = sampleOptions()
   options.runtime.proxyRuntime = { ...options.runtime.proxyRuntime, secrets: ['x'.repeat(32), 'x'.repeat(31)] }
@@ -80,7 +94,7 @@ test.each([
   ...['userid', 'visitorid', 'unitid', 'id', 'email', 'emailaddress', 'sessionid', 'session', 'ip', 'ipaddress', 'phone', 'name',
     'user_id', 'UserID', 'visitor-id', 'unit_id', 'visitor_id', 'sessionId', 'IP', 'email_address', 'ip_address'].map(name => [name]),
 ].map(dimensions => ({ dimensions })))('onInit rejects invalid events.dimensions %j', async ({ dimensions }) => {
-  const options = resolveOptions({ ...sampleOptions(), events: { dimensions: dimensions as string[] } })
+  const options = resolveOptions({ ...sampleOptions(), events: { rateLimit: false, dimensions: dimensions as string[] } })
   const payload = fakePayload()
   Object.assign(payload.db, { packageName: '@payloadcms/db-postgres' })
   await expect(createOnInit(options)(payload)).rejects.toThrow('events.dimensions')
@@ -88,7 +102,7 @@ test.each([
 })
 
 test.each([undefined, [], ['a'.repeat(40)], ['registrationSource', 'loggedIn', 'staff', 'path', 'device', 'utmSource', 'n2', 'A_']].map(dimensions => ({ dimensions })))('onInit accepts valid dimensions %j', async ({ dimensions }) => {
-  const options = resolveOptions({ ...sampleOptions(), events: { dimensions } })
+  const options = resolveOptions({ ...sampleOptions(), events: { rateLimit: false, dimensions } })
   const payload = fakePayload()
   Object.assign(payload.db, { packageName: '@payloadcms/db-postgres' })
   await expect(createOnInit(options)(payload)).resolves.toBeUndefined()
@@ -97,7 +111,7 @@ test.each([undefined, [], ['a'.repeat(40)], ['registrationSource', 'loggedIn', '
 
 
 test.each(['user_id', 'UserID', 'visitor-id', 'sessionId', 'IP'])('identifying dimension variant %s is refused as identifying', async name => {
-  const options = resolveOptions({ ...sampleOptions(), events: { dimensions: [name] } })
+  const options = resolveOptions({ ...sampleOptions(), events: { rateLimit: false, dimensions: [name] } })
   await expect(createOnInit(options)(fakePayload())).rejects.toThrow(`forbids identifying key: ${name}`)
 })
 

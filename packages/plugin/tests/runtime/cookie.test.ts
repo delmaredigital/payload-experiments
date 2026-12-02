@@ -6,7 +6,7 @@ import { signPreviewToken, verifyPreviewToken } from '../../src/runtime/previewT
 import { sign } from '../../src/runtime/signing.js'
 
 test.each(['headers', 'request'])('signed-cookie reader chooses the last named cookie from %s with rotating secrets', mode => {
-  const runtime = defineExperimentsProxyRuntime({ secret: ['new'.repeat(11), 'old'.repeat(11)], apiRoute: '/api', cookie: { name: 'custom_xp' } })
+  const runtime = defineExperimentsProxyRuntime({ secret: ['new'.repeat(11), 'old'.repeat(11)], apiRoute: '/api', rateLimitUnit: false, cookie: { name: 'custom_xp' } })
   const headers = new Headers({ cookie: `xp_id=ignored; custom_xp=${encodeUnitCookie('first', ['new'.repeat(11)])}; custom_xp=${encodeUnitCookie('last', ['old'.repeat(11)])}` })
   const input = () => mode === 'headers' ? headers : new NextRequest('https://example.test/', { headers })
   expect(readUnitCookie(input(), runtime)).toBe('last')
@@ -44,9 +44,9 @@ test('verifies the signed issue time and retains legacy units with unknown age',
   expect(verifySignedUnit(timed.replace(String(time), String(time + 1)), rotated)).toBeNull()
 })
 test('cookie attributes use seconds, defaults and Secure only on https', () => {
-  const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api' })
+  const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })
   expect(cookieAttributes(runtime, { https: false })).toEqual({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 365 * 86400 })
-  const custom = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', cookie: { maxAgeDays: 30, domain: '.example.com' } })
+  const custom = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false, cookie: { maxAgeDays: 30, domain: '.example.com' } })
   expect(cookieAttributes(custom, { https: true })).toEqual({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 30 * 86400, domain: '.example.com', secure: true })
   expect(cookieAttributes(custom, { https: false })).not.toHaveProperty('secure')
 })

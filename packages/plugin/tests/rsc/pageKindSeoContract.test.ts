@@ -9,7 +9,7 @@ import { defineExperimentsServerRuntime } from '../../src/server/serverRuntime.j
 for (const original of ['/', '/original']) for (const state of ['running', 'decided', 'archived'] as const) {
   for (const winner of [original, '/variant']) test(`${state} ${original}, winner ${winner}, drives the host runtime's metadata`, async () => {
     const { manifest, rows } = pageKindSeoContract({ secret: 'fixture'.repeat(5), original, versions: ['/variant', '/second'], state, winner })
-    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'fixture'.repeat(5), apiRoute: '/api', loadManifest: async () => manifest }), { getPayload: async () => { throw new Error('no database') } })
+    const runtime = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: 'fixture'.repeat(5), apiRoute: '/api', rateLimitUnit: false, loadManifest: async () => manifest }), { getPayload: async () => { throw new Error('no database') } })
     if (state === 'running') expect(rows.filter(row => row.requestPath === original).map(row => row.servedPath)).toEqual([original, '/variant', '/second'])
     for (const row of rows) {
       newRequest()

@@ -19,7 +19,8 @@ const paths = [
 ]
 function options(value: unknown = true, readResults?: ExperimentsAccess): ResolvedOptions {
   return {
-    runtime: defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: ['first-experiments-test-signing-key', 'previous-experiments-test-signing-key'], apiRoute: '/api' }), { getPayload: vi.fn() }),
+    runtime: defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: ['first-experiments-test-signing-key', 'previous-experiments-test-signing-key'], apiRoute: '/api', rateLimitUnit: false }), { getPayload: vi.fn() }),
+    events: { rateLimit: false },
     access: { manage: vi.fn(async () => value) as ExperimentsAccess, readResults },
   }
 }

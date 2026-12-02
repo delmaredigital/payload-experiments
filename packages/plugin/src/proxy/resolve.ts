@@ -36,12 +36,23 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   try { consent = proxyRuntime.cookie.consent?.(request) !== false } catch {
     console.error('[payload-experiments] consent failed; treating consent as false')
   }
-  const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${consent ? 'c1' : 'c0'}`
-  const signedContext = `${requestContext}|${sign(`xp:request:${requestContext}`, proxyRuntime.secrets)}`
-  if (Buffer.byteLength(signedContext) <= 2048) requestHeaders.set(XP_REQUEST_HEADER, signedContext)
   const name = proxyRuntime.cookie.name
   let visitorId = consent ? verifyUnitCookie(request.cookies.get(name)?.value, proxyRuntime.secrets) ?? undefined : undefined
-  if (!consent) {
+  let canAssign = consent
+  if (canAssign && !visitorId) {
+    canAssign = false
+    try {
+      const limit = proxyRuntime.rateLimitUnit
+      canAssign = limit === false || await limit?.(request) === true
+    } catch {
+      console.error('[payload-experiments] unit issuance rate limiter failed; serving non-exposable control')
+    }
+  }
+  // Identity-free fallback must survive server recomputation and preview handling.
+  const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${canAssign ? 'c1' : 'c0'}`
+  const signedContext = `${requestContext}|${sign(`xp:request:${requestContext}`, proxyRuntime.secrets)}`
+  if (Buffer.byteLength(signedContext) <= 2048) requestHeaders.set(XP_REQUEST_HEADER, signedContext)
+  if (!canAssign) {
     const cookies = (requestHeaders.get('cookie') ?? '').split(';')
       .map(cookie => cookie.trim()).filter(cookie => cookie && cookie.split('=', 1)[0]?.trim() !== name)
     if (cookies.length) requestHeaders.set('cookie', cookies.join('; '))
@@ -63,7 +74,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     resolvedUnit = { attributes: {}, sessionUnknown: true }
   }
   const { attributes: unitAttributes, sessionUnknown } = resolvedUnit
-  const userId = consent ? resolvedUnit.userId : undefined
+  const userId = canAssign ? resolvedUnit.userId : undefined
   const attributes = requestAttributes(unitAttributes, request.nextUrl.pathname)
   let cache = caches.get(proxyRuntime)
   if (!cache && proxyRuntime.loadManifest) {
@@ -83,9 +94,9 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   }
   let assignments: AssignmentResult
   let assignmentFailed = false
-  if (!consent) {
+  if (!canAssign) {
     try { assignments = consentFallback(currentManifest, attributes, context) } catch {
-      console.error('[payload-experiments] consent fallback failed; serving non-exposable control')
+      console.error('[payload-experiments] identity-free fallback failed; serving non-exposable control')
       assignmentFailed = true
       try { assignments = controlAssignments(currentManifest, context) } catch {
         assignments = emptyAssignments(context)
@@ -103,7 +114,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     }
   }
   if (previewExperiment && token) {
-    if (consent && !assignmentFailed) {
+    if (canAssign && !assignmentFailed) {
       assignments.deferred = assignments.deferred.filter(slug => slug !== previewExperiment.slug)
       assignments.bySlug[previewExperiment.slug] = {
         slug: previewExperiment.slug, experimentId: previewExperiment.id, arm: token.a, phase: previewExperiment.phase,

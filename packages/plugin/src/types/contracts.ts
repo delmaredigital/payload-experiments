@@ -36,7 +36,7 @@ export interface FlagPoint {
   placements?(args: { experimentId: DocId; arms: string[]; req: PayloadRequest }): Promise<Array<{ arm: string; ok: boolean; detail?: string }>>
   makeContent?(args: { experimentId: DocId; winner: { arm: string; params: Record<string, unknown> }; req: PayloadRequest }): Promise<void>
 }
-/** Host adapter: true permits the request; false drops it. */
+/** Host adapter: key on a trusted client address from req. unitId is context only. */
 export type RateLimiter = (args: { req: PayloadRequest; unitId: string }) => boolean | Promise<boolean>
 export type ExperimentsAccess = (args: { req: PayloadRequest }) => boolean | Promise<boolean>
 export interface ExperimentsPageCollection {
@@ -65,7 +65,7 @@ export interface ExperimentsPluginOptions<TUser extends { id: string | number } 
   pages?: { collections: ExperimentsPageCollection[] }
   blocks?: { collections: Array<{ slug: string; field: string; blockSlug?: string; appliesTo?: (doc: Record<string, unknown>) => boolean }> }
   puck?: { enabled: boolean; collections: Array<string | { slug: string; field?: string }> }
-  events?: { retentionDays?: number; maxBodyBytes?: number; rateLimit?: RateLimiter; dimensions?: string[] }
+  events: { retentionDays?: number; maxBodyBytes?: number; rateLimit: RateLimiter | false; dimensions?: string[] }
 }
 /** Options required by the route table; CORE-02c resolves optional defaults. */
 export type ResolvedOptions<TUser extends { id: string | number } = { id: string | number }> = Omit<ExperimentsPluginOptions<TUser>, 'eventSources'> & {

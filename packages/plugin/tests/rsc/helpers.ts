@@ -22,7 +22,7 @@ export const manifest = (experiments = [experiment()]): Manifest => ({ v: 1, rev
 export function runtime(m = manifest(), proxy: Partial<ExperimentsProxyRuntimeOptions> = {}, server: Partial<ExperimentsServerRuntimeOptions> = {}, custom = {}) {
   const payload = { config: { custom: { xp: custom } }, findByID: vi.fn() } as unknown as Payload
   const loadManifest = vi.fn(async () => m)
-  const rt = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', loadManifest, ...proxy }), { getPayload: vi.fn(async () => payload), ...server })
+  const rt = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', rateLimitUnit: false, loadManifest, ...proxy }), { getPayload: vi.fn(async () => payload), ...server })
   return { rt, loadManifest, payload }
 }
 export function assignments(m = manifest()) {

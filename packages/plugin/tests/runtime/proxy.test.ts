@@ -31,7 +31,7 @@ const experiment = (patch: Partial<ManifestExperiment> = {}): ManifestExperiment
 })
 const manifest = (experiments = [experiment()]): Manifest => ({ v: 1, revision: 7, experiments, flagDefaults: {}, archivedWinners: {}, archivedPages: {} })
 const runtime = (m = manifest(), patch: Partial<ExperimentsProxyRuntimeOptions> = {}) => defineExperimentsProxyRuntime({
-  secret: secrets, apiRoute: '/api', loadManifest: async () => m, ...patch,
+  secret: secrets, apiRoute: '/api', rateLimitUnit: false, loadManifest: async () => m, ...patch,
 })
 const request = (path = '/', init?: ConstructorParameters<typeof NextRequest>[1]) => new NextRequest(`https://example.com${path}`, init)
 const signedRequest = (path = '/', unitId = 'visitor') => request(path, { headers: { cookie: `xp_id=${encodeUnitCookie(unitId, secrets)}` } })
@@ -95,6 +95,36 @@ test('keeps a valid cookie without setting it again', async () => {
   expect(result.requestCookies).toEqual([])
   expect(result.requestHeaders.get('cookie')).toBe(req.headers.get('cookie'))
   expect(decode(result, m, 'visitor').bySlug.hero!.exposable).toBe(true)
+})
+test.each(['refused', 'unavailable'])('serves the Original without assigning when unit issuance is %s', async mode => {
+  const m = manifest([page(), experiment({ id: 'e2', slug: 'user', unitType: 'user', deferrable: true })])
+  const rateLimitUnit = vi.fn(async () => {
+    if (mode === 'unavailable') throw new Error('limiter unavailable')
+    return false
+  })
+  const req = request('/variant', { headers: { cookie: 'other=keep; xp_id=invalid' } })
+  const result = await resolveExperiments(req, runtime(m, { rateLimitUnit, getUnit: () => ({ userId: 'logged-in', attributes: {} }) }))
+  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
+  expect(result.setCookies).toEqual([])
+  expect(result.requestCookies).toEqual([])
+  expect(result.requestHeaders.get('cookie')).toBe('other=keep')
+  expect(result.requestHeaders.get('x-xp-request')).toContain('|c0|')
+  expect(result.rewrite?.pathname).toBe('/original')
+  const decoded = decode(result, m)
+  expect(decoded.deferred).toEqual([])
+  expect(Object.values(decoded.bySlug)).toEqual([
+    expect.objectContaining({ arm: 'control', exposable: false }),
+    expect.objectContaining({ arm: 'control', exposable: false }),
+  ])
+})
+test('unit issuance limiting applies only to requests that would mint a unit', async () => {
+  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
+  const req = request()
+  expect((await resolveExperiments(req, rt)).setCookies).toHaveLength(1)
+  await resolveExperiments(signedRequest(), rt)
+  await resolveExperiments(request('/api/xp/events'), rt)
+  await resolveExperiments(request(), runtime(manifest(), { rateLimitUnit, cookie: { consent: () => false } }))
+  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
 })
 test('consent false mints nothing and serves non-exposable control', async () => {
   const m = manifest(), result = await resolveExperiments(request(), runtime(m, { cookie: { consent: () => false } }))
