@@ -15,7 +15,7 @@ import { pageRewrite } from './pageRewrite.js'
 import { skipPath } from './skip.js'
 import { controlAssignments, emptyAssignments } from './control.js'
 import { consentFallback } from './consentFallback.js'
-import { isDocumentNavigation } from './documentNavigation.js'
+import { isPageNavigation } from './pageNavigation.js'
 import { assertCookieOptions } from '../runtime/cookieOptions.js'
 
 const caches = new WeakMap<ExperimentsProxyRuntime, ReturnType<typeof createManifestCache>>()
@@ -45,7 +45,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   const signedUnit = consent ? readSignedUnit(request, proxyRuntime, nowMs) : null
   let visitorId = signedUnit?.unitId
   let cookieValue: string | undefined
-  if (consent && !signedUnit && !bot && isDocumentNavigation(request)) {
+  if (consent && !signedUnit && !bot && isPageNavigation(request)) {
     try {
       const limit = proxyRuntime.rateLimitUnit
       if (limit === false || await limit?.(request) === true) {

@@ -153,20 +153,20 @@ test('records server-derived timing for browser rows and marks legacy visitors a
   await accepted(await f.run(f.request(undefined, {}, { cookie: upgraded })))
   expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: 'legacy' } }, { _xp: { unitAgeMs: 'legacy' } }])
 })
-test.each([undefined, '2027-01-01'])('legacy cookie events are accepted up to the UTC boundary (%s)', async legacyCutoff => {
+test.each([undefined, '2027-01-01'])('events from both legacy cookie formats are accepted up to the UTC boundary (%s)', async legacyCutoff => {
   const f = fixture()
   const proxy = f.options.runtime.proxyRuntime
   f.options.runtime.proxyRuntime = { ...proxy, cookie: { ...proxy.cookie, legacyCutoff } }
   const cutoff = Date.parse(legacyCutoff ?? '2028-01-07')
   vi.setSystemTime(cutoff - 1)
-  const cookie = `visitor.${sign('xp:unit:visitor', secrets)}`
+  const cookies = [`visitor.${sign('xp:unit:visitor', secrets)}`, encodeUnitCookie('visitor', secrets, 'legacy')]
   const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
-  await accepted(await endpoint.handler(f.request(undefined, {}, { cookie })))
-  expect(stored()).toHaveLength(2)
+  for (const cookie of cookies) await accepted(await endpoint.handler(f.request(undefined, {}, { cookie })))
+  expect(stored()).toHaveLength(4)
   expect(stored().every(row => row.attributes?._xp && (row.attributes._xp as { unitAgeMs: unknown }).unitAgeMs === 'legacy')).toBe(true)
   vi.setSystemTime(cutoff)
-  expect((await endpoint.handler(f.request(undefined, {}, { cookie }))).status).toBe(401)
-  expect(insert).toHaveBeenCalledOnce()
+  for (const cookie of cookies) expect((await endpoint.handler(f.request(undefined, {}, { cookie }))).status).toBe(401)
+  expect(insert).toHaveBeenCalledTimes(cookies.length)
 })
 test('an issue time ahead of the receiving instance is unknown for timing', async () => {
   const f = fixture()

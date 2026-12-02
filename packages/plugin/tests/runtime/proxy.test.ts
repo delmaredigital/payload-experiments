@@ -39,6 +39,10 @@ const request = (path = '/', init?: ConstructorParameters<typeof NextRequest>[1]
   return new NextRequest(`https://example.com${path}`, { ...init, headers })
 }
 const signedRequest = (path = '/', unitId = 'visitor') => request(path, { headers: { cookie: `xp_id=${encodeUnitCookie(unitId, secrets)}` } })
+const rscHeaders = {
+  accept: '*/*', rsc: '1', 'next-router-state-tree': encodeURIComponent(JSON.stringify(['', {}])),
+  'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-origin',
+}
 function decode(result: ExperimentsProxyResult, m: Manifest, visitorId?: string, userId?: string) {
   const value = result.requestHeaders.get('x-xp-assignments')
   expect(value).not.toBeNull()
@@ -181,6 +185,51 @@ test('unit issuance limiting applies only to requests that would mint a unit', a
   await resolveExperiments(request(), runtime(manifest(), { rateLimitUnit, cookie: { consent: () => false } }))
   expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
 })
+test.each(['consent accepted', 'landing outside the matcher', 'prefetched landing', 'refresh after consent'])(
+  'the first eligible App Router request enrolls the visitor after %s', async scenario => {
+    const m = manifest()
+    const rateLimitUnit = vi.fn(() => true)
+    const rt = runtime(m, { rateLimitUnit, cookie: { consent: req => req.cookies.get('consent')?.value === 'yes' } })
+    const proxy = createExperimentProxy(rt)
+    const serve = (req: NextRequest) => req.nextUrl.pathname.startsWith('/tested') ? proxy(req) : NextResponse.next()
+    const landing = await serve(request(scenario === 'landing outside the matcher' ? '/landing' : '/tested', {
+      headers: scenario === 'prefetched landing' ? { cookie: 'consent=yes', 'sec-purpose': 'prefetch;prerender' } : {},
+    }))
+    expect(landing.headers.get('set-cookie')).toBeNull()
+    expect(rateLimitUnit).not.toHaveBeenCalled()
+
+    const req = request(scenario === 'refresh after consent' ? '/tested' : '/tested/next', {
+      headers: { ...rscHeaders, cookie: 'consent=yes' },
+    })
+    const response = await serve(req)
+    const cookie = response.cookies.get('xp_id')!
+    expect(response.headers.get('set-cookie')).toContain(`xp_id=${cookie.value}`)
+    const forwarded = new Headers({ cookie: response.headers.get('x-middleware-request-cookie')! })
+    expect(forwarded.get('cookie')).toBe(`consent=yes; xp_id=${cookie.value}`)
+    const id = readSignedUnit(forwarded, rt)!.unitId
+    const headerValue = response.headers.get('x-middleware-request-x-xp-assignments')!
+    expect(header.decodeAssignmentsHeader(headerValue, { secrets, manifest: m, visitorId: id })?.bySlug.hero?.exposable).toBe(true)
+
+    const next = await resolveExperiments(request('/tested/following', { headers: { ...rscHeaders, cookie: `consent=yes; xp_id=${cookie.value}` } }), rt)
+    expect(next.setCookies).toEqual([])
+    expect(readSignedUnit(next.requestHeaders, rt)?.unitId).toBe(id)
+    expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
+  },
+)
+test('marked Next.js and browser prefetches leave the issuance budget unused', async () => {
+  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
+  const markers: Record<string, string>[] = [
+    { 'next-router-prefetch': '1' }, { 'next-router-prefetch': '2' }, { 'next-router-prefetch': '3' },
+    { 'next-router-segment-prefetch': '/_tree' }, { 'x-middleware-prefetch': '1' },
+    { 'next-test-fetch-priority': 'low' }, { 'sec-purpose': 'prefetch;prerender' },
+    { 'sec-purpose': 'prerender' }, { purpose: 'prefetch' }, { 'x-moz': 'prefetch' },
+  ]
+  const responses = await Promise.all(Array.from({ length: 8 }, (_, index) => markers.map(marker =>
+    resolveExperiments(request(`/tested/${index}`, { headers: { ...rscHeaders, ...marker } }), rt),
+  )).flat())
+  expect(responses.every(result => result.setCookies.length === 0 && !result.requestHeaders.has('cookie'))).toBe(true)
+  expect(rateLimitUnit).not.toHaveBeenCalled()
+})
 test('only the first document navigation mints a visitor ID during a parallel page load', async () => {
   const m = manifest()
   const rateLimitUnit = vi.fn(async () => true), rt = runtime(m, { rateLimitUnit })
@@ -189,9 +238,16 @@ test('only the first document navigation mints a visitor ID during a parallel pa
     request('/', { method: 'HEAD' }),
     request('/', { method: 'POST' }),
     request('/', { headers: { 'user-agent': 'Googlebot' } }),
+    request('/', { headers: { ...rscHeaders, 'user-agent': 'Googlebot' } }),
     request('/', { headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } }),
     request('/', { headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }),
     request('/', { headers: { rsc: '1' } }),
+    request('/', { headers: { ...rscHeaders, 'next-hmr-refresh': '1' } }),
+    request('/', { headers: { ...rscHeaders, 'next-router-prefetch': '1' } }),
+    request('/', { headers: { rsc: '1', 'next-router-prefetch': '1', 'next-router-segment-prefetch': '/_full' } }),
+    request('/', { headers: { ...rscHeaders, 'sec-fetch-site': 'cross-site' } }),
+    request('/', { headers: { ...rscHeaders, 'sec-fetch-dest': 'image' } }),
+    request('/', { headers: { ...rscHeaders, 'sec-fetch-mode': 'no-cors' } }),
     request('/', { headers: { 'next-router-prefetch': '1' } }),
     request('/', { headers: { 'next-router-segment-prefetch': '/_tree' } }),
     request('/', { headers: { 'x-middleware-prefetch': '1' } }),
@@ -211,23 +267,37 @@ test('only the first document navigation mints a visitor ID during a parallel pa
     expect(readSignedUnit(result.requestHeaders, rt)).toBeNull()
     expect(decode(result, m).bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
   }
-  const rsc = await resolveExperiments(request('/', { headers: { cookie: `xp_id=${first!.setCookies[0]!.value}`, rsc: '1' } }), rt)
+  const rsc = await resolveExperiments(request('/', { headers: { ...rscHeaders, cookie: `xp_id=${first!.setCookies[0]!.value}` } }), rt)
+  expect(rsc.setCookies).toEqual([])
+  expect(readSignedUnit(rsc.requestHeaders, rt)?.unitId).toBe(id)
   expect(decode(rsc, m, id).bySlug.hero).toEqual(decode(first!, m, id).bySlug.hero)
   expect(rateLimitUnit).toHaveBeenCalledOnce()
 })
-test('legacy cookies keep their ID through the last eligible request and use normal issuance at the cutoff', async () => {
-  const cutoff = Date.parse('2028-01-07')
+test.each([undefined, '2027-01-01'])('both legacy cookie formats use normal issuance starting at the UTC cutoff (%s)', async legacyCutoff => {
+  const cutoff = Date.parse(legacyCutoff ?? '2028-01-07')
   vi.useFakeTimers().setSystemTime(cutoff - 1)
-  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
+  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit, cookie: { legacyCutoff } })
   const req = request('/', { headers: { cookie: `xp_id=returning.${sign('xp:unit:returning', secrets)}` } })
   const before = await resolveExperiments(req, rt)
   expect(readSignedUnit(before.requestHeaders, rt)).toMatchObject({ unitId: 'returning', issuedAtMs: 'legacy' })
+  const upgraded = request('/', { headers: { ...rscHeaders, cookie: `xp_id=${before.setCookies[0]!.value}` } })
+  const kept = await resolveExperiments(upgraded, rt)
+  expect(kept.setCookies).toEqual([])
+  expect(readSignedUnit(kept.requestHeaders, rt)).toMatchObject({ unitId: 'returning', issuedAtMs: 'legacy' })
   expect(rateLimitUnit).not.toHaveBeenCalled()
+
   vi.setSystemTime(cutoff)
-  const after = await resolveExperiments(req, rt)
-  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
-  expect(readSignedUnit(after.requestHeaders, rt)?.unitId).not.toBe('returning')
-  expect(after.setCookies).toHaveLength(1)
+  for (const expiredRequest of [req, upgraded]) {
+    const after = await resolveExperiments(expiredRequest, rt)
+    expect(after.setCookies).toHaveLength(1)
+    const replacement = readSignedUnit(after.requestHeaders, rt)!
+    expect(replacement).toMatchObject({ issuedAtMs: cutoff, renewedAtMs: cutoff })
+    expect(replacement.unitId).not.toBe('returning')
+    const next = await resolveExperiments(request('/', { headers: after.requestHeaders }), rt)
+    expect(next.setCookies).toEqual([])
+    expect(readSignedUnit(next.requestHeaders, rt)).toEqual(replacement)
+  }
+  expect(rateLimitUnit.mock.calls).toEqual([[req], [upgraded]])
 })
 test('validates a manually constructed runtime before handling a page', async () => {
   const rt = runtime()

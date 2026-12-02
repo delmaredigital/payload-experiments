@@ -23,7 +23,7 @@ test('concurrent event retries insert exactly one dedupe key', async () => {
   } finally { await harness.teardown() }
 })
 
-test('stores receipt ages and matches original and reissued visitor cookies at the cutoff', async () => {
+test('stores receipt ages and accepts both legacy cookie formats until the cutoff', async () => {
   const harness = await createIntegrationHarness()
   try {
     const options = sampleOptions()
@@ -44,14 +44,16 @@ test('stores receipt ages and matches original and reissued visitor cookies at t
     }), { options })
     expect((await send(encodeUnitCookie('current-visitor', secrets, issuedAt), 'https://example.test')).status).toBe(202)
     expect((await send(legacy, 'https://example.test')).status).toBe(202)
+    expect((await send(upgraded.setCookies[0]!.value, 'https://example.test', 'upgraded')).status).toBe(202)
     vi.setSystemTime(cutoff)
     expect((await send(legacy, 'https://example.test', 'after-cutoff')).status).toBe(401)
-    expect((await send(upgraded.setCookies[0]!.value, 'https://example.test')).status).toBe(202)
+    expect((await send(upgraded.setCookies[0]!.value, 'https://example.test', 'after-upgrade-cutoff')).status).toBe(401)
     expect((await send(encodeUnitCookie('other-visitor', secrets, issuedAt), 'https://sibling.example.test')).status).toBe(202)
     const exec = pooledExecutor(harness.payload)
     const { rows } = await exec.query<{ unitId: string; attributes: { _xp: { unitAgeMs: number | 'legacy' } }; ts: string }>(`SELECT unit_id AS "unitId", attributes, ts FROM "${harness.schemaName}".xp_events ORDER BY unit_id`)
     expect(rows).toEqual([
       { unitId: 'current-visitor', attributes: { _xp: { unitAgeMs: expect.any(Number) } }, ts: expect.anything() },
+      { unitId: 'legacy-visitor', attributes: { _xp: { unitAgeMs: 'legacy' } }, ts: expect.anything() },
       { unitId: 'legacy-visitor', attributes: { _xp: { unitAgeMs: 'legacy' } }, ts: expect.anything() },
     ])
     expect(rows[0]!.attributes._xp.unitAgeMs).toBeGreaterThanOrEqual(3000)

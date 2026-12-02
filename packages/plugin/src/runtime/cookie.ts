@@ -28,15 +28,17 @@ function validTimes(issuedAtMs: number | 'legacy', renewedAtMs: number): boolean
 
 export function verifySignedUnit(cookie: string | undefined, secrets: readonly string[], maxAgeMs: number, now = Date.now(), legacyCutoffMs = LEGACY_COOKIE_CUTOFF_MS): SignedUnit | null {
   if (typeof cookie !== 'string') return null
+  const acceptsLegacy = now < Math.min(legacyCutoffMs, LEGACY_COOKIE_CUTOFF_MS)
   const timed = /^v2\.(([A-Za-z0-9_-]+)\.(legacy|0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15}))\.([A-Za-z0-9_-]{43})$/.exec(cookie)
   if (timed) {
     const payload = timed[1]!, unitId = timed[2]!, time = timed[3]!, renewal = timed[4]!, mac = timed[5]!
     const issuedAtMs = time === 'legacy' ? time : Number(time)
     const renewedAtMs = Number(renewal)
+    if (issuedAtMs === 'legacy' && !acceptsLegacy) return null
     return validTimes(issuedAtMs, renewedAtMs) && now - renewedAtMs < maxAgeMs
       && verify(`xp:unit:v2:${payload}`, mac, secrets) ? { unitId, issuedAtMs, renewedAtMs } : null
   }
-  if (!(now < Math.min(legacyCutoffMs, LEGACY_COOKIE_CUTOFF_MS))) return null
+  if (!acceptsLegacy) return null
   const match = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(cookie)
   return match && verify(`xp:unit:${match[1]!}`, match[2]!, secrets) ? { unitId: match[1]!, issuedAtMs: 'legacy', renewedAtMs: null } : null
 }

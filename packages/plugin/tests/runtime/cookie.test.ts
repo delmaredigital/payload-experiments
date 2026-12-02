@@ -61,7 +61,10 @@ test.each([undefined, '2027-01-01'])('legacy cookies stop verifying at the confi
   expect(readSignedUnit(legacy, runtime, boundary - 1)).toEqual({ unitId: 'returning', issuedAtMs: 'legacy', renewedAtMs: null })
   expect(readSignedUnit(legacy, runtime, boundary)).toBeNull()
   const upgraded = new Headers({ cookie: `xp_id=${encodeUnitCookie('returning', secrets, 'legacy', boundary - 1)}` })
-  expect(readSignedUnit(upgraded, runtime, boundary)?.unitId).toBe('returning')
+  expect(readSignedUnit(upgraded, runtime, boundary - 1)).toEqual({ unitId: 'returning', issuedAtMs: 'legacy', renewedAtMs: boundary - 1 })
+  expect(readSignedUnit(upgraded, runtime, boundary)).toBeNull()
+  const current = new Headers({ cookie: `xp_id=${encodeUnitCookie('current', secrets, boundary - 1)}` })
+  expect(readSignedUnit(current, runtime, boundary)?.unitId).toBe('current')
 })
 test('cookie attributes use seconds, defaults and Secure only on https', () => {
   const runtime = defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false })

@@ -6,7 +6,7 @@ import type { Manifest } from './manifest.js'
 type CookieOptions = {
   name?: string
   maxAgeDays?: number
-  /** Reject pre-rc.9 cookies starting on this UTC date. Can only shorten the release cutoff. */
+  /** Reject pre-rc.9 visitor IDs, including upgraded cookies, starting on this UTC date. Can only shorten the release cutoff. */
   legacyCutoff?: string
   domain?: string
   /** Called with a request whose URL is a placeholder outside the proxy; read cookies and headers only. */

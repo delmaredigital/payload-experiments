@@ -28,6 +28,8 @@ Out of scope (report upstream): issues in [Payload CMS](https://github.com/paylo
 
 The plugin verifies signed visitor identities and assignment context, including the visitor cookie's issue and renewal times. It also accepts browser events for user tests with a server-verified sign-in. It uses Fetch Metadata to check browser event origins, with a configured public origin for older clients that send Origin or Referer. It checks that each browser exposure matches the current round, policy, and assigned version.
 
+New visitor IDs are issued on eligible document or App Router navigations. Marked prefetches leave issuance capacity unused. Preserve the App Router headers with Next.js `skipProxyUrlNormalize` and avoid full prefetch on routes covered by the experiment proxy. When the legacy cutoff is reached, both original and upgraded cookies for IDs that predate rc.9 expire. Their next eligible navigation can issue a new ID.
+
 Rate-limit new visitor IDs by trusted client address, and combine a per-visitor or per-user limit for browser events with a higher address cap. Size the address caps for shared networks such as campuses and offices. Set `events.rateLimit` or `rateLimitUnit` to `false` only when an upstream control such as a firewall rule limits the corresponding route.
 
 Someone with several client addresses can still obtain IDs up to the configured limits and send browser-reported activity. The timing warning only detects activity within seconds of arrival. Use only server-recorded goals to decide outcomes that matter. A parent-domain cookie requires trusting every sibling host that can receive or set it.
