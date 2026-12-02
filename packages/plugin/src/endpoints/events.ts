@@ -21,8 +21,8 @@ import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
 const accepted = () => Response.json({}, { status: 202 })
 const originDrops = new WeakMap<PayloadRequest['payload'], { count: number; nextLogAt: number }>()
 
-function logEventError(payload: PayloadRequest['payload'], error: unknown, message: string): void {
-  try { payload.logger.error({ err: safeError(error) }, message) } catch { /* Telemetry and logging must never break the request. */ }
+function logSessionLookupError(payload: PayloadRequest['payload'], error: unknown): void {
+  try { payload.logger.error({ err: safeError(error) }, 'Experiments: events session lookup failed') } catch { /* Logging must never affect the request. */ }
 }
 
 function countOriginDrop(payload: PayloadRequest['payload'], now: number): void {
@@ -63,7 +63,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
       try { user = await runtime.getUser() } catch (error) {
         if (!visitorId) throw error
         sessionUnresolved = true
-        logEventError(req.payload, error, 'Experiments: events session lookup failed')
+        logSessionLookupError(req.payload, error)
       }
     }
     const useProxySession = !user && !runtime.getUser
@@ -72,7 +72,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
       try { requestUnit = await proxy.getUnit?.(request) } catch (error) {
         if (!visitorId) throw error
         sessionUnresolved = true
-        logEventError(req.payload, error, 'Experiments: events session lookup failed')
+        logSessionLookupError(req.payload, error)
       }
     }
     const userId = user ? runtime.userIdOf(user) : requestUnit?.sessionUnknown ? undefined : requestUnit?.userId
@@ -104,7 +104,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     if (rows.length) await insertEvents(pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))
   } catch (error) {
     if (error instanceof EventsBodyError) return Response.json({ errors: [{ code: error.code, message: error.message }] } satisfies ErrorEnvelope, { status: error.status })
-    logEventError(req.payload, error, 'Experiments: events endpoint failed')
+    try { req.payload.logger.error({ err: safeError(error) }, 'Experiments: events endpoint failed') } catch { /* Logging must never affect the request. */ }
   }
   return accepted()
 }
