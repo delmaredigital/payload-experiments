@@ -15,6 +15,8 @@ import { pageRewrite } from './pageRewrite.js'
 import { skipPath } from './skip.js'
 import { controlAssignments, emptyAssignments } from './control.js'
 import { consentFallback } from './consentFallback.js'
+import { isDocumentNavigation } from './documentNavigation.js'
+import { assertCookieOptions } from '../runtime/cookieOptions.js'
 
 const caches = new WeakMap<ExperimentsProxyRuntime, ReturnType<typeof createManifestCache>>()
 
@@ -32,6 +34,8 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   for (const name of [...requestHeaders.keys()]) if (name.startsWith('x-xp-')) requestHeaders.delete(name)
   if (skipPath(request.nextUrl.pathname, proxyRuntime.apiRoute)) return result
 
+  assertCookieOptions(proxyRuntime.cookie)
+  const bot = isBot(request.headers.get('user-agent'))
   let consent = false
   try { consent = proxyRuntime.cookie.consent?.(request) !== false } catch {
     console.error('[payload-experiments] consent failed; treating consent as false')
@@ -41,7 +45,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   const signedUnit = consent ? readSignedUnit(request, proxyRuntime, nowMs) : null
   let visitorId = signedUnit?.unitId
   let cookieValue: string | undefined
-  if (consent && !signedUnit) {
+  if (consent && !signedUnit && !bot && isDocumentNavigation(request)) {
     try {
       const limit = proxyRuntime.rateLimitUnit
       if (limit === false || await limit?.(request) === true) {
@@ -53,7 +57,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
       console.error('[payload-experiments] visitor ID issuance failed')
     }
   } else if (signedUnit && (signedUnit.renewedAtMs === null || nowMs - signedUnit.renewedAtMs >= unitCookieMaxAgeMs(proxyRuntime) / 2)) {
-    cookieValue = encodeUnitCookie(signedUnit.unitId, proxyRuntime.secrets, signedUnit.issuedAtMs ?? 'legacy', nowMs)
+    cookieValue = encodeUnitCookie(signedUnit.unitId, proxyRuntime.secrets, signedUnit.issuedAtMs, nowMs)
   }
   // Consent applies to both unit types. Issuance only controls the visitor ID.
   const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${consent ? 'c1' : 'c0'}`
@@ -92,7 +96,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     && experiment.arms.some(arm => arm.key === token.a))
   const currentManifest: Manifest = manifest ?? { v: 1, revision: 0, experiments: [], flagDefaults: {}, archivedWinners: {}, archivedPages: {} }
   const context = {
-    visitorId, userId, staff: attributes.staff === true, bot: isBot(request.headers.get('user-agent')),
+    visitorId, userId, staff: attributes.staff === true, bot,
     preview: Boolean(previewExperiment), sessionUnknown: sessionUnknown ?? false, method: request.method,
   }
   let assignments: AssignmentResult

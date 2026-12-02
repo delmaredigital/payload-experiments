@@ -2,6 +2,7 @@ import type { DocId } from '../types/contracts.js'
 import { timestampMs, type Timestamp } from '../results/aggregate.js'
 import type { Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
+import { USER_BROWSER_CONVERSION_PREFIX } from '../constants.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
 
 const c = COLUMNS.events
@@ -59,12 +60,15 @@ export async function rolloutExposureRows(exec: Executor, { experimentId, respec
  * or userIds for stored user_id (user units and visitor identity credit). Each distinct
  * ID occurs in one ANY array of at most 10,000, so batching cannot duplicate rows.
  */
-export async function metricEventRows(exec: Executor, { eventName, unitIds, userIds, from, to, readAge = false }: {
-  eventName: string; unitIds?: readonly string[]; userIds?: readonly string[]; from: Timestamp; to: Timestamp; readAge?: boolean
+export async function metricEventRows(exec: Executor, { eventName, unitIds, userIds, from, to, readAge = false, forVisitors = false }: {
+  eventName: string; unitIds?: readonly string[]; userIds?: readonly string[]; from: Timestamp; to: Timestamp; readAge?: boolean; forVisitors?: boolean
 }): Promise<MetricEventRow[]> {
   if (unitIds !== undefined && userIds !== undefined) throw new RangeError('Choose unitIds or userIds')
   const params: unknown[] = ['conversion', eventName, iso(from), iso(to)]
-  const text = `SELECT ${q(c.unitId)} AS "unitId", ${q(c.userId)} AS "userId", ${q(c.value)} AS "value", ${epochMs} AS "ts"${readAge ? `, ${signedAge}` : ''} FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${q(c.type)} = $1 AND ${q(c.eventName)} = $2 AND ${q(c.ts)} >= $3 AND ${q(c.ts)} < $4`
+  // A browser conversion without a visitor cookie cannot count for a visitor,
+  // even through the separate linked-user lookup.
+  const visitorFilter = forVisitors ? ` AND ${q(c.dedupeKey)} NOT LIKE '${USER_BROWSER_CONVERSION_PREFIX}%'` : ''
+  const text = `SELECT ${q(c.unitId)} AS "unitId", ${q(c.userId)} AS "userId", ${q(c.value)} AS "value", ${epochMs} AS "ts"${readAge ? `, ${signedAge}` : ''} FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${q(c.type)} = $1 AND ${q(c.eventName)} = $2 AND ${q(c.ts)} >= $3 AND ${q(c.ts)} < $4${visitorFilter}`
   const filterIds = userIds ?? unitIds
   const column = userIds === undefined ? c.unitId : c.userId
   const ids = filterIds === undefined ? undefined : [...new Set(filterIds)]

@@ -5,7 +5,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Endpoint, PayloadRequest } from 'payload'
 import { XP_MANIFEST_KEY_HEADER } from '../constants.js'
 import { XpNotImplemented, XpRefusal } from '../errors.js'
-import { readUnitCookie } from '../runtime/cookie.js'
 import type { ExperimentsAccess, ResolvedOptions } from '../types/contracts.js'
 import type { AccessKind, EndpointContext, ErrorEnvelope, RefusalCode } from '../types/endpoints.js'
 import { handleManifest } from './manifest.js'
@@ -22,7 +21,7 @@ import { handleSummary } from './summary.js'
 
 export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: AccessKind; handler: <TUser extends { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>) => Promise<Response> }> = [
   { method: 'get', path: '/xp/manifest', access: 'manifestKey', handler: handleManifest },
-  { method: 'post', path: '/xp/events', access: 'signedCookie', handler: handleEvents },
+  { method: 'post', path: '/xp/events', access: 'browserEvents', handler: handleEvents },
   { method: 'post', path: '/xp/experiments/:id/start', access: 'manage', handler: handleStart },
   { method: 'post', path: '/xp/experiments/:id/allocate', access: 'manage', handler: handleAllocate },
   { method: 'post', path: '/xp/experiments/:id/add-metric', access: 'manage', handler: handleAddMetric },
@@ -81,11 +80,8 @@ export function buildEndpoints<TUser extends { id: string | number } = { id: str
         if (!supplied || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
           return error(401, 'unauthenticated', 'Invalid manifest key')
         }
-      } else {
-        const visitorId = readUnitCookie(req.headers, options.runtime.proxyRuntime)
-        if (!visitorId) return error(401, 'unauthenticated', 'Invalid unit cookie')
-        handlerContext.unit = { visitorId }
       }
+      // The browser events handler checks consent, origin and both possible credentials.
       return await route.handler(req, handlerContext)
     } catch (cause) {
       if (cause instanceof XpRefusal) return error(cause.status, cause.code, cause.message, cause.detail)

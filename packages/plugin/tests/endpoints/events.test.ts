@@ -124,7 +124,7 @@ test('custom cap counts UTF-8 bytes, including across chunk boundaries', async (
 test.each([null, 'visitor', `${signed.slice(0, -1)}!`, encodeUnitCookie('visitor', ['wrong'])])('requires a signed cookie (%s)', async cookie => {
   const f = fixture()
   const req = f.request(undefined, {}, { cookie })
-  expect((await handleEvents(req, { options: f.options, unit: { visitorId: 'forged-context' } })).status).toBe(401)
+  expect((await handleEvents(req, { options: f.options })).status).toBe(401)
   const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
   expect((await endpoint.handler(f.request(undefined, {}, { cookie }))).status).toBe(401)
   expect(insert).not.toHaveBeenCalled()
@@ -137,7 +137,7 @@ test('accepts rotated secrets and the configured cookie name through the registe
   await accepted(await endpoint.handler(req))
   expect(stored()).toHaveLength(2)
 })
-test('records server-derived timing for browser rows and keeps legacy cookie ages unknown', async () => {
+test('records server-derived timing for browser rows and marks legacy visitors as returning', async () => {
   const f = fixture()
   f.options.events.rateLimit = () => { vi.setSystemTime(Date.parse(ts) + 1000); return true }
   const reportedAge = { _xp: { unitAgeMs: 1 }, unitAgeMs: 1 }
@@ -147,11 +147,32 @@ test('records server-derived timing for browser rows and keeps legacy cookie age
   insert.mockClear()
   const legacy = `visitor.${sign('xp:unit:visitor', secrets)}`
   await accepted(await f.run(f.request(undefined, {}, { cookie: legacy })))
-  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: null } }, { _xp: { unitAgeMs: null } }])
+  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: 'legacy' } }, { _xp: { unitAgeMs: 'legacy' } }])
   insert.mockClear()
   const upgraded = encodeUnitCookie('visitor', secrets, 'legacy')
   await accepted(await f.run(f.request(undefined, {}, { cookie: upgraded })))
   expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: 'legacy' } }, { _xp: { unitAgeMs: 'legacy' } }])
+})
+test.each([undefined, '2027-01-01'])('legacy cookie events are accepted up to the UTC boundary (%s)', async legacyCutoff => {
+  const f = fixture()
+  const proxy = f.options.runtime.proxyRuntime
+  f.options.runtime.proxyRuntime = { ...proxy, cookie: { ...proxy.cookie, legacyCutoff } }
+  const cutoff = Date.parse(legacyCutoff ?? '2028-01-07')
+  vi.setSystemTime(cutoff - 1)
+  const cookie = `visitor.${sign('xp:unit:visitor', secrets)}`
+  const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
+  await accepted(await endpoint.handler(f.request(undefined, {}, { cookie })))
+  expect(stored()).toHaveLength(2)
+  expect(stored().every(row => row.attributes?._xp && (row.attributes._xp as { unitAgeMs: unknown }).unitAgeMs === 'legacy')).toBe(true)
+  vi.setSystemTime(cutoff)
+  expect((await endpoint.handler(f.request(undefined, {}, { cookie }))).status).toBe(401)
+  expect(insert).toHaveBeenCalledOnce()
+})
+test('an issue time ahead of the receiving instance is unknown for timing', async () => {
+  const f = fixture()
+  const cookie = encodeUnitCookie('visitor', secrets, Date.parse(ts) + 100)
+  await accepted(await f.run(f.request(undefined, {}, { cookie })))
+  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: null } }, { _xp: { unitAgeMs: null } }])
 })
 test.each(['false', 'throws'])('consent %s suppresses all storage with a stale cookie', async mode => {
   const f = fixture()
@@ -174,7 +195,7 @@ test.each(['false', 'throws'])('rate limiter %s returns no-oracle response with 
   f.options.events = { rateLimit }
   const req = f.request()
   await accepted(await f.run(req))
-  expect(rateLimit).toHaveBeenCalledWith({ req, unitId: 'visitor' })
+  expect(rateLimit).toHaveBeenCalledWith({ req, unitId: 'visitor', unitType: 'visitor' })
   expect(insert).not.toHaveBeenCalled()
 })
 test('true rate limiter permits storage', async () => {
@@ -224,6 +245,29 @@ test('honors the configured public origin over Payload serverURL and preserves t
     { omitFetchMetadata: true, url })))
   expect(stored().map(row => row.type)).toEqual(['exposure', 'conversion'])
 })
+test.each(['https://release.preview.test', 'https://www.example.test', 'https://example-alt.test'].flatMap(origin =>
+  (['viewport', 'pageview', 'manual'] as const).map(policy => ({ origin, policy }))))(
+  'retains the path for $policy beacons from $origin', async ({ origin, policy }) => {
+    const f = fixture({ exposurePolicy: policy, targeting: [{ attribute: 'path', op: 'eq', value: '/page', type: 'string' }] })
+    f.options.events.origin = 'https://example.test'
+    const requestURL = `${origin}/api/xp/events`
+    const forward = { 'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'https' }
+    for (const url of [requestURL, 'http://listener:3000/api/xp/events']) {
+      insert.mockClear()
+      await accepted(await f.run(f.request({ events: [{ ...exposure, policy }] }, {
+        referer: `${origin}/page`, ...(url === requestURL ? {} : forward),
+      }, { url })))
+      expect(stored()).toMatchObject([{ type: 'exposure', arm: 'variantA' }])
+    }
+  },
+)
+test('same-origin metadata cannot supply a path from the configured origin on an alternate host', async () => {
+  const f = fixture({ targeting: [{ attribute: 'path', op: 'eq', value: '/page', type: 'string' }] })
+  f.options.events.origin = 'https://example.test'
+  await accepted(await f.run(f.request({ events: [exposure] }, { referer: 'https://example.test/page' },
+    { url: 'https://alternate.test/api/xp/events' })))
+  expect(insert).not.toHaveBeenCalled()
+})
 test('origin fallback cannot use an internal server URL or forwarded headers without a public origin', async () => {
   const f = fixture()
   f.payload.config.serverURL = ''
@@ -251,7 +295,7 @@ test('expired timed cookies cannot write browser events', async () => {
   expect((await endpoint.handler(f.request(undefined, {}, { cookie: value }))).status).toBe(401)
   expect(insert).not.toHaveBeenCalled()
 })
-test.each(['https://example.test/path', 'https://example.test/?q=1', 'https://user@example.test', 'ftp://example.test'])(
+test.each(['https://example.test/path', 'https://example.test/path/..', 'https://example.test/?q=1', 'https://user@example.test', 'ftp://example.test'])(
   'events.origin rejects a value other than a public HTTP(S) origin (%s)', origin => {
     const { options } = fixture()
     expect(() => resolveOptions({ ...options, events: { ...options.events, origin } })).toThrow('events.origin')
@@ -326,6 +370,56 @@ test('authenticated user units use req.user via userIdOf, ignoring proxy user id
     { type: 'conversion', unitId: 'visitor', userId: 'host-123' },
   ])
 })
+test.each(['Payload', 'server runtime', 'proxy runtime'] as const)('accepts signed-in exposures and conversions without a visitor cookie via %s', async auth => {
+  const f = fixture({ unitType: 'user', targeting: [{ attribute: 'loggedIn', op: 'eq', value: true, type: 'boolean' }] })
+  f.manifest.experiments.push(experiment({ id: 43, slug: 'visitor-test' }))
+  const runtime = f.options.runtime
+  const account = { id: 'account' }
+  if (auth === 'server runtime') runtime.getUser = vi.fn(async () => account)
+  if (auth === 'proxy runtime') runtime.proxyRuntime = { ...runtime.proxyRuntime, getUnit: async request =>
+    ({ userId: request.nextUrl.pathname === '/api/xp/events' ? account.id : 'different-page-context', attributes: {} }) }
+  const rateLimit = vi.fn(() => true)
+  f.options.events.rateLimit = rateLimit
+  const request = f.request({ events: [exposure, { ...exposure, experiment: 'visitor-test' }, { ...conversion, userId: 'submitted', unitId: 'submitted' }] },
+    { referer: 'https://example.test/page', 'x-xp-user': 'submitted' }, { cookie: null, user: auth === 'Payload' ? account : undefined })
+  const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
+  await accepted(await endpoint.handler(request))
+  expect(rateLimit).toHaveBeenCalledExactlyOnceWith({ req: request, unitId: account.id, unitType: 'user' })
+  expect(stored()).toMatchObject([
+    { type: 'exposure', experimentId: 42, unitId: account.id, unitType: 'user', userId: account.id },
+    { type: 'conversion', unitId: account.id, unitType: 'user', userId: account.id, attributes: { _xp: { unitAgeMs: null } } },
+  ])
+})
+test.each(['origin', 'consent', 'rate limit', 'rate limit outage', 'server-only source'])('applies %s checks to signed-in beacons without a cookie', async check => {
+  const f = fixture({ unitType: 'user' })
+  const proxy = f.options.runtime.proxyRuntime
+  if (check === 'consent') f.options.runtime.proxyRuntime = { ...proxy, cookie: { ...proxy.cookie, consent: () => false } }
+  if (check === 'rate limit') f.options.events.rateLimit = async () => false
+  if (check === 'rate limit outage') f.options.events.rateLimit = async () => { throw new Error('limiter unavailable') }
+  if (check === 'server-only source') f.options.eventSources = [{ name: 'registration', clientWritable: false }]
+  await accepted(await f.run(f.request({ events: [conversion] }, check === 'origin' ? { 'sec-fetch-site': 'cross-site' } : {},
+    { cookie: null, user: { id: 'account' } })))
+  expect(insert).not.toHaveBeenCalled()
+})
+test('a session lookup failure still counts cookie-authenticated visitor events without session rules', async () => {
+  const f = fixture()
+  f.options.runtime.getUser = async () => { throw new Error('session unavailable') }
+  f.manifest.experiments.push(experiment({ id: 43, slug: 'session-test',
+    targeting: [{ attribute: 'loggedIn', op: 'eq', value: false, type: 'boolean' }] }))
+  await accepted(await f.run(f.request({ events: [exposure, { ...exposure, experiment: 'session-test' }, conversion] })))
+  expect(stored()).toMatchObject([{ type: 'exposure', experimentId: 42 }, { type: 'conversion', unitId: 'visitor' }])
+  expect(f.error).toHaveBeenCalledWith(expect.anything(), 'Experiments: events session lookup failed')
+})
+test('a proxy session lookup failure preserves visitor events with verified page context', async () => {
+  const f = fixture({ targeting: [{ attribute: 'path', op: 'eq', value: '/page', type: 'string' }] })
+  const runtime = f.options.runtime
+  runtime.proxyRuntime = { ...runtime.proxyRuntime, getUnit: async request => {
+    if (request.nextUrl.pathname !== '/page') throw new Error('only page context is supported')
+    return { attributes: {} }
+  } }
+  await accepted(await f.run(f.request(undefined, { referer: 'https://example.test/page' })))
+  expect(stored()).toMatchObject([{ type: 'exposure', experimentId: 42 }, { type: 'conversion', unitId: 'visitor' }])
+})
 test('server attributes override proxy attributes for targeting', async () => {
   const f = fixture({ targeting: [{ attribute: 'member', type: 'boolean', op: 'eq', value: true }] })
   f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, getUnit: async () => ({ attributes: { member: false } }) }
@@ -336,8 +430,8 @@ test('server attributes override proxy attributes for targeting', async () => {
 test('recomputes page-path targeting from a same-origin referrer with the shared normalization', async () => {
   const f = fixture({ targeting: [{ attribute: 'path', type: 'string', op: 'eq', value: '/article' }] })
   const getUnit = vi.fn(async request => {
-    expect(request.nextUrl.pathname).toBe('/article//')
-    return { userId: 'untrusted-proxy-user', attributes: { path: '/wrong' } }
+    if (request.nextUrl.pathname !== '/api/xp/events') expect(request.nextUrl.pathname).toBe('/article//')
+    return { attributes: { path: '/wrong' } }
   })
   f.options.runtime.proxyRuntime = { ...f.options.runtime.proxyRuntime, getUnit }
   f.options.runtime.attributesOf = () => ({ path: '/wrong-again' })
@@ -372,7 +466,7 @@ test.each([false, true])('unknown session with declared staff suppresses exposur
     { user: authenticated ? { id: 'user' } : undefined })))
   expect(stored().map(row => row.type)).toEqual(authenticated ? ['exposure', 'arm-mismatch', 'conversion'] : ['conversion'])
 })
-test('events endpoint and signedCookie wrapper both select the last signed unit cookie', async () => {
+test('the events handler selects the last signed unit cookie through the registered route', async () => {
   const f = fixture()
   const cookie = `xp_id=${signed}; xp_id=${encodeUnitCookie('last', ['previous-experiments-test-signing-key'])}`
   await accepted(await f.run(f.request(undefined, { cookie })))

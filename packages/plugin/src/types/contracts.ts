@@ -36,8 +36,8 @@ export interface FlagPoint {
   placements?(args: { experimentId: DocId; arms: string[]; req: PayloadRequest }): Promise<Array<{ arm: string; ok: boolean; detail?: string }>>
   makeContent?(args: { experimentId: DocId; winner: { arm: string; params: Record<string, unknown> }; req: PayloadRequest }): Promise<void>
 }
-/** Host adapter: key on a trusted client address from req. unitId is context only. */
-export type RateLimiter = (args: { req: PayloadRequest; unitId: string }) => boolean | Promise<boolean>
+/** Combine a trusted client-address cap with a limit for the verified unit. */
+export type RateLimiter = (args: { req: PayloadRequest; unitId: string; unitType: UnitType }) => boolean | Promise<boolean>
 export type ExperimentsAccess = (args: { req: PayloadRequest }) => boolean | Promise<boolean>
 export interface ExperimentsPageCollection {
   slug: string

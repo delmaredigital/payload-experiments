@@ -1,7 +1,9 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { NextRequest } from 'next/server.js'
 import { pooledExecutor } from '../src/db/executor.js'
 import { insertEvents } from '../src/db/events.js'
+import { metricEventRows } from '../src/db/results.js'
+import { buildEndpoints } from '../src/endpoints/index.js'
 import { handleEvents } from '../src/endpoints/events.js'
 import { encodeUnitCookie } from '../src/runtime/cookie.js'
 import { sign } from '../src/runtime/signing.js'
@@ -21,7 +23,7 @@ test('concurrent event retries insert exactly one dedupe key', async () => {
   } finally { await harness.teardown() }
 })
 
-test('stores browser receipt ages and the marker for reissued visitor cookies', async () => {
+test('stores receipt ages and matches original and reissued visitor cookies at the cutoff', async () => {
   const harness = await createIntegrationHarness()
   try {
     const options = sampleOptions()
@@ -29,16 +31,21 @@ test('stores browser receipt ages and the marker for reissued visitor cookies', 
     options.runtime.proxyRuntime = { ...options.runtime.proxyRuntime,
       loadManifest: async () => ({ v: 1, revision: 1, experiments: [], flagDefaults: {}, archivedWinners: {}, archivedPages: {} }) }
     options.events.origin = 'https://example.test'
+    const cutoff = Date.parse('2028-01-07')
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(cutoff - 1)
     const issuedAt = Date.now() - 3000
     const legacy = `legacy-visitor.${sign('xp:unit:legacy-visitor', secrets)}`
     const page = new NextRequest('https://example.test/', { headers: { cookie: `xp=${legacy}` } })
     const upgraded = await resolveExperiments(page, options.runtime.proxyRuntime)
-    const send = (cookie: string, origin: string) => handleEvents(fakeReq({ payload: harness.payload,
+    const send = (cookie: string, origin: string, key = 'signup') => handleEvents(fakeReq({ payload: harness.payload,
       headers: { origin, cookie: `xp=${cookie}`, 'content-type': 'text/plain;charset=UTF-8' },
       url: 'http://internal:3000/api/xp/events',
-      body: JSON.stringify({ events: [{ type: 'conversion', eventName: 'signup', idempotencyKey: 'signup' }] }),
+      body: JSON.stringify({ events: [{ type: 'conversion', eventName: 'signup', idempotencyKey: key }] }),
     }), { options })
     expect((await send(encodeUnitCookie('current-visitor', secrets, issuedAt), 'https://example.test')).status).toBe(202)
+    expect((await send(legacy, 'https://example.test')).status).toBe(202)
+    vi.setSystemTime(cutoff)
+    expect((await send(legacy, 'https://example.test', 'after-cutoff')).status).toBe(401)
     expect((await send(upgraded.setCookies[0]!.value, 'https://example.test')).status).toBe(202)
     expect((await send(encodeUnitCookie('other-visitor', secrets, issuedAt), 'https://sibling.example.test')).status).toBe(202)
     const exec = pooledExecutor(harness.payload)
@@ -49,5 +56,45 @@ test('stores browser receipt ages and the marker for reissued visitor cookies', 
     ])
     expect(rows[0]!.attributes._xp.unitAgeMs).toBeGreaterThanOrEqual(3000)
     expect(rows[0]!.attributes._xp.unitAgeMs).toBeLessThanOrEqual(new Date(rows[0]!.ts).getTime() - issuedAt)
+  } finally { vi.useRealTimers(); await harness.teardown() }
+})
+
+test('a signed-in browser without a visitor cookie writes only user events', async () => {
+  const harness = await createIntegrationHarness()
+  try {
+    const { payload } = harness
+    const account = await payload.create({ collection: 'users', overrideAccess: true,
+      data: { email: 'reader@example.test', password: 'integration-test-only' } })
+    const options = sampleOptions()
+    options.runtime.getUser = async () => account
+    const experiments = await Promise.all((['user', 'visitor'] as const).map(async unitType => {
+      const { id, slug } = await payload.create({ collection: 'xp-experiments', overrideAccess: true,
+        data: { name: unitType, slug: `${unitType}-test`, kind: 'code', unitType, exposurePolicy: 'manual' } })
+      return { id, slug, unitType, kind: 'code', exposurePolicy: 'manual', phase: 1, phaseKind: 'test',
+        status: 'running', seed: 'events-it|', coverage: 1, deferrable: false, targeting: [],
+        arms: [{ key: 'control', kind: 'control', weight: 100 }] } as const
+    }))
+    options.runtime.proxyRuntime = { ...options.runtime.proxyRuntime,
+      loadManifest: async () => ({ v: 1, revision: 1, experiments: experiments.map(exp => ({ ...exp, arms: [...exp.arms], targeting: [] })),
+        flagDefaults: {}, archivedWinners: {}, archivedPages: {} }) }
+    const limiter = vi.fn(() => true)
+    options.events.rateLimit = limiter
+    const endpoint = buildEndpoints({ options }).find(route => route.path === '/xp/events')!
+    const userId = String(account.id)
+    const from = new Date(Date.now() - 1000)
+    const req = fakeReq({ payload, headers: { 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ events: [
+        ...experiments.map(exp => ({ type: 'exposure', experiment: exp.slug, phase: 1, policy: 'manual', arm: 'control' })),
+        { type: 'conversion', eventName: 'signup', idempotencyKey: 'signup' },
+      ] }) })
+    expect((await endpoint.handler(req)).status).toBe(202)
+    expect(limiter).toHaveBeenCalledExactlyOnceWith({ req, unitId: userId, unitType: 'user' })
+    const exec = pooledExecutor(payload)
+    const { rows } = await exec.query(`SELECT type, unit_id, unit_type FROM "${harness.schemaName}".xp_events ORDER BY type::text`)
+    expect(rows).toEqual([{ type: 'conversion', unit_id: userId, unit_type: 'user' }, { type: 'exposure', unit_id: userId, unit_type: 'user' }])
+    const query = { eventName: 'signup', from, to: new Date(Date.now() + 1000) }
+    expect(await metricEventRows(exec, { ...query, userIds: [userId] })).toMatchObject([{ unitId: userId, userId, value: 1 }])
+    expect(await metricEventRows(exec, { ...query, userIds: [userId], forVisitors: true })).toEqual([])
+    expect(await metricEventRows(exec, { ...query, unitIds: [userId], forVisitors: true })).toEqual([])
   } finally { await harness.teardown() }
 })

@@ -105,8 +105,10 @@ Other plugin options are `flagPoints`, `metricSources`, `eventSources`,
   config (the current public type requires it). `false` disables the installed
   content-change hook.
 - `events.retentionDays` defaults to `180`; `events.maxBodyBytes` to `8192`.
-  Both must be positive integers. `events.rateLimit` is an optional host adapter,
-  called with `{ req, unitId }`; return `true` to permit or `false` to drop.
+  Both must be positive integers. Set `events.rateLimit` to a host adapter
+  called with `{ req, unitId, unitType }`. Return `true` to permit the request.
+  Combine a per-unit limit with a higher cap for the trusted client address.
+  Pass `false` when an upstream control limits the route.
 - `events.dimensions` (optional, default none) names up to 8 request attributes
   to record on each exposure for later analysis, for example `['loggedIn']`.
   Values come only from the attributes the server computes for that request
@@ -163,8 +165,12 @@ export async function proxy(request: NextRequest) {
 
 The default `xp_id` cookie is a signed opaque visitor id: HttpOnly,
 SameSite=Lax, Secure on HTTPS, path `/`, lifetime 365 days. Runtime `cookie`
-options are `name`, `maxAgeDays`, `domain` and `consent`. A newly minted cookie
-is forwarded into the same request, so server readers see it immediately.
+options are `name`, `maxAgeDays`, `legacyCutoff`, `domain` and `consent`.
+The proxy mints a cookie on an eligible document navigation and forwards it
+into that request so server readers see it immediately. The lifetime
+from issue or last renewal is capped at 400 days. Lowering it can expire an
+existing cookie. Pre-rc.9 cookies stop verifying on January 7, 2028 (UTC).
+Set `cookie.legacyCutoff` to an earlier UTC date in `YYYY-MM-DD` format if needed.
 Inbound `x-xp-*` headers are removed before any skip check. The proxy writes
 signed `x-xp-assignments` (at most 1 KB) and `x-xp-request` (method, path/search
 and consent, at most 2048 bytes). Server readers verify these; unsigned or
@@ -668,15 +674,16 @@ access. Privileged side effects follow their authorized operation in the same
 transaction; identity linking deliberately uses its own insert-ignore connection
 so duplicate links cannot abort sign-in.
 
-`POST /xp/events` requires a valid signed unit cookie, reads a streamed body
-with an **8192-byte default limit**, and accepts at most **20 events** per body.
+`POST /xp/events` requires a valid signed visitor cookie or a server-verified
+session. A session alone can report events for user tests. The route reads a
+streamed body with an **8192-byte default limit** and accepts at most **20 events** per body.
 It parses JSON regardless of content type for beacon compatibility. Exposure
 beacons must name the current round, policy and the arm actually rendered;
 the server recomputes assignment and drops mismatches while counting them
 separately. Only manual, viewport and pageview exposure policies are accepted.
 Conversions require a client-writable source, never revenue; client values are
 stored as `1`, attributes are allow-listed, and the host's `events.rateLimit`
-adapter runs when supplied. Accepted and dropped events both return `202 {}`;
+adapter must allow the request when enabled. Accepted and dropped events both return `202 {}`;
 malformed requests can return errors. `click:<key>` conversions are also accepted
 for defined click-goal keys matching `[a-z0-9][a-z0-9_-]{0,63}`; undefined or
 invalid keys are dropped with `202`. Clicks carry no attributes, and defined

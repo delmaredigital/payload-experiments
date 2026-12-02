@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { pageGuardEnterOperation, pageGuardBeforeOperation } from '../src/hooks/pageGuard.js'
 import { createOnInit } from '../src/onInit.js'
 import { resolveOptions } from '../src/options.js'
@@ -26,6 +26,31 @@ test('requires 32-character signing secrets at plugin startup', async () => {
   const payload = fakePayload()
   await expect(createOnInit(options)(payload)).rejects.toThrow('Each signing secret must contain at least 32 characters')
   expect(payload.dbCalls).toEqual([])
+})
+
+test('validates the visitor lifetime at plugin startup', async () => {
+  const options = sampleOptions()
+  const proxy = options.runtime.proxyRuntime
+  options.runtime.proxyRuntime = { ...proxy, cookie: { ...proxy.cookie, maxAgeDays: 401 } }
+  const payload = fakePayload()
+  await expect(createOnInit(options)(payload)).rejects.toThrow('cookie.maxAgeDays')
+  expect(payload.dbCalls).toEqual([])
+})
+
+test.each([
+  { warn: true },
+  { serverURL: 'https://example.test/site', warn: true },
+  { serverURL: 'https://example.test', warn: false },
+  { serverURL: 'https://example.test/site', origin: 'https://events.example.test', warn: false },
+])('warns at startup if old clients have no public origin (%j)', async ({ serverURL, origin, warn }) => {
+  const options = sampleOptions()
+  const payload = fakePayload({ config: { serverURL } })
+  Object.assign(payload.db, { packageName: '@payloadcms/db-postgres' })
+  const logger = vi.spyOn(payload.logger, 'warn')
+  await createOnInit(resolveOptions({ ...options, events: { ...options.events, origin } }))(payload)
+  if (warn) expect(logger).toHaveBeenCalledOnce()
+  else expect(logger).not.toHaveBeenCalled()
+  if (warn) expect(logger).toHaveBeenCalledWith(expect.stringContaining('set events.origin or Payload serverURL'))
 })
 
 test('rejects non-Postgres before opening a transaction', async () => {

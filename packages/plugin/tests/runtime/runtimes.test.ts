@@ -67,6 +67,19 @@ test.each([false, true])('host attributesOf marker preserves enumerable shape an
   expect(symbols).toHaveLength(supplied ? 1 : 0)
   if (supplied) expect(Object.getOwnPropertyDescriptor(runtime, symbols[0]!)).toMatchObject({ value: true, enumerable: false })
 })
+test.each([null, 0, -1, NaN, Infinity, 400.01, '365'])('the proxy runtime rejects invalid maxAgeDays (%s)', maxAgeDays => {
+  expect(() => defineExperimentsProxyRuntime({ secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false,
+    cookie: { maxAgeDays: maxAgeDays as number } })).toThrow('cookie.maxAgeDays')
+})
+
+test('the proxy runtime permits 400 days but refuses cutoff dates beyond the release boundary', () => {
+  const defaults = { secret: 'key'.repeat(11), apiRoute: '/api', rateLimitUnit: false as const }
+  expect(defineExperimentsProxyRuntime({ ...defaults, cookie: { maxAgeDays: 400 } }).cookie.maxAgeDays).toBe(400)
+  for (const legacyCutoff of ['2028-01-08', '2027-02-30', 'invalid']) {
+    expect(() => defineExperimentsProxyRuntime({ ...defaults, cookie: { legacyCutoff } })).toThrow('cookie.legacyCutoff')
+  }
+})
+
 test('definition helpers preserve identity and literal extensions', () => {
   const point = { id: 'point', label: 'Point', params: {}, defaultParams: {}, extension: true }
   expect(defineFlagPoint(point)).toBe(point)

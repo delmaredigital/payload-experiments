@@ -10,6 +10,8 @@ import { assertPostgresAdapter, probeTransactions } from './db/adapter.js'
 import { hasHostAttributesOf } from './server/serverRuntime.js'
 import { assertSigningSecrets } from './runtime/signing.js'
 import { assertUnitRateLimit } from './runtime/proxyRuntime.js'
+import { assertCookieOptions } from './runtime/cookieOptions.js'
+import { publicEventOrigin } from './events/request.js'
 
 // Diagnostic only: named containers are never accepted by the top-level readers.
 function registeredPaths(fields: readonly Field[], name: string, parent: string[] = []): string[] {
@@ -29,6 +31,7 @@ export function createOnInit<TUser extends { id: string | number }>(options: Res
     }
     assertSigningSecrets(options.runtime.proxyRuntime.secrets)
     assertUnitRateLimit(options.runtime.proxyRuntime.rateLimitUnit)
+    assertCookieOptions(options.runtime.proxyRuntime.cookie)
     const guarded = new Set([...(options.puck?.enabled ? puckCollections(options).map(c => c.slug) : []), ...(options.blocks?.collections ?? []).map(c => c.slug), ...(options.pages?.collections ?? []).map(c => c.slug)])
     for (const collection of payload.config.collections ?? []) {
       if (!guarded.has(collection.slug)) continue
@@ -58,6 +61,9 @@ export function createOnInit<TUser extends { id: string | number }>(options: Res
     await probeTransactions(payload)
     if (Object.hasOwn(options.attributeKeys ?? {}, 'staff') && !hasHostAttributesOf(options.runtime)) {
       throw new Error('`staff` is declared in attributeKeys, so pass an `attributesOf` that identifies staff to defineExperimentsServerRuntime')
+    }
+    if (!options.events.origin && !publicEventOrigin(payload.config.serverURL)) {
+      payload.logger.warn('Experiments: set events.origin or Payload serverURL to your public HTTP(S) origin without a path. Until then, browser events with Origin or Referer and without Fetch Metadata are dropped.')
     }
   }
 }

@@ -1,6 +1,7 @@
 import { isClickSource } from '../goals/key.js'
 import { exposureDimensions } from './dimensions.js'
 import { browserWritableEvent } from './writable.js'
+import { USER_BROWSER_CONVERSION_PREFIX } from '../constants.js'
 import type { EventRow } from '../db/events.js'
 import type { AssignmentResult } from '../runtime/assign.js'
 import type { ResolvedOptions } from '../types/contracts.js'
@@ -21,7 +22,7 @@ function attributes(value: unknown, keys: ResolvedOptions['attributeKeys']): Rec
 }
 
 export function eventRows<TUser extends { id: string | number }>(events: unknown[], manifest: Manifest, assignments: AssignmentResult,
-  options: ResolvedOptions<TUser>, visitorId: string, userId: string | undefined, ts: string, unitAgeMs: number | 'legacy' | null,
+  options: ResolvedOptions<TUser>, visitorId: string | undefined, userId: string | undefined, ts: string, unitAgeMs: number | 'legacy' | null,
   requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>): EventRow[] {
   const rows = new Map<string, EventRow>()
   const telemetry = { _xp: { unitAgeMs } }
@@ -49,10 +50,13 @@ export function eventRows<TUser extends { id: string | number }>(events: unknown
         || (event.value !== undefined && (typeof event.value !== 'number' || !Number.isFinite(event.value)))) continue
       const click = isClickSource(event.eventName)
       if (!browserWritableEvent(event.eventName, options) || (click && !clickKeys?.has(event.eventName.slice(6)))) continue
-      row = { type: 'conversion', eventName: event.eventName, value: 1, unitId: visitorId, unitType: 'visitor', userId, ts,
+      const unitId = visitorId ?? userId
+      if (!unitId) continue
+      row = { type: 'conversion', eventName: event.eventName, value: 1, unitId, unitType: visitorId ? 'visitor' : 'user', userId, ts,
         dimensions: null, attributes: { ...(click ? undefined : attributes(event.attributes, options.attributeKeys)), ...telemetry },
         // §5.5: scoped by unit and event so one client can never pre-claim another's key.
-        dedupeKey: `conversion:c:${visitorId}:${event.eventName}:${event.idempotencyKey}` }
+        dedupeKey: visitorId ? `conversion:c:${visitorId}:${event.eventName}:${event.idempotencyKey}`
+          : USER_BROWSER_CONVERSION_PREFIX + JSON.stringify([unitId, event.eventName, event.idempotencyKey]) }
     } else continue
     rows.set(row.dedupeKey, row)
   }

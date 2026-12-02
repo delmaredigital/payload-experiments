@@ -1,6 +1,7 @@
 import { XP_COOKIE } from '../constants.js'
 import type { ExperimentsProxyRuntime, ExperimentsProxyRuntimeOptions } from '../types/runtime.js'
 import { assertSigningSecrets } from './signing.js'
+import { assertCookieOptions } from './cookieOptions.js'
 
 export function assertUnitRateLimit(rateLimitUnit: unknown): void {
   if (rateLimitUnit !== false && typeof rateLimitUnit !== 'function') {
@@ -12,6 +13,8 @@ export function defineExperimentsProxyRuntime(opts: ExperimentsProxyRuntimeOptio
   const secrets = typeof opts.secret === 'string' ? [opts.secret] : opts.secret
   assertSigningSecrets(secrets)
   assertUnitRateLimit(opts.rateLimitUnit)
-  const cookie = Object.freeze({ ...opts.cookie, name: opts.cookie?.name ?? XP_COOKIE, maxAgeDays: opts.cookie?.maxAgeDays ?? 365 })
+  const maxAgeDays = opts.cookie?.maxAgeDays
+  const cookie = Object.freeze({ ...opts.cookie, name: opts.cookie?.name ?? XP_COOKIE, maxAgeDays: maxAgeDays === undefined ? 365 : maxAgeDays })
+  assertCookieOptions(cookie)
   return Object.freeze({ secrets: Object.freeze([...secrets]), apiRoute: opts.apiRoute, cookie, loadManifest: opts.loadManifest, getUnit: opts.getUnit, rateLimitUnit: opts.rateLimitUnit })
 }

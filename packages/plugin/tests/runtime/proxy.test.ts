@@ -33,7 +33,11 @@ const manifest = (experiments = [experiment()]): Manifest => ({ v: 1, revision: 
 const runtime = (m = manifest(), patch: Partial<ExperimentsProxyRuntimeOptions> = {}) => defineExperimentsProxyRuntime({
   secret: secrets, apiRoute: '/api', rateLimitUnit: false, loadManifest: async () => m, ...patch,
 })
-const request = (path = '/', init?: ConstructorParameters<typeof NextRequest>[1]) => new NextRequest(`https://example.com${path}`, init)
+const request = (path = '/', init?: ConstructorParameters<typeof NextRequest>[1]) => {
+  const headers = new Headers(init?.headers)
+  if (!headers.has('accept')) headers.set('accept', 'text/html')
+  return new NextRequest(`https://example.com${path}`, { ...init, headers })
+}
 const signedRequest = (path = '/', unitId = 'visitor') => request(path, { headers: { cookie: `xp_id=${encodeUnitCookie(unitId, secrets)}` } })
 function decode(result: ExperimentsProxyResult, m: Manifest, visitorId?: string, userId?: string) {
   const value = result.requestHeaders.get('x-xp-assignments')
@@ -176,6 +180,58 @@ test('unit issuance limiting applies only to requests that would mint a unit', a
   await resolveExperiments(request('/api/xp/events'), rt)
   await resolveExperiments(request(), runtime(manifest(), { rateLimitUnit, cookie: { consent: () => false } }))
   expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
+})
+test('only the first document navigation mints a visitor ID during a parallel page load', async () => {
+  const m = manifest()
+  const rateLimitUnit = vi.fn(async () => true), rt = runtime(m, { rateLimitUnit })
+  const document = request('/', { headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } })
+  const background = [
+    request('/', { method: 'HEAD' }),
+    request('/', { method: 'POST' }),
+    request('/', { headers: { 'user-agent': 'Googlebot' } }),
+    request('/', { headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } }),
+    request('/', { headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }),
+    request('/', { headers: { rsc: '1' } }),
+    request('/', { headers: { 'next-router-prefetch': '1' } }),
+    request('/', { headers: { 'next-router-segment-prefetch': '/_tree' } }),
+    request('/', { headers: { 'x-middleware-prefetch': '1' } }),
+    request('/', { headers: { 'sec-purpose': 'prefetch;prerender' } }),
+    request('/', { headers: { purpose: 'prefetch' } }),
+    request('/', { headers: { 'x-moz': 'prefetch' } }),
+    request('/', { headers: { accept: '*/*, text/html;q=0' } }),
+    new NextRequest('https://example.com/'),
+  ]
+  const [first, ...others] = await Promise.all([document, ...background].map(req => resolveExperiments(req, rt)))
+  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(document)
+  expect(first!.setCookies).toHaveLength(1)
+  const id = readSignedUnit(first!.requestHeaders, rt)!.unitId
+  expect(decode(first!, m, id).bySlug.hero!.exposable).toBe(true)
+  for (const result of others) {
+    expect(result.setCookies).toEqual([])
+    expect(readSignedUnit(result.requestHeaders, rt)).toBeNull()
+    expect(decode(result, m).bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+  }
+  const rsc = await resolveExperiments(request('/', { headers: { cookie: `xp_id=${first!.setCookies[0]!.value}`, rsc: '1' } }), rt)
+  expect(decode(rsc, m, id).bySlug.hero).toEqual(decode(first!, m, id).bySlug.hero)
+  expect(rateLimitUnit).toHaveBeenCalledOnce()
+})
+test('legacy cookies keep their ID through the last eligible request and use normal issuance at the cutoff', async () => {
+  const cutoff = Date.parse('2028-01-07')
+  vi.useFakeTimers().setSystemTime(cutoff - 1)
+  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
+  const req = request('/', { headers: { cookie: `xp_id=returning.${sign('xp:unit:returning', secrets)}` } })
+  const before = await resolveExperiments(req, rt)
+  expect(readSignedUnit(before.requestHeaders, rt)).toMatchObject({ unitId: 'returning', issuedAtMs: 'legacy' })
+  expect(rateLimitUnit).not.toHaveBeenCalled()
+  vi.setSystemTime(cutoff)
+  const after = await resolveExperiments(req, rt)
+  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
+  expect(readSignedUnit(after.requestHeaders, rt)?.unitId).not.toBe('returning')
+  expect(after.setCookies).toHaveLength(1)
+})
+test('validates a manually constructed runtime before handling a page', async () => {
+  const rt = runtime()
+  await expect(resolveExperiments(request(), { ...rt, cookie: { ...rt.cookie, maxAgeDays: 401 } })).rejects.toThrow('cookie.maxAgeDays')
 })
 test('consent false mints nothing and serves non-exposable control', async () => {
   const m = manifest(), result = await resolveExperiments(request(), runtime(m, { cookie: { consent: () => false } }))
@@ -350,7 +406,7 @@ test('assign error logs once, signs all controls, suppresses preview forcing and
   expect(error).toHaveBeenCalledTimes(2)
 })
 test.each(['http:', 'https:'])('cookie attributes use Secure only on https (%s)', async protocol => {
-  const result = await resolveExperiments(new NextRequest(`${protocol}//example.com/`), runtime(manifest(), {
+  const result = await resolveExperiments(new NextRequest(`${protocol}//example.com/`, { headers: { accept: 'text/html' } }), runtime(manifest(), {
     cookie: { name: 'custom_id', maxAgeDays: 30, domain: '.example.com' },
   }))
   expect(result.setCookies[0]).toMatchObject({ name: 'custom_id', httpOnly: true, sameSite: 'lax', path: '/', maxAge: 30 * 86400, domain: '.example.com' })

@@ -51,7 +51,7 @@ test.each(['header', 'recomputed', 'deferred'])('visitor issuance refusal preser
   const m = manifest([experiment(), experiment({ id: 8, slug: 'signed-in', unitType: 'user', deferrable: true, exposurePolicy: 'render' })])
   const getUnit = () => source === 'deferred' ? { attributes: {}, sessionUnknown: true } : { userId: 'verified-user', attributes: {} }
   const { rt } = runtime(m, { rateLimitUnit: () => false, getUnit }, { getUser: async () => ({ id: 'verified-user' }) })
-  const proxy = await resolveExperiments(new NextRequest('https://example.test/'), rt.proxyRuntime)
+  const proxy = await resolveExperiments(new NextRequest('https://example.test/', { headers: { accept: 'text/html' } }), rt.proxyRuntime)
   proxy.requestHeaders.forEach((value, name) => requestState.headers.set(name, value))
   requestState.headers.delete('cookie')
   if (source === 'recomputed') requestState.headers.delete('x-xp-assignments')

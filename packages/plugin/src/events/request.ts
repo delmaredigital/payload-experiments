@@ -9,8 +9,19 @@ function webUrl(value: string | null): URL | null {
 }
 
 export function publicEventOrigin(value: string | undefined): string | undefined {
-  const url = webUrl(value ?? null)
-  if (url && url.href === `${url.origin}/`) return url.origin
+  if (typeof value === 'string' && /^https?:\/\/[^/?#\\\s]+\/?$/i.test(value)) return webUrl(value)?.origin
+}
+
+function browserRequestOrigin(request: NextRequest): string {
+  // Next can construct the URL from its listener address behind a reverse proxy.
+  // Use the forwarded authority only to recover page context after Fetch Metadata passed.
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+  const protocol = request.headers.get('x-forwarded-proto') ?? request.nextUrl.protocol.slice(0, -1)
+  if (host && /^[^\s,/?#@\\]+$/.test(host) && (protocol === 'http' || protocol === 'https')) {
+    const origin = publicEventOrigin(`${protocol}://${host}`)
+    if (origin) return origin
+  }
+  return request.nextUrl.origin
 }
 
 /** Fetch Metadata wins. For older clients, use only the deployment's configured origin. */
@@ -23,8 +34,9 @@ export function eventRequestContext(request: NextRequest, publicOrigin: string |
   const allowed = site !== null ? site === 'same-origin'
     : origin !== null ? origin === publicOrigin
     : referrer === null || (page !== null && page.origin === publicOrigin)
-  // A configured public origin also bounds which referrers can supply targeting context.
-  const source = allowed && page && (publicOrigin ? page.origin === publicOrigin : site === 'same-origin')
+  const pageOrigin = site === 'same-origin' ? browserRequestOrigin(request) : publicOrigin
+  const senderOrigin = publicEventOrigin(origin ?? undefined)
+  const source = allowed && page && page.origin === pageOrigin && (!senderOrigin || senderOrigin === pageOrigin)
     ? new NextRequest(page, { headers: request.headers }) : null
   return { allowed, source }
 }

@@ -7,6 +7,7 @@ import { buildEndpoints, ROUTES } from '../../src/endpoints/index.js'
 import { defineExperimentsProxyRuntime } from '../../src/runtime/proxyRuntime.js'
 import { defineExperimentsServerRuntime } from '../../src/server/serverRuntime.js'
 import type { ResolvedOptions, ExperimentsAccess } from '../../src/types/contracts.js'
+import { fakeReq } from '../_fakes/req.js'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -39,7 +40,7 @@ async function assertResponse(response: Response, status: number, code: string) 
 test('each frozen route is registered once, with the expected access kind', () => {
   expect(ROUTES.map(({ method, path }) => [method, path])).toEqual(paths)
   expect(new Set(ROUTES.map(({ method, path }) => `${method}:${path}`)).size).toBe(24)
-  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'signedCookie', ...Array(14).fill('manage'), 'readResults', 'manage', 'readResults', 'manage', 'manage', 'manage', 'manage', 'surface'])
+  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'browserEvents', ...Array(14).fill('manage'), 'readResults', 'manage', 'readResults', 'manage', 'manage', 'manage', 'manage', 'surface'])
   expect(buildEndpoints({ options: options() }).map(({ method, path }) => [method, path])).toEqual(paths)
 })
 for (const route of ROUTES.filter(route => route.access === 'manage' || route.access === 'readResults')) {
@@ -81,18 +82,17 @@ test('manifest key is private and uses the first signing secret', async () => {
   vi.spyOn(ROUTES.find(route => route.path === '/xp/manifest')!, 'handler').mockImplementation(async () => new Response(null, { status: 204 }))
   expect((await invoke('/xp/manifest', options(), request(false, { 'x-xp-manifest-key': key }))).status).toBe(204)
 })
-test('signed cookie routes refuse absent or unsigned cookies before the handler (CORE-04 verification)', async () => {
+test('browser events refuse absent or unsigned cookies for anonymous requests', async () => {
   const cookieHeaders: Array<Record<string, string>> = [{}, { cookie: 'xp_id=unsigned' }]
   for (const headers of cookieHeaders) {
-    await assertResponse(await invoke('/xp/events', options(), request(false, headers)), 401, 'unauthenticated')
+    await assertResponse(await invoke('/xp/events', options(), fakeReq({ headers })), 401, 'unauthenticated')
   }
 })
-test('a validly signed cookie reaches the events handler', async () => {
+test('the browser events route accepts a valid cookie or a verified user', async () => {
   const opts = options()
   const cookie = unitCookie.encodeUnitCookie(unitCookie.mintUnitId(), opts.runtime.proxyRuntime.secrets)
-  const response = await invoke('/xp/events', opts, request(false, { cookie: `xp_id=${cookie}` }))
-  expect(response.status).not.toBe(401)
-  expect(response.status).not.toBe(403)
+  expect((await invoke('/xp/events', opts, fakeReq({ headers: { cookie: `xp_id=${cookie}` }, body: '{"events":[]}' }))).status).toBe(202)
+  expect((await invoke('/xp/events', opts, fakeReq({ user: { id: 1 }, body: '{"events":[]}' }))).status).toBe(202)
 })
 
 test('make-content is a real manage endpoint (CORE-12b)', async () => {
@@ -130,52 +130,16 @@ describe('handler error mapping', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 })
-describe('verified visitor context', () => {
-  const route = ROUTES.find(route => route.access === 'signedCookie')!
-  test('duplicate signed cookies forward the last visitor to the handler', async () => {
-    const opts = options()
-    const cookie = `xp_id=${unitCookie.encodeUnitCookie('first', ['first-experiments-test-signing-key'])}; xp_id=${unitCookie.encodeUnitCookie('last', ['previous-experiments-test-signing-key'])}`
-    const handler = vi.spyOn(route, 'handler').mockImplementation(async () => Response.json({}))
-    const req = request(false, { cookie })
-    await invoke(route.path, opts, req)
-    expect(handler).toHaveBeenCalledWith(req, { options: opts, unit: { visitorId: 'last' } })
-  })
-  test('passes the verified visitor to the handler without sharing context across requests', async () => {
-    const verifier = vi.spyOn(unitCookie, 'readUnitCookie').mockReturnValueOnce('visitor-one').mockReturnValueOnce('visitor-two')
-    const handler = vi.spyOn(route, 'handler').mockImplementation(async () => Response.json({}))
-    const opts = options()
-    const endpoint = buildEndpoints({ options: opts }).find(endpoint => endpoint.path === route.path)!
-    const req = request(false, { cookie: 'other=ignored; xp_id=signed-cookie; tail=value' })
-    expect((await endpoint.handler(req)).status).toBe(200)
-    expect(verifier).toHaveBeenCalledWith(req.headers, opts.runtime.proxyRuntime)
-    expect(handler).toHaveBeenNthCalledWith(1, req, { options: opts, unit: { visitorId: 'visitor-one' } })
-    const secondReq = request(false, { cookie: 'xp_id=second-cookie' })
-    expect((await endpoint.handler(secondReq)).status).toBe(200)
-    expect(handler).toHaveBeenNthCalledWith(2, secondReq, { options: opts, unit: { visitorId: 'visitor-two' } })
-    expect(handler.mock.calls[0]?.[1].unit).toEqual({ visitorId: 'visitor-one' })
-    expect(handler.mock.calls[0]?.[1]).not.toBe(handler.mock.calls[1]?.[1])
-  })
-  test('invalid cookies cannot reach the handler', async () => {
-    vi.spyOn(unitCookie, 'readUnitCookie').mockReturnValue(null)
-    const handler = vi.spyOn(route, 'handler')
-    await assertResponse(await invoke(route.path, options(), request(false)), 401, 'unauthenticated')
-    expect(handler).not.toHaveBeenCalled()
-  })
-  test('unexpected verification errors propagate', async () => {
-    const failure = new Error('verification failed')
-    vi.spyOn(unitCookie, 'readUnitCookie').mockImplementation(() => { throw failure })
-    await expect(invoke(route.path, options(), request(false))).rejects.toBe(failure)
-  })
-  test('non-cookie handlers receive no visitor, even after a signed request', async () => {
-    const opts = options()
-    vi.spyOn(unitCookie, 'readUnitCookie').mockReturnValue('visitor')
-    await invoke(route.path, opts, request(false))
-    const manageRoute = ROUTES.find(route => route.access === 'manage')!
-    const handler = vi.spyOn(manageRoute, 'handler').mockImplementation(async () => Response.json({}))
-    const req = request()
-    await invoke(manageRoute.path, opts, req)
-    expect(handler).toHaveBeenCalledWith(req, { options: opts })
-  })
+test('the browser events handler owns authentication with a fresh context per request', async () => {
+  const opts = options()
+  const route = ROUTES.find(route => route.access === 'browserEvents')!
+  const handler = vi.spyOn(route, 'handler').mockImplementation(async () => Response.json({}))
+  const endpoint = buildEndpoints({ options: opts }).find(endpoint => endpoint.path === route.path)!
+  const requests = [request(false, { cookie: 'xp_id=signed-cookie' }), request(true)]
+  for (const req of requests) expect((await endpoint.handler(req)).status).toBe(200)
+  expect(handler).toHaveBeenNthCalledWith(1, requests[0], { options: opts })
+  expect(handler).toHaveBeenNthCalledWith(2, requests[1], { options: opts })
+  expect(handler.mock.calls[0]?.[1]).not.toBe(handler.mock.calls[1]?.[1])
 })
 
 test('page path lookup query uses the existing manager route', async () => {

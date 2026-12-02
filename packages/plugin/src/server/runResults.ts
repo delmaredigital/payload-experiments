@@ -106,8 +106,8 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
         if (!definition.source.startsWith('click:') && !options.eventSources?.some(source => source.name === eventName)) throw new XpAnalysisError('source-unavailable')
         const read = async (start: Date) => {
           if (candidate.unitType === 'user') return metricEventRows(exec, { eventName, userIds: ids, from: start, to, readAge })
-          const direct = await metricEventRows(exec, { eventName, unitIds: ids, from: start, to, readAge })
-          const signedIn = await metricEventRows(exec, { eventName, userIds, from: start, to, readAge })
+          const direct = await metricEventRows(exec, { eventName, unitIds: ids, from: start, to, readAge, forVisitors: true })
+          const signedIn = await metricEventRows(exec, { eventName, userIds, from: start, to, readAge, forVisitors: true })
           // The two lookups overlap when a linked user's own browser was exposed.
           return [...direct, ...signedIn.filter(event => !units.has(event.unitId))]
         }

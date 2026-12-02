@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { NextRequest } from 'next/server.js'
 import type { ExperimentsProxyRuntime } from '../types/runtime.js'
+import { DAY_MS, LEGACY_COOKIE_CUTOFF_MS } from './cookieOptions.js'
 import { sign, verify } from './signing.js'
 
 export function mintUnitId(): string {
@@ -16,7 +17,7 @@ export function encodeUnitCookie(unitId: string, secrets: readonly string[], iss
 
 interface SignedUnit {
   unitId: string
-  issuedAtMs: number | 'legacy' | null
+  issuedAtMs: number | 'legacy'
   renewedAtMs: number | null
 }
 
@@ -25,7 +26,7 @@ function validTimes(issuedAtMs: number | 'legacy', renewedAtMs: number): boolean
     || (Number.isSafeInteger(issuedAtMs) && issuedAtMs >= 0 && issuedAtMs <= renewedAtMs))
 }
 
-export function verifySignedUnit(cookie: string | undefined, secrets: readonly string[], maxAgeMs: number, now = Date.now()): SignedUnit | null {
+export function verifySignedUnit(cookie: string | undefined, secrets: readonly string[], maxAgeMs: number, now = Date.now(), legacyCutoffMs = LEGACY_COOKIE_CUTOFF_MS): SignedUnit | null {
   if (typeof cookie !== 'string') return null
   const timed = /^v2\.(([A-Za-z0-9_-]+)\.(legacy|0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15}))\.([A-Za-z0-9_-]{43})$/.exec(cookie)
   if (timed) {
@@ -35,12 +36,14 @@ export function verifySignedUnit(cookie: string | undefined, secrets: readonly s
     return validTimes(issuedAtMs, renewedAtMs) && now - renewedAtMs < maxAgeMs
       && verify(`xp:unit:v2:${payload}`, mac, secrets) ? { unitId, issuedAtMs, renewedAtMs } : null
   }
+  if (!(now < Math.min(legacyCutoffMs, LEGACY_COOKIE_CUTOFF_MS))) return null
   const match = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(cookie)
-  return match && verify(`xp:unit:${match[1]!}`, match[2]!, secrets) ? { unitId: match[1]!, issuedAtMs: null, renewedAtMs: null } : null
+  return match && verify(`xp:unit:${match[1]!}`, match[2]!, secrets) ? { unitId: match[1]!, issuedAtMs: 'legacy', renewedAtMs: null } : null
 }
 
 export function unitCookieMaxAgeMs(runtime: Pick<ExperimentsProxyRuntime, 'cookie'>): number {
-  return runtime.cookie.maxAgeDays * 86_400_000
+  // Set-Cookie's Max-Age is an integer number of seconds. Verify the same lifetime.
+  return Math.floor(runtime.cookie.maxAgeDays * (DAY_MS / 1000)) * 1000
 }
 
 /** Use Next's cookie selection everywhere: the last cookie of a given name wins. */
@@ -50,7 +53,9 @@ export function readUnitCookie(input: Headers | NextRequest, runtime: Pick<Exper
 
 export function readSignedUnit(input: Headers | NextRequest, runtime: Pick<ExperimentsProxyRuntime, 'cookie' | 'secrets'>, now = Date.now()): SignedUnit | null {
   const request = input instanceof Headers ? new NextRequest('https://xp.invalid/', { headers: input }) : input
-  return verifySignedUnit(request.cookies.get(runtime.cookie.name)?.value, runtime.secrets, unitCookieMaxAgeMs(runtime), now)
+  const cutoff = runtime.cookie.legacyCutoff
+  return verifySignedUnit(request.cookies.get(runtime.cookie.name)?.value, runtime.secrets, unitCookieMaxAgeMs(runtime), now,
+    cutoff === undefined ? undefined : Date.parse(cutoff))
 }
 
 export function cookieAttributes(runtime: Pick<ExperimentsProxyRuntime, 'cookie'>, { https }: { https: boolean }) {

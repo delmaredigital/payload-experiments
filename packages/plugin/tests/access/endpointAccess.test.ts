@@ -3,7 +3,6 @@ import type { Config } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createExperimentsPlugin } from '../../src/plugin.js'
 import { ROUTES } from '../../src/endpoints/index.js'
-import * as cookie from '../../src/runtime/cookie.js'
 import type { ExperimentsAccess, ExperimentsPluginOptions } from '../../src/types/contracts.js'
 import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
@@ -11,7 +10,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 // Independent inventory: adding a registered endpoint without classifying it fails.
 const routes = [
   ['get', '/xp/manifest', 'manifestKey'],
-  ['post', '/xp/events', 'signedCookie'],
+  ['post', '/xp/events', 'browserEvents'],
   ['post', '/xp/experiments/:id/start', 'manage'],
   ['post', '/xp/experiments/:id/allocate', 'manage'],
   ['post', '/xp/experiments/:id/add-metric', 'manage'],
@@ -86,15 +85,12 @@ for (const [method, path, access] of routes) {
       expect(config.options.access.manage).not.toHaveBeenCalled()
     })
   } else {
-    test(`${method} ${path}: requires a verified visitor cookie regardless of user role`, async () => {
-      reachHandler(path)
+    test(`${method} ${path}: requires a verified visitor cookie or signed-in user`, async () => {
       const config = await endpoints('yes')
       const endpoint = config.endpoints.find(endpoint => endpoint.path === path)!
-      const verify = vi.spyOn(cookie, 'readUnitCookie').mockReturnValue(null)
       expect((await endpoint.handler(fakeReq())).status).toBe(401)
-      expect((await endpoint.handler(fakeReq({ user: { id: 'learner' } }))).status).toBe(401)
-      verify.mockReturnValue('verified-visitor')
-      expect((await endpoint.handler(fakeReq({ headers: { cookie: 'xp=signed' } }))).status).toBe(REACHED)
+      expect((await endpoint.handler(fakeReq({ headers: { cookie: 'xp=unsigned' } }))).status).toBe(401)
+      expect((await endpoint.handler(fakeReq({ user: { id: 'learner' }, body: '{"events":[]}' }))).status).toBe(202)
       expect(config.options.access.manage).not.toHaveBeenCalled()
     })
   }
