@@ -97,6 +97,23 @@ test('block-only eligibility uses the latest document and retains paging for spa
   expect(find).toHaveBeenCalledOnce()
 })
 
+test('a throwing host editor URL falls back for that row and keeps the other picker rows', async () => {
+  const editorUrl = vi.fn(({ id }: { id: string | number }) => {
+    if (id === 1) throw new Error('Missing editor data')
+    return '/edit/2'
+  })
+  const find = vi.fn(async () => ({ docs: [{ id: 1, title: 'First' }, { id: 2, title: 'Second' }], hasNextPage: false }))
+  const payload = fakePayload({ config: config(titleAndAddress, false), overrides: { find } })
+  const req = fakeReq({ payload, url: pickerURL('mode=block') })
+  const options = { ...sampleOptions(), puck: { enabled: true, collections: ['pages'] }, admin: { editorUrl } }
+  const response = await handlePages(req, { options })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ docs: [
+    { id: 1, editorUrl: '/control/collections/pages/1' },
+    { id: 2, editorUrl: '/edit/2' },
+  ] })
+})
+
 test('Puck is enabled by default for registered collections and preserves the block picker count', async () => {
   const find = vi.fn(async () => ({ docs: [{ id: 1, title: 'Puck page' }], hasNextPage: false, totalDocs: 1, pagingCounter: 1 }))
   const payload = fakePayload({ config: config(titleAndAddress, false), overrides: { find } })

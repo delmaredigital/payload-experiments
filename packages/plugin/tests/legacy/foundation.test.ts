@@ -18,7 +18,7 @@ import type { PageTestStatus } from '../../src/types/endpoints.js'
 
 const page = () => ({ slug: 'pages', pathOf: (doc: Record<string, unknown>) => typeof doc.path === 'string' ? doc.path : null, findByPath: vi.fn(async () => ({ id: 1, published: true })) })
 test('page options accept callbacks and guidance, refuse malformed additions', () => {
-  for (const invalid of [{ contentOf: 1 }, { copy: false }, { copy: {} }, { copy: { overrides: 'unexpected' } }, { copyHint: '' }, { copyHint: 'x'.repeat(201) }, { copyLabel: 'x' }, { copyUrl: '//host' }, { copyUrl: '/\\host' }, { copyUrl: '/\t/host' }, { copyUrl: 'https://host' }, { copyUrl: '/ok', copyLabel: 'x'.repeat(41) }]) {
+  for (const invalid of [{ contentOf: 1 }, { copy: null }, { copy: {} }, { copy: { overrides: 'unexpected' } }, { copyHint: '' }, { copyHint: 'x'.repeat(201) }, { copyLabel: 'x' }, { copyUrl: '//host' }, { copyUrl: '/\\host' }, { copyUrl: '/\t/host' }, { copyUrl: 'https://host' }, { copyUrl: '/ok', copyLabel: 'x'.repeat(41) }]) {
     expect(() => resolveOptions({ ...sampleOptions(), pages: { collections: [{ ...page(), ...invalid } as never] } })).toThrow()
   }
   const registration = { ...page(), contentOf: (doc: Record<string, unknown>) => doc.layout, copyHint: 'Copy in Pages', copyUrl: '/staff/pages?copy=yes', copyLabel: 'Open Pages' }
@@ -105,7 +105,12 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('page
 
 test('serialized page copying links honour a non-default admin route and keep custom URLs verbatim', () => {
   const req = fakeReq({ payload: fakePayload({ config: { routes: { admin: '/staff' }, collections: [{ slug: 'pages', labels: { plural: 'Pages' } }] } }) })
-  expect(serializePageCollections([page()], req)).toEqual([{ slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/staff/collections/pages', copyLabel: 'Open Pages' }])
+  for (const copy of [undefined, false]) {
+    const options = resolveOptions({ ...sampleOptions(), pages: { collections: [{ ...page(), copy }] } })
+    expect(serializePageCollections(options.pages!.collections, req)).toEqual([
+      { slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/staff/collections/pages', copyLabel: 'Open Pages' },
+    ])
+  }
   expect(serializePageCollections([{ ...page(), copyUrl: '/tree?copy=1', copyLabel: 'Open Tree', copyHint: 'Use Duplicate' }], req)).toEqual([{ slug: 'pages', label: 'Pages', contentChecks: false, copyUrl: '/tree?copy=1', copyLabel: 'Open Tree', copyHint: 'Use Duplicate' }])
   for (const copy of [true, { overrides: () => null }] as const) {
     expect(serializePageCollections([{ ...page(), copy }], req)).toEqual([

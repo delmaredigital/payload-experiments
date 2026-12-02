@@ -45,8 +45,8 @@ export interface ExperimentsPageCollection {
   copyHint?: string
   copyUrl?: string
   copyLabel?: string
-  /** Enable draft copying for this collection. Omit to use manual setup. */
-  copy?: true | {
+  /** Enable draft copying for this collection. Omit or set false to use manual setup. */
+  copy?: boolean | {
     /** Override fields for the proposed address, or return null for manual setup. Can run more than once and must not write. */
     overrides: (doc: Record<string, unknown>, context: {
       req: PayloadRequest; path: string; suffix: string

@@ -130,8 +130,11 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
     if (!blockMode) return [item]
     const editor = placement.editor
     if (editor === 'page') return []
-    const customUrl = options.admin?.editorUrl?.({ collection: slug, id: row.id, draft: true, editor, doc })
-    const editorUrl = textValue(customUrl) ?? formatAdminURL({
+    let customUrl: string | undefined
+    try {
+      customUrl = textValue(options.admin?.editorUrl?.({ collection: slug, id: row.id, draft: true, editor, doc }))
+    } catch { /* Keep the default editor link available. */ }
+    const editorUrl = customUrl ?? formatAdminURL({
       adminRoute: req.payload.config.routes.admin, path: `/collections/${slug}/${encodeURIComponent(String(row.id))}`,
     })
     return [{ ...item, editor, editorUrl }]
