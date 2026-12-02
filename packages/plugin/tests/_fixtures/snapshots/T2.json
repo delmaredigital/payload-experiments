@@ -180,8 +180,8 @@
     "row": 2,
     "code": "data-problem",
     "finding": "Data problem: traffic isn't splitting as set.",
-    "action": "Don't trust these results. Check for caching or a page placed twice; contact a developer.",
-    "headline": "Data problem: traffic isn't splitting as set. Don't trust these results. Check for caching or a page placed twice; contact a developer.",
+    "action": "Don't trust these results. Ask a developer to check for caching, a page placed twice, or automated traffic.",
+    "headline": "Data problem: traffic isn't splitting as set. Don't trust these results. Ask a developer to check for caching, a page placed twice, or automated traffic.",
     "detail": "The people counted do not match the expected split.",
     "recommendedArm": null
   },

@@ -37,12 +37,12 @@ test('events check defined keys on the pool, cache for 30 s, retain the last goo
   const payload = pooledPayload(), { rt } = runtime(manifest())
   const options = { ...sampleOptions(), runtime: rt }
   const request = (key: string, id = key) => fakeReq({ payload, body: JSON.stringify({ events: [{ type: 'conversion', eventName: `click:${key}`, idempotencyKey: id, attributes: { country: 'US' } }] }),
-    headers: { cookie: `xp_id=${encodeUnitCookie('click-visitor', ['current', 'old'])}` } })
+    headers: { 'sec-fetch-site': 'same-origin', cookie: `xp_id=${encodeUnitCookie('click-visitor', rt.proxyRuntime.secrets, now - 1000)}` } })
   expect((await handleEvents(request('join'), { options })).status).toBe(202)
   expect((await handleEvents(request('undefined'), { options })).status).toBe(202)
   expect((await handleEvents(request('BAD'), { options })).status).toBe(202)
   const rows = await exec.query<{ eventName: string; attributes: unknown }>('SELECT event_name AS "eventName", attributes FROM xp_events WHERE unit_id = $1', ['click-visitor'])
-  expect(rows.rows).toEqual([{ eventName: 'click:join', attributes: null }])
+  expect(rows.rows).toEqual([{ eventName: 'click:join', attributes: { _xp: { unitAgeMs: 1000 } } }])
   await metric('new-key')
   now += 29_999
   expect(await clickKeys(payload)).not.toContain('new-key')
@@ -53,7 +53,7 @@ test('events check defined keys on the pool, cache for 30 s, retain the last goo
   expect(await clickKeys(payload)).toEqual(new Set(['join', 'new-key']))
   expect(payload.logs).toContainEqual(expect.objectContaining({ level: 'error' }))
   const cold = pooledPayload()
-  expect((await handleEvents(fakeReq({ payload: cold, body: JSON.stringify({ events: [{ type: 'conversion', eventName: 'click:join', idempotencyKey: 'cold' }] }), headers: { cookie: `xp_id=${encodeUnitCookie('cold', ['current'])}` } }), { options })).status).toBe(202)
+  expect((await handleEvents(fakeReq({ payload: cold, body: JSON.stringify({ events: [{ type: 'conversion', eventName: 'click:join', idempotencyKey: 'cold' }] }), headers: { 'sec-fetch-site': 'same-origin', cookie: `xp_id=${encodeUnitCookie('cold', rt.proxyRuntime.secrets)}` } }), { options })).status).toBe(202)
   expect(await clickKeys(cold)).toBeUndefined()
   execute.mockRestore()
   expect((await exec.query('SELECT id FROM xp_events WHERE unit_id = $1', ['cold'])).rows).toEqual([])
@@ -96,7 +96,7 @@ test('grammar-invalid click key alone triggers no defined-key lookup', async () 
   const lookup = vi.spyOn(clickDb, 'definedClickKeys')
   const payload = pooledPayload(), { rt } = runtime(manifest())
   const req = fakeReq({ payload, body: JSON.stringify({ events: [{ type: 'conversion', eventName: 'click:BAD', idempotencyKey: 'bad' }] }),
-    headers: { cookie: `xp_id=${encodeUnitCookie('invalid-key', ['current'])}` } })
+    headers: { 'sec-fetch-site': 'same-origin', cookie: `xp_id=${encodeUnitCookie('invalid-key', rt.proxyRuntime.secrets)}` } })
   expect((await handleEvents(req, { options: { ...sampleOptions(), runtime: rt } })).status).toBe(202)
   expect(lookup).not.toHaveBeenCalled()
 }, 5_000) // Measured 1 ms locally; cap exceeds 3×.

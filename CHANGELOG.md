@@ -12,7 +12,9 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### plugin
 
 - Hardened: new visitor cookies carry a signed issue time. Legacy cookies verify with the original signing key and retain their assignments. Migration impact: no schema change. Upgrade proxy and event-serving instances together so they recognize the new format.
-- Added: results warn about unusually fast browser activity across versions. Browser-reported primary goals carry a caveat in setup, readiness, and results. Traffic split guidance now mentions automated traffic. Migration impact: none. Age and goal provenance use existing JSON fields.
+- Added: results warn about unusually fast browser activity across versions. Migration impact: none. Visitor age uses the existing event attributes field.
+- Added: browser-reported primary goals carry a caveat in setup, readiness, and results. Migration impact: none. Goal provenance uses the existing round metric definitions.
+- Changed: traffic split guidance names automated traffic as a possible cause. Migration impact: none.
 - Hardened: browser events require same-origin request context. Migration impact: serve the browser events route on the same origin as the page and preserve browser request headers. No schema change.
 - Fixed: server conversion dedupe scopes the idempotency key to the event name. Migration impact: stop and drain older conversion writers before enabling upgraded writers. Retained rows still dedupe retries for the same event. No schema change or backfill.
 

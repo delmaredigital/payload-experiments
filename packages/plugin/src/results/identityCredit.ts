@@ -24,7 +24,7 @@ export function eligibleIdentityLinks<T extends IdentityLink>(links: readonly T[
 export function creditUserEvents(
   units: ReadonlyMap<string, ExposedUnit>,
   identities: readonly IdentityLink[],
-  userEvents: readonly { userId: string; value: number; ts: Timestamp }[],
+  userEvents: readonly { userId: string; value: number; ts: Timestamp; unitAgeMs?: number }[],
   onConflict?: (userId: string) => void,
 ): { events: MetricEvent[]; conflicts: number } {
   const starts = new Map([...units].map(([id, unit]) => [id, timestampMs(unit.firstTs)]))
@@ -41,7 +41,8 @@ export function creditUserEvents(
   for (const event of userEvents) {
     const eligible = eligibleIdentityLinks(users.get(event.userId) ?? [], event.ts)
     if (!eligible.length) continue
-    events.push({ unitId: eligible[0]!.anonymousId, value: event.value, ts: event.ts })
+    events.push({ unitId: eligible[0]!.anonymousId, value: event.value, ts: event.ts,
+      ...(event.unitAgeMs === undefined ? {} : { unitAgeMs: event.unitAgeMs }) })
     if (new Set(eligible.map(link => units.get(link.anonymousId)!.arm)).size > 1) {
       conflicts.add(event.userId)
       onConflict?.(event.userId)

@@ -153,7 +153,9 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
 
 export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
-  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => ({
+  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => item.code === 'rapid-browser-events' ? {
+    id: item.code, message: RESULTS_COPY.rapidBrowserEvents, nextStep: RESULTS_COPY.rapidBrowserEventsNext,
+  } : ({
     id: item.code === 'placement-unchecked' ? `${item.code}:${JSON.stringify(item.detail)}` : `${item.code}:${'path' in item ? item.path : item.metricId}`, message: item.code === 'placement-unchecked' ? placementUncheckedCopy(ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'This page') : item.code === 'goal-in-some-versions' ? `${item.name} now appears in some versions but not all, so this result is no longer a fair comparison. Add it to every version, or remove it.` : READINESS_COPY.needsAttention,
     ...(item.code === 'placement-unchecked' ? { href: ctx.placementLabels?.get(placementDetailKey(item.detail))?.href } : {}),
     nextStep: item.code === 'placement-unchecked' ? `Open ${ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'the page'}` : item.code === 'goal-in-some-versions' ? 'Edit the versions' : item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),

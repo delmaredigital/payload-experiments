@@ -1,5 +1,6 @@
-import { validClickSource, isClickSource } from '../goals/key.js'
+import { isClickSource } from '../goals/key.js'
 import { exposureDimensions } from './dimensions.js'
+import { browserWritableEvent } from './writable.js'
 import type { EventRow } from '../db/events.js'
 import type { AssignmentResult } from '../runtime/assign.js'
 import type { ResolvedOptions } from '../types/contracts.js'
@@ -20,8 +21,10 @@ function attributes(value: unknown, keys: ResolvedOptions['attributeKeys']): Rec
 }
 
 export function eventRows<TUser extends { id: string | number }>(events: unknown[], manifest: Manifest, assignments: AssignmentResult,
-  options: ResolvedOptions<TUser>, visitorId: string, userId: string | undefined, ts: string, requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>): EventRow[] {
+  options: ResolvedOptions<TUser>, visitorId: string, userId: string | undefined, ts: string, unitAgeMs: number | null,
+  requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>): EventRow[] {
   const rows = new Map<string, EventRow>()
+  const telemetry = { _xp: { unitAgeMs } }
   for (const event of events) {
     if (!record(event)) continue
     let row: EventRow
@@ -37,17 +40,17 @@ export function eventRows<TUser extends { id: string | number }>(events: unknown
       row = { type: mismatch ? 'arm-mismatch' : 'exposure', experimentId: experiment.id, phase: experiment.phase,
         arm: event.arm, unitId, unitType: experiment.unitType, userId, ts,
         dimensions: mismatch ? null : exposureDimensions(requestAttributes, options.events?.dimensions),
+        attributes: telemetry,
         // §5.5 / §11: diagnostics are separate rows, never exposure denominators or multi-arm counts.
         dedupeKey: mismatch ? `mismatch:${experiment.id}:${experiment.phase}:${unitId}:${ts.slice(0, 10)}`
           : `exposure:${experiment.id}:${experiment.phase}:${event.arm}:${unitId}:${ts.slice(0, 10)}` }
     } else if (event.type === 'conversion') {
       if (typeof event.eventName !== 'string' || typeof event.idempotencyKey !== 'string' || !event.idempotencyKey.trim()
         || (event.value !== undefined && (typeof event.value !== 'number' || !Number.isFinite(event.value)))) continue
-      const source = options.metricSources?.find(source => source.id === event.eventName)
       const click = isClickSource(event.eventName)
-      if (click ? !validClickSource(event.eventName) || !clickKeys?.has(event.eventName.slice(6)) : source ? source.clientWritable !== true || source.kind === 'revenue' : !options.eventSources?.some(source => source.name === event.eventName && source.clientWritable)) continue
+      if (!browserWritableEvent(event.eventName, options) || (click && !clickKeys?.has(event.eventName.slice(6)))) continue
       row = { type: 'conversion', eventName: event.eventName, value: 1, unitId: visitorId, unitType: 'visitor', userId, ts,
-        dimensions: null, attributes: click ? undefined : attributes(event.attributes, options.attributeKeys),
+        dimensions: null, attributes: { ...(click ? undefined : attributes(event.attributes, options.attributeKeys)), ...telemetry },
         // §5.5: scoped by unit and event so one client can never pre-claim another's key.
         dedupeKey: `conversion:c:${visitorId}:${event.eventName}:${event.idempotencyKey}` }
     } else continue

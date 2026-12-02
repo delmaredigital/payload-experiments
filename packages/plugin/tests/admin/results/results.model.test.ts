@@ -216,6 +216,17 @@ test('layer notice needs layer membership and a shortfall; holdout does not trig
   expect(dataQuality(snapshot, { inLayer: true, layerSlices: 50, allocation: 50 })).toEqual([])
   expect(dataQuality(snapshot, { inLayer: true, layerSlices: 49, allocation: 50 }).map(item => item.id)).toEqual(['layer'])
 })
+test('rapid browser activity appears as a data quality warning', () => {
+  const snapshot = fixture('T7')
+  snapshot.health = [{ code: 'rapid-browser-events' }]
+  expect(dataQuality(snapshot)).toEqual([{
+    id: 'rapid-browser-events',
+    message: RESULTS_COPY.rapidBrowserEvents,
+    nextStep: RESULTS_COPY.rapidBrowserEventsNext,
+  }])
+  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '' }))
+    .toHaveProperty('headline', snapshot.verdict.headline)
+})
 test('SRM shares use only the expected groups, excluding other exposure counts and totals', () => {
   const snapshot = fixture('T2')
   snapshot.srm.expected = { control: 0.5, variantA: 0.5 }

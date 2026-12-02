@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { runResults } from '../src/server/runResults.js'
 import { insertIdentity } from '../src/db/identities.js'
-import { insertEvents } from '../src/db/events.js'
+import { insertEvents, type EventRow } from '../src/db/events.js'
 import { pooledExecutor } from '../src/db/executor.js'
 import { createIntegrationHarness } from './harness.js'
+import type { Snapshot } from '../src/types/snapshot.js'
 
 // Written for the merged-main Postgres train; never run in the feature lane.
 test.each([['events:signup', 'signup'], ['click:join', 'click:join']])('runResults aggregates %s with frozen phase config and user_id despite a visitor cookie', async (source, eventName) => {
@@ -70,6 +71,46 @@ test('a visitor conversion credits its exposed browser after account proof makes
     const snapshot = docs[0]!.snapshot as import('../src/types/snapshot.js').Snapshot
     expect(snapshot.metrics[0]!.perArm.map(arm => arm.converters)).toEqual([1, 0])
     expect(snapshot.exposures).toMatchObject({ total: 2, identityConflictShare: 0 })
+  } finally { await harness.teardown() }
+}, 60_000)
+
+test.each(['exposure', 'conversion'] as const)('browser %s ages appear in results health', async type => {
+  const harness = await createIntegrationHarness()
+  try {
+    const { payload } = harness
+    const experiment = await payload.create({ collection: 'xp-experiments', overrideAccess: true, data: {
+      name: 'Recent activity', slug: 'recent-activity', kind: 'code', unitType: 'visitor', exposurePolicy: 'manual',
+    } })
+    const start = Date.now() - 86_400_000
+    const exposureTs = new Date(start).toISOString()
+    const conversionTs = new Date(start + 500).toISOString()
+    await payload.create({ collection: 'xp-phases', overrideAccess: true, data: {
+      experiment: experiment.id, phase: 1, phaseKind: 'test', startedAt: exposureTs, seed: 'activity-it|', allocation: 100,
+      arms: [{ key: 'control', label: 'Original', kind: 'control', weight: 50 }, { key: 'variantA', label: 'Variant', kind: 'variant', weight: 50 }],
+      metricDefinitions: [{ metricId: 'signup', name: 'Signup', kind: 'binomial', source: 'events:signup', role: 'primary', direction: 'increase', attributionWindowHours: 168, minSampleSize: 150 }],
+      analysis: { method: 'sequential', cuped: 'off', minExposuresPerArm: 200, plannedDurationDays: 14, sequentialTuningParameter: 5000 },
+    } })
+    await payload.update({ collection: 'xp-experiments', id: experiment.id, overrideAccess: true, context: { xpTransition: true },
+      data: { status: 'running', phase: 1 } })
+    const exec = pooledExecutor(payload)
+    const rows = ['control', 'variantA'].flatMap(arm => Array.from({ length: 40 }, (_, index): EventRow[] => {
+      const unitId = `${arm}-${index}`
+      const unitAgeMs = index < (arm === 'control' ? 4 : 30) ? 2_000 : 20_000
+      const attributes = { _xp: { unitAgeMs } }
+      return [
+        { type: 'exposure', experimentId: experiment.id, phase: 1, arm, unitId, unitType: 'visitor', ts: exposureTs,
+          dedupeKey: `show-${unitId}`, ...(type === 'exposure' && { attributes }) },
+        { type: 'conversion', unitId, unitType: 'visitor', eventName: 'signup', value: 1, ts: conversionTs,
+          dedupeKey: `signup-${unitId}`, ...(type === 'conversion' && { attributes }) },
+      ]
+    }).flat())
+    await insertEvents(exec, rows)
+    expect(await runResults(payload, { experimentId: experiment.id, sweep: false })).toMatchObject({ ran: 1, failed: 0 })
+    const { docs } = await payload.find({ collection: 'xp-results-snapshots', overrideAccess: true, where: { experiment: { equals: experiment.id } } })
+    expect(docs[0]!.snapshot as Snapshot).toMatchObject({
+      health: [{ code: 'rapid-browser-events' }], verdict: { code: 'collecting' }, srm: { flagged: false },
+      exposures: { total: 80, perArm: { control: 40, variantA: 40 } },
+    })
   } finally { await harness.teardown() }
 }, 60_000)
 

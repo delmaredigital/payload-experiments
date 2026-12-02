@@ -92,7 +92,7 @@ test('phase exposure SQL binds values in order, quotes identifiers and uses stri
   const exec = Object.assign(createFakeExecutor({ results: [{ rows: [{ unitId: 'v', arm: 'control', ts: String(+from) }] }] }), { schemaName: 'host"schema' })
   expect(await phaseExposureRows(exec, { experimentId: 'opaque-id', phase: 2, endedAt: to })).toEqual([{ unitId: 'v', arm: 'control', ts: +from }])
   expect(exec.calls).toEqual([{
-    text: 'SELECT "unit_id" AS "unitId", "arm" AS "arm", round(extract(epoch from "ts") * 1000)::bigint AS "ts" FROM "host""schema"."xp_events" WHERE "experiment_id" = $1 AND "phase" = $2 AND "type" = $3 AND "ts" < $4 ORDER BY "ts", "unit_id"',
+    text: `SELECT "unit_id" AS "unitId", "arm" AS "arm", round(extract(epoch from "ts") * 1000)::bigint AS "ts", "attributes"->'_xp'->'unitAgeMs' AS "unitAgeMs" FROM "host""schema"."xp_events" WHERE "experiment_id" = $1 AND "phase" = $2 AND "type" = $3 AND "ts" < $4 ORDER BY "ts", "unit_id"`,
     params: ['opaque-id', 2, 'exposure', to],
   }])
   await phaseExposureRows(exec, { experimentId: 7, phase: 1 })

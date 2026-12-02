@@ -1,6 +1,7 @@
 import type { Snapshot } from '../types/snapshot.js'
 import type { ArmKey } from '../types/contracts.js'
 import { ARM_LABELS } from '../labels/arms.js'
+import { RESULTS_COPY } from '../testSurface/copy/results.js'
 
 /** Already-computed results. Rollouts require the shipped winner's key and label;
  * R3 reads that winner's comparison, regardless of comparison order. */
@@ -108,7 +109,7 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
   }
   if (input.srm.flagged || input.exposures.multiArmShare >= 0.01) {
     return make(rollout ? 'R1' : 2, 'data-problem', "Data problem: traffic isn't splitting as set.",
-      "Don't trust these results. Check for caching or a page placed twice; contact a developer.",
+      input.srm.flagged ? RESULTS_COPY.srmAction : "Don't trust these results. Ask a developer to check for caching or a page placed twice.",
       'The people counted do not match the expected split.', null)
   }
 

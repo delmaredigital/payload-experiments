@@ -12,7 +12,7 @@ import { isSameOriginEventRequest, sourceRequest } from '../events/request.js'
 import { eventRows } from '../events/rows.js'
 import { assign } from '../runtime/assign.js'
 import { isBot } from '../runtime/bot.js'
-import { readUnitCookie } from '../runtime/cookie.js'
+import { readSignedUnit } from '../runtime/cookie.js'
 import { requestAttributes } from '../runtime/normalisePath.js'
 import { serverManifest } from '../server/context.js'
 import type { Attributes } from '../types/contracts.js'
@@ -20,9 +20,12 @@ import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
 
 const accepted = () => Response.json({}, { status: 202 })
 export async function handleEvents<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
+  const receivedAt = Date.now()
   const runtime = options.runtime, proxy = runtime.proxyRuntime
-  const visitorId = readUnitCookie(req.headers, proxy)
-  if (!visitorId) return Response.json({ errors: [{ code: 'unauthenticated', message: 'Invalid unit cookie' }] } satisfies ErrorEnvelope, { status: 401 })
+  const unitCookie = readSignedUnit(req.headers, proxy)
+  if (!unitCookie) return Response.json({ errors: [{ code: 'unauthenticated', message: 'Invalid unit cookie' }] } satisfies ErrorEnvelope, { status: 401 })
+  const { unitId: visitorId, issuedAtMs } = unitCookie
+  const unitAgeMs = issuedAtMs === null ? null : Math.max(0, receivedAt - issuedAtMs)
   try {
     const request = new NextRequest(req.url ?? 'https://xp.invalid/', { headers: req.headers, method: req.method })
     const source = sourceRequest(request)
@@ -48,7 +51,8 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     })
     if (unresolvedStaff) for (const assignment of Object.values(assignments.bySlug)) assignment.exposable = false
     const keys = events.some(event => event && typeof event === 'object' && 'eventName' in event && validClickSource(event.eventName)) ? await clickKeys(req.payload) : undefined
-    const rows = eventRows(events, manifest, assignments, options, visitorId, userId, new Date().toISOString(), attributes, keys)
+    // Age measures arrival. Keep attribution at the time the round was validated.
+    const rows = eventRows(events, manifest, assignments, options, visitorId, userId, new Date().toISOString(), unitAgeMs, attributes, keys)
     // §7.8 events insert / assignment lookup exception: pooled SQL and cached manifest,
     // no Local API calls (and hence no implicit overrideAccess defaults).
     if (rows.length) await insertEvents(pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))

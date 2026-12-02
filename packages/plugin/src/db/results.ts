@@ -9,12 +9,17 @@ const batchSize = 10_000
 const iso = (ts: Timestamp): string => new Date(timestampMs(ts)).toISOString()
 // round()::bigint keeps exact milliseconds on servers where extract() returns a float (PG ≤ 13).
 const epochMs = `round(extract(epoch from ${q(c.ts)}) * 1000)::bigint`
+const signedAge = `${q(c.attributes)}->'_xp'->'unitAgeMs' AS "unitAgeMs"`
 
-export interface PhaseExposureRow { unitId: string; arm: string; ts: number }
+export interface PhaseExposureRow { unitId: string; arm: string; ts: number; unitAgeMs?: number }
 export interface RolloutExposureRow { unitId: string; phase: number; ts: number }
-export interface MetricEventRow { unitId: string; userId: string | null; value: number; ts: number }
+export interface MetricEventRow { unitId: string; userId: string | null; value: number; ts: number; unitAgeMs?: number }
 export interface IdentityRow { anonymousId: string; userId: string; verifiedAt: number | null; ownedAt: number | null }
 type PhaseQuery = { experimentId: DocId; phase: number; endedAt?: Timestamp }
+
+function knownAge(unitAgeMs: unknown): { unitAgeMs?: number } {
+  return typeof unitAgeMs === 'number' && Number.isSafeInteger(unitAgeMs) && unitAgeMs >= 0 ? { unitAgeMs } : {}
+}
 
 function phaseFilter({ experimentId, phase, endedAt }: PhaseQuery, type: 'exposure' | 'arm-mismatch') {
   const params: unknown[] = [experimentId, phase, type]
@@ -29,8 +34,8 @@ function phaseFilter({ experimentId, phase, endedAt }: PhaseQuery, type: 'exposu
 /** All phase exposures, including multi-arm rows for firstExposures to exclude. */
 export async function phaseExposureRows(exec: Executor, opts: PhaseQuery): Promise<PhaseExposureRow[]> {
   const filter = phaseFilter(opts, 'exposure')
-  const { rows } = await exec.query<PhaseExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.arm)} AS "arm", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${filter.text} ORDER BY ${q(c.ts)}, ${q(c.unitId)}`, filter.params)
-  return rows.map(row => ({ unitId: row.unitId, arm: row.arm, ts: Number(row.ts) }))
+  const { rows } = await exec.query<PhaseExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.arm)} AS "arm", ${epochMs} AS "ts", ${signedAge} FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${filter.text} ORDER BY ${q(c.ts)}, ${q(c.unitId)}`, filter.params)
+  return rows.map(row => ({ unitId: row.unitId, arm: row.arm, ts: Number(row.ts), ...knownAge(row.unitAgeMs) }))
 }
 
 /** Diagnostic distinct units only; this never contributes to multi-arm exclusion. */
@@ -52,12 +57,12 @@ export async function rolloutExposureRows(exec: Executor, { experimentId, respec
  * or userIds for stored user_id (user units and visitor identity credit). Each distinct
  * ID occurs in one ANY array of at most 10,000, so batching cannot duplicate rows.
  */
-export async function metricEventRows(exec: Executor, { eventName, unitIds, userIds, from, to }: {
-  eventName: string; unitIds?: readonly string[]; userIds?: readonly string[]; from: Timestamp; to: Timestamp
+export async function metricEventRows(exec: Executor, { eventName, unitIds, userIds, from, to, readAge = false }: {
+  eventName: string; unitIds?: readonly string[]; userIds?: readonly string[]; from: Timestamp; to: Timestamp; readAge?: boolean
 }): Promise<MetricEventRow[]> {
   if (unitIds !== undefined && userIds !== undefined) throw new RangeError('Choose unitIds or userIds')
   const params: unknown[] = ['conversion', eventName, iso(from), iso(to)]
-  const text = `SELECT ${q(c.unitId)} AS "unitId", ${q(c.userId)} AS "userId", ${q(c.value)} AS "value", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${q(c.type)} = $1 AND ${q(c.eventName)} = $2 AND ${q(c.ts)} >= $3 AND ${q(c.ts)} < $4`
+  const text = `SELECT ${q(c.unitId)} AS "unitId", ${q(c.userId)} AS "userId", ${q(c.value)} AS "value", ${epochMs} AS "ts"${readAge ? `, ${signedAge}` : ''} FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${q(c.type)} = $1 AND ${q(c.eventName)} = $2 AND ${q(c.ts)} >= $3 AND ${q(c.ts)} < $4`
   const filterIds = userIds ?? unitIds
   const column = userIds === undefined ? c.unitId : c.userId
   const ids = filterIds === undefined ? undefined : [...new Set(filterIds)]
@@ -65,7 +70,7 @@ export async function metricEventRows(exec: Executor, { eventName, unitIds, user
   for (let offset = 0; ids === undefined || offset < ids.length; offset += batchSize) {
     const result = await exec.query<MetricEventRow>(`${text}${ids === undefined ? '' : ` AND ${q(column)} = ANY($5::text[])`} ORDER BY ${q(c.ts)}, ${q(c.unitId)}`, ids === undefined ? params : [...params, ids.slice(offset, offset + batchSize)])
     for (const row of result.rows) {
-      rows.push({ unitId: row.unitId, userId: row.userId == null ? null : String(row.userId), value: Number(row.value), ts: Number(row.ts) })
+      rows.push({ unitId: row.unitId, userId: row.userId == null ? null : String(row.userId), value: Number(row.value), ts: Number(row.ts), ...knownAge(row.unitAgeMs) })
     }
     if (ids === undefined) break
   }

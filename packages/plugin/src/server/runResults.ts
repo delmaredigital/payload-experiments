@@ -1,7 +1,7 @@
 import { asymmetricGoal, goalContent, goalPlacementDetail, LEGACY_FAIRNESS } from '../goals/fairness.js'
 import type { Arm } from '../types/contracts.js'
 import { XpAnalysisError } from '../errors.js'
-import { canonicalHealth, mergePageHealth } from '../results/health.js'
+import { canonicalHealth, mergePageHealth, rapidBrowserEvents } from '../results/health.js'
 import { safeError } from '../log.js'
 import { createLocalReq, type Payload } from 'payload'
 import type { MetricUnavailableReason } from '../types/reasons.js'
@@ -14,11 +14,19 @@ import { armMismatchCount, identityRows, metricEventRows, phaseExposureRows, rol
 import type { Executor } from '../db/executor.js'
 import { raceDeadline, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS } from '../db/executor.js'
 import { analysePhase, type MetricUnitData } from '../results/analyse.js'
-import { firstExposures, perUnitValues, timestampMs, type MetricEvent } from '../results/aggregate.js'
+import { firstExposures, perUnitValues, timestampMs, type ExposedUnit, type MetricEvent } from '../results/aggregate.js'
 import { rolloutAnalysisUnits } from '../results/rolloutUnits.js'
 import { creditUserEvents, eligibleIdentityLinks } from '../results/identityCredit.js'
 
 type UnavailableMetric = { experimentId: DocId; phase: number; metricId: DocId; reason: MetricUnavailableReason }
+
+function* convertingUnits(units: ReadonlyMap<string, ExposedUnit>, values: ReadonlyMap<string, number>,
+  ages: ReadonlyMap<string, { ts: number; unitAgeMs: number }>) {
+  for (const [id, value] of values) {
+    if (value > 0) yield { arm: units.get(id)!.arm, unitAgeMs: ages.get(id)?.unitAgeMs }
+  }
+}
+
 async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, options: ResolvedOptions, now: Date, deadline: number, unavailableMetrics: UnavailableMetric[], logger: Payload['logger']) {
   const { phase } = candidate
   // Rollout assignment preserves the original test ranges, but its SRM compares
@@ -38,6 +46,10 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
     })
     units = new Map([...units].filter(([id]) => eligible.has(id)))
   }
+  const comparedArms = new Set(analysisPhase.arms.filter(arm => phase.phaseKind === 'rollout' || arm.kind !== 'holdout').map(arm => arm.key))
+  // An age on an exposure is only written by browser ingestion, including
+  // browser-side manual exposures. Server-recorded exposures have unknown age.
+  let rapidActivity = rapidBrowserEvents(comparedArms, units.values())
   const ids = [...units.keys()]
   const identities = candidate.unitType === 'visitor' ? await identityRows(exec, { anonymousIds: ids }) : []
   const userIds = [...new Set(identities.map(identity => identity.userId))]
@@ -59,14 +71,14 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
     if (previous !== undefined && previous !== arm) identityConflicts.add(userId)
     creditedArms.set(userId, arm)
   }
-  const credit = (events: Array<{ unitId: string; value: number; ts: Date | number; userId?: string | null }>, userKeyed: boolean): MetricEvent[] => {
+  const credit = (events: Array<MetricEvent & { userId?: string | null }>, userKeyed: boolean): MetricEvent[] => {
     if (candidate.unitType === 'user') return events.map(event => ({ ...event, unitId: event.userId ?? event.unitId }))
     // §8.3's earliest exposed linked visitor applies only when the event has no
     // exposed unit of its own. A visitor-keyed event stays on its own exposed
     // browser even if an earlier linked browser saw another arm or is ineligible.
     const direct = userKeyed ? [] : events.filter(event => units.has(event.unitId) || event.userId == null || !linked.has(event.userId))
     const userEvents = events.filter(event => userKeyed || !units.has(event.unitId) && event.userId != null && linked.has(event.userId))
-      .map(event => ({ userId: String(event.userId ?? event.unitId), value: event.value, ts: event.ts }))
+      .map(event => ({ ...event, userId: String(event.userId ?? event.unitId) }))
     const credited = creditUserEvents(units, identities, userEvents, userId => identityConflicts.add(userId)).events
     for (const event of direct) if (event.userId != null && linked.has(event.userId)) {
       noteCredit(event.userId, event.unitId)
@@ -86,14 +98,16 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
       const windowHours = phase.analysis.attributionWindowHours ?? definition.attributionWindowHours ?? 168
       const from = new Date([...units.values()].reduce((earliest, unit) => Math.min(earliest, +unit.firstTs), timestampMs(phase.startedAt)))
       const preFrom = new Date(+from - 14 * 86_400_000)
+      const storedEvents = definition.source.startsWith('events:') || definition.source.startsWith('click:')
+      const readAge = storedEvents && definition.role === 'primary' && !rapidActivity
       let events: MetricEvent[], covariates: Map<string, number> | undefined
-      if (definition.source.startsWith('events:') || definition.source.startsWith('click:')) {
+      if (storedEvents) {
         const eventName = definition.source.startsWith('click:') ? definition.source : definition.source.slice(7)
         if (!definition.source.startsWith('click:') && !options.eventSources?.some(source => source.name === eventName)) throw new XpAnalysisError('source-unavailable')
         const read = async (start: Date) => {
-          if (candidate.unitType === 'user') return metricEventRows(exec, { eventName, userIds: ids, from: start, to })
-          const direct = await metricEventRows(exec, { eventName, unitIds: ids, from: start, to })
-          const signedIn = await metricEventRows(exec, { eventName, userIds, from: start, to })
+          if (candidate.unitType === 'user') return metricEventRows(exec, { eventName, userIds: ids, from: start, to, readAge })
+          const direct = await metricEventRows(exec, { eventName, unitIds: ids, from: start, to, readAge })
+          const signedIn = await metricEventRows(exec, { eventName, userIds, from: start, to, readAge })
           // The two lookups overlap when a linked user's own browser was exposed.
           return [...direct, ...signedIn.filter(event => !units.has(event.unitId))]
         }
@@ -139,7 +153,19 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
       // Retain pre-period events for CUPED above; exclude them from the outcome.
       const outcomeEvents = definition.source.startsWith('click:') && definition.addedAt
         ? events.filter(event => timestampMs(event.ts) >= timestampMs(definition.addedAt!)) : events
-      metricData.push({ metricId: definition.metricId, values: perUnitValues(units, outcomeEvents, { kind, windowHours, endedAt: to }), ...(covariates ? { covariates } : {}) })
+      const ages = new Map<string, { ts: number; unitAgeMs: number }>()
+      const values = perUnitValues(units, outcomeEvents, {
+        kind, windowHours, endedAt: to,
+        onAttributed: readAge ? (event, ts) => {
+          if (event.unitAgeMs === undefined) return
+          const previous = ages.get(event.unitId)
+          if (!previous || ts < previous.ts || (ts === previous.ts && event.unitAgeMs > previous.unitAgeMs)) {
+            ages.set(event.unitId, { ts, unitAgeMs: event.unitAgeMs })
+          }
+        } : undefined,
+      })
+      if (ages.size) rapidActivity = rapidBrowserEvents(comparedArms, convertingUnits(units, values, ages))
+      metricData.push({ metricId: definition.metricId, values, ...(covariates ? { covariates } : {}) })
     } catch (error) {
       let reason: MetricUnavailableReason = error instanceof ResultsBudgetError ? 'budget' : 'source-failed'
       if (error instanceof XpAnalysisError) {
@@ -163,6 +189,7 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
     identityConflictShare: userIds.length ? identityConflicts.size / userIds.length : 0,
     ...(phase.phaseKind === 'rollout' ? { winnerArm: phase.arms.find(arm => arm.kind !== 'holdout')!.key } : {}),
   })
+  if (rapidActivity) snapshot.health = [{ code: 'rapid-browser-events' }]
   return snapshot
 }
 
@@ -243,7 +270,8 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
           const unjudged = previous.filter(row => row.code === 'goal-in-some-versions'
             && content && content.unchecked.length > 0
             && clicks.some(metric => metric.metricId === row.metricId && !asymmetricGoal(content, metric.source, arms)))
-          snapshot.health = mergePageHealth(unjudged, [...health, ...goals, ...unchecked])
+          const activity = snapshot.health?.filter(row => row.code === 'rapid-browser-events') ?? []
+          snapshot.health = mergePageHealth(unjudged, [...health, ...goals, ...unchecked, ...activity])
           if (content?.skipped && current.kind === 'block') snapshot.goalFairnessNotice = LEGACY_FAIRNESS
           else delete snapshot.goalFairnessNotice
         }

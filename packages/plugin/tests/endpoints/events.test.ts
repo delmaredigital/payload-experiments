@@ -8,6 +8,7 @@ import { handleEvents } from '../../src/endpoints/events.js'
 import { buildEndpoints } from '../../src/endpoints/index.js'
 import { assign } from '../../src/runtime/assign.js'
 import { encodeUnitCookie } from '../../src/runtime/cookie.js'
+import { sign } from '../../src/runtime/signing.js'
 import { defineExperimentsProxyRuntime } from '../../src/runtime/proxyRuntime.js'
 import { NextRequest } from 'next/server.js'
 import { resolveExperiments } from '../../src/proxy/resolve.js'
@@ -20,7 +21,7 @@ vi.mock('../../src/db/events.js', () => ({ insertEvents: vi.fn(async () => 1) })
 const insert = vi.mocked(insertEvents)
 const ts = '2026-10-31T03:30:00.000Z'
 const secrets = ['current-experiments-test-signing-key', 'previous-experiments-test-signing-key']
-const signed = encodeUnitCookie('visitor', secrets)
+const signed = encodeUnitCookie('visitor', secrets, Date.parse(ts) - 3250)
 const conversion = { type: 'conversion', eventName: 'registration', idempotencyKey: 'key' }
 const exposure = { type: 'exposure', experiment: 'example-experiment', phase: 1, arm: 'variantA', policy: 'manual' }
 function experiment(patch: Partial<ManifestExperiment> = {}): ManifestExperiment {
@@ -134,6 +135,18 @@ test('accepts rotated secrets and the configured cookie name through the registe
   const endpoint = buildEndpoints({ options: f.options }).find(route => route.path === '/xp/events')!
   await accepted(await endpoint.handler(req))
   expect(stored()).toHaveLength(2)
+})
+test('records server-derived timing for browser rows and keeps legacy cookie ages unknown', async () => {
+  const f = fixture()
+  f.options.events.rateLimit = () => { vi.setSystemTime(Date.parse(ts) + 1000); return true }
+  const reportedAge = { _xp: { unitAgeMs: 1 }, unitAgeMs: 1 }
+  await accepted(await f.run(f.request({ events: [{ ...exposure, attributes: reportedAge }, { ...conversion, attributes: reportedAge }] })))
+  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: 3250 } }, { _xp: { unitAgeMs: 3250 } }])
+  expect(stored().map(row => row.ts)).toEqual([new Date(Date.parse(ts) + 1000).toISOString(), new Date(Date.parse(ts) + 1000).toISOString()])
+  insert.mockClear()
+  const legacy = `visitor.${sign('xp:unit:visitor', secrets)}`
+  await accepted(await f.run(f.request(undefined, {}, { cookie: legacy })))
+  expect(stored().map(row => row.attributes)).toEqual([{ _xp: { unitAgeMs: null } }, { _xp: { unitAgeMs: null } }])
 })
 test.each(['false', 'throws'])('consent %s suppresses all storage with a stale cookie', async mode => {
   const f = fixture()
@@ -373,7 +386,9 @@ test('allow-lists attribute keys and declared primitive types', async () => {
   const attributes = JSON.parse('{"campaign":"autumn","amount":2,"member":true,"email":"private","__proto__":"private","constructor":"private"}')
   await accepted(await f.run(f.request({ events: [{ ...conversion, attributes }, { ...conversion, idempotencyKey: 'second',
     attributes: { campaign: {}, amount: '2', member: [], other: false } }] })))
-  expect(stored().map(row => row.attributes)).toEqual([{ campaign: 'autumn', amount: 2, member: true }, {}])
+  expect(stored().map(row => row.attributes)).toEqual([
+    { campaign: 'autumn', amount: 2, member: true, _xp: { unitAgeMs: 3250 } }, { _xp: { unitAgeMs: 3250 } },
+  ])
 })
 test('uses exposure and client-conversion namespaces and one batch on the pooled executor', async () => {
   const f = fixture()

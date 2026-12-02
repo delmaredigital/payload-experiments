@@ -5,6 +5,8 @@ import { OUTSIDE_GOAL } from '../../src/goals/fairness.js'
 import { SAVE_PAGE, PUBLISH_PAGE } from '../../src/testSurface/surface/editorPlacement.js'
 import { ADVANCED_COPY } from '../../src/testSurface/copy/advanced.js'
 import { PAGE_COPY } from '../../src/testSurface/copy/pages.js'
+import { METRICS_COPY } from '../../src/testSurface/copy/metrics.js'
+import { RESULTS_COPY } from '../../src/testSurface/copy/results.js'
 import { metricsCollection } from '../../src/collections/metrics.js'
 import { layersCollection } from '../../src/collections/layers.js'
 import { sampleOptions } from '../collections/fixtures.js'
@@ -183,6 +185,11 @@ test('the editor copy catalogs use straight apostrophes', async () => {
 test('the unchosen-page placeholder participates in the copy audit', () => {
   expect(strings(PAGE_COPY)).toContain('Choose a page')
   expect(hits(strings(PAGE_COPY))).toEqual([])
+})
+test('the primary goal and traffic split guidance participate in the copy audit', () => {
+  expect(copyPaths).toContain(new URL('../../src/testSurface/copy/metrics.ts', import.meta.url).pathname)
+  expect(copyPaths).toContain(new URL('../../src/testSurface/copy/results.ts', import.meta.url).pathname)
+  expect(hits([METRICS_COPY.browserWritablePrimary, RESULTS_COPY.srm, RESULTS_COPY.srmAction])).toEqual([])
 })
 test('admin and Puck JSX text uses surface vocabulary', () => {
   expect(editorFiles.filter(file => file.endsWith('.tsx')).flatMap(path =>

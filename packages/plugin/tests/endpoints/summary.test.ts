@@ -257,6 +257,15 @@ test('summary carries bounded page health without copying arbitrary detail', asy
   expect(JSON.stringify(body)).not.toContain('secret-value')
 })
 
+test('summary carries rapid browser activity status without event detail', async () => {
+  vi.mocked(newestSnapshotIds).mockResolvedValue([1])
+  const payload = fakePayload({ collections: { 'xp-results-snapshots': [{ id: 1, experiment: 'page', snapshot: { ...fixture,
+    health: [{ code: 'rapid-browser-events', detail: { unitAgeMs: 1234 } }],
+  } }] } })
+  const body = await (await handleSummary(fakeReq({ payload, url: 'http://localhost/summary?ids=page' }), { options })).json()
+  expect(body.page.health).toEqual([{ code: 'rapid-browser-events' }])
+})
+
 test('next is the first failure in the actual checkStart order, not the last', async () => {
   const { options, req, payload } = readinessSetup()
   const draft = payload.documents['xp-experiments']![0]!

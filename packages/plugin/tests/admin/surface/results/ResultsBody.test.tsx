@@ -295,6 +295,7 @@ test.each([
   const newest = structuredClone(stored)
   newest.exposures.total = 4999
   newest.exposures.armMismatch = 7
+  newest.health = [{ code: 'rapid-browser-events' }]
   newest.window.to = '2026-10-31T20:00:00.000Z'
   newest.verdict.finding = newest.verdict.headline = 'Newest finding (71%).'
   newest.guardrails[0]!.status = 'warning'
@@ -325,6 +326,7 @@ test.each([
   const gifts = screen.getByRole('table', { name: 'Gifts' })
   expect(within(gifts).getAllByText(frozen ? '0 capped at $100.00' : '9 capped at $300.00')).toHaveLength(3)
   expect(screen.getByText(frozen ? '3 ignored.' : '7 ignored.')).toBeTruthy()
+  expect(screen.getByText(RESULTS_COPY.rapidBrowserEvents)).toBeTruthy()
   expect(container.querySelector('.xp-results-chips')?.textContent).toContain(frozen ? 'OK' : 'Watch')
   if (frozen) expect(screen.getByText(stored.verdict.finding)).toBeTruthy()
   // The decision's numbers never move, so the page says why and offers no Recompute.

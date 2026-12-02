@@ -104,6 +104,11 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
     apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
   })
   const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
+  // A late browser-activity warning can reach the same round after a decision.
+  const latestActivity = showingDecision && snapshot && shown && snapshot.phase === shown.phase
+    ? snapshot.health?.find(item => item.code === 'rapid-browser-events') : undefined
+  const qualitySnapshot = shown && latestActivity && !shown.health?.some(item => item.code === latestActivity.code)
+    ? { ...shown, health: [...(shown.health ?? []), latestActivity] } : shown
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
   const canDecide = manage && (status === 'running' || status === 'stopped') && phase?.phaseKind === 'test'
@@ -153,7 +158,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
         <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
       </details> : null}
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
-      <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={dataQuality(shown, context)} />
+      <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={dataQuality(qualitySnapshot ?? shown, context)} />
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
     </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
