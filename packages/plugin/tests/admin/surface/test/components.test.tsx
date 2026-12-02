@@ -33,7 +33,7 @@ const doc = (partial: Partial<TestDocument> = {}): TestDocument => ({ id: 1, nam
 const surface: SurfaceProps = { adminRoute: '/cms', apiRoute: '/cms-api', canManage: true, canReadResults: true, isAdmin: true, flagPoints: [], attributeKeys: { country: { type: 'string', values: ['US', 'CA'] }, path: { type: 'string' }, age: { type: 'number' }, member: { type: 'boolean' } }, metricSources: [{ id: 'signup', label: 'Signups', kind: 'binomial', keyedBy: 'visitor', clientWritable: true }] }
 function props(partial: Partial<TestDocument> = {}): SectionProps {
   return { surface, test: { doc: doc(partial), preflight: { checks: [], placements: [], baseline: null, trafficPerDay: null, estimate: null }, preflightError: null, preflightPending: false,
-    hasUnsaved: false, stale: false, loadState: 'ready', saving: 'saved', errors: {}, chosenPages: {}, choosePage: vi.fn(async () => {}), stage: vi.fn(), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}) } }
+    hasUnsaved: false, stale: false, loadState: 'ready', saving: 'saved', errors: {}, chosenPages: {}, draftReset: 0, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}) } }
 }
 function blurChange(label: string, value: string) {
   const input = screen.getByLabelText(label, { selector: 'input, textarea, button' })
@@ -179,6 +179,22 @@ test('whole-page versions edit addresses without overwriting the current other r
   fireEvent.blur(input)
   expect(p.test.stage).toHaveBeenCalledWith({ arms: p.test.doc.arms.map((a, i) => i === 1 ? { ...a, pageTarget: '/new' } : a) })
   expect(screen.queryByLabelText('Holdout: Page address')).toBeNull()
+})
+test('readiness discovering a page collection leaves an unfinished address in place', () => {
+  const p = props({ kind: 'page', exposurePolicy: 'pageview', arms: defaultArms('page') })
+  p.surface = { ...p.surface, pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: true }] }
+  vi.mocked(p.test.trackDraft).mockImplementation((_, dirty) => { p.test.hasUnsaved = dirty })
+  const view = render(<pageParts.VersionContent {...p} armIndex={1} />)
+  const address = screen.getByLabelText<HTMLInputElement>('Variant A: Page address')
+  changeField(address, { target: { value: '/typed' } })
+  p.test.preflight!.pagePlacements = [{ arm: 'variantA', path: '', id: null, collection: 'pages', published: false }]
+  view.rerender(<pageParts.VersionContent {...p} armIndex={1} />)
+  expect(screen.getByLabelText('Variant A: Page address')).toBe(address)
+  expect(address.value).toBe('/typed')
+  fireEvent.keyDown(address, { key: 'Escape' })
+  view.rerender(<pageParts.VersionContent {...p} armIndex={1} />)
+  expect(screen.queryByLabelText('Variant A: Page address')).toBeNull()
+  expect(p.test.stage).not.toHaveBeenCalled()
 })
 test('block placement links and slot readiness distinguish each page and group', () => {
   const p = props()
@@ -408,7 +424,7 @@ test('switching a legacy list operator and editing another row normalize whole-g
 })
 test('deleting a list rule cannot transfer its unfinished chip draft to the next rule', () => {
   const p = props({ kind: 'flag', targeting: [{ attribute: 'path', op: 'in', value: ['US'] }, { attribute: 'path', op: 'in', value: ['CA'] }] })
-  vi.mocked(p.test.stage).mockImplementation(patch => { p.test.doc = { ...p.test.doc!, ...patch } })
+  vi.mocked(p.test.stage).mockImplementation(patch => { p.test.doc = { ...p.test.doc!, ...patch }; return true })
   const view = render(<TargetingSection {...p} />)
   changeField(screen.getAllByRole('textbox', { name: 'Value' })[0]!, { target: { value: 'draft' } })
   fireEvent.click(screen.getAllByRole('button', { name: 'Remove rule' })[0]!)

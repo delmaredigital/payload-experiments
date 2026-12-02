@@ -39,10 +39,14 @@ function canonical(value: unknown): unknown {
   return value
 }
 
+export function sameTestValue(left: unknown, right: unknown): boolean {
+  return left === right || JSON.stringify(canonical(left)) === JSON.stringify(canonical(right))
+}
+
 /** Only changed top-level keys go on the wire; arrays and groups remain intact. */
 export function changedPatch(saved: TestDocument, staged: TestDocumentPatch): TestDocumentPatch {
   return Object.fromEntries(Object.entries(editablePatch(saved.status, staged)).filter(([key, value]) =>
-    JSON.stringify(canonical(saved[key])) !== JSON.stringify(canonical(value))))
+    !sameTestValue(saved[key], value)))
 }
 
 const object = (value: unknown): Record<string, unknown> | undefined =>

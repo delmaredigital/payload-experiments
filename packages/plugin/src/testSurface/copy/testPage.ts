@@ -12,6 +12,7 @@ export const TEST_PAGE = {
   clickPageGroup: "On this test's page",
   clickGoalHelp: 'A click shows interest, not the result you want.',
   staleEdit: 'Someone else changed this test. Reload to see their changes.', reload: 'Reload',
+  savedValueChanged: 'This field changed while you were editing.', savedValue: 'Saved value', emptyValue: '(empty)', useSavedValue: 'Use saved value',
   loading: 'Loading test…', forbidden: "You don't have access to this test.", missing: 'This test no longer exists.',
   error: "Couldn't load this test.", retry: 'Try again', name: 'Test name', results: 'Results',
   tests: 'Tests', test: 'Test', navigation: 'Sections', completePrefix: 'Complete: ', incompletePrefix: 'Incomplete: ',

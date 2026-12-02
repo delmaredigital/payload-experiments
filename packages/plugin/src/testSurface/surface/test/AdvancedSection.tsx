@@ -29,7 +29,7 @@ export function AdvancedSection({ test, surface }: SectionProps) {
     <div><SelectEdit label={C.cuped.label} value={doc.analysis?.cuped ?? 'auto'} reason={reason}
       options={[{ value: 'auto', label: C.auto }, { value: 'off', label: C.off }]} onCommit={value => change('cuped', value as Analysis['cuped'])} />
     <p>{C.cuped.help}</p><FieldErrors test={test} path="analysis.cuped" /></div>
-    {numbers.map(([field, fallback, min]) => <div key={field}><TextEdit label={C[field].label} value={doc.analysis?.[field] ?? fallback} placeholder={field === 'attributionWindowHours' ? C.inheritedWindow : field === 'sequentialTuningParameter' ? C.automaticTuning : undefined} type="number" min={min} reason={reason}
+    {numbers.map(([field, fallback, min]) => <div key={field}><TextEdit test={test} label={C[field].label} value={doc.analysis?.[field] ?? fallback} placeholder={field === 'attributionWindowHours' ? C.inheritedWindow : field === 'sequentialTuningParameter' ? C.automaticTuning : undefined} type="number" min={min} reason={reason}
       isValid={field === 'minExposuresPerArm' ? positiveInteger : undefined} onCommit={raw => change(field, raw.trim() ? Number(raw) : null)} /><p>{C[field].help}</p><FieldErrors test={test} path={`analysis.${field}`} /></div>)}
     {readOnlyFields.map(field => <div key={field}>
       <ReadOnly label={C[field].label} value={field === 'slug' ? <code>{String(doc.slug)}</code> : typeof doc[field] === 'string' || typeof doc[field] === 'number' ? String(doc[field]) : C.none} reason={reasonFor(test, field)} />

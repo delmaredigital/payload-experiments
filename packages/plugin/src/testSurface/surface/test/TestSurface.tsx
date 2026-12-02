@@ -77,7 +77,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   return frame(
     <div className="xp-test-page xp-test-page--setup" style={{ paddingBottom: embedded || barHeight === undefined ? undefined : `${barHeight}px` }}>
     <div className="xp-test-layout"><Rail test={test} /><div className="xp-test-content">
-    {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload()}>{C.reload}</Button>}>{test.errors._section}</Banner> : null}
+    {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload({ discardDrafts: true })}>{C.reload}</Button>}>{test.errors._section}</Banner> : null}
     <Section surface={surface} test={test} sectionId="what">
       <TestName {...props} /><parts.Binding {...props} /><Hypothesis {...props} />
     </Section>

@@ -668,7 +668,7 @@ test.each([undefined, 'A newer edit was saved. Reload this test.'])('stale-edit 
   expect(patches()).toHaveLength(1)
   expect(result.current.doc?.name).toBe('Refused name')
   fetcher.mockImplementationOnce(async () => response(document({ name: 'Someone else saved', updatedAt: '2026-11-03T10:02:00.000Z' })))
-  await act(async () => { await result.current.reload() })
+  await act(async () => { await result.current.reload({ discardDrafts: true }) })
   await waitFor(() => expect(result.current.loadState).toBe('ready'))
   expect(result.current.stale).toBe(false)
   expect(result.current.hasUnsaved).toBe(false)

@@ -164,37 +164,42 @@ export function AddVariant({ experiment, writes, onSelect }: { experiment: Edito
 export function VersionName({ arm, writes, editable }: { arm: EditorExperiment['arms'][number]; writes: ArmWrites; editable: boolean }) {
   const id = useId()
   const lockId = useContext(VersionLockContext)
-  const [name, setName] = useState(arm.label)
-  const draft = useRef(arm.label)
+  const [edit, setEdit] = useState<{ base: string; draft: string; submitted: boolean } | null>(null)
   const pending = useRef<{ started: boolean; cancelled: boolean } | null>(null)
   const [error, setError] = useState<string>()
   const [invalid, setInvalid] = useState(false)
   const [saved, setSaved] = useState(false)
-  useEffect(() => { draft.current = arm.label; setName(arm.label) }, [arm.label])
+  const changed = edit !== null && edit.base !== arm.label
+  if (changed && edit.submitted) setEdit(null)
+  const name = changed && edit.submitted ? arm.label : edit?.draft ?? arm.label
+  const conflict = changed && !edit.submitted && name !== arm.label
   useEffect(() => {
     if (!saved) return
     const timer = setTimeout(() => setSaved(false), 2000)
     return () => clearTimeout(timer)
   }, [saved])
   async function commit() {
-    if (!editable || pending.current || draft.current === arm.label) return
-    if (!draft.current.trim()) { setInvalid(true); return }
-    const label = draft.current.trim()
+    if (!editable || pending.current || !edit || edit.submitted || conflict || name === arm.label) return
+    if (!name.trim()) { setInvalid(true); return }
+    const label = name.trim()
     const attempt = { started: false, cancelled: false }
     pending.current = attempt
     setError(undefined); setSaved(false)
     try {
-      const result = await writes.write(arms => renameVersionArms(arms, arm.key, label), { onError: setError, queue: true, cancelled: () => attempt.cancelled, onStart: () => { attempt.started = true } })
-      if (result) setSaved(true)
+      const result = await writes.write(arms => {
+        if (arms.find(current => current.key === arm.key)?.label !== edit.base) throw new ArmWriteError(C.nameChanged)
+        return renameVersionArms(arms, arm.key, label)
+      }, { onError: setError, queue: true, cancelled: () => attempt.cancelled, onStart: () => { attempt.started = true } })
+      if (result) { setEdit({ ...edit, submitted: true }); setSaved(true) }
     } finally { pending.current = null }
   }
-  const message = invalid ? C.emptyLabel : error
+  const message = conflict ? C.nameChanged : invalid ? C.emptyLabel : error
   return <div className="xp-slot-version-name"><TextInput id={id} label={C.name} aria-label={`${arm.label} ${C.name}`} value={name}
     readOnly={!editable || writes.busy} aria-disabled={!editable || writes.busy || undefined} aria-describedby={[lockId, saved ? `${id}-saved` : undefined].filter(Boolean).join(' ') || undefined} aria-errormessage={message ? `${id}-error` : undefined} error={message}
-    onChange={event => { if (!editable || writes.busy) return; draft.current = event.target.value; setName(event.target.value); setInvalid(false); setError(undefined); setSaved(false) }}
+    onChange={event => { if (!editable || writes.busy) return; const draft = event.target.value; setEdit(draft === arm.label ? null : { base: edit && !edit.submitted ? edit.base : arm.label, draft, submitted: false }); setInvalid(false); setError(undefined); setSaved(false) }}
     onBlur={() => void commit()} onKeyDown={event => {
       if (event.key === 'Enter') { event.preventDefault(); void commit() }
-      if (event.key === 'Escape') { event.preventDefault(); if (pending.current?.started) return; if (pending.current) pending.current.cancelled = true; draft.current = arm.label; setName(arm.label); setInvalid(false); setError(undefined); setSaved(false) }
+      if (event.key === 'Escape') { event.preventDefault(); if (pending.current?.started) return; if (pending.current) pending.current.cancelled = true; setEdit(null); setInvalid(false); setError(undefined); setSaved(false) }
     }} /><span id={`${id}-saved`} role="status" className="xp-ui-help xp-slot-version-saved">{saved ? C.saved : ''}</span></div>
 }
 

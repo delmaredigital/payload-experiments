@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- The test page keeps unfinished edits when you return to the tab and warns you if someone else saved changes first. Share previews stay in place while other fields save. Shares, the participation slider, and version names on the canvas keep edits made as they appear. No migration is required.
+
 ## [0.4.0-rc.8] - 2026-12-01
 
 ### plugin

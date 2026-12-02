@@ -244,13 +244,18 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   }, [removed, bindingKey])
   const splitIntent = useRef(false)
   const [weightEdits, setWeightEdits] = useState<WeightEdits>({})
+  const [weightScope, setWeightScope] = useState({ bindingKey, status })
   const armKeys = experiment?.arms.map(arm => arm.key).join(',')
+  if (weightScope.bindingKey !== bindingKey || weightScope.status !== status) {
+    setWeightScope({ bindingKey, status })
+    setWeightEdits({})
+    splitIntent.current = false
+  }
   useEffect(() => {
     if (!armKeys) return
     const keys = new Set(armKeys.split(','))
     setWeightEdits(current => Object.fromEntries(Object.entries(current).filter(([key]) => keys.has(key))))
   }, [armKeys])
-  useEffect(() => { setWeightEdits({}); splitIntent.current = false }, [bindingKey, status])
   useEffect(() => {
     setRemoving(current => current?.key === bindingKey ? current : null)
   }, [bindingKey])
@@ -407,7 +412,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     doc: experiment ? { ...experiment, id: experimentId!, kind: 'block' } as TestDocument : null,
     preflight: currentPreflight, preflightRead: experimentId === undefined ? undefined : cachedReadinessRead(api, experimentId, contentLocale), preflightError: !currentPreflight ? placementReadError(api, experimentId!, contentLocale) ?? null : null, preflightPending: documentPending || !preflight || preflight.id !== experimentId || preflight.pending,
     hasUnsaved: writes.busy || Object.keys(weightEdits).length > 0, saving: writes.busy ? 'saving' : 'idle', stale: false, errors: {},
-    chosenPages: {}, loadState: 'ready', stage: () => {}, commit: async () => {}, choosePage: async () => {},
+    chosenPages: {}, draftReset: 0, trackDraft: () => {}, loadState: 'ready', stage: () => false, commit: async () => {}, choosePage: async () => {},
     refreshPreflight: async supersede => { if (experimentId !== undefined) { if (supersede) invalidatePlacements(api, experimentId, contentLocale); await refreshPlacements(api, experimentId, contentLocale) } },
     reload: async () => {
       if (experimentId === undefined) return

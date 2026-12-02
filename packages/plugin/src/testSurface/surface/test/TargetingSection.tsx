@@ -36,7 +36,7 @@ export function TargetingSection({ test, surface }: SectionProps) {
         const schema = current && surface.attributeKeys[current.attribute]
         if (!current || !schema) return
         const value = coerceValue(schema.type, current.op, raw)
-        if (value !== null) setRule({ value })
+        if (value !== null) return setRule({ value })
       }
       return <div className="xp-targeting-row" key={`${rowsRevision}-${index}`}>
         <SelectEdit label={C.attribute} reason={reason} value={rule.attribute}
@@ -53,7 +53,7 @@ export function TargetingSection({ test, surface }: SectionProps) {
           disabled={Boolean(reason)} description={reason ?? AUDIENCE_COPY.listDescription} placeholder={AUDIENCE_COPY.listPlaceholder} onChange={changeValue} />
           : input.kind === 'select' ? <SelectEdit label={C.value} reason={reason} value={String(rule.value)} options={input.options ?? []} onCommit={changeValue} />
           : input.kind === 'boolean' ? <SelectEdit label={C.value} reason={reason} value={String(rule.value)} options={[{ value: 'true', label: C.yes }, { value: 'false', label: C.no }]} onCommit={changeValue} />
-          : <TextEdit label={C.value} reason={reason} value={Array.isArray(rule.value) ? rule.value.join(', ') : String(rule.value)} type={input.kind === 'number' ? 'number' : 'text'} onCommit={changeValue} />}
+          : <TextEdit test={test} scope={`${rule.attribute}:${rule.op}`} label={C.value} reason={reason} value={Array.isArray(rule.value) ? rule.value.join(', ') : String(rule.value)} type={input.kind === 'number' ? 'number' : 'text'} onCommit={changeValue} />}
         {hint ? <p>{hint}</p> : null}<FieldErrors test={test} path={`targeting.${index}`} />
         {!reason ? <div className="xp-ui-button-group"><Button variant="link" size="sm" onClick={remove}>{C.removeRule}</Button></div> : null}
       </div>
