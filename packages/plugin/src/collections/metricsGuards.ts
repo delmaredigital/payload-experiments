@@ -1,4 +1,5 @@
 import type { CollectionBeforeChangeHook, CollectionBeforeDeleteHook, PayloadRequest } from 'payload'
+import { assertReadCommitted } from '../db/adapter.js'
 import { pooledExecutor, txExecutor } from '../db/executor.js'
 import { findMetricUsage, lockMetricRow } from '../db/metricUsage.js'
 
@@ -12,6 +13,7 @@ export class XpGoalInUseError extends Error {
 async function executor(req: PayloadRequest, id: string | number, mode: 'delete' | 'change') {
   const transactionID = await req.transactionID
   if (transactionID != null) {
+    await assertReadCommitted(req)
     const exec = txExecutor(req)
     await lockMetricRow(exec, id, mode)
     return exec

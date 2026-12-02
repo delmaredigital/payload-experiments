@@ -281,8 +281,9 @@ Other server integrations:
   change is required for collections without drafts. Supply that hook's transaction request. Puck collections get the hook
   automatically when enabled. Markers compare published content; drafts and
   autosaves do not add markers (collections without drafts record on save).
-  Neither the helper nor the installed hooks ever throw into your save: a
-  failure is logged and the content save proceeds.
+  Use a `READ COMMITTED` transaction. The helper reports a public error for
+  an unsupported isolation level when recording a marker. Other audit failures
+  are logged and the content save proceeds.
 - `experimentMetadata(serverRuntime, path)` returns metadata to merge into the
   page's Next metadata: live variant targets get noindex and an Original
   canonical; archived losing paths point canonically to the winner. It reads

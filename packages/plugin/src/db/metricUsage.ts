@@ -2,11 +2,9 @@ import type { Executor } from './executor.js'
 import type { DocId } from '../types/contracts.js'
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
-import { assertReadCommitted } from './adapter.js'
 
 /** Request transaction only: serialize the guard with FK checks and freezes. */
 export async function lockMetricRow(exec: Executor, id: DocId, mode: 'delete' | 'change'): Promise<void> {
-  await assertReadCommitted(exec)
   const lock = mode === 'delete' ? 'FOR UPDATE' : 'FOR NO KEY UPDATE'
   await exec.query(`SELECT 1 FROM ${qualifiedTable(exec, TABLES.metrics)} WHERE ${q(COLUMNS.metrics.id)} = $1 ${lock}`, [id])
 }

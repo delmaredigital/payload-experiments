@@ -6,6 +6,7 @@ import { assertReadCommitted } from '../db/adapter.js'
 import { deleteExperimentSnapshots, serializeDelete } from '../db/delete.js'
 import { deleteExperimentEvents } from '../db/events.js'
 import { lockTransitionScope, sortLockKeys } from '../db/locks.js'
+import { experimentId as canonicalExperimentId } from '../endpoints/routeId.js'
 import { XpRefusal } from '../errors.js'
 import { buildAndStoreManifest } from '../manifest/compile.js'
 import { API_MESSAGES } from '../testSurface/copy/common.js'
@@ -16,7 +17,7 @@ import { readExperiment } from './start.js'
 export async function prepareBulkDelete(req: PayloadRequest, where: Where): Promise<void> {
   await serializeDelete(req, async () => {
     const exec = txExecutor(req)
-    await assertReadCommitted(exec)
+    await assertReadCommitted(req)
     // §7.8 transition exception: hook read only discovers the lock set; delete still checks access.
     const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: true,
       depth: 0, limit: 0, pagination: false, select: { id: true }, where })
@@ -30,9 +31,9 @@ export async function prepareBulkDelete(req: PayloadRequest, where: Where): Prom
 export async function deleteExperiment(req: PayloadRequest, requestedId: DocId): Promise<void> {
   await serializeDelete(req, async state => {
     const exec = txExecutor(req)
-    await assertReadCommitted(exec)
-    // Payload passes the caller's ID, which may use a different spelling than the stored ID.
-    const { id: experimentId } = await readExperiment(req, requestedId)
+    await assertReadCommitted(req)
+    const experimentId = canonicalExperimentId(req, requestedId, 'payload')
+    if (experimentId === undefined) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
     await lockTransitionScope(exec, { experimentId })
     const current = await readExperiment(req, experimentId)
     if (current.status !== 'draft' && current.status !== 'archived') {
@@ -61,10 +62,10 @@ export async function deleteExperiment(req: PayloadRequest, requestedId: DocId):
   })
 }
 
-export async function deleteExperimentAfter(req: PayloadRequest, experimentId: DocId): Promise<void> {
+export async function deleteExperimentAfter(req: PayloadRequest): Promise<void> {
   await serializeDelete(req, async state => {
     for (const slug of state.retiredSlugs) await retireSlug(txExecutor(req), slug)
     state.retiredSlugs.clear()
-    await buildAndStoreManifest(req, { excludeIds: [...state.excludedIds.values(), experimentId], pruneFlagDefaultIds: [...state.pruneFlagDefaultIds.values()] })
+    await buildAndStoreManifest(req, { excludeIds: [...state.excludedIds.values()], pruneFlagDefaultIds: [...state.pruneFlagDefaultIds.values()] })
   })
 }

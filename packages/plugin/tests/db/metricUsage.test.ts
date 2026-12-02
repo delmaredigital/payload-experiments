@@ -9,7 +9,6 @@ test.each(['delete', 'change'] as const)('%s lock uses the quoted request schema
   const exec = Object.assign(createFakeExecutor(), { schemaName: 'custom"schema' })
   await lockMetricRow(exec, 'goal-id', mode)
   expect(exec.calls).toEqual([
-    { text: 'SHOW transaction_isolation', params: [] },
     { text: `SELECT 1 FROM "custom""schema"."xp_metrics" WHERE "id" = $1 ${mode === 'delete' ? 'FOR UPDATE' : 'FOR NO KEY UPDATE'}`, params: ['goal-id'] },
   ])
 })

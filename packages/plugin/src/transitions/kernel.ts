@@ -48,9 +48,9 @@ export async function withTransition<T>(
     const owns = await initTransitionTransaction(req)
     borrowedAudit = scope.audit === true && !owns
     const exec = txExecutor(req)
-    if (!owns) await assertReadCommitted(exec)
-    req.context.xpTransition = true
     const work = async () => {
+      if (!owns) await assertReadCommitted(req)
+      req.context.xpTransition = true
       await lockTransitionScope(exec, scope)
       return fn({ exec, req })
     }

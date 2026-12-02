@@ -35,6 +35,7 @@ export type {
   ReadinessCode,
   ErrorEnvelope,
   TransitionSuccess,
+  StartExperimentFirstStartDetail,
   StartExperimentResult,
   StartExperimentWarning,
   AllocateBody,

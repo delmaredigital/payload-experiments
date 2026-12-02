@@ -6,8 +6,8 @@ export const deleteGuard: CollectionBeforeDeleteHook = async ({ req, id }) => {
   await deleteExperiment(req, id)
 }
 
-export const deleteGuardAfter: CollectionAfterDeleteHook = async ({ req, id, doc }) => {
-  await deleteExperimentAfter(req, id)
+export const deleteGuardAfter: CollectionAfterDeleteHook = async ({ req, doc }) => {
+  await deleteExperimentAfter(req)
   return doc
 }
 

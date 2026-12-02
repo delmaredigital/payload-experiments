@@ -1,7 +1,6 @@
 import type { PayloadRequest } from 'payload'
-import { XpNoTransactionError } from '../errors.js'
 import type { DocId } from '../types/contracts.js'
-import type { Executor } from './executor.js'
+import { transactionSession, type Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as quote } from './sql.js'
 
@@ -22,9 +21,7 @@ const transactions = new WeakMap<object, DeleteState>()
  * another row can be between hooks with its children gone but its row present.
  */
 export async function serializeDelete<T>(req: PayloadRequest, fn: (state: DeleteState) => Promise<T>): Promise<T> {
-  const id = await req.transactionID
-  const session = id == null ? undefined : req.payload.db.sessions?.[id]
-  if (!session) throw new XpNoTransactionError()
+  const session = await transactionSession(req)
   let state = transactions.get(session)
   if (!state) {
     state = { tail: Promise.resolve(), retiredSlugs: new Set(), excludedIds: new Map(), pruneFlagDefaultIds: new Map() }

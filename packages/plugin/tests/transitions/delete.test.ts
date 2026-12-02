@@ -26,6 +26,7 @@ function fixture(status = 'running', holdout = true, layer = false) {
       'xp-results-snapshots': [{ id: 7, experiment: 1, phase: 1, computedAt: '2026-10-21T00:00:00.000Z', snapshot: { verdict: { row: 7, code: 'winner', recommendedArm: 'variantA' } } }],
     },
   })
+  Object.assign(payload.db, { defaultIDType: 'number' })
   let revision = 8
   const manifests: any[] = []
   executor.query = async <R>(text: string, params: unknown[] = []) => {
@@ -67,8 +68,14 @@ test.each(['draft', 'archived'])('delete %s cascades by id in the same request b
   expect(calls).toHaveLength(1)
   for (const call of calls) expect(call.args).toMatchObject({ req: f.req, overrideAccess: true, id: expect.any(Number) })
   f.payload.documents['xp-experiments'] = []
-  await deleteExperimentAfter(f.req, 1)
+  await deleteExperimentAfter(f.req)
   expect(f.manifests[0]).toMatchObject({ revision: 9, experiments: [], archivedWinners: {} })
+})
+test('native numeric aliases lock the stored key and read the test only once', async () => {
+  const f = fixture('draft')
+  await deleteExperiment(f.req, '+1')
+  expect(f.executor.calls.find(call => call.text.includes('xp:experiment'))?.params).toEqual(['1'])
+  expect(f.payload.calls.filter(call => call.method === 'find' && call.args.collection === 'xp-experiments')).toHaveLength(1)
 })
 test.each(['running', 'stopped', 'decided'])('delete refuses %s before cascading', async status => {
   const f = fixture(status)
@@ -91,7 +98,7 @@ test('afterDelete excludes stale experiment/default routing reads', async () => 
     return {} as any
   }) as typeof f.payload.updateGlobal
   await deleteExperiment(f.req, 1)
-  await deleteExperimentAfter(f.req, 1)
+  await deleteExperimentAfter(f.req)
   expect(f.manifests[0]).toMatchObject({ archivedWinners: {}, archivedPages: {}, flagDefaults: {}, experiments: [] })
   f.payload.documents['xp-experiments'] = []
   await buildAndStoreManifest(f.req)
@@ -128,7 +135,7 @@ test.each(['draft', 'discard', 'stopped', 'after-content', 'hard-coded'] as cons
     const req = { ...f.req }
     await deleteExperiment(req, id)
     await f.payload.delete({ collection: 'xp-experiments', id, req, overrideAccess: false })
-    await deleteExperimentAfter(req, id)
+    await deleteExperimentAfter(req)
   }))
   const expected = mode === 'draft' || mode === 'discard' ? ['point-99'] : ['point-1', 'point-2', 'point-3', 'point-99']
   expect(Object.keys(defaults).sort()).toEqual(expected)
@@ -189,5 +196,6 @@ test.each([
   expect([...new Set(retired)].sort()).toEqual(ids.map(id => `delete-${id}`).sort())
   const locks = f.executor.calls.filter(call => call.text.includes('xp:experiment')).map(call => call.params[0])
   expect(locks.slice(0, ids.length)).toEqual(ids.map(String).sort())
+  expect(f.executor.calls.filter(call => call.text === 'SHOW transaction_isolation')).toHaveLength(1)
   if (!manage) expect(options.access.manage).not.toHaveBeenCalled()
 })

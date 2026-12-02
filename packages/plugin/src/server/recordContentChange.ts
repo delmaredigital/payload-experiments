@@ -5,6 +5,7 @@ import { EXPERIMENT_BLOCK_SLUG, hostBlocks } from '../blocks/model.js'
 import { safeError } from '../log.js'
 import { isDeepStrictEqual } from 'node:util'
 import type { CollectionAfterChangeHook, CollectionBeforeChangeHook } from 'payload'
+import { XpTransactionIsolationError } from '../db/adapter.js'
 import { appendContentChange, contentChangeSavepoint, previousPublishedContent, runningContentExperiment, storedContent } from '../db/appends.js'
 import { txExecutor } from '../db/executor.js'
 import { pageContentBindings } from '../db/pageBindings.js'
@@ -75,10 +76,11 @@ export async function capturePublishedContent({ req, collection, originalDoc, op
 
 type ContentChangeArgs = Pick<Parameters<CollectionAfterChangeHook>[0], 'doc' | 'previousDoc' | 'req' | 'collection'>
 
-/** Publish-only host helper. Audit failures are logged, never thrown into saves. */
+/** Publish-only host helper. Audit failures are logged after savepoint recovery. */
 export async function recordContentChange(args: ContentChangeArgs): Promise<void> {
   try { await auditContentChange(args) }
   catch (error) {
+    if (error instanceof XpTransactionIsolationError) throw error
     console.error('[payload-experiments] contentChanges failed; the document was saved without it', safeError(error))
   }
 }
@@ -164,6 +166,8 @@ async function auditContentChange({ doc, previousDoc, req, collection }: Content
     for (const key of sortLockKeys([...experiments.keys()])) {
       const experimentId = experiments.get(key)!
       await withTransition(req, { experimentId, bump: false, audit: true }, async ({ exec }) => {
+        // Keep the recheck and append on the executor. A failed nested Local API
+        // call would kill the host transaction before the savepoint could recover.
         const experiment = await runningContentExperiment(exec, { field: 'id', value: experimentId })
         if (!experiment) return
         await appendContentChange(exec, { experimentId, phase: experiment.phase,

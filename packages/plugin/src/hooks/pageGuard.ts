@@ -1,6 +1,7 @@
 import { refuseNewNestedTests } from './puckNestedTests.js'
 import { hasLocalizedFields } from '../transitions/contentFields.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { assertReadCommitted } from '../db/adapter.js'
 import type { CollectionAfterChangeHook, CollectionAfterOperationHook, CollectionBeforeChangeHook, CollectionBeforeDeleteHook, CollectionBeforeOperationHook, PayloadRequest } from 'payload'
 import { previousPublishedContent, storedContent, placementWriteContent } from '../db/appends.js'
 import { lockPlacementScope, sortLockKeys } from '../db/locks.js'
@@ -210,10 +211,12 @@ export const pageGuardBeforeDelete: CollectionBeforeDeleteHook = async ({ req, i
     if (!page) {
       if (!affected.length) return
       if (await req.transactionID != null) {
+        await assertReadCommitted(req)
         await lockPlacementScope(exec, guardExperimentIds([], [], collection.slug, [], req.context.xpHeldExperiments, new Set(), affected.map(test => test.id)), [])
         tests = (await removableBlockTests(exec, affected.map(test => test.slug))).map(test => ({ ...test, kind: 'block' } as PlacementTest))
       } else tests = affected
     } else if (await req.transactionID != null) {
+      await assertReadCommitted(req)
       await lockPlacementScope(exec, guardExperimentIds(tests!, allPlacementSlugs(req, collection.slug, published, 'all-locales'), collection.slug, paths, req.context.xpHeldExperiments, taggedIds(published), affected.map(test => test.id)), paths)
       tests = await placementTests(exec)
     }
@@ -256,6 +259,7 @@ export const pageGuardBeforeChange: CollectionBeforeChangeHook = async ({ req, c
     if (await req.transactionID == null) noTransaction()
     else {
       try {
+        await assertReadCommitted(req)
         await lockPlacementScope(exec, guardExperimentIds(tests, [...beforeSlugs, ...afterSlugs], collection.slug, paths, req.context.xpHeldExperiments, taggedIds([before, rawAfter]), affected.map(test => test.id)), paths)
         tests = await placementTests(exec)
       } catch (error) {

@@ -1,7 +1,11 @@
-import { createLocalReq, type CollectionConfig } from 'payload'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { APIError, commitTransaction, createLocalReq, killTransaction, type CollectionConfig } from 'payload'
+import type { SQL } from '@payloadcms/db-postgres/drizzle'
+import { PgDialect } from '@payloadcms/db-postgres/drizzle/pg-core'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { contentChangesBeforeHook, contentChangesHook } from '../src/hooks/contentChanges.js'
+import { recordContentChange } from '../src/server/recordContentChange.js'
+import { txExecutor } from '../src/db/executor.js'
 import { start } from '../src/transitions/start.js'
 import type { ResolvedOptions } from '../src/types/contracts.js'
 
@@ -67,6 +71,68 @@ test('autosave then publish records exactly one marker against the main publishe
   await f.save('Edited', true, true)
   expect(await f.markers()).toHaveLength(0)
   await f.save('Edited', false)
+  expect(await f.markers()).toHaveLength(1)
+})
+
+test('a page save and its content audit share one isolation query', async () => {
+  const f = await setup('audit-shared-isolation')
+  const id = (await f.payload.db.beginTransaction())!
+  f.req.transactionID = id
+  const session = f.payload.db.sessions?.[id]!
+  const execute = vi.spyOn(session.db as { execute: (statement: SQL) => Promise<unknown> }, 'execute')
+  try {
+    await f.save('Edited', false)
+    const dialect = new PgDialect()
+    expect(execute.mock.calls.filter(([statement]) => dialect.sqlToQuery(statement).sql === 'SHOW transaction_isolation')).toHaveLength(1)
+    await commitTransaction(f.req)
+    expect(await f.markers()).toHaveLength(1)
+  } finally {
+    execute.mockRestore()
+    await killTransaction(f.req)
+  }
+})
+
+test('the standalone content audit reports unsupported isolation without killing its borrowed transaction', async () => {
+  const f = await setup('audit-borrowed-isolation', false, false)
+  const collection = f.payload.collections['linked-audit-asks']!.config
+  const layout = (text: string) => [{ blockType: 'linked', experimentArm: { experiment: String(f.experiment.id), arm: 'variantA' }, text }]
+  const page = await f.payload.create({ collection: collection.slug, overrideAccess: false, data: { layout: layout('Original') } })
+  await f.begin()
+  f.req.transactionID = (await f.payload.db.beginTransaction({ isolationLevel: 'repeatable read' }))!
+  const transaction = f.req.transactionID
+  try {
+    await expect(recordContentChange({
+      collection, req: f.req, previousDoc: page, doc: { ...page, layout: layout('Edited') },
+    })).rejects.toBeInstanceOf(APIError)
+    expect(f.req.transactionID).toBe(transaction)
+    await expect(txExecutor(f.req).query('SELECT 1')).resolves.toMatchObject({ rowCount: 1 })
+    await expect(f.payload.update({
+      collection: collection.slug, req: f.req, id: page.id, overrideAccess: false, data: { layout: layout('Edited') },
+    })).rejects.toMatchObject({ isPublic: true, message: expect.stringContaining('transactionOptions.isolationLevel') })
+    expect(f.req.transactionID).toBeUndefined()
+    expect(await f.payload.findByID({ collection: collection.slug, id: page.id, overrideAccess: false })).toMatchObject({ layout: [{ text: 'Original' }] })
+    expect(await f.markers()).toHaveLength(0)
+  } finally {
+    await killTransaction(f.req)
+  }
+})
+
+test('a failed nested audit append rolls back its savepoint and the host edit still commits', async () => {
+  const f = await setup('audit-append-failure')
+  const table = `"${harness.schemaName}"."xp_phases"`
+  await harness.pool.query(`ALTER TABLE ${table} ADD CONSTRAINT audit_append_failure CHECK (jsonb_array_length(content_changes) = 0) NOT VALID`)
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await f.save('Saved despite audit failure', false)
+    const saved = await f.payload.findByID({ collection: 'audit-pages', id: f.page.id, overrideAccess: false, draft: false })
+    expect(saved.content).toEqual(f.content('Saved despite audit failure'))
+    expect(await f.markers()).toHaveLength(0)
+    expect(report).toHaveBeenCalledOnce()
+  } finally {
+    report.mockRestore()
+    await harness.pool.query(`ALTER TABLE ${table} DROP CONSTRAINT audit_append_failure`)
+  }
+  await f.save('Next edit', false)
   expect(await f.markers()).toHaveLength(1)
 })
 test('maxPerDoc 2, five drafts, then unchanged publish records no marker', async () => {

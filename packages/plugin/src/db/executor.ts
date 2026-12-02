@@ -25,14 +25,21 @@ function bind(text: string, params: unknown[]) {
   return sql.join(chunks, sql.raw(''))
 }
 
-export function txExecutor(req: PayloadRequest): Executor & { schemaName?: string } {
+type TransactionRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
+
+export async function transactionSession(req: TransactionRequest) {
+  const id = await req.transactionID
+  const session = id == null ? undefined : req.payload.db.sessions?.[id]
+  if (!session) throw new XpNoTransactionError()
+  return session
+}
+
+export function txExecutor(req: TransactionRequest): Executor & { schemaName?: string } {
   const db = req.payload.db as PostgresDatabase
   return {
     schemaName: db.schemaName,
     async query<R>(text: string, params: unknown[] = []) {
-      const id = await req.transactionID
-      const session = id == null ? undefined : db.sessions?.[id]
-      if (!session) throw new XpNoTransactionError()
+      const session = await transactionSession(req)
       return normalise<R>(await (session.db as Database).execute(bind(text, params)))
     },
   }

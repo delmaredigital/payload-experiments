@@ -17,7 +17,7 @@ test('hooks delegate cascade-before and compile-after with the original request'
   expect(before).toHaveBeenCalledWith(req, 3)
   expect(after).not.toHaveBeenCalled()
   expect(await Reflect.apply(deleteGuardAfter, undefined, [{ req, id: 3, doc }])).toBe(doc)
-  expect(after).toHaveBeenCalledWith(req, 3)
+  expect(after).toHaveBeenCalledWith(req)
   vi.restoreAllMocks()
 })
 test('access.delete filters bulk requests and lets the guard check single deletes for managers', async () => {

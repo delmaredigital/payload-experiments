@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { routeId } from '../../src/endpoints/routeId.js'
+import { experimentId, routeId } from '../../src/endpoints/routeId.js'
+import { lockTransitionScope } from '../../src/db/locks.js'
 import { handlePreflight } from '../../src/endpoints/preflight.js'
 import { handleResults } from '../../src/endpoints/results.js'
 import { handlePreviewToken } from '../../src/endpoints/previewToken.js'
@@ -7,6 +8,7 @@ import { handleRecompute } from '../../src/endpoints/recompute.js'
 import { preflightData } from '../../src/transitions/preflightData.js'
 import { resultsMetadata, newestSnapshotIds } from '../../src/db/snapshots.js'
 import { fakePayload } from '../_fakes/payload.js'
+import { createFakeExecutor } from '../_fakes/executor.js'
 import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
 
@@ -64,6 +66,33 @@ test('text ids remain opaque and numeric ids permit leading zeroes', () => {
   expect(routeId(fakeReq({ payload, routeParams: { id: '01' } }))).toBe(1)
   expect(routeId(fakeReq({ payload }))).toBeUndefined()
   Object.assign(payload.db, { defaultIDType: 'text' })
-  const id = '8b5ac9a6-2cb0-4e75-9aca-387069d8a981'
+  Object.assign(payload, { collections: { 'xp-experiments': { customIDType: 'text' } } })
+  const id = '8B5AC9A6-2CB0-4E75-9ACA-387069D8A981'
   expect(routeId(fakeReq({ payload, routeParams: { id } }))).toBe(id)
+})
+
+test.each([
+  { type: 'number', key: '7', aliases: ['007'] },
+  { type: 'text', key: '8b5ac9a6-2cb0-4e75-9aca-387069d8a981',
+    aliases: ['8B5AC9A6-2CB0-4E75-9ACA-387069D8A981'] },
+])('canonical and aliased $type IDs take the rc.7 experiment lock', async ({ type, key, aliases }) => {
+  const payload = fakePayload()
+  Object.assign(payload.db, { defaultIDType: type })
+  for (const id of [key, ...aliases]) {
+    const exec = createFakeExecutor()
+    const experimentId = routeId(fakeReq({ payload, routeParams: { id } }))!
+    await lockTransitionScope(exec, { experimentId })
+    expect(exec.calls).toEqual([{
+      text: "SELECT pg_advisory_xact_lock(hashtext('xp:experiment'), hashtext($1))", params: [key],
+    }])
+  }
+})
+
+test('native deletes accept signed numeric IDs as Payload does', () => {
+  const payload = fakePayload()
+  Object.assign(payload.db, { defaultIDType: 'number' })
+  const req = fakeReq({ payload })
+  expect(experimentId(req, '+7', 'payload')).toBe(7)
+  expect(experimentId(req, '-7', 'payload')).toBe(-7)
+  expect(experimentId(req, '+7')).toBeUndefined()
 })

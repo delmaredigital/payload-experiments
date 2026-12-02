@@ -1,16 +1,22 @@
 import type { PayloadRequest } from 'payload'
 import type { DocId } from '../types/contracts.js'
 
-/** Match Payload's relationship ID type before passing an HTTP ID to Local API or SQL. */
-export function experimentId(req: PayloadRequest, value: unknown): DocId | undefined {
+/** Use the stored spelling for PostgreSQL IDs before any lock or comparison. */
+export function experimentId(req: PayloadRequest, value: unknown, source: 'route' | 'payload' = 'route'): DocId | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined
   const id = String(value)
-  const idType = req.payload.collections?.['xp-experiments']?.customIDType ?? req.payload.db.defaultIDType
-  if (idType !== 'number') return id
-  if (!/^\d+$/.test(id)) return undefined
+  const customIDType = req.payload.collections?.['xp-experiments']?.customIDType
+  const idType = customIDType ?? req.payload.db.defaultIDType
+  if (idType !== 'number') {
+    // The Postgres adapter reports a native UUID as text. Custom text IDs are opaque.
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+    return customIDType !== 'text' && uuid.test(id) ? id.toLowerCase() : id
+  }
+  // Native Payload deletes already use Number() for their ID lookup.
+  if (source === 'route' && !/^\d+$/.test(id)) return undefined
   const number = Number(id)
   // Payload's Postgres serial ids are int4; larger values would reach SQL and fail with 22003.
-  return Number.isSafeInteger(number) && number <= 2_147_483_647 ? number : undefined
+  return Number.isInteger(number) && number >= -2_147_483_648 && number <= 2_147_483_647 ? number : undefined
 }
 
 export function routeId(req: PayloadRequest): DocId | undefined {

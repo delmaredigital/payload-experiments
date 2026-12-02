@@ -1,8 +1,9 @@
-import { commitTransaction, createLocalReq, initTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { APIError, commitTransaction, createLocalReq, killTransaction, type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { txExecutor, type Executor } from '../src/db/executor.js'
 import * as locks from '../src/db/locks.js'
 import { startExperiment } from '../src/exports/rsc.js'
+import { xpOptionsFromReq } from '../src/options/fromReq.js'
 import { withTransition } from '../src/transitions/kernel.js'
 import type { DocId } from '../src/types/contracts.js'
 import { createIntegrationHarness } from './harness.js'
@@ -10,9 +11,10 @@ import { createIntegrationHarness } from './harness.js'
 let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
 let metricId: DocId
 let manager: NonNullable<PayloadRequest['user']>
+const isolationMessage = 'Experiments requires PostgreSQL READ COMMITTED so it can see changes committed while waiting for locks. Set the Postgres adapter\'s transactionOptions.isolationLevel to "read committed" or remove the override.'
+const publicIsolationError = { message: isolationMessage, status: 400, isPublic: true }
 beforeAll(async () => {
   harness = await createIntegrationHarness({
-    transactionOptions: { isolationLevel: 'repeatable read' },
     collections: [{ slug: 'isolation-pages', fields: [{ name: 'path', type: 'text' }] }],
     pages: { collections: [{
       slug: 'isolation-pages', pathOf: doc => typeof doc.path === 'string' ? doc.path : null, findByPath: async () => null,
@@ -21,6 +23,8 @@ beforeAll(async () => {
   const user = await harness.payload.create({ collection: 'users', overrideAccess: true,
     data: { email: 'isolation-manager@example.test', password: 'integration-only-password' } })
   manager = { ...user, collection: 'users' }
+  const req = await createLocalReq({ user: manager }, harness.payload)
+  xpOptionsFromReq(req).flagPoints![0]!.placements = async ({ arms }) => arms.map(arm => ({ arm, ok: true }))
   const metric = await harness.payload.create({ collection: 'xp-metrics', overrideAccess: true, data: {
     name: 'Isolation goal', slug: 'isolation-goal', source: 'events:signup', direction: 'increase',
   } })
@@ -28,10 +32,10 @@ beforeAll(async () => {
 })
 afterAll(async () => { await harness?.teardown() })
 
-async function withReadCommitted<T>(work: (req: PayloadRequest) => Promise<T>) {
+async function withRepeatableRead<T>(work: (req: PayloadRequest) => Promise<T>) {
   const { payload } = harness
-  const req = await createLocalReq({}, payload)
-  req.transactionID = (await payload.db.beginTransaction({ isolationLevel: 'read committed' }))!
+  const req = await createLocalReq({ user: manager }, payload)
+  req.transactionID = (await payload.db.beginTransaction({ isolationLevel: 'repeatable read' }))!
   try {
     const result = await work(req)
     await commitTransaction(req)
@@ -41,12 +45,14 @@ async function withReadCommitted<T>(work: (req: PayloadRequest) => Promise<T>) {
   }
 }
 
-async function draft(slug: string, req?: PayloadRequest) {
+async function draft(slug: string, req?: PayloadRequest, kind: 'code' | 'flag' = 'code') {
   return harness.payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {
-    name: slug, slug, kind: 'code', unitType: 'visitor', exposurePolicy: 'manual', allocation: 100,
+    name: slug, slug, kind, unitType: 'visitor', exposurePolicy: 'manual', allocation: 50,
+    ...(kind === 'flag' ? { flagPoint: 'cta' } : {}),
     arms: [
       { key: 'control', label: 'Original', kind: 'control', weight: 50 },
-      { key: 'variantA', label: 'Variant A', kind: 'variant', weight: 50 },
+      { key: 'variantA', label: 'Variant A', kind: 'variant', weight: 50,
+        ...(kind === 'flag' ? { params: { title: 'Try it' } } : {}) },
     ],
     metrics: { primary: metricId }, analysis: { plannedDurationDays: 14, reachPerDay: 100 },
   } })
@@ -57,7 +63,7 @@ async function isolation(exec: Executor) {
   return rows[0]?.transaction_isolation
 }
 
-async function observeWait(blocker: number, pending: Promise<unknown>) {
+async function observeWait(blocker: number, experimentId: DocId, pending: Promise<unknown>) {
   let finished = false
   void pending.then(() => { finished = true }, () => { finished = true })
   const deadline = Date.now() + 5_000
@@ -66,7 +72,8 @@ async function observeWait(blocker: number, pending: Promise<unknown>) {
       SELECT EXISTS (
         SELECT 1 FROM pg_locks
         WHERE locktype = 'advisory' AND NOT granted AND $1 = ANY(pg_blocking_pids(pid))
-      ) AS waiting`, [blocker])
+          AND classid = hashtext('xp:experiment')::oid AND objid = hashtext($2)::oid AND objsubid = 2
+      ) AS waiting`, [blocker, String(experimentId)])
     if (rows[0]?.waiting) return
     if (finished) throw new Error('Second operation finished without waiting for the experiment lock')
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -74,19 +81,30 @@ async function observeWait(blocker: number, pending: Promise<unknown>) {
   throw new Error('Second operation did not wait for the experiment lock')
 }
 
-function deleteTest(id: DocId, req: PayloadRequest, bulk: boolean) {
+function aliasOf(id: DocId): string {
+  return typeof id === 'number' ? `00${id}` : id.toUpperCase()
+}
+
+async function transition(action: string, id: DocId, data = {}) {
+  const { payload } = harness
+  const route = payload.config.endpoints.find(route => route.path === `/xp/experiments/:id/${action}`)!
+  const request = await createLocalReq({ user: manager, req: { routeParams: { id: String(id) }, data } }, payload)
+  return route.handler(request)
+}
+
+async function deleteTest(id: DocId, req: PayloadRequest, bulk: boolean) {
   const { payload } = harness
   return bulk
     ? payload.delete({ collection: 'xp-experiments', req, overrideAccess: false, where: { id: { equals: id } } })
     : payload.delete({ collection: 'xp-experiments', req, overrideAccess: false, id })
 }
 
-test.each(['stop', 'delete by ID', 'bulk delete'] as const)('system Start serializes with %s under a Repeatable Read host default', async action => {
+test.each(['stop', 'delete by ID', 'bulk delete'] as const)('system Start serializes with aliased %s', async action => {
   const { payload } = harness
-  const experiment = await withReadCommitted(req => draft(`isolation-${action.replaceAll(' ', '-')}`, req))
+  const experiment = await draft(`isolation-${action.replaceAll(' ', '-')}`)
   const { id } = experiment
   expect(typeof id).toBe(process.env.XP_IT_ID_TYPE === 'uuid' ? 'string' : 'number')
-  const alias = typeof id === 'string' ? id.toUpperCase() : `00${id}`
+  const alias = aliasOf(id)
   const req = await createLocalReq({ user: manager, req: { routeParams: { id: alias } } }, payload)
   const bulk = action === 'bulk delete'
   const lock = locks.lockTransitionScope
@@ -112,7 +130,7 @@ test.each(['stop', 'delete by ID', 'bulk delete'] as const)('system Start serial
         return response.json()
       })
       pending = stopped
-      await observeWait(pid, stopped)
+      await observeWait(pid, id, stopped)
       release()
       const started = await start
       expect(started).toMatchObject({ status: 'started', phase: 1 })
@@ -125,7 +143,7 @@ test.each(['stop', 'delete by ID', 'bulk delete'] as const)('system Start serial
       req.transactionID = (await payload.db.beginTransaction({ isolationLevel: 'read committed' }))!
       const deleting = deleteTest(alias, req, bulk)
       pending = deleting
-      await observeWait(pid, deleting)
+      await observeWait(pid, id, deleting)
       release()
       await expect(start).resolves.toMatchObject({ status: 'started', phase: 1 })
       if (bulk) {
@@ -147,34 +165,86 @@ test.each(['stop', 'delete by ID', 'bulk delete'] as const)('system Start serial
   }
 })
 
-test('host transactions keep Repeatable Read and borrowed transitions and deletes refuse it', async () => {
+const decision = { winnerArm: 'variantA', note: 'Ship this version', confirmation: 'Variant A' }
+const entry = { collection: 'isolation-pages', id: 1 }
+
+test.each([
+  { action: 'archive', data: { mode: 'stopped' }, status: 'archived' },
+  { action: 'decide', data: decision, status: 'decided' },
+  { action: 'allocate', data: { allocation: 75 }, code: 'invalid-status' },
+  { action: 'release-holdout', code: 'invalid-status' },
+  { action: 'release-pages', code: 'invalid-status' },
+  { action: 'content-report/restore', data: entry, code: 'not-decided' },
+  { action: 'content-report/dismiss', data: entry, code: 'not-decided' },
+  { action: 'add-metric', data: { role: 'secondary' }, code: 'invalid-status' },
+  { action: 'make-content', code: 'invalid-status' },
+])('aliased $action waits for Stop and then reads its committed status', async ({ action, data, status, code }) => {
   const { payload } = harness
-  const { id } = await withReadCommitted(req => draft('repeatable-read-refusals', req))
-  const req = await createLocalReq({}, payload)
-  await initTransaction(req)
+  const { id } = await draft(`stop-before-${action.replaceAll('/', '-')}`)
+  await expect(startExperiment(payload, { experiment: { id } })).resolves.toMatchObject({ status: 'started' })
+  const stopReq = await createLocalReq({ user: manager, req: { routeParams: { id: String(id) }, data: {} } }, payload)
+  stopReq.transactionID = (await payload.db.beginTransaction())!
+  let pending: Promise<Response> | undefined
   try {
+    const route = payload.config.endpoints.find(route => route.path === '/xp/experiments/:id/stop')!
+    const stopped = await route.handler(stopReq)
+    expect(stopped.status).toBe(200)
+    expect(await stopped.json()).toMatchObject({ doc: { status: 'stopped' } })
+    const { rows: [backend] } = await txExecutor(stopReq).query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+    const body = action === 'add-metric' ? { ...data, metric: metricId } : data
+    pending = transition(action, aliasOf(id), body)
+    await observeWait(backend!.pid, id, pending)
+    await commitTransaction(stopReq)
+    const response = await pending
+    expect(response.status).toBe(code ? 422 : 200)
+    if (code) expect(await response.json()).toMatchObject({ errors: [{ code }] })
+    else expect(await response.json()).toMatchObject({ doc: { id, status } })
+  } finally {
+    await killTransaction(stopReq)
+    await Promise.allSettled([pending])
+  }
+})
+
+test('aliased Decide excludes its own running flag test from occupancy', async () => {
+  const { payload } = harness
+  const { id } = await draft('decide-own-flag-point', undefined, 'flag')
+  await expect(startExperiment(payload, { experiment: { id } })).resolves.toMatchObject({ status: 'started' })
+  const response = await transition('decide', aliasOf(id), decision)
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ doc: { id, status: 'decided', decision: { winnerArm: 'variantA' } } })
+})
+
+test.each(['repeatable read', 'serializable'] as const)('startup refuses a %s adapter default', async isolationLevel => {
+  await expect(createIntegrationHarness({ transactionOptions: { isolationLevel } })).rejects.toThrow(isolationMessage)
+})
+
+test('borrowed transitions and deletes reject a per-call Repeatable Read transaction with a public error', async () => {
+  const { payload } = harness
+  const { id } = await draft('repeatable-read-refusals')
+  await expect(withRepeatableRead(async req => {
     expect(await isolation(txExecutor(req))).toBe('repeatable read')
     const write = vi.fn()
-    await expect(withTransition(req, { experimentId: id }, write)).rejects.toThrow('READ COMMITTED')
-    expect(write).not.toHaveBeenCalled()
-    expect(req.transactionID).toBeUndefined()
-    await expect(deleteTest(id, req, false)).rejects.toThrow('READ COMMITTED')
-    await expect(deleteTest(id, req, true)).rejects.toThrow('READ COMMITTED')
-    await expect(payload.findByID({ collection: 'xp-experiments', id, overrideAccess: true })).resolves.toMatchObject({ status: 'draft' })
-  } finally {
-    await killTransaction(req)
+    try { await withTransition(req, { experimentId: id }, write) }
+    finally {
+      expect(write).not.toHaveBeenCalled()
+      expect(req.transactionID).toBeUndefined()
+    }
+  })).rejects.toMatchObject(publicIsolationError)
+  for (const bulk of [false, true]) {
+    await expect(withRepeatableRead(req => deleteTest(id, req, bulk))).rejects.toMatchObject(publicIsolationError)
   }
+  await expect(payload.findByID({ collection: 'xp-experiments', id, overrideAccess: true })).resolves.toMatchObject({ status: 'draft' })
 })
 
 test('placement, goal and slug guards refuse Repeatable Read before changing data', async () => {
   const { payload } = harness
-  const page = await withReadCommitted(req => payload.create({ collection: 'isolation-pages', req, overrideAccess: true, data: { path: '/original' } }))
-  await expect(payload.update({ collection: 'isolation-pages', id: page.id, overrideAccess: true,
-    data: { path: '/changed' } })).rejects.toThrow('READ COMMITTED')
-  await expect(payload.delete({ collection: 'isolation-pages', id: page.id, overrideAccess: true })).rejects.toThrow('READ COMMITTED')
+  const page = await payload.create({ collection: 'isolation-pages', overrideAccess: true, data: { path: '/original' } })
+  await expect(withRepeatableRead(req => payload.update({ collection: 'isolation-pages', id: page.id, req, overrideAccess: true,
+    data: { path: '/changed' } }))).rejects.toMatchObject(publicIsolationError)
+  await expect(withRepeatableRead(req => payload.delete({ collection: 'isolation-pages', id: page.id, req, overrideAccess: true }))).rejects.toMatchObject(publicIsolationError)
   await expect(payload.findByID({ collection: 'isolation-pages', id: page.id, overrideAccess: true })).resolves.toMatchObject({ path: '/original' })
-  await expect(payload.update({ collection: 'xp-metrics', id: metricId, overrideAccess: true, data: { slug: 'changed' } })).rejects.toThrow('READ COMMITTED')
-  await expect(payload.delete({ collection: 'xp-metrics', id: metricId, overrideAccess: true })).rejects.toThrow('READ COMMITTED')
+  await expect(withRepeatableRead(req => payload.update({ collection: 'xp-metrics', id: metricId, req, overrideAccess: true, data: { slug: 'changed' } }))).rejects.toMatchObject(publicIsolationError)
+  await expect(withRepeatableRead(req => payload.delete({ collection: 'xp-metrics', id: metricId, req, overrideAccess: true }))).rejects.toMatchObject(publicIsolationError)
   await expect(payload.findByID({ collection: 'xp-metrics', id: metricId, overrideAccess: true })).resolves.toMatchObject({ slug: 'isolation-goal' })
-  await expect(draft('repeatable-read-draft')).rejects.toThrow('READ COMMITTED')
+  await expect(withRepeatableRead(req => draft('repeatable-read-draft', req))).rejects.toBeInstanceOf(APIError)
 })

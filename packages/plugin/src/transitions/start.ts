@@ -88,12 +88,11 @@ async function prepareStart<TUser extends { id: DocId }>(
 }
 
 export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
-  experimentId: requestedId, options, system = false, onlyIfNeverStarted = false,
+  experimentId, options, system = false, onlyIfNeverStarted = false,
 }: { experimentId: DocId; options: ResolvedOptions<TUser>; system?: boolean; onlyIfNeverStarted?: boolean }) {
-  const before = await readStartInputExperiment(req, requestedId, system) as TransitionExperiment | null
+  const before = await readStartInputExperiment(req, experimentId, system) as TransitionExperiment | null
   if (!before) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
-  // Lock the stored ID so equivalent lookup keys (such as uppercase UUIDs) share the same lock.
-  const { id: experimentId, updatedAt } = before
+  const { updatedAt } = before
   const prepared = await prepareStart(req, options, before, system).catch((error: unknown) => {
     if (!onlyIfNeverStarted) throw error
     // Conditional Start reports eligibility from the locked read even when preflight failed.
