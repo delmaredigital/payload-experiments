@@ -1,4 +1,6 @@
+import 'next/dist/server/node-environment-baseline.js'
 import { NextRequest, NextResponse } from 'next/server'
+import { adapter } from 'next/dist/server/web/adapter.js'
 import { afterEach, expect, test, vi } from 'vitest'
 import { assignArm } from '@delmaredigital/experiments-stats'
 import { applyExperiments } from '../../src/proxy/apply.js'
@@ -14,6 +16,7 @@ import { defineExperimentsProxyRuntime } from '../../src/runtime/proxyRuntime.js
 import * as assignment from '../../src/runtime/assign.js'
 import * as cookies from '../../src/runtime/cookie.js'
 import { skipPath } from '../../src/proxy/skip.js'
+import { serverRequest } from '../../src/server/request.js'
 
 type ManifestRule = Manifest['experiments'][number]['targeting'][number]
 /** A manifest targeting rule; the compiled manifest stamps each rule with its attribute type (CORE-05b). */
@@ -39,9 +42,24 @@ const request = (path = '/', init?: ConstructorParameters<typeof NextRequest>[1]
   return new NextRequest(`https://example.com${path}`, { ...init, headers })
 }
 const signedRequest = (path = '/', unitId = 'visitor') => request(path, { headers: { cookie: `xp_id=${encodeUnitCookie(unitId, secrets)}` } })
-const rscHeaders = {
-  accept: '*/*', rsc: '1', 'next-router-state-tree': encodeURIComponent(JSON.stringify(['', {}])),
+const fetchHeaders = {
+  accept: '*/*',
   'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-origin',
+}
+const rscHeaders = { ...fetchHeaders, rsc: '1', 'next-router-state-tree': encodeURIComponent(JSON.stringify(['', {}])) }
+async function adaptedRequest(path: string, headers: Record<string, string>, preserve: boolean, method = 'GET') {
+  // The host config is compiled to this flag in the Next.js proxy adapter.
+  vi.stubEnv('__NEXT_NO_MIDDLEWARE_URL_NORMALIZE', preserve ? 'true' : undefined)
+  try {
+    const handler = vi.fn(async (_request: NextRequest) => NextResponse.next())
+    await adapter({
+      page: '/proxy', handler,
+      request: { url: `https://example.com${path}`, headers, method, signal: new AbortController().signal },
+    })
+    return handler.mock.calls[0]![0]
+  } finally {
+    vi.unstubAllEnvs()
+  }
 }
 function decode(result: ExperimentsProxyResult, m: Manifest, visitorId?: string, userId?: string) {
   const value = result.requestHeaders.get('x-xp-assignments')
@@ -216,6 +234,104 @@ test.each(['consent accepted', 'landing outside the matcher', 'prefetched landin
     expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
   },
 )
+const appRouterRequests: Array<{ name: string; headers: Record<string, string>; issuesVisitorId?: boolean }> = [
+  { name: 'soft navigation', headers: rscHeaders, issuesVisitorId: true },
+  { name: 'unmarked full prefetch', headers: rscHeaders, issuesVisitorId: true },
+  { name: 'loading-boundary prefetch', headers: { ...rscHeaders, 'next-router-prefetch': '1' } },
+  { name: 'runtime prefetch', headers: { ...rscHeaders, 'next-router-prefetch': '2' } },
+  { name: 'runtime-shell prefetch', headers: { ...rscHeaders, 'next-router-prefetch': '3' } },
+  { name: 'route-tree prefetch', headers: { ...fetchHeaders, rsc: '1', 'next-router-prefetch': '1', 'next-router-segment-prefetch': '/_tree' } },
+  { name: 'segment prefetch', headers: { ...fetchHeaders, rsc: '1', 'next-router-prefetch': '1', 'next-router-segment-prefetch': '/_full' } },
+  { name: 'HMR refresh', headers: { ...rscHeaders, 'next-hmr-refresh': '1' } },
+]
+
+test('adapter-stripped App Router requests skip issuance and warn once when Next-Url survives', async () => {
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const rateLimitUnit = vi.fn(() => true), m = manifest()
+  const rt = runtime(m, { rateLimitUnit })
+  for (const path of ['/courses', '/api/catalog', '/data/catalog', '/photos/cover.webp']) {
+    const result = await resolveExperiments(await adaptedRequest(path, fetchHeaders, true), rt)
+    expect(result.setCookies, path).toEqual([])
+  }
+  const interceptedHeaders = { ...rscHeaders, 'next-url': '/courses' }
+  const withoutNextUrl = await adaptedRequest('/courses/next?_rsc=hash', rscHeaders, false)
+  expect((await resolveExperiments(withoutNextUrl, rt)).setCookies).toEqual([])
+  const returning = await adaptedRequest('/courses/next?_rsc=hash', {
+    ...interceptedHeaders, cookie: `xp_id=${encodeUnitCookie('returning', secrets)}`,
+  }, false)
+  expect((await resolveExperiments(returning, rt)).setCookies).toEqual([])
+  const preserved = await adaptedRequest('/courses/next?_rsc=hash', interceptedHeaders, true)
+  expect((await resolveExperiments(preserved, runtime(m))).setCookies).toHaveLength(1)
+  expect(warning).not.toHaveBeenCalled()
+
+  for (const { name, headers } of appRouterRequests) {
+    const req = await adaptedRequest('/courses/next?_rsc=hash', { ...headers, 'next-url': '/courses' }, false)
+    expect(req.nextUrl.search, name).toBe('')
+    expect(Object.fromEntries(req.headers), name).toEqual({ ...fetchHeaders, 'next-url': '/courses' })
+    const result = await resolveExperiments(req, runtime(m, { rateLimitUnit }))
+    expect(result.setCookies, name).toEqual([])
+    expect(result.requestCookies, name).toEqual([])
+    expect(decode(result, m).bySlug.hero, name).toMatchObject({ arm: 'control', exposable: false })
+    expect(warning).toHaveBeenCalledExactlyOnceWith('[payload-experiments] Next.js may be stripping App Router headers. Set skipProxyUrlNormalize: true in your Next.js config. Without it, visitors who follow in-site links or continue after consent without a full page load wait until their next full page load to enroll in tests.')
+  }
+  expect(rateLimitUnit).not.toHaveBeenCalled()
+})
+
+test.each(appRouterRequests)('adapter-preserved $name classifies issuance with _rsc in the URL', async ({ headers, issuesVisitorId }) => {
+  const rateLimitUnit = vi.fn(() => true), m = manifest()
+  const rt = runtime(m, { rateLimitUnit })
+  const req = await adaptedRequest('/courses/next?_rsc=hash', headers, true)
+  expect(req.nextUrl.search).toBe('?_rsc=hash')
+  expect(Object.fromEntries(req.headers)).toEqual(headers)
+  const result = await resolveExperiments(req, rt)
+  if (issuesVisitorId) {
+    expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(req)
+    expect(result.setCookies).toHaveLength(1)
+    const id = readSignedUnit(result.requestHeaders, rt)!.unitId
+    expect(decode(result, m, id).bySlug.hero).toMatchObject({ exposable: true })
+  } else {
+    expect(rateLimitUnit).not.toHaveBeenCalled()
+    expect(result.setCookies).toEqual([])
+    expect(result.requestCookies).toEqual([])
+    expect(decode(result, m).bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+  }
+})
+
+test('preserved _rsc leaves the assignment and verified page context intact', async () => {
+  const m = manifest([page()]), rt = runtime(m)
+  const value = encodeUnitCookie('visitor', secrets)
+  const headers = { ...rscHeaders, cookie: `xp_id=${value}` }
+  const withMarker = await adaptedRequest('/original?q=a%2Fb&_rsc=hash', headers, true)
+  const withoutMarker = await adaptedRequest('/original?q=a%2Fb', headers, true)
+  const results = await Promise.all([withMarker, withoutMarker].map(req => resolveExperiments(req, rt)))
+  expect(results[0]!.requestHeaders.get('x-xp-request')).toBe(results[1]!.requestHeaders.get('x-xp-request'))
+  expect(results[0]!.requestHeaders.get('x-xp-assignments')).toBe(results[1]!.requestHeaders.get('x-xp-assignments'))
+  for (const result of results) {
+    expect(decode(result, m, 'visitor').bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
+    expect(result.rewrite?.pathname).toBe('/variant')
+    expect(result.rewrite?.searchParams.get('q')).toBe('a/b')
+    const context = serverRequest(result.requestHeaders, secrets)
+    expect(context).toMatchObject({ hasContext: true, consent: true })
+    expect(context.request.method).toBe('GET')
+    expect(context.request.nextUrl.pathname).toBe('/original')
+    expect(context.request.nextUrl.search).toBe('?q=a%2Fb')
+  }
+  expect(results[0]!.rewrite?.searchParams.get('_rsc')).toBe('hash')
+})
+
+test('server action and Pages Router data requests leave issuance to the next eligible page request', async () => {
+  const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
+  const action = await adaptedRequest('/courses', { ...rscHeaders, 'next-action': 'action-id' }, true, 'POST')
+  // An in-app action redirect forwards an RSC GET without the router state tree.
+  const redirectRender = await adaptedRequest('/courses/next?_rsc=hash', { ...fetchHeaders, rsc: '1' }, true)
+  const data = await adaptedRequest('/_next/data/build/courses.json', { 'x-nextjs-data': '1', accept: 'text/html' }, false)
+  expect(data.nextUrl.pathname).toBe('/courses')
+  for (const req of [action, redirectRender, data]) expect((await resolveExperiments(req, rt)).setCookies).toEqual([])
+  const nextPage = request('/courses')
+  expect((await resolveExperiments(nextPage, rt)).setCookies).toHaveLength(1)
+  expect(rateLimitUnit).toHaveBeenCalledExactlyOnceWith(nextPage)
+})
+
 test('marked Next.js and browser prefetches leave the issuance budget unused', async () => {
   const rateLimitUnit = vi.fn(() => true), rt = runtime(manifest(), { rateLimitUnit })
   const markers: Record<string, string>[] = [
@@ -728,10 +844,13 @@ test.each([true, false])('request context is signed with current key and raw pat
 test.each([2048, 2049])('request context budget counts the entire signed header (%i bytes)', async bytes => {
   // GET + three separators + c1 + the 43-byte MAC = 51 bytes.
   const path = '/' + 'x'.repeat(bytes - 52)
-  const result = await resolveExperiments(request(path, { headers: { 'x-xp-request': 'attacker' } }), runtime())
+  const rt = runtime()
+  const result = await resolveExperiments(request(path, { headers: { 'x-xp-request': 'attacker' } }), rt)
   const value = result.requestHeaders.get('x-xp-request')
   if (bytes === 2048) expect(Buffer.byteLength(value!)).toBe(2048)
   else expect(value).toBeNull()
+  const rsc = await adaptedRequest(`${path}?_rsc=hash`, rscHeaders, true)
+  expect((await resolveExperiments(rsc, rt)).requestHeaders.get('x-xp-request')).toBe(value)
 })
 test('consent fallback failure logs and serves control without rewrite or throwing', async () => {
   vi.spyOn(consentFallbackModule, 'consentFallback').mockImplementation(() => { throw new Error('corrupt manifest') })

@@ -15,10 +15,11 @@ import { pageRewrite } from './pageRewrite.js'
 import { skipPath } from './skip.js'
 import { controlAssignments, emptyAssignments } from './control.js'
 import { consentFallback } from './consentFallback.js'
-import { isPageNavigation } from './pageNavigation.js'
+import { isPageNavigation, looksLikeNormalizedAppRouterRequest } from './pageNavigation.js'
 import { assertCookieOptions } from '../runtime/cookieOptions.js'
 
 const caches = new WeakMap<ExperimentsProxyRuntime, ReturnType<typeof createManifestCache>>()
+let warnedAboutUrlNormalization = false
 
 export interface ExperimentsProxyResult {
   responseHeaders?: Headers
@@ -35,12 +36,16 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   if (skipPath(request.nextUrl.pathname, proxyRuntime.apiRoute)) return result
 
   assertCookieOptions(proxyRuntime.cookie)
+  const name = proxyRuntime.cookie.name
+  if (!warnedAboutUrlNormalization && !request.cookies.has(name) && looksLikeNormalizedAppRouterRequest(request)) {
+    warnedAboutUrlNormalization = true
+    console.warn('[payload-experiments] Next.js may be stripping App Router headers. Set skipProxyUrlNormalize: true in your Next.js config. Without it, visitors who follow in-site links or continue after consent without a full page load wait until their next full page load to enroll in tests.')
+  }
   const bot = isBot(request.headers.get('user-agent'))
   let consent = false
   try { consent = proxyRuntime.cookie.consent?.(request) !== false } catch {
     console.error('[payload-experiments] consent failed; treating consent as false')
   }
-  const name = proxyRuntime.cookie.name
   const nowMs = Date.now()
   const signedUnit = consent ? readSignedUnit(request, proxyRuntime, nowMs) : null
   let visitorId = signedUnit?.unitId
@@ -60,7 +65,11 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     cookieValue = encodeUnitCookie(signedUnit.unitId, proxyRuntime.secrets, signedUnit.issuedAtMs, nowMs)
   }
   // Consent applies to both unit types. Issuance only controls the visitor ID.
-  const requestContext = `${request.method}|${request.nextUrl.pathname}${request.nextUrl.search}|${consent ? 'c1' : 'c0'}`
+  // Keep Next's Flight cache key out of the signed context and preserve the app's raw query.
+  const query = request.nextUrl.search.slice(1).split('&')
+    .filter(part => part !== '_rsc' && !part.startsWith('_rsc=')).join('&')
+  const requestPath = query ? `${request.nextUrl.pathname}?${query}` : request.nextUrl.pathname
+  const requestContext = `${request.method}|${requestPath}|${consent ? 'c1' : 'c0'}`
   const signedContext = `${requestContext}|${sign(`xp:request:${requestContext}`, proxyRuntime.secrets)}`
   if (Buffer.byteLength(signedContext) <= 2048) requestHeaders.set(XP_REQUEST_HEADER, signedContext)
   if (!visitorId || cookieValue) {
