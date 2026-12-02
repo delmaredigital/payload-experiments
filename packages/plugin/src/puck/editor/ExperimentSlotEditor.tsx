@@ -429,6 +429,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     }])),
   }
   const hasSidebarDraft = Object.keys(sidebarDrafts).length > 0
+  const showVersions = experiment && access.surface && !noAccess
   const quickTest: ActionTestApi = {
     doc: experiment ? { ...experiment, id: experimentId!, kind: 'block' } as TestDocument : null,
     preflight: currentPreflight, preflightRead: experimentId === undefined ? undefined : cachedReadinessRead(api, experimentId, contentLocale), preflightError: !currentPreflight ? placementReadError(api, experimentId!, contentLocale) ?? null : null, preflightPending: documentPending || !preflight || preflight.id !== experimentId || preflight.pending,
@@ -490,16 +491,17 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         </FieldGroup></section>
       </div>, sidebar.test)}
       {createPortal(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-        {experiment && access.surface && !noAccess ? <section aria-label={editorCopy.versionsGroup}><FieldGroup label={editorCopy.versionsGroup} collapsible={false}>
-          {Object.entries(sidebarDrafts).map(([id, draft]) => {
-            const [kind, key] = id.split(':') as [string, ArmKey]
-            if (experiment.arms.some(arm => arm.key === key)) return null
-            return <div key={id}><Banner tone="warning">{TEST_PAGE.detachedEdit(draft.label)} <strong>{draft.value || TEST_PAGE.emptyValue}</strong></Banner>
-              <Button onClick={() => {
-                if (kind === 'name') setNameEdit(key, null)
-                else setWeightEdits(current => { const next = { ...current }; delete next[key]; return next })
-              }}>{TEST_PAGE.discardEdit}</Button></div>
-          })}
+        {Object.entries(sidebarDrafts).map(([id, draft]) => {
+          const [kind, key] = id.split(':') as [string, ArmKey]
+          if (showVersions && experiment.arms.some(arm => arm.key === key)) return null
+          return <Banner key={id} tone="warning" action={<Button onClick={() => {
+            if (kind === 'name') setNameEdit(key, null)
+            else setWeightEdits(current => { const next = { ...current }; delete next[key]; return next })
+          }}>{TEST_PAGE.discardEdit}</Button>}>
+            {TEST_PAGE.detachedEdit(draft.label)} <strong>{draft.value || TEST_PAGE.emptyValue}</strong>
+          </Banner>
+        })}
+        {showVersions ? <section aria-label={editorCopy.versionsGroup}><FieldGroup label={editorCopy.versionsGroup} collapsible={false}>
           <VersionLock key={bindingKey} message={versionLockMessage}>{lockId => <>
           <VersionWeights key={bindingKey} edits={weightEdits} setEdits={setWeightEdits} groupId={props.id} splitIntent={splitIntent} experiment={experiment} writes={writes} editable={editable} showSplit={canManage}
             beforeActions={leftoverControls}

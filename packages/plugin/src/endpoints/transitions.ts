@@ -12,7 +12,7 @@ import { dismissContentEntry } from '../transitions/dismissContentEntry.js'
 import { restoreContentEntry } from '../transitions/restoreContentEntry.js'
 import { makeContent } from '../transitions/makeContent.js'
 import { archive } from '../transitions/archive.js'
-import type { ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
+import type { AllocateBody, ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
 import { routeId } from './routeId.js'
 
 const invalidBody = () => Response.json({ errors: [{ code: 'invalid-body', message: 'Enter a valid request body.' }] } satisfies ErrorEnvelope, { status: 400 })
@@ -38,14 +38,14 @@ async function respond(req: PayloadRequest, action: (id: string | number) => Pro
 }
 export async function handleStart<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, [])) return invalidBody()
-  return respond(req, id => start(req, { experimentId: id, options: ctx.options }))
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => start(req, { ...value as RoundBody, experimentId: id, options: ctx.options }))
 }
 export async function handleAllocate<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, ['allocation']) || typeof value.allocation !== 'number' || !Number.isInteger(value.allocation) || value.allocation < 1 || value.allocation > 100) return invalidBody()
-  const allocation = value.allocation
-  return respond(req, id => allocate(req, { experimentId: id, allocation }))
+  if (!value || !only(value, ['allocation', 'phase']) || !validPhase(value.phase)
+    || typeof value.allocation !== 'number' || !Number.isInteger(value.allocation) || value.allocation < 1 || value.allocation > 100) return invalidBody()
+  return respond(req, id => allocate(req, { ...value as AllocateBody, experimentId: id }))
 }
 export async function handleAddMetric<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
@@ -55,8 +55,8 @@ export async function handleAddMetric<TUser extends { id: string | number } = { 
 }
 export async function handleStop<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)
-  if (!value || !only(value, [])) return invalidBody()
-  return respond(req, id => stop(req, { experimentId: id }))
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => stop(req, { ...value as RoundBody, experimentId: id }))
 }
 export async function handleDecide<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)

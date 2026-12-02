@@ -87,7 +87,7 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
           {reason && reason !== wait && item.id !== 'start' ? <span className="xp-readiness-action-reason">{reason}</span> : null}
           <Button busy={transition.busy} variant={item.tone === 'primary' || item.id === 'stop' ? 'primary' : 'secondary'} disabled={disabled} onClick={() => {
             if (disabled) return
-            if (item.id === 'start' && doc.status === 'draft') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id))
+            if (item.id === 'start' && doc.status === 'draft') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id, doc.phase))
             else setSelected(item.id)
           }}>{item.label}</Button>
         </span>

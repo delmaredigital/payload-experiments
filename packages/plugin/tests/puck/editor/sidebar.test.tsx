@@ -16,7 +16,7 @@ import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
 import type { Status } from '../../../src/types/contracts.js'
 import type { PreflightResult } from '../../../src/types/endpoints.js'
 
-const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }), id: 'sidebar-test', status: 'draft' as Status, updatedAt: 'one' }
+const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }), id: 'sidebar-test', status: 'draft' as Status, phase: 0, updatedAt: 'one' }
 let doc: typeof base
 let role: 'manager' | 'results' | 'none'
 let failed: boolean
@@ -62,7 +62,7 @@ beforeEach(() => {
     if (url.endsWith('/results')) return reply({})
     if (url.endsWith('/start') || url.endsWith('/stop')) {
       if (refusal) return reply({ errors: [{ code: 'forbidden', message: 'PRIVATE' }] }, 403)
-      doc = { ...doc, status: url.endsWith('/start') ? 'running' : 'stopped', updatedAt: `${doc.updatedAt}!` }
+      doc = { ...doc, status: url.endsWith('/start') ? 'running' : 'stopped', phase: doc.phase + (url.endsWith('/start') ? 1 : 0), updatedAt: `${doc.updatedAt}!` }
       return reply({ doc })
     }
     if (init?.method === 'PATCH') { doc = { ...doc, ...JSON.parse(String(init.body)), updatedAt: `${doc.updatedAt}!` }; return reply({ doc }) }
@@ -347,6 +347,8 @@ test('sidebar edits and transitions update chrome without reload or Puck selecti
   fireEvent.click(fields().getByRole('button', { name: 'Stop' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(chrome().getByText('Stopped')).toBeTruthy())
+  const stop = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/stop'))
+  expect(JSON.parse(String(stop?.[1]?.body))).toEqual({ phase: 1 })
   expect(fields().getByRole('button', { name: C.add })).toBeTruthy()
   expect(read().appState.ui.itemSelector).toEqual(selected)
   expect(actions).toEqual([])
@@ -987,6 +989,28 @@ test('a refused Traffic save retains its draft and error after the queued Name s
   expect(patches).toBe(2)
   changeField(input, { target: { value: '70' } })
   expect(fields().queryByRole('alert')).toBeNull()
+})
+
+test('a forbidden refresh leaves unfinished version name and traffic edits available to copy or discard', async () => {
+  await mount()
+  const name = fields().getByRole('textbox', { name: 'Variant A Name' })
+  const traffic = fields().getByRole('spinbutton', { name: C.weight('Original') })
+  changeField(name, { target: { value: 'Unfinished headline' } })
+  changeField(traffic, { target: { value: '63' } })
+
+  const original = vi.mocked(fetch).getMockImplementation()!
+  testCode = 403
+  vi.mocked(fetch).mockImplementation((url, init) => String(url).endsWith('/preflight')
+    ? Promise.resolve(reply({}, 403)) : original(url, init))
+  fireEvent.focus(window)
+  await waitFor(() => expect(fields().queryByRole('region', { name: C.versionsGroup })).toBeNull())
+  for (const [value, label] of [['Unfinished headline', C.versionName('Variant A')], ['63', C.weight('Original')]] as const) {
+    const banner = within(fields().getByText(value, { selector: 'strong' }).closest<HTMLElement>('[role="status"]')!)
+    expect(banner.getByText(TEST_PAGE.detachedEdit(label), { exact: false })).toBeTruthy()
+    fireEvent.click(banner.getByRole('button', { name: TEST_PAGE.discardEdit }))
+    expect(fields().queryByText(value, { selector: 'strong' })).toBeNull()
+  }
+  expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0)
 })
 
 test.each([false, true])('Escape cancels only a Name save that has not started (started: %s)', async started => {

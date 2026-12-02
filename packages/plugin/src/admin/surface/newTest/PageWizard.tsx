@@ -64,7 +64,7 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
       })}</ul>
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
       <button type="button" disabled={busy || test.preflightPending || !test.preflight || ready && (!canStartTest(test) || transition.checking)} onClick={() => {
-        if (ready) void transition.run('start', () => createApi(surface.apiRoute).start(id))
+        if (ready) void transition.run('start', () => createApi(surface.apiRoute).start(id, doc.phase))
         else if (next) jump(next.section, next.arm)
       }}>{ready ? C.start : C.finishSetup}</button>
       {transition.error ? <p role="alert">{transition.error}</p> : null}

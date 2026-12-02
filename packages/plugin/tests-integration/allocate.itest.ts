@@ -8,6 +8,7 @@ import { stop } from '../src/transitions/stop.js'
 import { assign } from '../src/runtime/assign.js'
 import { pgPoolExecutor } from '../src/db/executor.js'
 import { readState } from '../src/db/state.js'
+import { handleAllocate, handleStart, handleStop } from '../src/endpoints/transitions.js'
 
 // Train-only: written in CORE-10b; never run against a network DB in the lane.
 let harness: Awaited<ReturnType<typeof createIntegrationHarness>>
@@ -55,4 +56,51 @@ test.each([false, true])('allocate widens assignment without moving enrolled uni
   }
   const stopped = await stop(req, { experimentId: draft.id })
   expect(stopped.doc.layerSlices).toEqual([])
+})
+
+test('stop, allocate and start guard the displayed round and accept an omitted phase', async () => {
+  const { payload } = harness
+  const options = sampleOptions()
+  const req = await createLocalReq({}, payload)
+  const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
+    data: { name: 'Round actions', slug: 'round-actions', source: 'binomial', direction: 'increase' } })
+  const layer = await payload.create({ collection: 'xp-layers', req, overrideAccess: true,
+    data: { name: 'Round actions', slug: 'round-actions', unitType: 'visitor' } })
+  const draft = await payload.create({ collection: 'xp-experiments', req, overrideAccess: true, data: {
+    name: 'Round actions', slug: 'round-actions', kind: 'code', unitType: 'visitor', allocation: 20, layer: layer.id,
+    exposurePolicy: 'manual', metrics: { primary: metric.id }, analysis: { plannedDurationDays: 14, reachPerDay: 100 },
+  } })
+  const exec = Object.assign(pgPoolExecutor(harness.pool), { schemaName: harness.schemaName })
+  const readStateAndRecords = () => Promise.all([
+    payload.findByID({ collection: 'xp-experiments', id: draft.id, req, overrideAccess: true }),
+    payload.find({ collection: 'xp-phases', req, overrideAccess: true, sort: 'phase', where: { experiment: { equals: draft.id } } }),
+    readState(exec),
+  ])
+  const call = async (handler: typeof handleStart, data?: Record<string, unknown>) => {
+    const request = await createLocalReq({}, payload)
+    request.routeParams = { id: String(draft.id) }
+    request.data = data
+    const response = await handler(request, { options })
+    return { status: response.status, body: await response.json() }
+  }
+  const started = (phase: number) => ({ status: 200, body: { doc: { status: 'running', phase } } })
+  const stopped = (phase: number) => ({ status: 200, body: { doc: { status: 'stopped', phase, layerSlices: [] } } })
+  const stale = { status: 409, body: { errors: [{ code: 'round-changed' }] } }
+  expect(await call(handleStart)).toMatchObject(started(1))
+  expect(await call(handleStop)).toMatchObject(stopped(1))
+  expect(await call(handleStart)).toMatchObject(started(2))
+
+  const running = await readStateAndRecords()
+  expect(await call(handleStop, { phase: 1 })).toMatchObject(stale)
+  expect(await readStateAndRecords()).toEqual(running)
+  expect(await call(handleAllocate, { phase: 1, allocation: 40 })).toMatchObject(stale)
+  expect(await readStateAndRecords()).toEqual(running)
+  expect(await call(handleAllocate, { phase: 2, allocation: 40 })).toMatchObject({ status: 200, body: { doc: { phase: 2, allocation: 40 } } })
+  expect(await call(handleAllocate, { allocation: 60 })).toMatchObject({ status: 200, body: { doc: { phase: 2, allocation: 60 } } })
+  expect(await call(handleStop, { phase: 2 })).toMatchObject(stopped(2))
+
+  const ended = await readStateAndRecords()
+  expect(await call(handleStart, { phase: 1 })).toMatchObject(stale)
+  expect(await readStateAndRecords()).toEqual(ended)
+  expect(await call(handleStart, { phase: 2 })).toMatchObject(started(3))
 })

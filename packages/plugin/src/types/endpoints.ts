@@ -17,12 +17,12 @@ export type StartExperimentResult =
   | { status: 'refused'; code: 'first-start-only'; message: string; detail: StartExperimentFirstStartDetail }
   | { status: 'refused'; code: Exclude<RefusalCode, 'not-found' | 'commit-unverified' | 'first-start-only'> | 'transaction-open'; message: string; detail?: unknown }
   | { status: 'not-found' }
-export type AllocateBody = { allocation: number }
 export type AddMetricWarning = { code: 'goal-in-some-versions' | 'goal-added-mid-test' | 'placement-unchecked'; detail?: unknown }
 export type AddMetricResult = TransitionSuccess & { warnings: AddMetricWarning[] }
 export type AddMetricBody = { metric: DocId; role: 'secondary' | 'guardrail' }
 /** When omitted, the action applies to the current round. */
 export type RoundBody = { phase?: number }
+export type AllocateBody = RoundBody & { allocation: number }
 export type DecideBody = RoundBody & { winnerArm: string; note?: string; confirmation?: string }
 export type ArchiveBody = RoundBody & { mode: 'stopped' | 'after-content' | 'discard' | 'hard-coded'; confirmation?: string }
 export type DismissContentEntryBody = { collection: string; id: DocId }

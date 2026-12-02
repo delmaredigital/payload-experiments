@@ -29,6 +29,7 @@ type Props = { test: ActionTestApi; surface: SurfaceProps; onClose(): void }
 /** Prop-driven ConfirmDialog adapter: same model/copy, section reload instead of a page reload. */
 export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: Props & { action: ExperimentAction; winnerLabel: string }) {
   const api = createApi(surface.apiRoute)
+  const [openedPhase] = useState(test.doc?.phase)
   const [typed, setTyped] = useState('')
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
@@ -43,8 +44,8 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
     await transition.run(finish ? 'archive' : action.id === 'start' && test.doc.status === 'stopped' ? 'restart' : action.id, async () => {
       if (finish) return api.archive(id, { mode: 'after-content', phase })
       if (action.archive) return api.archive(id, { ...action.archive, phase, ...(phrase ? { confirmation: typed.trim() } : {}) })
-      if (action.id === 'start') return api.start(id)
-      if (action.id === 'stop') return api.stop(id)
+      if (action.id === 'start') return api.start(id, openedPhase)
+      if (action.id === 'stop') return api.stop(id, openedPhase)
       if (action.id === 'release-holdout') return api.releaseHoldout(id, phase)
       const result = await api.makeContent(id, phase)
       if (result.ok && result.data) {
@@ -82,6 +83,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose }: P
 /** AllocateDialog's validation and copy, with data supplied by the test document. */
 export function AllocateAction({ test, surface, onClose }: Props) {
   const current = test.doc?.allocation ?? 100
+  const [openedPhase] = useState(test.doc?.phase)
   const [value, setValue] = useState(String(Math.min(100, current + 1)))
   const transition = useTransition(test, onClose, surface)
   const allocation = Number(value)
@@ -96,7 +98,7 @@ export function AllocateAction({ test, surface, onClose }: Props) {
     {transition.error ? <p role="alert">{transition.error}</p> : null}
     <Button busy={transition.busy} disabled={disabled || !valid} onClick={() => {
       // Not-found can also mean the experiment is missing; use round copy for the missing phase record.
-      if (valid && test.doc) void transition.run('allocate', () => createApi(surface.apiRoute).allocate(test.doc!.id, { allocation }, { notFound: API_MESSAGES.roundChanged }))
+      if (valid && test.doc) void transition.run('allocate', () => createApi(surface.apiRoute).allocate(test.doc!.id, { allocation, phase: openedPhase }, { notFound: API_MESSAGES.roundChanged }))
     }}>{C.allocate}</Button>
     <Button disabled={transition.busy} onClick={onClose}>{A.cancel}</Button>
   </Dialog>

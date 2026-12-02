@@ -18,7 +18,7 @@ import type { DocId, ResolvedOptions } from '../types/contracts.js'
 import type { RefusalCode, StartExperimentFirstStartDetail } from '../types/endpoints.js'
 import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
-import { writePhaseRecord } from './phaseRecord.js'
+import { requireCurrentRound, writePhaseRecord } from './phaseRecord.js'
 import { loadPageTestsInUse, loadStartInputsBatch, readStartInputExperiment, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 import { findStartDocuments, readStartState } from './startReads.js'
@@ -88,14 +88,14 @@ async function prepareStart<TUser extends { id: DocId }>(
 }
 
 export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
-  experimentId, options, system = false, onlyIfNeverStarted = false,
-}: { experimentId: DocId; options: ResolvedOptions<TUser>; system?: boolean; onlyIfNeverStarted?: boolean }) {
+  experimentId, options, phase: expectedPhase, system = false, onlyIfNeverStarted = false,
+}: { experimentId: DocId; options: ResolvedOptions<TUser>; phase?: number; system?: boolean; onlyIfNeverStarted?: boolean }) {
   const before = await readStartInputExperiment(req, experimentId, system) as TransitionExperiment | null
   if (!before) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   const { updatedAt } = before
   const prepared = await prepareStart(req, options, before, system).catch((error: unknown) => {
-    if (!onlyIfNeverStarted) throw error
-    // Conditional Start reports eligibility from the locked read even when preflight failed.
+    if (!onlyIfNeverStarted && expectedPhase === undefined) throw error
+    // Conditional Start checks the locked document before reporting a preflight failure.
     return { error }
   })
   const kind = 'error' in prepared ? before.kind : prepared.input.experiment.kind
@@ -108,6 +108,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       const detail: StartExperimentFirstStartDetail = { status: current.status, phase: current.phase ?? 0 }
       throw new XpRefusal('first-start-only', firstStartOnlyCopy(current.status), detail, 409)
     }
+    requireCurrentRound(expectedPhase, current.phase)
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
     if ('error' in prepared) throw prepared.error

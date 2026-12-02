@@ -3,15 +3,18 @@ import type { PayloadRequest } from 'payload'
 import { appendAllocationChange } from '../db/appends.js'
 import { claimSlices } from '../db/slices.js'
 import type { DocId } from '../types/contracts.js'
+import type { AllocateBody } from '../types/endpoints.js'
 import { relationshipId } from './checkStart.js'
 import { withTransition } from './kernel.js'
+import { requireCurrentRound } from './phaseRecord.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
 
-export async function allocate(req: PayloadRequest, { experimentId, allocation }: { experimentId: DocId; allocation: number }) {
+export async function allocate(req: PayloadRequest, { experimentId, allocation, phase: expectedPhase }: AllocateBody & { experimentId: DocId }) {
   if (!Number.isInteger(allocation) || allocation < 1 || allocation > 100) refuse('invalid-body')
   const before = await readExperiment(req, experimentId)
   const { result: doc, revision } = await withTransition(req, { experimentId, layerId: relationshipId(before.layer) }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
+    requireCurrentRound(expectedPhase, current.phase)
     if (current.status !== 'running') refuse('invalid-status')
     if (allocation <= current.allocation) refuse('allocation-lower')
     const layerId = relationshipId(current.layer)
