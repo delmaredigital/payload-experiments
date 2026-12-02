@@ -12,7 +12,7 @@ export interface ResultsPhase extends AnalysisPhase {
   arms: Array<AnalysisPhase['arms'][number] & Pick<Arm, 'pageTarget'>>
   seed: string
   allocation: number
-  metricDefinitions: Array<FrozenMetric & { source: string; addedAt?: string; keyedBy?: UnitType; capNotice?: 'no-history' }>
+  metricDefinitions: Array<FrozenMetric & { source: string; addedAt?: string; keyedBy?: UnitType; capNotice?: 'no-history'; browserWritable?: boolean }>
 }
 export interface ResultsCandidate {
   slug?: string

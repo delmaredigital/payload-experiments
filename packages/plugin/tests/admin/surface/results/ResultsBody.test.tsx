@@ -13,6 +13,7 @@ import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts
 import { fixture, phaseFor, revenueSnapshot } from '../../results/fixtures.js'
 import type { ResultsResponse } from '../../../../src/types/endpoints.js'
 import { RESULTS_COPY } from '../../../../src/testSurface/copy/results.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 vi.mock('../../../../src/testSurface/reload.js', () => ({ reloadPage: vi.fn() }))
 const surface: SurfaceProps = { adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
 const snapshot = fixture('T7')
@@ -450,12 +451,23 @@ test.each(['running', 'decided', 'archived'])('a %s round explains a click prima
   const hero = container.querySelector('.xp-verdict-hero')
   expect(hero).toBeTruthy()
   expect(hero?.nextElementSibling).toBe(notice)
+  expect(hero?.contains(screen.getByText(METRICS_COPY.browserWritablePrimary))).toBe(true)
 })
 
 test('a click supporting goal does not explain the primary verdict', async () => {
   setup({ ...response, phases: [{ ...phase, metrics: phase.metrics.map(metric => metric.role !== 'primary' ? { ...metric, clickGoal: true as const } : metric) }] })
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+})
+
+test('the verdict also explains browser reporting for a named primary goal', async () => {
+  const browserPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, browserWritable: true as const } : metric) }
+  setup({ ...response, phases: [browserPhase] })
+  const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  const caveat = await screen.findByText(METRICS_COPY.browserWritablePrimary)
+  expect(container.querySelector('.xp-verdict-hero')?.contains(caveat)).toBe(true)
   expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
 })
 
@@ -471,10 +483,12 @@ test('rounds with different primary sources show the click explanation only for 
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   expect(await screen.findByText(RESULTS_COPY.clickPrimary)).toBeTruthy()
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '2' } })
-  await waitFor(() => expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull())
+  await waitFor(() => expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull())
 })
 
 test('results resolves placement warnings by page path and batched block ids and links their titles', async () => {

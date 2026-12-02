@@ -1,8 +1,10 @@
 'use client'
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
-import { canStartTest, readyToStart } from '../../testSurface/readinessRead.js'
+import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../testSurface/readinessRead.js'
+import { METRICS_COPY } from '../../testSurface/copy/metrics.js'
 import { useState } from 'react'
 import { Button } from '../../ui/Button.js'
+import { Banner } from '../../ui/Feedback.js'
 import type { SectionProps } from '../../testSurface/surface/contracts.js'
 import { availableActions } from '../../testSurface/actions/actions.model.js'
 import { ConfirmAction } from '../../testSurface/surface/readiness/ActionDialogs.js'
@@ -20,6 +22,8 @@ export function QuickTestActions({ test, surface }: SectionProps) {
   const ready = !transition.checking && canStartTest(test, surface.editorPlacementMessage)
   const showAction = action.id !== 'start' || readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
   return <>
+    {action.id === 'start' && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+      ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
     {showAction && action.id === 'start' ? <p role="status">{READINESS_COPY.ready}</p> : null}
     {showAction ? <Button disabled={transition.busy || confirm || test.hasUnsaved || action.id === 'start' && !ready} busy={transition.busy} onClick={() => {
       if (action.id === 'start' && doc.status !== 'stopped') void transition.run('start', () => createApi(surface.apiRoute).start(doc.id))

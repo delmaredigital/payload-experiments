@@ -1,5 +1,5 @@
 'use client'
-import { canStartTest, readyToStart } from '../../../testSurface/readinessRead.js'
+import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../../testSurface/readinessRead.js'
 import { BlockerList } from '../../../testSurface/surface/readiness/BlockerList.js'
 import { ReadinessReadStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
@@ -18,6 +18,7 @@ import { AllocateAction, ConfirmAction } from '../../../testSurface/surface/read
 import { READINESS, daysRemaining, displayDate, blockingSteps, pageReadinessContext } from '../../../testSurface/surface/readiness/readiness.model.js'
 import { READINESS_COPY as R, runningCopy, stoppedCopy, decidedCopy } from '../../../testSurface/copy/readiness.js'
 import { RESULTS_COPY as C } from '../../../testSurface/copy/results.js'
+import { METRICS_COPY } from '../../../testSurface/copy/metrics.js'
 import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
 import type { ResultsPageParts } from '../../../testSurface/surface/results/ResultsBody.js'
 
@@ -63,6 +64,8 @@ export function ResultsHeader({ test, surface, resultsVersion, children, actions
     {test.errors._section ? <Banner tone="error">{test.errors._section}</Banner> : null}
     <ReadinessReadStatus test={test} messageInBlockerList={setup && !!test.preflight && !test.preflightError} />
     {setup ? <BlockerList steps={blockers} /> : null}
+    {setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+      ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
     {children}
     {action?.id === 'allocate' ? <AllocateAction test={test} surface={surface} onClose={() => setSelected(null)} />
       : action ? <ConfirmAction test={test} surface={surface} action={action} winnerLabel={winner} onClose={() => setSelected(null)} /> : null}

@@ -2,6 +2,7 @@ import { withSlotsFor } from '../arms/model.js'
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { nestedTestCopy } from '../puck/nestedTestCopy.js'
 import { goalContent } from '../goals/fairness.js'
+import { browserWritableMetric } from '../events/writable.js'
 import { detached } from './placementInteractions.js'
 import type { PayloadRequest } from 'payload'
 import { lockAndRescanPlacements, placementInteractions } from './placementInteractions.js'
@@ -183,6 +184,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     const seed = newSeed()
     const startedAt = at.toISOString()
     const definitions = caps.definitions.map(metric => ({ ...metric, metricId: metric.id, addedAt: startedAt,
+      browserWritable: browserWritableMetric(metric.source, options),
       role: String(relationshipId(current.metrics?.primary)) === String(metric.id) ? 'primary'
         : current.metrics?.guardrails?.some(id => String(relationshipId(id)) === String(metric.id)) ? 'guardrail' : 'secondary',
     }))

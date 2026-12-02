@@ -2,10 +2,12 @@
 import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { ACTIONS_COPY } from '../../../../src/testSurface/copy/actions.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useTestDocument } from '../../../../src/testSurface/surface/useTestDocument.js'
 import { ReadinessBar } from '../../../../src/testSurface/surface/test/ReadinessBar.js'
+import { QuickTestActions } from '../../../../src/puck/editor/QuickTestActions.js'
 import type { SectionProps } from '../../../../src/testSurface/surface/contracts.js'
 const Banner = (props: SectionProps) => <ReadinessBar {...props} onHeightChange={() => {}} />
 import * as adminApi from '../../../../src/testSurface/api.js'
@@ -468,6 +470,19 @@ test('Banner renders click fairness warnings, unchecked placements and outside-g
   expect(screen.getByText("/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.")).toBeTruthy()
   expect(screen.getByText(checked.goalNotes[0]!.message)).toBeTruthy()
 }, 5_000) // Measured 6 ms locally; cap exceeds 3×.
+
+test.each([
+  { surface: 'test page', Readiness: Banner },
+  { surface: 'editor sidebar', Readiness: QuickTestActions },
+])('the $surface goal reporting warning leaves Start available and follows the selected goal', ({ Readiness }) => {
+  const checked = { ...preflight(), browserWritablePrimaryId: 1 }
+  const view = render(<Readiness {...props({}, { preflight: checked })} />)
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(button('Start').disabled).toBe(false)
+  view.rerender(<Readiness {...props({ metrics: { primary: 2 } }, { preflight: checked })} />)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(button('Start').disabled).toBe(false)
+})
 
 test('add-goal dialog shows all three response warnings until Done with real document reloads', async () => {
   const p = props({ status: 'running' })

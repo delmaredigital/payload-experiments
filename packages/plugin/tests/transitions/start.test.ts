@@ -600,7 +600,7 @@ test('click primary starts for signed-in users and freezes a binomial increase m
   f.experiment.unitType = 'user'
   Object.assign(f.payload.documents['xp-metrics']![0]!, { source: 'click:join', slug: 'join', direction: 'increase', capping: { type: 'absolute', value: 5 } })
   await start(f.req, { experimentId: 1, options: f.options })
-  expect(f.payload.documents['xp-phases']![0]!.metricDefinitions).toEqual([expect.objectContaining({ source: 'click:join', role: 'primary', kind: 'binomial', direction: 'increase', resolvedCap: null, capping: null })])
+  expect(f.payload.documents['xp-phases']![0]!.metricDefinitions).toEqual([expect.objectContaining({ source: 'click:join', role: 'primary', kind: 'binomial', direction: 'increase', resolvedCap: null, capping: null, browserWritable: true })])
 })
 test('Start rechecks click primary fairness after locks using detached published reads', async () => {
   const f = fixture()

@@ -193,6 +193,22 @@ test.each(['flag', 'code', 'page'] as const)('no goalNotes for an uninspectable 
   expect((await preflightData(req, { experimentId: 1, options }, { now }))!.goalNotes ?? []).toEqual([])
 }, 5_000) // Measured 1 ms locally; cap exceeds 3×.
 
+test.each([
+  ['click:join', true],
+  ['events:signup', true],
+  ['events:server_signup', false],
+  ['binomial', true],
+  ['revenue', false],
+] as const)('reports browser-written primary goals separately from readiness blockers for %s', async (source, writable) => {
+  const { options, payload, req } = setup()
+  options.eventSources!.push({ name: 'server_signup', clientWritable: false })
+  for (const metricSource of options.metricSources!) metricSource.clientWritable = true
+  payload.documents['xp-metrics']![0]!.source = source
+  const result = await preflightData(req, { experimentId: 1, options }, { now })
+  expect(result?.browserWritablePrimaryId).toBe(writable ? 2 : undefined)
+  expect(result?.checks.every(check => check.ok)).toBe(true)
+})
+
 test.each([false, true])('outside goalNotes require a completely readable placement (unchecked: %s)', async unchecked => {
   const { options, payload, req } = setup()
   Object.assign(payload.documents['xp-experiments']![0]!, { kind: 'page', pageCollection: 'pages', arms: defaultArms('page').map((arm, i) => ({ ...arm, pageTarget: i ? '/b' : '/a' })) })

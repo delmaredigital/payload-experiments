@@ -7,6 +7,7 @@ import { resultsMetadata, newestSnapshotIds } from '../db/snapshots.js'
 import { pooledExecutor } from '../db/executor.js'
 import { routeId } from './routeId.js'
 import { isClickSource } from '../goals/key.js'
+import { browserWritableMetric } from '../events/writable.js'
 
 const headers = { 'Cache-Control': 'no-store' }
 export function resultsError(status: number, code: RefusalCode, message: string): Response {
@@ -27,7 +28,7 @@ export async function readSnapshots(req: PayloadRequest, ids: DocId[], { per = '
   return (docs as unknown as SnapshotDocument[]).sort((a, b) => Date.parse(b.computedAt) - Date.parse(a.computedAt) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }
 
-export async function handleResults<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
+export async function handleResults<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   const id = routeId(req)
   if (id === undefined) return resultsError(404, 'not-found', 'Experiment not found')
   const params = new URL(req.url ?? 'http://localhost').searchParams
@@ -41,8 +42,9 @@ export async function handleResults<TUser extends { id: string | number } = { id
   const phases: PhaseSummary[] = records.map(record => ({ phase: record.phase, phaseKind: record.phaseKind,
     startedAt: String(record.startedAt), endedAt: record.endedAt == null ? null : String(record.endedAt),
     arms: record.arms.map(({ key, label, kind }) => ({ key, label, kind })),
-    metrics: record.metricDefinitions.map(({ metricId, name, kind, role, source, resolvedCap, historyUnits, capNotice }) => ({ metricId, name, kind, role,
+    metrics: record.metricDefinitions.map(({ metricId, name, kind, role, source, browserWritable, resolvedCap, historyUnits, capNotice }) => ({ metricId, name, kind, role,
       ...(isClickSource(source) ? { clickGoal: true as const } : {}),
+      ...(browserWritable === true || browserWritableMetric(source, options) ? { browserWritable: true as const } : {}),
       ...(resolvedCap === undefined ? {} : { resolvedCap }), ...(historyUnits === undefined ? {} : { historyUnits }), ...(capNotice ? { capNotice } : {}),
     })),
   }))

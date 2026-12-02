@@ -1,5 +1,6 @@
 export const METRICS_COPY = {
   source: 'Measured by',
+  browserWritablePrimary: "Visitors' browsers report this goal. Automated traffic can affect the results. For important decisions, use a goal your server records.",
   revenueHint: 'Very large amounts are counted only up to the level that the top 1% of amounts reached in the 90 days before the test starts; totals are always shown in full.',
 } as const
 

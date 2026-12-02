@@ -105,7 +105,7 @@ async function verifyStart(experiment: { id: DocId; slug: string }, phase: numbe
   const records = await phases(experiment.id)
   expect(records).toHaveLength(phase)
   expect(records.at(-1)).toMatchObject({ experiment: experiment.id, phase, phaseKind: 'test', seed: doc.seed,
-    startedAt: doc.startedAt, contentChanges: [], metricDefinitions: [expect.objectContaining({ metricId, role: 'primary' })] })
+    startedAt: doc.startedAt, contentChanges: [], metricDefinitions: [expect.objectContaining({ metricId, role: 'primary', browserWritable: true })] })
   const stored = await state()
   expect(stored.revision).toBe(revision)
   expect(stored.manifest?.revision).toBe(revision)

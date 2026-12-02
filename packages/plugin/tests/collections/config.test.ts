@@ -174,6 +174,22 @@ test('serialized options omit host functions and include event sources', () => {
   expect(JSON.parse(JSON.stringify(serializeFlagPoints(options)))).toEqual(flagPoints)
 })
 
+test('serialized named goals reflect the browser event source precedence', () => {
+  const sources = sampleOptions()
+  sources.eventSources = [{ name: 'signup', clientWritable: true }, { name: 'register', clientWritable: false }]
+  sources.metricSources = [
+    { id: 'signup', label: 'Signup revenue', kind: 'revenue', keyedBy: 'user', clientWritable: true, query: async () => [] },
+    { id: 'register', label: 'Registrations', kind: 'count', keyedBy: 'visitor', clientWritable: true, query: async () => [] },
+  ]
+  expect(Object.fromEntries(serializeMetricSources(sources).map(({ id, clientWritable }) => [id, clientWritable]))).toEqual({
+    'click:': true,
+    signup: false,
+    register: true,
+    'events:signup': false,
+    'events:register': true,
+  })
+})
+
 test('registered text validators, page unit and exposure policy validation', () => {
   const point = field(experiments.fields, 'flagPoint', 'text')
   expect(validate(point.validate, 'cta', { data: { kind: 'flag' } })).toBe(true)

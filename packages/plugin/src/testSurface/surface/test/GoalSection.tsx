@@ -7,8 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { surfaceUrls } from '../../surfaceUrls.js'
 import type { SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
-import { METRIC_KIND_LABELS } from '../../copy/metrics.js'
-import { isClickSource } from '../../../goals/key.js'
+import { METRICS_COPY, METRIC_KIND_LABELS } from '../../copy/metrics.js'
+import { isClickSource, validClickSource } from '../../../goals/key.js'
 import type { ClickKeysResult } from '../../../types/endpoints.js'
 import { createApi } from '../../api.js'
 import { sourceFor } from '../../metricSource.model.js'
@@ -120,7 +120,8 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   })
   const display = (ids: Array<string | number>) => ids.length ? ids.map(id => options.find(option => option.value === String(id))?.label ?? unknownGoal).join(', ') : C.noGoal
   const primary = metrics.find(metric => String(metric.id) === String(doc.metrics?.primary))
-  const kind = sourceFor(primary?.source, surface.metricSources)?.kind
+  const primarySource = sourceFor(primary?.source, surface.metricSources)
+  const kind = primarySource?.kind
   const baseline = test.preflight?.baseline && String(test.preflight.baseline.metricId) === String(doc.metrics?.primary)
     ? reviewView(test.preflight, { primaryMetricKind: kind }).baseline : null
   return <Section surface={surface} test={test} sectionId="win">
@@ -128,6 +129,8 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
     <p>{C.goalHelp}</p>
     {primary && isClickSource(primary.source) ? <p>{C.clickGoalHelp}</p> : null}
+    {validClickSource(primary?.source) || primarySource?.clientWritable && primarySource.kind !== 'revenue'
+      ? <p>{METRICS_COPY.browserWritablePrimary}</p> : null}
     {baseline ? <p>{primary?.name ? `${primary.name}: ` : ''}{baseline}</p> : null}
     <FieldErrors test={test} path="metrics.primary" />
     {otherGoals.length ? <details className="xp-other-goals" open={otherOpen} onToggle={event => setOtherOpen(event.currentTarget.open)}>

@@ -14,6 +14,7 @@ import { jumpToSection } from '../../../../src/testSurface/surface/test/jumpToSe
 import { AdvancedSection } from '../../../../src/testSurface/surface/test/AdvancedSection.js'
 import { TargetingSection } from '../../../../src/testSurface/surface/test/TargetingSection.js'
 import { GoalSection } from '../../../../src/testSurface/surface/test/GoalSection.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { pageParts } from '../../../../src/testSurface/surface/test/pageParts.js'
 import { pageBlockParts } from '../../../../src/testSurface/surface/pageBlock/parts.js'
 import { EDITABLE_BY_STATUS } from '../../../../src/collections/experiments/editability.js'
@@ -677,6 +678,18 @@ test('no click goals means no linked-document note and no click-primary help', a
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toBe('Registered · yes/no'))
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
+})
+test.each([
+  { primary: 3, clientWritable: false, warns: true },
+  { primary: 1, clientWritable: true, warns: true },
+  { primary: 1, clientWritable: false, warns: false },
+])('the goal section explains browser reporting only when the primary goal allows it ($primary, $clientWritable)', async ({ primary, clientWritable, warns }) => {
+  clickGoalsFetch()
+  const p = clickProps(primary)
+  p.surface.metricSources = p.surface.metricSources.map(source => source.id === 'signup' ? { ...source, clientWritable } : source)
+  render(<GoalSection {...p} />)
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toContain(primary === 3 ? 'Hero interest' : 'Registration'))
+  expect(Boolean(screen.queryByText(METRICS_COPY.browserWritablePrimary))).toBe(warns)
 })
 test('grouped and plain SelectEdit and the targeting CheckboxList retain values and commit behaviour', () => {
   const commit = vi.fn(), toggle = vi.fn()

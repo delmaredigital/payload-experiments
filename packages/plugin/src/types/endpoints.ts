@@ -33,6 +33,8 @@ export type PreflightResult = {
   /** Content language selection and labels when block placements are localized. */
   contentLocales?: { selected: string; labels: Record<string, string> }
   goalNotes?: Array<{ metricId: DocId; message: string }>
+  /** Advisory only. This does not affect Start readiness. */
+  browserWritablePrimaryId?: DocId
   checks: Array<{ code: ReadinessCode; ok: boolean; detail?: unknown; warning?: boolean }>
   pagePlacements?: Array<{ arm: string; path: string; collection?: string; id?: DocId | null; title?: string; published: boolean; slug?: string; url?: string; editorUrl?: string }>
   placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; localeCodes?: string[]; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; partlyFilledSlots?: ArmSlot[]; ok: boolean; detail?: string }>
@@ -44,7 +46,7 @@ export type PreviewTokenResult = { token: string }
 export interface PhaseSummary {
   phase: number; phaseKind: 'test' | 'rollout'; startedAt: string; endedAt: string | null
   arms: Array<{ key: string; label: string; kind: ArmKind }>
-  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
+  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
 }
 export type ResultsResponse = {
   /** Filled by the results endpoint from CORE-48: what a results reader may see about the test. */

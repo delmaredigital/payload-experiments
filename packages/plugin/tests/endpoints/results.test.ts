@@ -46,10 +46,28 @@ test('clickGoal comes only from each frozen source, even when live goals have ch
   } })
   const response = await handleResults(fakeReq({ payload, routeParams: { id: 'exp' } }), { options })
   const body = await response.json()
-  expect(body.phases[0].metrics[0]).toMatchObject({ metricId: 'was-click', clickGoal: true })
+  expect(body.phases[0].metrics[0]).toMatchObject({ metricId: 'was-click', clickGoal: true, browserWritable: true })
   expect(body.phases[0].metrics[1]).not.toHaveProperty('clickGoal')
   expect(body.phases[0].metrics.every((metric: Record<string, unknown>) => !Object.hasOwn(metric, 'source'))).toBe(true)
   expect(payload.calls.some(call => call.args.collection === 'xp-metrics')).toBe(false)
+})
+
+test('retains round goal reporting provenance and recognizes current browser-written sources', async () => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const configs = [
+    { source: 'events:previous', browserWritable: true },
+    { source: 'events:signup', browserWritable: false },
+    { source: 'binomial' },
+  ]
+  const payload = fakePayload({ collections: { 'xp-phases': configs.map((definition, index) => {
+    const record = phase(index + 1)
+    return { ...record, metricDefinitions: [{ ...record.metricDefinitions[0], ...definition }] }
+  }) } })
+  const response = await handleResults(fakeReq({ payload, routeParams: { id: 'exp' } }), { options })
+  const body = await response.json()
+  expect(body.phases.map((round: { metrics: Array<{ browserWritable?: true }> }) => round.metrics[0]?.browserWritable))
+    .toEqual([true, true, undefined])
 })
 
 test('decided defaults to decision round, retains decision snapshot and offers selected round series', async () => {

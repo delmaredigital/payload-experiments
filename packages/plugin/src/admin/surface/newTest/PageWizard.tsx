@@ -4,13 +4,14 @@ import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId } from '../../../types/contracts.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
-import { canStartTest, readyToStart } from '../../../testSurface/readinessRead.js'
+import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../../testSurface/readinessRead.js'
 import { useTestDocument } from '../../../testSurface/surface/useTestDocument.js'
 import { CopyRoute } from '../../../testSurface/surface/pagePicker/CopyRoute.js'
 import { PageCombobox } from '../../../testSurface/surface/pagePicker/PageCombobox.js'
 import { testPageCollection, controlFirst } from '../../../testSurface/surface/pagePicker/pagePicker.model.js'
 import { NEW_TEST_COPY as C } from '../../copy/newTest.js'
 import { READINESS_COPY } from '../../../testSurface/copy/readiness.js'
+import { METRICS_COPY } from '../../../testSurface/copy/metrics.js'
 import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { pageStepCopy } from '../../../testSurface/copy/pages.js'
@@ -19,6 +20,7 @@ import { FieldErrors } from '../../../testSurface/surface/test/fields.js'
 import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
 import { createApi } from '../../../testSurface/api.js'
 import { useTransition } from '../../../testSurface/surface/readiness/useTransition.js'
+import { Banner } from '../../../ui/Feedback.js'
 
 /** One session stays mounted across Collection, all page steps and Review. */
 export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }) {
@@ -62,6 +64,8 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
         const label = typeof row.nextStep === 'function' ? row.nextStep(check.detail, ctx) : row.nextStep
         return sentence && !check.ok ? <li key={`${check.code}/${index}`}>{sentence}{label ? <button type="button" onClick={() => jump(row.section, readinessArm(check.code, check.detail, ctx))}>{label}</button> : null}</li> : null
       })}</ul>
+      {hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+        ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
       <button type="button" disabled={busy || test.preflightPending || !test.preflight || ready && (!canStartTest(test) || transition.checking)} onClick={() => {
         if (ready) void transition.run('start', () => createApi(surface.apiRoute).start(id))

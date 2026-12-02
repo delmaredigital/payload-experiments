@@ -1,4 +1,5 @@
 import type { PreflightResult } from '../types/endpoints.js'
+import type { DocId } from '../types/contracts.js'
 import { API_MESSAGES } from './copy/common.js'
 import { PLACEMENT_FAILURE_COPY, READINESS_COPY, placementFailureCopy } from './copy/readiness.js'
 import { TEST_PAGE } from './copy/testPage.js'
@@ -39,6 +40,12 @@ export function readinessRead(test: { preflight: PreflightResult | null; preflig
 /** Settled display is independent of a refresh in progress. */
 export function readyToStart(test: { preflight: PreflightResult | null; preflightError: string | null; preflightRead?: ReadinessRead }, placementMessage?: string) {
   return !!test.preflight && !placementMessage && readinessRead(test).kind === 'answered' && !test.preflightError && test.preflight.checks.every(check => check.ok)
+}
+
+/** A pending edit can change the selected goal before the next readiness response. */
+export function hasBrowserWritablePrimary(preflight: PreflightResult | null, primary: DocId | null | undefined) {
+  const reported = preflight?.browserWritablePrimaryId
+  return reported != null && primary != null && String(reported) === String(primary)
 }
 
 /** Pending changes only the ability to fire Start, never the settled display. */

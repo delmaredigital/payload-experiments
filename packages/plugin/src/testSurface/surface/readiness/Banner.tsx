@@ -1,5 +1,5 @@
 'use client'
-import { canStartTest, readyToStart } from '../../readinessRead.js'
+import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../readinessRead.js'
 import { useEffect, useState } from 'react'
 import { Button } from '../../../ui/Button.js'
 import { SaveStatus, saveStatusMessage } from './SaveStatus.js'
@@ -10,6 +10,7 @@ import { actionGroupLabel, availableActions } from '../../actions/actions.model.
 import { createApi } from '../../api.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { READINESS_COPY as C, decidedCopy, fixFieldsNext, runningCopy, stoppedCopy } from '../../copy/readiness.js'
+import { METRICS_COPY } from '../../copy/metrics.js'
 import { READINESS, daysRemaining, displayDate, blockingSteps, pageReadinessContext, errorSection } from './readiness.model.js'
 import { AddMetricAction, AllocateAction, ConfirmAction } from './ActionDialogs.js'
 import { preflightPlacementLabel } from '../../placements/placementLabels.js'
@@ -62,6 +63,8 @@ export function ReadinessContent({ test, surface, resultsVersion }: SectionProps
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : C.archived
   return <div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length && !transition.busy ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>
     {setup && test.preflight?.checks.some(check => check.code === 'page-targets-unchecked' && check.warning) ? <p>{C.uncheckedPages}</p> : null}
+    {setup && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+      ? <p className="xp-readiness__warning"><span aria-hidden="true">⚠ </span>{METRICS_COPY.browserWritablePrimary}</p> : null}
     {test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map(check => <p key={check.code}>{READINESS[check.code].next(check.detail, doc)}</p>)}
     {test.preflight?.checks.filter(check => check.warning && ['goal-in-some-versions', 'placement-unchecked'].includes(check.code)).map((check, index) => {
       const placement = check.code === 'placement-unchecked' ? preflightPlacementLabel(check.detail, test.preflight!, surface.adminRoute) : undefined

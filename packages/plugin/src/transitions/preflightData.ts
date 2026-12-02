@@ -3,6 +3,7 @@ import { placementReader } from '../blocks/placementLocale.js'
 import { BLOCK_SLOTS } from '../blocks/model.js'
 import { placementLanguageNames, placementLanguages } from '../blocks/placementLanguages.js'
 import { goalContent, OUTSIDE_GOAL } from '../goals/fairness.js'
+import { browserWritableMetric } from '../events/writable.js'
 import { placementInteractions, placementPaths, uniquePlacementDocs } from './placementInteractions.js'
 import { Forbidden, NotFound, type PayloadRequest } from 'payload'
 import { normalisePath } from '../runtime/normalisePath.js'
@@ -393,5 +394,10 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
         ...(placement.slug ? { slug: placement.slug } : {}), ...await placementUrls(options, placement, pendingPreviews, onPreviewFailure, previews) })
     }
   }
-  return { checks: checkStart(input), ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}), placements, ...(contentLocales ? { contentLocales } : {}), ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power }
+  return {
+    checks: checkStart(input),
+    ...(metric && browserWritableMetric(metric.source, options) ? { browserWritablePrimaryId: metric.id } : {}),
+    ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}),
+    placements, ...(contentLocales ? { contentLocales } : {}), ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power,
+  }
 }

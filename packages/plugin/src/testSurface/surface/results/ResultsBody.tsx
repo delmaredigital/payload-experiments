@@ -140,6 +140,7 @@ function ResultsContent({ id, surface, onRecomputed, onPagesReleased, renderPage
       <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, plannedDurationDays: round === newestRound ? doc?.analysis?.plannedDurationDays : undefined })}
         guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus })}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
+        browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
       {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
       <div className="xp-stat-tiles">
