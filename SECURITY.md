@@ -28,6 +28,8 @@ Out of scope (report upstream): issues in [Payload CMS](https://github.com/paylo
 
 The plugin verifies signed visitor identities and assignment context, including the visitor cookie's issue and renewal times. It also accepts browser events for user tests with a server-verified sign-in. It uses Fetch Metadata to check browser event origins, with a configured public origin for older clients that send Origin or Referer. It checks that each browser exposure matches the current round, policy, and assigned version.
 
+Use signing secrets of at least 32 characters, including previous keys kept for rotation.
+
 New visitor IDs are issued on eligible document or App Router navigations. Set `skipProxyUrlNormalize: true` in Next.js to preserve the App Router headers. Without it, visitors who follow in-site links or continue after accepting consent without a full page load wait until their next full page load to enroll. Marked prefetches leave issuance capacity unused. Keep full prefetch (`prefetch={true}`, `router.prefetch` with full kind, and dynamic prefetch on hover) off on routes covered by the experiment proxy. The proxy sees it as a real navigation, so it can issue an ID and record a view for a `render` test on a page the visitor may never open. A server action that redirects and a Pages Router data request leave enrollment to the next eligible page request.
 
 When the legacy cutoff is reached, both original and upgraded cookies for IDs that predate rc.9 expire. Their next eligible navigation can issue a new ID.

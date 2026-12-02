@@ -29,7 +29,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Changed: traffic-split guidance names automated traffic as a possible cause of a sample-ratio mismatch. Migration impact: none.
 
-- Fixed: `trackConversion` scopes the idempotency key to the event name. Retained rows still deduplicate same-event retries. Migration impact: drain older conversion writers before enabling upgraded writers against the same event table. No schema change or backfill is needed.
+- Fixed: `trackConversion` scopes the idempotency key to the event name. Migration impact: see BREAKING for the writer rollout.
 
 ### BREAKING
 
@@ -44,6 +44,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changed: the visitor cookie lifetime is capped at 400 days and defaults to 365. Migration impact: set `cookie.maxAgeDays` to at most 400 in `defineExperimentsProxyRuntime` if you override it. Use matching cookie settings in the proxy and event handler. Lowering the lifetime can expire timed cookies issued or last renewed at least that long ago. At 00:00 UTC on January 7, 2028, pre-rc.9 visitor IDs expire in both legacy and upgraded cookies. Those visitors get a new ID on their next eligible navigation when issuance is allowed. `cookie.legacyCutoff` can move the date earlier. Plan around the cutoff if you have active tests with pre-rc.9 visitors.
 
 - Changed: a previous-release proxy rejects the new visitor cookie and can issue a second ID during a mixed deployment, rollback, or deployment pinning such as Vercel Skew Protection. Migration impact: deploy proxies and event handlers together. Adopt the release before starting tests, stop active tests for the upgrade, or disable deployment pinning during the rollout. No data backfill is needed.
+
+- Changed: `trackConversion` requires a coordinated writer rollout. Migration impact: drain older `trackConversion` writers before upgraded writers use the same event table. Retained rows still deduplicate same-event retries. No schema change or backfill is needed.
 
 - Changed: `SnapshotHealth` and `RefusalCode` gain `rapid-browser-events` and `round-changed`, respectively. Migration impact: update exhaustive TypeScript switches and records over these unions. No schema change is needed.
 
