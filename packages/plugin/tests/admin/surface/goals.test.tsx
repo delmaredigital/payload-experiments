@@ -132,7 +132,7 @@ test('revenue defaults and shared capping validation match the collection', asyn
   expect(screen.queryByLabelText('Fixed amount')).toBeNull()
   openSelect(cap)
   expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
-    "Don't limit", 'Limit the largest 1%', 'Limit the largest 5%', 'Limit to a fixed amount',
+    'Limit the largest 1%', 'Limit the largest 5%', 'Limit to a fixed amount',
   ])
   fireEvent.click(screen.getByRole('option', { name: 'Limit to a fixed amount' }))
   submitEdit()
@@ -667,7 +667,7 @@ test.each([
   [{ type: 'percentile', value: 0.95 }, 'Limit the largest 5%'],
   [{ type: 'absolute', value: 20 }, 'Limit to a fixed amount'],
   [{ type: 'percentile', value: 0.873 }, 'Limit the largest 12.7%'],
-  [{ type: null, value: null }, "Don't limit"],
+  [{ type: null, value: null }, 'Limit the largest 1%'],
 ] as const)('revenue limits round-trip %j', async (capping, label) => {
   const fetch = await loadForm([], { ...goal, source: 'gift', capping })
   fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
@@ -678,6 +678,7 @@ test.each([
   else expect(screen.queryByLabelText('Fixed amount')).toBeNull()
   openSelect(select)
   expect(screen.getByRole('option', { name: label }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.queryByRole('option', { name: "Don't limit" })).toBeNull()
   fireEvent.keyDown(select, { key: 'Escape' })
   changeName('New name')
   submitEdit()
@@ -686,16 +687,24 @@ test.each([
   expect(select.textContent).toBe(label)
 })
 
-test('selecting a 5% limit and clearing it send the stored collection representation', async () => {
+test('selecting 5% and 1% limits sends the stored collection representation', async () => {
   const fetch = await loadForm([], { ...goal, source: 'gift' })
   fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
   const select = screen.getByRole('combobox', { name: 'Limit by' })
   changeField(select, { target: { value: '0.95' } })
   await screen.findByText('Saved')
   expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).capping).toEqual({ type: 'percentile', value: 0.95 })
-  changeField(select, { target: { value: '' } })
+  changeField(select, { target: { value: '0.99' } })
   await screen.findByText('Saved')
-  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).capping).toEqual({ type: null, value: null })
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).capping).toEqual({ type: 'percentile', value: 0.99 })
+})
+
+test('a yes-or-no goal still shows the disabled Don’t limit choice', async () => {
+  await loadForm()
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  const select = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Limit by' })
+  expect(select.textContent).toBe("Don't limit")
+  expect(select.disabled).toBe(true)
 })
 
 test('a transient save failure can retry the same edit', async () => {

@@ -79,6 +79,33 @@ test('composes verdict headline, recommendation, tables, chart, data quality, ro
   expect(await screen.findByRole('button', { name: 'Preview Current variantA' })).toBeTruthy()
   expect(container.querySelector('form')).toBeNull()
 })
+
+test.each([
+  ['T5', 'Control is better. Decide for Control.', 'Control is best. Keep Control.'],
+  ['T6', 'Shorter form is worse; no variant is better. Decide for Control or restart without it.', 'No version beats Control, and Shorter form does worse. Keep Control.'],
+])('a running test with a renamed control renders the saved label for %s', async (name, headline, recommendation) => {
+  const stored = fixture(name)
+  const round = phaseFor(stored)
+  round.arms.find(arm => arm.kind === 'control')!.label = 'Control'
+  setup({ ...response, phases: [round], snapshot: stored }, { ...doc, arms: round.arms })
+  render(<ResultsBody id={1} surface={surface} />)
+  const heading = await screen.findByRole('heading', { name: headline })
+  expect(screen.getByText(recommendation)).toBeTruthy()
+  expect(heading.closest('section')!.textContent).not.toContain('Original')
+})
+
+test.each([
+  ['percentile', 0.99, 'the cutoff for the largest 1% of amounts from the 90 days before the test'],
+  ['percentile', 0.95, 'the cutoff for the largest 5% of amounts from the 90 days before the test'],
+  ['absolute', 500, '$500.00'],
+  ['percentile', 0.873, 'the cutoff for the largest 12.7% of amounts from the 90 days before the test'],
+] as const)('revenue help describes the frozen %s cap of %s', async (type, value, threshold) => {
+  const stored = revenueSnapshot()
+  stored.params.caps.gifts = { type, value, resolvedCap: type === 'absolute' ? value : 100 }
+  setup({ ...response, phases: [phaseFor(stored)], snapshot: stored })
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByText(`Amounts above ${threshold} are limited in the comparison. Totals include the full amounts.`)).toBeTruthy()
+})
 test.each([true, false])('actions and preflight are gated by manage: %s', async canManage => {
   const fetcher = setup()
   if (!canManage) {

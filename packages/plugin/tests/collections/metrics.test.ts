@@ -21,8 +21,12 @@ test('revenue defaults and explicit capping', () => {
   expect(invoke(cap, { data: { source: 'revenue', capping: {} } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: { type: undefined, value: undefined } } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   const cleared = { type: null, value: null }
-  expect(invoke(cap, { data: { source: 'revenue', capping: cleared } })).toMatchObject({ capping: cleared })
-  expect(invoke(cap, { data: { name: 'Renamed' }, originalDoc: { source: 'revenue', capping: cleared } })).toEqual({ name: 'Renamed' })
+  const defaultCap = { type: 'percentile', value: 0.99 }
+  expect(invoke(cap, { operation: 'create', data: { source: 'revenue', capping: cleared } })).toMatchObject({ capping: defaultCap })
+  expect(invoke(cap, { operation: 'update', data: { capping: cleared }, originalDoc: { source: 'revenue', capping: { type: 'absolute', value: 20 } } }))
+    .toEqual({ capping: defaultCap })
+  expect(invoke(cap, { data: { name: 'Renamed' }, originalDoc: { source: 'revenue', capping: cleared } }))
+    .toEqual({ name: 'Renamed', capping: defaultCap })
   expect(invoke(cap, { data: { source: 'revenue' }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: cleared }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: { type: 'absolute', value: 20 } } })).toMatchObject({ capping: { type: 'absolute', value: 20 } })

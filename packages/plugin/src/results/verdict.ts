@@ -54,7 +54,7 @@ interface VerdictInputFields {
    * days use an estimate; 0/null with feasible=true runs to the planned end date. */
   power: { daysRemaining: number | null; feasible: boolean }
   plannedDurationPassed: boolean
-  /** Reserved for future use; "the Original" remains literal UI vocabulary. */
+  /** The frozen label of the test's control version, including for rollouts. */
   originalLabel: string
   controlArm: string
 }
@@ -93,6 +93,7 @@ export function verdictGroupLabel(key: string, label = ''): string {
 /** Apply spec §8.5 in order to already-computed results; no inference is performed here. */
 export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
   const rollout = input.phaseKind === 'rollout'
+  const controlLabel = input.originalLabel
   const make = (
     row: Snapshot['verdict']['row'], code: Snapshot['verdict']['code'],
     finding: string, action: string | null, detail: string, recommendedArm: string | null,
@@ -128,7 +129,7 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
     const ci = comparison?.ci ?? [null, null]
     return make('R3', 'rollout-readout',
       `Since shipping ${winner}: ${percent(lift)} vs the holdout (CI ${percent(ci[0])} to ${percent(ci[1])}).`, null,
-      'This describes the shipped version compared with people still seeing the Original.', null, guardrailLine(input))
+      `This describes the shipped version compared with people still seeing ${controlLabel}.`, null, guardrailLine(input))
   }
 
   const failing = input.guardrails.find(item => item.status === 'failing')
@@ -139,7 +140,7 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
     const smallest = compared.find(item => item.n === minimum)
     const fewest = converters.find(item => item.converters === minimumConverters)
     const groupLabel = (group: { arm: string; kind: string } | undefined): string => {
-      if (!group || group.kind === 'control') return 'Original'
+      if (!group || group.kind === 'control') return controlLabel
       const label = input.exposures.perArm.find(item => item.arm === group.arm)?.label
         ?? input.primary.comparisons.find(item => item.arm === group.arm)?.label
       return verdictGroupLabel(group.arm, label)
@@ -165,18 +166,18 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
   const best = [...better].sort((a, b) => direction * (b.lift - a.lift))[0]
   const worst = worse[0]
   if (variants.length > 0 && worse.length === variants.length) return make(5, 'original-better',
-    'The Original is better.', 'Decide for the Original.', 'Every tested alternative performed worse.', input.controlArm)
+    `${controlLabel} is better.`, `Decide for ${controlLabel}.`, 'Every tested alternative performed worse.', input.controlArm)
   if (worst && !best) return make(6, 'worse-none-better',
     `${labels(worse)} ${worse.length === 1 ? 'is' : 'are'} worse; no variant is better.`,
-    `Decide for the Original or restart without ${worse.length === 1 ? 'it' : 'them'}.`,
+    `Decide for ${controlLabel} or restart without ${worse.length === 1 ? 'it' : 'them'}.`,
     'At least one alternative performed worse and none improved the main outcome.', input.controlArm, undefined, worst.arm)
   if (best && !worst) {
     const finding = better.length >= 2
-      ? `${better.length === 2 ? 'Both' : `All ${better.length} variants`} beat the Original; not tested against each other — ${best.label} has the larger improvement.`
+      ? `${better.length === 2 ? 'Both' : `All ${better.length} variants`} beat ${controlLabel}; not tested against each other — ${best.label} has the larger improvement.`
       : input.method === 'bayesian'
         ? `${best.label} is very likely better${chance(best.chanceToWin)}.`
         : `${best.label} is statistically better: ${percent(best.lift)} (CI ${percent(best.ci[0])} to ${percent(best.ci[1])}).`
-    return make(7, 'winner', finding, null, 'The main outcome improved compared with the Original.', best.arm, guardrailLine(input))
+    return make(7, 'winner', finding, null, `The main outcome improved compared with ${controlLabel}.`, best.arm, guardrailLine(input))
   }
   if (best && worst) return make(8, 'mixed', `Mixed: ${labels(better)} better, ${labels(worse)} worse.`,
     'Review before deciding.', 'The tested alternatives moved the main outcome in different directions.', best.arm, undefined, worst.arm)

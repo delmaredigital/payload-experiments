@@ -1,7 +1,3 @@
-export function isClearedCapping(capping?: { type?: unknown; value?: unknown } | null): boolean {
-  return capping?.type === null && capping.value === null
-}
-
 /** Shared with the goals form; preserve Payload's field validation messages. */
 export function validateCappingType(value: unknown, capValue: unknown, sourceKind?: string): true | string {
   const hasCapping = value != null || capValue != null

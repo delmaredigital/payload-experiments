@@ -198,4 +198,6 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
   return items
 }
 
-export function verdictLabel(snapshot: DisplaySnapshot): string { return verdictCodeLabel(snapshot.verdict.code) }
+export function verdictLabel(snapshot: DisplaySnapshot, controlLabel?: string): string {
+  return verdictCodeLabel(snapshot.verdict.code, controlLabel)
+}

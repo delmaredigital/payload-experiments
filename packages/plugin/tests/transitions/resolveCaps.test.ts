@@ -40,11 +40,11 @@ test('absolute cap needs no history; revenue defaults to percentile .99', async 
   const defaults = await resolveCaps([{ ...metric, capping: null }], [s], start)
   expect(defaults.definitions[0]).toMatchObject({ capping: { type: 'percentile', value: 0.99 }, resolvedCap: 19.81 })
 })
-test('an explicit cleared revenue limit stays unlimited without querying history', async () => {
+test('two nulls resolve the default revenue cap using history', async () => {
   const s = source()
   const result = await resolveCaps([{ ...metric, capping: { type: null, value: null } }], [s], start)
-  expect(result.definitions[0]).toMatchObject({ capping: null, resolvedCap: null })
-  expect(s.query).not.toHaveBeenCalled()
+  expect(result.definitions[0]).toMatchObject({ capping: { type: 'percentile', value: 0.99 }, resolvedCap: 19.81 })
+  expect(s.query).toHaveBeenCalledOnce()
 })
 test.each(['count', 'binomial'] as const)('%s and events are never capped', async kind => {
   const s = { ...source(), kind }

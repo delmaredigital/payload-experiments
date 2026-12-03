@@ -16,7 +16,7 @@ import { guardrailStatus } from './guardrails.js'
 import { remainingPower } from './power.js'
 import { assembleSnapshot, jsonInterval } from './snapshot.js'
 import { exposureSrm } from './srm.js'
-import { computeVerdict } from './verdict.js'
+import { computeVerdict, verdictGroupLabel } from './verdict.js'
 import type { VerdictInput } from './verdict.js'
 
 export interface FrozenMetric {
@@ -73,6 +73,8 @@ export interface MetricUnitData {
 
 export type AnalysePhaseInput = {
   phase: AnalysisPhase
+  /** The test's control can be absent from the two rollout arms. */
+  controlLabel?: string
   /** The runner logs failures; injecting this keeps analysis free of I/O imports. */
   onMetricError?: (error: unknown, metricId: DocId) => void
   status: 'running' | 'stopped' | 'decided'
@@ -284,7 +286,8 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
       minExposuresPerArm: analysis.minExposuresPerArm, multiArmShare: exposures.multiArmShare },
     srm, guardrails: verdictGuardrails, power,
     plannedDurationPassed: to - from >= analysis.plannedDurationDays * 86_400_000,
-    originalLabel: phase.arms.find(arm => arm.kind === 'control')?.label ?? 'Original', controlArm: baselineArm.key,
+    originalLabel: verdictGroupLabel('control', input.controlLabel ?? phase.arms.find(arm => arm.kind === 'control')?.label),
+    controlArm: baselineArm.key,
   }
   const verdictInput: VerdictInput = rollout ? { ...common, phaseKind: 'rollout', winnerArm: winner!.key, winnerLabel: winner!.label }
     : { ...common, phaseKind: 'test' }

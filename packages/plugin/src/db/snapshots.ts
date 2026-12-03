@@ -27,7 +27,7 @@ export interface ResultsCandidate {
   unitType: UnitType
   status: 'running' | 'stopped' | 'decided' | 'archived'
   latestComputedAt: string | null
-  testArms: Array<{ key: string; weight: number; kind?: string; pageTarget?: string }>
+  testArms: Array<{ key: string; weight: number; kind?: string; label?: string; pageTarget?: string }>
   layerSlug: string | null
   layerSlices: number[] | null
 }

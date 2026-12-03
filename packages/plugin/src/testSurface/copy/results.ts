@@ -69,6 +69,11 @@ export const collectingCopy = (n: string, minimum: string, conversions: string, 
   `${n} of ${minimum} people, ${conversions} of ${conversionMinimum} conversions`
 export const uncappedTotal = (total: string) => `Total ${total} (not capped)`
 export const cappedCount = (count: string, cap: string) => `${count} capped at ${cap}`
+export const revenueCapHelp = (threshold: string) =>
+  `Amounts above ${threshold} are limited in the comparison. Totals include the full amounts.`
+export const percentileCapHelp = (tail: number) => revenueCapHelp(tail === 0
+  ? 'the largest amount from the 90 days before the test'
+  : `the cutoff for the largest ${tail}% of amounts from the 90 days before the test`)
 export const atLeast = (bound: string) => `at least ${bound}`
 export const atMost = (bound: string) => `at most ${bound}`
 export const intervalCopy = (low: string, high: string) => `${low} to ${high}`
@@ -87,7 +92,8 @@ export const daysOfPlan = (days: string, planned: string) => `${days} of ${plann
 /** Use the frozen control label in the fixed wording stored by older verdict writers. */
 export function verdictControlCopy(sentence: string, control: string): string {
   return sentence
-    .replace(/^The Original is better\.$/, () => `${control} is better.`)
+    .replace(/^The Original is better\.(?= Decide for the Original\.$|$)/, () => `${control} is better.`)
+    .replace(/(^|\. )Decide for the Original(?=\.$| or restart without (?:it|them)\.$)/, (_, boundary) => `${boundary}Decide for ${control}`)
     .replace(/^((?:Both|All \d+ variants) beat )the Original;/, (_, lead) => `${lead}${control};`)
     .replace(/^(The main outcome improved compared with |This describes the shipped version compared with people still seeing )the Original\.$/, (_, lead) => `${lead}${control}.`)
     .replace(/(^|\. )((?:Smallest group so far|Fewest conversions so far): )Original,/g, (_, boundary, lead) => `${boundary}${lead}${control},`)

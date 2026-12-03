@@ -7,3 +7,7 @@ export const METRICS_COPY = {
 } as const
 
 export const METRIC_KIND_LABELS = { binomial: 'yes/no', count: 'count', revenue: 'amount' } as const
+
+export function percentileTail(quantile: number): number {
+  return Number(((1 - quantile) * 100).toPrecision(12))
+}

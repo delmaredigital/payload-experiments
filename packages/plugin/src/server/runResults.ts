@@ -187,7 +187,10 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
     onMetricError: (error, metricId) => logger.error({ err: safeError(error), experimentId: phase.experiment, metricId }, 'Experiment metric analysis failed'),
     excludedMultiArm: exposed.excludedMultiArm, armMismatch: await armMismatchCount(exec, query),
     identityConflictShare: userIds.length ? identityConflicts.size / userIds.length : 0,
-    ...(phase.phaseKind === 'rollout' ? { winnerArm: phase.arms.find(arm => arm.kind !== 'holdout')!.key } : {}),
+    ...(phase.phaseKind === 'rollout' ? {
+      winnerArm: phase.arms.find(arm => arm.kind !== 'holdout')!.key,
+      controlLabel: candidate.testArms.find(arm => arm.kind === 'control')?.label,
+    } : {}),
   })
   if (rapidActivity) snapshot.health = [{ code: 'rapid-browser-events' }]
   return snapshot

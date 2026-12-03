@@ -8,11 +8,11 @@ import { Select } from '../../../ui/Inputs.js'
 import type { DocId } from '../../../types/contracts.js'
 import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.js'
 import type { SurfaceProps } from '../contracts.js'
-import { RESULTS_COPY as C } from '../../copy/results.js'
+import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
 import { formatDate, relativeTime } from '../../format/date.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { LifecycleButton } from '../../actions/LifecycleAction.js'
-import { METRICS_COPY } from '../../copy/metrics.js'
+import { percentileTail } from '../../copy/metrics.js'
 import { API_MESSAGES } from '../../copy/common.js'
 import { armLabel } from '../../labels.js'
 import { PreviewLinks } from '../../PreviewLinks.js'
@@ -20,8 +20,7 @@ import { actionablePreviewPages } from '../../previewLinks.model.js'
 import { VerdictHero } from '../../results/VerdictHero.js'
 import { StatTile } from '../../results/StatTile.js'
 import { DataTable, Swatch } from '../../results/DataTable.js'
-import { daysOfPlan } from '../../copy/results.js'
-import { formatCount, formatPercent } from '../../results/format.js'
+import { formatCount, formatCurrency, formatPercent } from '../../results/format.js'
 import { DataQualityPanel } from '../../results/DataQualityPanel.js'
 import { CiChart } from '../../results/CiChart.js'
 import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, verdictCard } from '../../results/results.model.js'
@@ -215,11 +214,20 @@ function MetricTable({ metric, snapshot, phase, leader }: {
   const rows = armRows({ snapshot, phase, metricId: metric.metricId })
   const guardrail = snapshot.guardrails.find(item => item.metricId === metric.metricId)
   const notices = [...new Set(rows.map(row => row.capped.notice).filter(Boolean))]
+  if (metric.kind === 'revenue' && !notices.length) {
+    const cap = snapshot.params.caps[metric.metricId]
+    if (cap?.resolvedCap === null || (!cap && metric.capNotice === 'no-history')) notices.push(C.noCap)
+    else if (cap?.type === 'percentile') notices.push(percentileCapHelp(percentileTail(cap.value)))
+    else {
+      const threshold = cap?.value ?? metric.resolvedCap
+      if (threshold != null) notices.push(revenueCapHelp(formatCurrency(threshold)))
+    }
+  }
   return <section className="xp-results-block"><div className="xp-results-block-head">
     <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}<span className="xp-tests-kind">{C.kinds[metric.kind]}</span>
       {metric.role === 'guardrail' && guardrail ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : guardrail.status === 'ok' ? 'ok' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
     </div></div>
     <DataTable caption={metric.name} method={snapshot.method} metricKind={metric.kind} rows={rows} primary={metric.role === 'primary'} leader={leader} />
-    {metric.kind === 'revenue' ? (notices.length ? notices : [METRICS_COPY.revenueHint]).map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>) : null}
+    {notices.map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>)}
   </section>
 }

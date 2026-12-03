@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, expectTypeOf, test } from 'vitest'
 import { computeVerdict, verdictGroupLabel, type VerdictInput } from '../../src/results/verdict.js'
+import { verdictControlCopy } from '../../src/testSurface/copy/results.js'
 import type { Snapshot } from '../../src/types/snapshot.js'
 import { collectImports } from '../_helpers/importGraph.js'
 
@@ -17,6 +18,12 @@ function input(name = 'T7'): VerdictInput {
 function snapshot(name: string): Snapshot {
   const value: Snapshot = JSON.parse(readFileSync(new URL(`${name}.json`, fixtures), 'utf8'))
   return value
+}
+function expectedVerdict(stored: Snapshot, control: string): Snapshot['verdict'] {
+  const { finding, action, headline, detail } = stored.verdict
+  return { ...stored.verdict, finding: verdictControlCopy(finding, control),
+    action: action === null ? null : verdictControlCopy(action, control),
+    headline: verdictControlCopy(headline, control), detail: verdictControlCopy(detail, control) }
 }
 
 test('rollout winner and failing guardrail labels are required by the contract', () => {
@@ -58,11 +65,11 @@ test('every JSON snapshot and input satisfies its complete contract', () => {
 }, 30_000)
 
 describe('shared admin fixtures', () => {
-  test.each(names)('%s matches the stored verdict exactly', name => {
+  test.each(names)('%s matches the stored verdict with the control label applied', name => {
     const stored = snapshot(name.slice(0, -5))
     const value = input(name.slice(0, -5))
     const verdict = computeVerdict(value)
-    expect(verdict).toEqual(stored.verdict)
+    expect(verdict).toEqual(expectedVerdict(stored, value.originalLabel))
     expect(verdict.headline).toBe(verdict.finding + (verdict.action ? ` ${verdict.action}` : ''))
     expect([verdict.finding, verdict.action, verdict.detail, verdict.guardrailLine].filter(Boolean).join(' '))
       .not.toMatch(/\b(arms?|phases?)\b/i)
@@ -94,6 +101,19 @@ describe('shared admin fixtures', () => {
       expect(computeVerdict(input(name)).recommendedArm).toBe(recommendation)
     }
   })
+})
+
+test.each([
+  ['T5', 'Control is better. Decide for Control.'],
+  ['T6', 'Decide for Control or restart without it.'],
+  ['T7', 'The main outcome improved compared with Control.'],
+  ['T7-several', 'Both beat Control'],
+  ['R3', 'people still seeing Control.'],
+])('%s writes the frozen control label into its verdict copy', (name, sentence) => {
+  const verdict = computeVerdict({ ...input(name), originalLabel: 'Control' })
+  const copy = `${verdict.headline} ${verdict.detail}`
+  expect(copy).toContain(sentence)
+  expect(copy).not.toContain('Original')
 })
 
 test('first match: unavailable, data problem, failing guardrail, collecting, significance', () => {
@@ -162,10 +182,11 @@ test('collecting names the first compared group when exposure counts tie', () =>
   expect(computeVerdict(value).detail).toBe('Smallest group so far: Guided form, 360 of the 1000 people it needs. Fewest conversions so far: Shorter form, 37 of the 150 needed.')
 })
 
-test('collecting names the smallest control group Original', () => {
+test('collecting names the smallest control group using its frozen label', () => {
   const value = input('T4')
-  Object.assign(value.exposures.perArm[0]!, { label: 'Old form', n: 100 })
-  expect(computeVerdict(value).detail).toBe('Smallest group so far: Original, 100 of the 1000 people it needs. Fewest conversions so far: Shorter form, 37 of the 150 needed.')
+  value.originalLabel = 'Control'
+  value.exposures.perArm.find(arm => arm.kind === 'control')!.n = 100
+  expect(computeVerdict(value).detail).toBe('Smallest group so far: Control, 100 of the 1000 people it needs. Fewest conversions so far: Shorter form, 37 of the 150 needed.')
 })
 
 test('collecting uses the smallest group label rather than its key or comparison label', () => {
@@ -321,7 +342,7 @@ test('several better variants recommend the largest lift, independently of compa
   const value = input('T7-several')
   expect(computeVerdict(value).recommendedArm).toBe('variantB')
   value.primary.comparisons.reverse()
-  expect(computeVerdict(value)).toEqual(snapshot('T7-several').verdict)
+  expect(computeVerdict(value)).toEqual(expectedVerdict(snapshot('T7-several'), value.originalLabel))
 })
 
 function addVariant(value: VerdictInput, arm: string, label: string, significant: 'better' | 'worse' | 'none', lift: number) {
@@ -334,7 +355,7 @@ test('three better variants say all three and still recommend the greatest lift'
   const value = input('T7-several')
   addVariant(value, 'variantC', 'One-page form', 'better', .3)
   expect(computeVerdict(value)).toMatchObject({
-    finding: 'All 3 variants beat the Original; not tested against each other — One-page form has the larger improvement.',
+    finding: 'All 3 variants beat Original; not tested against each other — One-page form has the larger improvement.',
     recommendedArm: 'variantC',
   })
 })
@@ -344,7 +365,7 @@ test('rows 6 and 8 name every worse and better variant', () => {
   addVariant(value, 'variantC', 'One-page form', 'worse', -.2)
   expect(computeVerdict(value)).toMatchObject({
     row: 6, finding: 'Shorter form and One-page form are worse; no variant is better.',
-    action: 'Decide for the Original or restart without them.',
+    action: 'Decide for Original or restart without them.',
   })
   value.primary.comparisons.find(comparison => comparison.arm === 'variantB')!.significant = 'better'
   expect(computeVerdict(value)).toMatchObject({
@@ -399,7 +420,7 @@ test('rollout minimum includes the holdout and conversions, and failing guardrai
 test('rollout reads the explicitly shipped winner, not an earlier unrelated comparison', () => {
   const value = input('R3')
   value.primary.comparisons.unshift({ arm: 'variantB', label: 'Guided form', significant: 'none', lift: -.2, ci: [-.4, 0] })
-  expect(computeVerdict(value)).toEqual(snapshot('R3').verdict)
+  expect(computeVerdict(value)).toEqual(expectedVerdict(snapshot('R3'), value.originalLabel))
 })
 
 test('pure helpers have no runtime dependency edges', () => {
@@ -421,7 +442,7 @@ test.each(['sequential', 'bayesian'] as const)('%s recommends the larger improve
       { arm: 'variantB', label: 'Guided form', significant: 'better', lift: sign * .52, ci: direction === 'decrease' ? [-.62, -.42] : [.42, .62] },
     ]
     expect(computeVerdict(value)).toMatchObject({ row: 7, recommendedArm: 'variantB',
-      finding: 'Both beat the Original; not tested against each other — Guided form has the larger improvement.' })
+      finding: 'Both beat Original; not tested against each other — Guided form has the larger improvement.' })
     addVariant(value, 'variantC', 'One-page form', 'worse', -sign * .1)
     const before = structuredClone(value)
     expect(computeVerdict(value)).toMatchObject({ row: 8, recommendedArm: 'variantB' })

@@ -15,7 +15,6 @@ export const VERDICT_LABELS = {
   'data-problem': 'Check the data',
   'guardrail-failing': 'An important outcome got worse',
   collecting: 'Collecting results',
-  'original-better': 'The Original is better',
   'worse-none-better': 'No better option',
   winner: 'A winner',
   mixed: 'Mixed results',
@@ -23,12 +22,14 @@ export const VERDICT_LABELS = {
   'no-difference': 'No clear difference',
   'rollout-collecting': 'Collecting results after shipping',
   'rollout-readout': 'Results after shipping',
-} satisfies Record<VerdictCode, string>
+} satisfies Record<Exclude<VerdictCode, 'original-better'>, string>
 
 export function armLabel(key: string, storedLabel?: string): string {
   return Object.hasOwn(ARM_LABELS, key) ? ARM_LABELS[key as ArmKey] : storedLabel ?? key
 }
 export function statusLabel(status: Status): string { return STATUS_LABELS[status] }
 export function phaseKindLabel(kind: 'test' | 'rollout'): string { return PHASE_KIND_LABELS[kind] }
-export function verdictCodeLabel(code: VerdictCode): string { return VERDICT_LABELS[code] }
+export function verdictCodeLabel(code: VerdictCode, controlLabel = 'The control version'): string {
+  return code === 'original-better' ? `${controlLabel} is better` : VERDICT_LABELS[code]
+}
 export function kindLabel(kind: ExperimentKind): string { return KIND_LABELS[kind] }

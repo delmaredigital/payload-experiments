@@ -64,7 +64,7 @@ const armKeys = { control: 'Original', variantA: 'Variant A', variantB: 'Variant
 const statuses = { draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' } satisfies Record<Status, string>
 const verdicts = {
   unavailable: 'Results unavailable', 'data-problem': 'Check the data', 'guardrail-failing': 'An important outcome got worse',
-  collecting: 'Collecting results', 'original-better': 'The Original is better', 'worse-none-better': 'No better option',
+  collecting: 'Collecting results', 'original-better': 'Control is better', 'worse-none-better': 'No better option',
   winner: 'A winner', mixed: 'Mixed results', 'keep-running': 'Keep running', 'no-difference': 'No clear difference',
   'rollout-collecting': 'Collecting results after shipping', 'rollout-readout': 'Results after shipping',
 } satisfies Record<VerdictCode, string>
@@ -72,7 +72,7 @@ const kinds = { block: 'Block on a page', page: 'Whole page', flag: 'Setting in 
 test('labels cover the type vocabulary', () => {
   for (const key of Object.keys(armKeys) as ArmKey[]) { expect(labels.armLabel(key, 'Stored')).toBe(armKeys[key]); checkStrings(labels.armLabel(key)) }
   for (const status of Object.keys(statuses) as Status[]) expect(labels.statusLabel(status)).toBe(statuses[status])
-  for (const code of Object.keys(verdicts) as VerdictCode[]) expect(labels.verdictCodeLabel(code)).toBe(verdicts[code])
+  for (const code of Object.keys(verdicts) as VerdictCode[]) expect(labels.verdictCodeLabel(code, 'Control')).toBe(verdicts[code])
   for (const kind of Object.keys(kinds) as ExperimentKind[]) expect(labels.kindLabel(kind)).toBe(kinds[kind])
   expect(labels.phaseKindLabel('test')).toBe('during the test')
   expect(labels.phaseKindLabel('rollout')).toBe('after shipping')

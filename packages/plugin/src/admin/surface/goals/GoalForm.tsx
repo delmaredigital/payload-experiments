@@ -6,7 +6,7 @@ import { formatAdminURL } from 'payload/shared'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { GOALS_COPY as C, goalDeleteLockedStart, goalInUse, goalShowAll, largestValues } from '../../copy/goals.js'
 import { metricSourceOptions, sourceFor } from '../../../testSurface/metricSource.model.js'
-import { isClearedCapping, validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
+import { validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
 import { CLICK_KEY } from '../../../goals/key.js'
 import { goalSourceLabel } from '../../../goals/sourceLabel.js'
 import { goalSlug, goalUsage, goalUsageRows, visibleGoalUsage } from './goals.model.js'
@@ -93,7 +93,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
           if (loaded.id == null) throw new Error(C.missing)
           if (controller.signal.aborted) return
           const defaultCap = sourceFor(loaded.source, surface.metricSources)?.kind === 'revenue'
-            && loaded.capping?.type == null && loaded.capping?.value == null && !isClearedCapping(loaded.capping)
+            && loaded.capping?.type == null && loaded.capping?.value == null
           setGoal(loaded); setUsageTests(tests); setShowAllUsage(false); setUsedBy(goalUsage(tests).get(loaded.id) ?? 0)
           const loadedDraft: Draft = { ...empty(), ...loaded, capType: loaded.capping?.type ?? (defaultCap ? 'percentile' : ''), capValue: loaded.capping?.value == null ? defaultCap ? '0.99' : '' : String(loaded.capping.value),
             warningPercent: String(Number(((loaded.guardrailThreshold ?? 0.05) * 100).toPrecision(12))) }
@@ -116,10 +116,12 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const options: SelectOption[] = [{ value: '', label: C.chooseSource }, ...metricSourceOptions(surface.metricSources)]
   if (selectedSource && !source) options.push({ value: selectedSource, label: goalSourceLabel(selectedSource) })
   const capChoice = draft.capType === 'percentile' ? draft.capValue : draft.capType
-  const capOptions = [{ value: '', label: C.noCap }, ...['0.99', '0.95'].map(value => ({ value, label: largestValues(value) })), { value: 'absolute', label: C.absolute }]
+  const capOptions: SelectOption[] = source?.kind === 'revenue' ? [] : [{ value: '', label: C.noCap }]
+  capOptions.push(...['0.99', '0.95'].map(value => ({ value, label: largestValues(value) })))
   if (draft.capType === 'percentile' && capChoice && !capOptions.some(option => option.value === capChoice)) {
-    capOptions.splice(3, 0, { value: capChoice, label: largestValues(capChoice) })
+    capOptions.push({ value: capChoice, label: largestValues(capChoice) })
   }
+  capOptions.push({ value: 'absolute', label: C.absolute })
   const hasUnsaved = !persisted.current || !sameTestValue(goalBody(persisted.current), goalBody(draft))
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }))
   const submit = useCallback(async function save(draft: Draft) {

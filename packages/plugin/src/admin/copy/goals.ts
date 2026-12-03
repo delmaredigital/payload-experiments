@@ -1,4 +1,5 @@
 import { CLICK_GOAL_COPY } from '../../goals/picker/copy.js'
+import { percentileTail } from '../../testSurface/copy/metrics.js'
 export const GOALS_COPY = {
   slugRule: CLICK_GOAL_COPY.slugRule, duplicateSlug: CLICK_GOAL_COPY.duplicateSlug,
   duplicateSlugMain: 'Another goal already uses this short name. Choose another.',
@@ -32,5 +33,5 @@ export function goalsNoMatches(search: string) { return `No goals match “${sea
 
 export function goalShowAll(count: number) { return `Show all ${count}` }
 export function largestValues(quantile: string) {
-  return `Limit the largest ${Number(((1 - Number(quantile)) * 100).toPrecision(12))}%`
+  return `Limit the largest ${percentileTail(Number(quantile))}%`
 }
