@@ -5,6 +5,12 @@ import { actionsForTest } from '../../testSurface/copy/actions.js'
 import type { ExperimentAction } from '../../testSurface/actions/actions.model.js'
 
 export function TestRowMenu({ name, actions, onSelect }: { name: string; actions: ExperimentAction[]; onSelect: (action: ExperimentAction) => void }) {
+  return <RowMenu label={actionsForTest(name)} actions={actions} onSelect={onSelect} />
+}
+
+export function RowMenu<T extends Pick<ExperimentAction, 'label' | 'tone' | 'unavailable' | 'hint'> & { id: string }>({
+  label, actions, onSelect,
+}: { label: string; actions: T[]; onSelect: (action: T) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const triggerId = useId()
@@ -35,7 +41,7 @@ export function TestRowMenu({ name, actions, onSelect }: { name: string; actions
   return <div className="xp-tests-row-menu" ref={root} onBlur={event => {
     if (open && !event.currentTarget.contains(event.relatedTarget)) close(false)
   }}>
-    <Button id={triggerId} className="xp-tests-row-menu-trigger" variant="quiet" size="sm" aria-label={actionsForTest(name)}
+    <Button id={triggerId} className="xp-tests-row-menu-trigger" variant="quiet" size="sm" aria-label={label}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
       onClick={() => { if (open) close(true); else { startAtEnd.current = false; setOpen(true) } }}
       onKeyDown={event => {

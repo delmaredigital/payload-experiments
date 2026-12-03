@@ -31,7 +31,7 @@ export function VersionCard({ label, openLabel = label, active, dragging, intera
 }
 
 /** Keep unavailable controls reachable, and explain an attempted edit in place. */
-export function VersionLock({ message, children }: { message?: string; children: (noticeId?: string) => ReactNode }) {
+export function VersionLock({ message, detail, children }: { message?: string; detail?: string; children: (noticeId?: string) => ReactNode }) {
   const id = useId()
   const controls = useRef<HTMLDivElement>(null)
   const notice = useRef<HTMLDivElement>(null)
@@ -87,6 +87,7 @@ export function VersionLock({ message, children }: { message?: string; children:
     }}>
       {message ? <div ref={notice} id={id} className="xp-slot-lock-notice" data-attention={attention}>
         {attention ? <span key="attention" role="alert">{message}</span> : <span key="rest">{message}</span>}
+        {detail ? <p className="xp-slot-lock-detail">{detail}</p> : null}
       </div> : null}
       {children(message ? id : undefined)}
     </div>

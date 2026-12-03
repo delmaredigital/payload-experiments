@@ -149,8 +149,9 @@ test.each(['draft', 'stopped', 'running', 'decided', 'archived'])('chrome, sideb
   await act(async () => {})
   if (expected) {
     // Loading the heading does not mean the separate placement read settled.
-    await waitFor(() => expect(screen.getAllByText(expected)).toHaveLength(2))
-    for (const notice of screen.getAllByText(expected)) expect(notice.closest(status === 'running' ? '.xp-ui-banner--warning' : '.xp-ui-banner--error')).toBeTruthy()
+    await waitFor(() => expect(screen.getAllByText(expected)).toHaveLength(status === 'running' ? 1 : 2))
+    for (const notice of screen.getAllByText(expected)) expect(notice.closest(status === 'running' ? '.xp-slot-lock-notice' : '.xp-ui-banner--error')).toBeTruthy()
+    if (status === 'running') expect(document.querySelector('.xp-slot-chrome')?.textContent).not.toContain(expected)
   }
   else expect(screen.queryByText(SAVE_PAGE)).toBeNull()
   view.unmount()

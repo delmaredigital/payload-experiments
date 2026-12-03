@@ -2,7 +2,7 @@
 
 import { createPortal } from 'react-dom'
 import { createUsePuck, useGetPuck, FieldGroup, type ComponentConfig } from '@puckeditor/core'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { ArmSlot, ExperimentRef, ExperimentSlotProps } from '../../types/puck.js'
 import { defaultArms } from '../../arms/model.js'
 import { BLOCK_SLOTS } from '../../blocks/model.js'
@@ -21,6 +21,8 @@ import { documentChanged, readPreflight, statusOrRoundChanged } from '../../test
 import { classifyReadinessRead, type ReadinessRead } from '../../testSurface/readinessRead.js'
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { TEST_PAGE } from '../../testSurface/copy/testPage.js'
+import { lockedReason } from '../../testSurface/lockedNotice.model.js'
+import { EDITABLE_BY_STATUS } from '../../collections/experiments/editability.js'
 import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { useReadinessPolling } from '../../testSurface/useReadinessPolling.js'
 import { PlacementNotice } from './PlacementNotice.js'
@@ -69,6 +71,20 @@ function isExperiment(value: unknown): value is EditorExperiment {
     Array.isArray(doc.arms) && doc.arms.every(arm => arm && typeof arm === 'object' &&
       (Object.hasOwn(editorCopy.labels, arm.key) || arm.key === 'holdout') &&
       ['control', 'variant', 'holdout'].includes(arm.kind) && typeof arm.label === 'string')
+}
+
+function SidebarMore({ children }: { children: ReactNode }) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  return <div className="xp-slot-more">
+    <Button variant="quiet" size="sm" aria-expanded={open} aria-controls={id} onClick={() => setOpen(current => !current)}>
+      {editorCopy.moreGroup}
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    </Button>
+    <div id={id} hidden={!open}>{children}</div>
+  </div>
 }
 
 function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAccent> }) {
@@ -120,7 +136,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const creation = useRef<ReturnType<typeof openCreateExperimentDrawer>>(undefined)
   useEffect(() => () => creation.current?.closeIfIdle(), [])
   // A non-empty variant is only overwritten after an explicit second confirmation.
-  const [confirming, setConfirming] = useState<ArmSlot | null>(null)
+  const [copyConfirmation, setCopyConfirmation] = useState<{ key: string; slot: ArmSlot } | null>(null)
+  const confirming = copyConfirmation?.key === bindingKey ? copyConfirmation.slot : undefined
   // A Remove refusal stays with its open dialog, even if the version disappears or the test locks.
   // Close on a binding change, Cancel/Escape, or success; only then discard its refusal.
   // Split/Add refusals survive the locking read, then clear on a later status change;
@@ -249,7 +266,10 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   useEffect(() => {
     if (needsRead && document.visibilityState === 'visible') readTest()
   }, [needsRead, settledPreflight, readinessRead, readTest])
-  const editable = canManage && setupStatus && !statusChanged
+  const editable = canManage && !!experiment && !lockedReason(experiment.status, 'arms', EDITABLE_BY_STATUS) && !statusChanged
+  useEffect(() => {
+    if (!editable || copyConfirmation && copyConfirmation.key !== bindingKey) setCopyConfirmation(null)
+  }, [bindingKey, copyConfirmation, editable])
   const [removed, setRemoved] = useState<{ key: string; revision: number; contentRemoved: boolean } | null>(null)
   useEffect(() => {
     // Dialog cleanup must close the native modal before an outside tab can receive focus.
@@ -317,14 +337,16 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   }
 
   function requestCopy(variant: ArmSlot) {
+    if (!editable || !isCurrentBinding()) return
     const item = getPuck().getItemById(props.id)
     const target = item?.props[variant]
-    if (Array.isArray(target) && target.length) setConfirming(variant)
+    if (Array.isArray(target) && target.length) setCopyConfirmation({ key: bindingKey, slot: variant })
     else copyTo(variant)
   }
 
   function copyTo(variant: ArmSlot) {
-    setConfirming(null)
+    setCopyConfirmation(null)
+    if (!editable || !isCurrentBinding()) return
     const { getItemById, dispatch, getSelectorForId } = getPuck()
     const item = getItemById(props.id)
     if (!item || !Array.isArray(item.props.control) || !item.props.control.length) return
@@ -454,7 +476,13 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
   usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
   usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
-  const placementNoticeView = <>{nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}{canManage ? <PlacementNotice read={quickTest.preflightRead} message={placementMessage} running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}</>
+  const runningInSidebar = !!(sidebar && showVersions && experiment.status === 'running' && !statusChanged)
+  const runningPlacement = runningInSidebar && canManage && !quickTest.preflightRead?.message ? placementMessage : undefined
+  const placementNoticeView = (inSidebar: boolean) => <>
+    {nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}
+    {canManage && (inSidebar || !runningInSidebar) ? <PlacementNotice read={quickTest.preflightRead} message={runningPlacement ? undefined : placementMessage}
+      running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}
+  </>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,
     checks: editorNestedChecks(currentPreflight.checks, editorPage, { outerSlug: outerLabel || '', innerSlug: props.experiment?.slug ?? '' }),
   } } : quickTest
@@ -468,7 +496,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         : !access.surface && !access.error ? <p className="xp-ui-help" role="status">{editorCopy.loading}</p> : access.error === 'unavailable' ? <p className="xp-ui-help">{editorCopy.controlsUnavailable} <Button onClick={access.retry}>{editorCopy.retrySetup}</Button></p>
         : experimentId === undefined && resultsOnly ? <p className="xp-ui-help">{editorCopy.setupForbidden}</p>
         : experimentId === undefined && noAccess ? <p className="xp-ui-help">{pickerCopy.forbiddenUnbound}</p>
-        : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
+        : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : runningInSidebar ? null : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
         {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
         {!statusChanged && experiment?.status === 'archived' ? <>
           <p>{editorCopy.archivedStepsWhy}</p>
@@ -482,6 +510,9 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
 
   const removeDialog = removing?.key === bindingKey ? <RemoveVersion name={experiment?.name} count={countSlotBlocks(getPuck().getItemById(props.id)?.props[removing.arm.key])} shared={locallyShared ? true : result?.shared} arm={removing.arm} writes={writes} onRemove={removeContent} onClose={() => setRemoving(null)} /> : null
   const replacingLabel = confirming ? tabs.find(tab => tab.slot === confirming)?.label ?? confirming : undefined
+  const more = access.surface?.canManage && experimentId !== undefined ? <SidebarMore>
+    <Button disabled={hasSidebarDraft} onClick={() => setChoosing(true)}>{editorCopy.differentTest}</Button>
+  </SidebarMore> : null
 
   return <section ref={root} className="xp-slot-root xp-slot-editor" style={props.accent ? accentVariables(props.accent[mode]) as CSSProperties : undefined}>
     {sidebar ? <>
@@ -490,7 +521,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={experiment.status} /> : null}</div> : null}
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
-          {placementNoticeView}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
+          {placementNoticeView(true)}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
           {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} /> : null}
           {canManage && experiment && surface ? <QuickTestActions key={experimentId} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
@@ -510,35 +541,32 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           </Banner>
         })}
         {showVersions ? <section aria-label={editorCopy.versionsGroup} tabIndex={-1} data-dialog-focus-scope><FieldGroup label={editorCopy.versionsGroup} collapsible={false}>
-          <VersionLock key={bindingKey} message={versionLockMessage}>{lockId => <>
-          <VersionWeights key={bindingKey} edits={weightEdits} setEdits={setWeightEdits} groupId={props.id} splitIntent={splitIntent} experiment={experiment} writes={writes} editable={editable} showSplit={canManage}
+          <VersionLock key={bindingKey} message={versionLockMessage} detail={runningPlacement}>{lockId => <>
+          <VersionWeights key={bindingKey} edits={weightEdits} setEdits={setWeightEdits} groupId={props.id} splitIntent={splitIntent} experiment={experiment} writes={writes} editable={editable} showSplit={editable}
             beforeActions={leftoverControls}
             beforeSplit={editable ? <AddVariant experiment={experiment} writes={writes} onSelect={slot => { if (isCurrentBinding()) setActive({ id: experimentId, slot }) }} /> : null}
             renderRow={(arm, input) => <VersionCard label={arm.label} active={arm.kind !== 'holdout' && slot === arm.key} dragging={dragging} interactive={arm.kind !== 'holdout'}
               onSelect={() => setActive({ id: experimentId, slot: arm.kind === 'holdout' ? 'control' : arm.key as ArmSlot })}>
                 <VersionName key={`${experimentId}-${arm.key}`} arm={arm} writes={writes} editable={editable} draftState={[nameEdits[arm.key] ?? null, edit => { if (isCurrentBinding()) setNameEdit(arm.key, edit) }]} />
                 {input}
-              {arm.kind === 'variant' || arm.kind === 'holdout' && editable ? <div className="xp-slot-version-actions">
+              {editable && (arm.kind === 'variant' || arm.kind === 'holdout') ? <div className="xp-slot-version-actions">
                 {arm.kind === 'variant' ? <Button size="sm" disabled={originalEmpty} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); requestCopy(arm.key as ArmSlot) } }}>{editorCopy.copy(originalLabel)}</Button> : null}
                 {editable ? <Button size="sm" aria-describedby={lockId} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); setRemoving({ key: bindingKey, arm }) } }}>{editorCopy.removeVersion}</Button> : null}
               </div> : null}
               {arm.kind === 'holdout' ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.holdoutContent}</p> : null}
-              {arm.kind === 'variant' && originalEmpty ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.copyEmpty(originalLabel)}</p> : null}
+              {editable && arm.kind === 'variant' && originalEmpty ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.copyEmpty(originalLabel)}</p> : null}
             </VersionCard>} />
           </>}</VersionLock>
         </FieldGroup></section> : null}
-        {access.surface?.canManage && experimentId !== undefined ? <FieldGroup label={editorCopy.moreGroup} defaultExpanded={false}>
-          <Button disabled={hasSidebarDraft} onClick={() => setChoosing(true)}>{editorCopy.differentTest}</Button>
-        </FieldGroup> : null}
         {writes.busy ? <p role="status">{editorCopy.savingVersions}</p> : null}
         {writes.error ? <p role="alert">{writes.error}</p> : null}
         {clearError?.key === bindingKey ? <div role="alert"><p>{clearError.message}</p><ol>{editorCopy.removeUnclearedSteps.map(step => <li key={step}>{step}</li>)}</ol></div> : null}
         {removed?.key === bindingKey && removed.contentRemoved ? <p>{editorCopy.removed}</p> : null}
-        {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment}
-          onRefresh={canManage && experiment.status === 'stopped' ? () => { void quickTest.refreshPreflight(true) } : undefined} /> : null}
-        {confirming && replacingLabel ? <ConfirmDialog title={editorCopy.replaceTitle(replacingLabel, experiment?.name)}
+        {experiment && experiment.status !== 'draft' ? <ResultsReadout key={`results-${experimentId}`} id={experimentId!} api={api} experiment={experiment} more={more}
+          onRefresh={canManage && experiment.status === 'stopped' ? () => { void quickTest.refreshPreflight(true) } : undefined} /> : more}
+        {editable && confirming && replacingLabel ? <ConfirmDialog title={editorCopy.replaceTitle(replacingLabel, experiment?.name)}
           description={editorCopy.replaceConfirm(replacingLabel, originalLabel)}
-          onClose={() => setConfirming(null)} cancelLabel={editorCopy.cancel}
+          onClose={() => setCopyConfirmation(null)} cancelLabel={editorCopy.cancel}
           confirm={{ label: editorCopy.replace, destructive: true, onClick: () => copyTo(confirming) }} /> : null}
         {removeDialog}
         {choosing ? <Dialog open title={experimentId === undefined ? editorCopy.existingTest : editorCopy.differentTest} onClose={() => setChoosing(false)}><div className="xp-slot-drawer">
@@ -561,7 +589,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       </header>
       {canSetUp || result?.missing ? null : accessNotice}
       {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
-      {placementNoticeView}
+      {placementNoticeView(false)}
       {setupError && canSetUp ? <p role={sidebar ? undefined : 'alert'}>{setupError}</p> : null}
       {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
     </EditorControls>

@@ -157,7 +157,7 @@ test('renders only the selected group slot, switches tabs, and has primitive sel
   expect(fetch).toHaveBeenCalledWith('/api/xp-experiments/1?depth=0', { credentials: 'include', cache: 'no-store', signal: expect.any(AbortSignal) })
 })
 
-test.each(['running', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy replaces this block at its actual zone with selection $selection', async ({ status, selection }) => {
+test.each(['stopped', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy replaces this block at its actual zone with selection $selection', async ({ status, selection }) => {
   showSidebar()
   puck.selected = selection as false | 'other'
   vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
@@ -179,7 +179,7 @@ test.each(['running', 'draft'].flatMap(status => [false, 'other'].map(selection 
   expect(puck.item.props.control[0]!.props.id).toBe('source-id')
 })
 
-test.each(['running', 'draft'] as const)('%s: copy is disabled for an empty Original', async status => {
+test.each(['stopped', 'draft'] as const)('%s: copy is disabled for an empty Original', async status => {
   showSidebar()
   vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
   const original = puck.item.props.control
@@ -241,7 +241,7 @@ test('decided banner uses the stored winner label', async () => {
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Decided: New headline. Use 'Make it the content' on the test to finish."))
 })
 
-test.each(['running', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy confirms existing content with selection $selection', async ({ status, selection }) => {
+test.each(['stopped', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy confirms existing content with selection $selection', async ({ status, selection }) => {
   showSidebar()
   puck.selected = selection as false | 'other'
   vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
@@ -324,7 +324,7 @@ test.each(['draft', 'stopped', 'running', 'decided', 'archived'] as const)('only
 test('unbound header presents a setup state with one primary action', () => {
   const Editor = ExperimentSlotEditor.render
   render(<Editor {...props({ experiment: null })} />)
-  expect(screen.getByRole('heading', { name: 'This Experiment block has no test yet.' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'This Test block has no test yet.' })).toBeTruthy()
   expect(screen.queryByText('Not set up')).toBeNull()
   expect(screen.getByRole('button', { name: 'Set up test' }).classList.contains('xp-ui-button--primary')).toBe(true)
 })
@@ -353,7 +353,7 @@ test.each([0, 1, 2])('shared notice uses existing placement read: %s placements'
 test('the click that ends a drag cannot dispatch another selection after Puck clears drag state', async () => {
   const Editor = ExperimentSlotEditor.render
   render(<Editor {...props({ experiment: null })} />)
-  const heading = screen.getByRole('heading', { name: 'This Experiment block has no test yet.' })
+  const heading = screen.getByRole('heading', { name: 'This Test block has no test yet.' })
   fireEvent.pointerDown(heading)
   puck.dragging = true
   fireEvent.pointerMove(heading)

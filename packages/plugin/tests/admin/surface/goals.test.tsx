@@ -11,6 +11,10 @@ import type { SurfaceProps } from '../../../src/testSurface/surface/contracts.js
 import { GoalForm } from '../../../src/admin/surface/goals/GoalForm.js'
 import { GoalsList } from '../../../src/admin/surface/goals/GoalsList.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
+import type { Goal, GoalUsageTest } from '../../../src/admin/surface/goals/goals.model.js'
+import { serializeMetricSources } from '../../../src/collections/serialize.js'
+import { resolveOptions } from '../../../src/options.js'
+import { sampleOptions } from '../../collections/fixtures.js'
 
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push }) }))
@@ -18,13 +22,13 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 const surface: SurfaceProps = { adminRoute: '/control', apiRoute: '/data/', canManage: true, canReadResults: true, isAdmin: false,
   flagPoints: [], attributeKeys: {}, metricSources: [
     { id: 'signup', label: 'Registrations', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
     { id: 'gift', label: 'Gift amounts', kind: 'revenue', keyedBy: 'user', clientWritable: false },
   ] }
-const goal = { id: 7, name: 'Register', slug: 'register', source: 'signup', direction: 'increase', attributionWindowHours: 168, minSampleSize: 150, guardrailThreshold: 0.05 }
+const goal: Goal = { id: 7, name: 'Register', slug: 'register', source: 'signup', direction: 'increase', attributionWindowHours: 168, minSampleSize: 150, guardrailThreshold: 0.05 }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 function shellHeader() {
   const header = screen.getByRole('heading', { level: 1 }).closest<HTMLElement>('header.xp-tests-shell-header')
@@ -35,12 +39,19 @@ function fill(name = 'Completed registrations') {
   changeField(screen.getByLabelText('Name'), { target: { value: name } })
   changeField(screen.getByRole('combobox', { name: 'Measured by' }), { target: { value: 'signup' } })
 }
-async function loadForm(tests: unknown[] = [], loaded = goal) {
-  const fetch = vi.fn(async (url: string) => response(url.includes('/xp-experiments?') ? { docs: tests } : loaded))
+async function loadForm(tests: GoalUsageTest[] = [], loaded = goal, props = surface) {
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => response(init?.method === 'PATCH'
+    ? { doc: { ...loaded, ...JSON.parse(String(init.body)) } } : url.includes('/xp-experiments?') ? { docs: tests } : loaded))
   vi.stubGlobal('fetch', fetch)
-  render(<GoalForm surface={surface} id="7" />)
+  render(<GoalForm surface={props} id="7" />)
   await screen.findByLabelText('Name')
   return fetch
+}
+function submitEdit() {
+  fireEvent.submit(screen.getByLabelText('Name').closest('form')!)
+}
+function changeName(value: string) {
+  changeField(screen.getByLabelText('Name'), { target: { value } })
 }
 test('list pages through goals and tests and renders compact rows, kinds, directions and distinct usage', async () => {
   const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
@@ -62,9 +73,9 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   expect(screen.getByRole('link', { name: 'New goal' }).getAttribute('href')).toBe('/control/experiments/goals/new?return=test%2F1')
   expect(screen.getByRole('link', { name: 'Register' }).getAttribute('href')).toBe('/control/experiments/goals/7?return=test%2F1')
   expect(screen.getByRole('link', { name: 'Back to the test' }).getAttribute('href')).toBe('/control/experiments/test%2F1')
-  const action = within(row).getByRole('link', { name: 'Use this goal' })
-  expect(action.getAttribute('href')).toBe('/control/experiments/test%2F1?goal=7')
-  expect(action.classList.contains('xp-ui-button--primary')).toBe(true)
+  fireEvent.click(within(row).getByRole('button', { name: 'Actions for Register' }))
+  fireEvent.click(within(row).getByRole('menuitem', { name: 'Use this goal' }))
+  expect(push).toHaveBeenCalledWith('/control/experiments/test%2F1?goal=7')
   expect(shellHeader().contains(screen.getByRole('link', { name: 'New goal' }))).toBe(true)
   expect(fetch).toHaveBeenCalledTimes(4)
   for (const call of fetch.mock.calls) expect(call[1]).toMatchObject({ credentials: 'include' })
@@ -78,7 +89,9 @@ test('empty goals explain their purpose and keep New goal available', async () =
 test('Use this goal encodes the test path and goal query under the configured admin route', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('xp-metrics') ? [{ ...goal, id: 'goal/with & symbols' }] : [] })))
   render(<GoalsList surface={{ ...surface, adminRoute: '/' }} returnToTest="test/1" />)
-  expect((await screen.findByRole('link', { name: 'Use this goal' })).getAttribute('href')).toBe('/experiments/test%2F1?goal=goal%2Fwith+%26+symbols')
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Register' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Use this goal' }))
+  expect(push).toHaveBeenCalledWith('/experiments/test%2F1?goal=goal%2Fwith+%26+symbols')
 })
 test('the single goal form has a plain card without section progress', async () => {
   await loadForm()
@@ -99,7 +112,7 @@ test('new goal derives an editable short name and posts only collection fields, 
   changeField(screen.getByLabelText('Name'), { target: { value: 'New title' } })
   expect((screen.getByLabelText('Short name') as HTMLInputElement).value).toBe('my-goal')
   changeField(screen.getByLabelText('Warn when it gets worse by (%)'), { target: { value: '8' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   await waitFor(() => expect(push).toHaveBeenCalledWith('/control/experiments/test%2F1?goal=goal-uuid'))
   expect(fetch).toHaveBeenCalledWith('/data/xp-metrics', expect.objectContaining({ method: 'POST', credentials: 'include' }))
   const request = fetch.mock.calls[0] as unknown as [string, RequestInit]
@@ -113,25 +126,30 @@ test('revenue defaults and shared capping validation match the collection', asyn
   await screen.findByLabelText('Name')
   fill('Gifts')
   changeField(screen.getByRole('combobox', { name: 'Measured by' }), { target: { value: 'gift' } })
-  expect(screen.queryByRole('option', { name: 'No limit' })).toBeNull()
-  expect((screen.getByRole('combobox', { name: 'Limit by' }) as HTMLButtonElement).value).toBe('percentile')
-  expect((screen.getByLabelText('Limit value') as HTMLInputElement).value).toBe('0.99')
-  changeField(screen.getByLabelText('Limit value'), { target: { value: '2' } })
-  fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!)
-  expect(screen.getByRole('alert').textContent).toBe('Enter a valid limit (for past amounts, use a number greater than 0 and at most 1).')
-  expect(screen.getByLabelText('Limit value').getAttribute('aria-invalid')).toBe('true')
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  const cap = screen.getByRole('combobox', { name: 'Limit by' }) as HTMLButtonElement
+  expect(cap.value).toBe('0.99')
+  expect(screen.queryByLabelText('Fixed amount')).toBeNull()
+  openSelect(cap)
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+    "Don't limit", 'Limit the largest 1%', 'Limit the largest 5%', 'Limit to a fixed amount',
+  ])
+  fireEvent.click(screen.getByRole('option', { name: 'Limit to a fixed amount' }))
+  submitEdit()
+  expect(screen.getByRole('alert').textContent).toBe('Enter an amount of zero or more.')
+  expect(screen.getByLabelText('Fixed amount').getAttribute('aria-invalid')).toBe('true')
   expect(fetch).not.toHaveBeenCalled()
-  changeField(screen.getByRole('combobox', { name: 'Limit by' }), { target: { value: 'absolute' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  changeField(screen.getByLabelText('Fixed amount'), { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   await waitFor(() => expect(push).toHaveBeenCalledWith('/control/collections/xp-metrics'))
   const request = fetch.mock.calls[0] as unknown as [string, RequestInit]
   expect(JSON.parse(request[1].body as string).capping).toEqual({ type: 'absolute', value: 2 })
 })
 test('existing revenue goals without a cap show the same default the server applies on save', async () => {
   await loadForm([], { ...goal, source: 'gift' })
-  expect((screen.getByRole('combobox', { name: 'Limit by' }) as HTMLButtonElement).value).toBe('percentile')
-  expect((screen.getByLabelText('Limit value') as HTMLInputElement).value).toBe('0.99')
-  expect(screen.queryByRole('option', { name: 'No limit' })).toBeNull()
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  expect((screen.getByRole('combobox', { name: 'Limit by' }) as HTMLButtonElement).value).toBe('0.99')
+  expect(screen.queryByLabelText('Fixed amount')).toBeNull()
 })
 test.each([[0.07, '7'], [0.29, '29']] as const)('threshold %s displays as %s without float noise', async (guardrailThreshold, display) => {
   await loadForm([], { ...goal, guardrailThreshold })
@@ -143,8 +161,8 @@ test('threshold can be cleared and saves the default', async () => {
   changeField(input, { target: { value: '' } })
   expect(input.value).toBe('')
   fetch.mockResolvedValueOnce(response({ doc: goal }))
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(push).toHaveBeenCalledOnce())
+  submitEdit()
+  await screen.findByText('Saved')
   expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({ body: expect.stringContaining('"guardrailThreshold":0.05') }))
 })
 test('invalid threshold opens Advanced and shows an associated field error without saving', async () => {
@@ -153,8 +171,8 @@ test('invalid threshold opens Advanced and shows an associated field error witho
   const advanced = input.closest('details')!
   expect(advanced.open).toBe(false)
   changeField(input, { target: { value: '-1' } })
-  fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!)
-  const error = screen.getByRole('alert')
+  submitEdit()
+  const error = screen.getByText('Enter a percentage of zero or more, or leave blank for 5%.')
   expect(error.textContent).toBe('Enter a percentage of zero or more, or leave blank for 5%.')
   expect(advanced.open).toBe(true)
   expect(input.getAttribute('aria-invalid')).toBe('true')
@@ -201,8 +219,8 @@ test('an unused goal can be edited and deleted through REST', async () => {
   expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(false)
   fetch.mockResolvedValueOnce(response({ doc: goal }))
   changeField(screen.getByLabelText('Short name'), { target: { value: 'updated' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(push).toHaveBeenCalledWith('/control/collections/xp-metrics'))
+  submitEdit()
+  await screen.findByText('Saved')
   expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({ method: 'PATCH', credentials: 'include', body: expect.stringContaining('"slug":"updated"') }))
 })
 test('delete asks first, focuses Cancel, closes on Cancel and Escape, then sends credentials exactly once', async () => {
@@ -240,21 +258,25 @@ test.each(['save', 'delete', 'load'] as const)('server %s refusals display the m
   } else {
     fetch = await loadForm()
     fetch.mockResolvedValueOnce(response(denial, 403))
-    fireEvent.click(screen.getByRole('button', { name: operation === 'save' ? 'Save' : 'Delete goal' }))
-    if (operation === 'delete') fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    if (operation === 'save') { changeName('Rename'); submitEdit() }
+    else {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    }
   }
   expect((await screen.findByRole('alert')).textContent).toContain("You don't have permission to do this.")
   expect(push).not.toHaveBeenCalled()
 })
-test('pending submit prevents a duplicate POST and Cancel remains a navigation link', async () => {
+test('pending submit prevents a duplicate POST and Create goal is the only form action', async () => {
   const fetch = vi.fn(() => new Promise(() => {}))
   vi.stubGlobal('fetch', fetch)
   render(<GoalForm surface={surface} />)
   await screen.findByLabelText('Name'); fill()
-  const form = screen.getByRole('button', { name: 'Save' }).closest('form')!
+  const form = screen.getByRole('button', { name: 'Create goal' }).closest('form')!
   fireEvent.submit(form); fireEvent.submit(form)
   expect(fetch).toHaveBeenCalledOnce()
-  expect(screen.getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
+  expect(within(form).getAllByRole('button').filter(button => button.getAttribute('type') === 'submit')).toHaveLength(1)
+  expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()
 })
 test('surface dispatches goals and form routes with sources and the shared shell', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.includes('/7?') ? goal : { docs: [] })))
@@ -282,7 +304,8 @@ test('surface dispatches goals and form routes with sources and the shared shell
   expect(within(crumbs).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics?return=abc')
   openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
   expect(screen.getByRole('option', { name: 'Registrations · yes/no' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('/control/collections/xp-metrics?return=abc')
+  expect(screen.getByRole('button', { name: 'Create goal' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()
   view.rerender(<TestsSurface {...surface} route="goal" id="7" />)
   await screen.findByDisplayValue('Register')
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Register'))
@@ -296,7 +319,7 @@ test('surface dispatches goals and form routes with sources and the shared shell
 })
 
 
-test('kind chips cover count and omit missing or unknown source kinds; normal rows offer Open', async () => {
+test('kind chips cover count and omit missing or unknown kinds; rows link names and offer the existing delete action', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('xp-metrics') ? [
     { ...goal, id: 1, source: 'visits' }, { ...goal, id: 2, name: 'Missing', source: 'gone' },
     { ...goal, id: 3, name: 'Unknown', source: 'unknown' },
@@ -306,18 +329,22 @@ test('kind chips cover count and omit missing or unknown source kinds; normal ro
   render(<GoalsList surface={{ ...surface, metricSources: sources }} />)
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
   expect(within(row).getByText('Count').classList.contains('xp-tests-kind')).toBe(true)
-  expect(within(row).getByRole('link', { name: 'Open' }).classList.contains('xp-ui-button--secondary')).toBe(true)
+  expect(within(row).queryByRole('link', { name: 'Open' })).toBeNull()
+  fireEvent.click(within(row).getByRole('button', { name: 'Actions for Register' }))
+  fireEvent.click(within(row).getByRole('menuitem', { name: 'Delete goal' }))
+  expect(screen.getByRole('dialog', { name: 'Delete “Register”?' })).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).toBeNull())
   for (const name of ['Missing', 'Unknown']) expect(screen.getByRole('link', { name }).closest('article')!.querySelector('.xp-tests-kind')).toBeNull()
-  expect(screen.queryByRole('searchbox')).toBeNull()
+  expect(within(shellHeader()).getByRole('searchbox')).toBeTruthy()
 })
 
-test.each([8, 9])('search is present only above eight goals (%s), filters by name and can clear no matches', async count => {
+test.each([2, 9])('header search filters %s goals by name and can clear no matches', async count => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('xp-metrics')
     ? Array.from({ length: count }, (_, id) => ({ ...goal, id, name: `Goal ${id}` })) : [] })))
   render(<GoalsList surface={surface} />)
   await screen.findByRole('link', { name: 'Goal 0' })
-  if (count === 8) { expect(screen.queryByRole('searchbox')).toBeNull(); return }
-  const search = screen.getByRole('searchbox', { name: 'Search goals' })
+  const search = within(shellHeader()).getByRole('searchbox', { name: 'Search goals' })
   changeField(search, { target: { value: '  GOAL 1 ' } })
   expect(screen.getByRole('link', { name: 'Goal 1' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Goal 0' })).toBeNull()
@@ -346,8 +373,11 @@ test.each(['load', 'save', 'delete'] as const)('a not-found refusal on %s uses t
   } else {
     const fetch = await loadForm()
     fetch.mockResolvedValueOnce(denial)
-    fireEvent.click(screen.getByRole('button', { name: operation === 'save' ? 'Save' : 'Delete goal' }))
-    if (operation === 'delete') fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    if (operation === 'save') { changeName('Rename'); submitEdit() }
+    else {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    }
   }
   expect(within(await screen.findByRole('alert')).getByText('This goal no longer exists.', { selector: 'p', exact: true }).textContent).toBe('This goal no longer exists.')
   expect(screen.queryByText('This test no longer exists.')).toBeNull()
@@ -359,7 +389,8 @@ test('server validation associates main and Advanced fields and opens Advanced',
   fetch.mockResolvedValueOnce(response({ errors: [{ data: { errors: [
     { path: 'name', message: 'Choose another name.' }, { path: 'guardrailThreshold', message: 'Choose a smaller threshold.' },
   ] } }] }, 400))
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  changeName('Rename')
+  submitEdit()
   await screen.findByText('Choose another name.')
   for (const label of ['Name', 'Warn when it gets worse by (%)']) {
     const input = screen.getByLabelText(label)
@@ -412,8 +443,8 @@ test('click goals post their derived source and fixed analysis settings, with Sh
   expect(screen.getByLabelText('Short name').closest('details')).toBeTruthy()
   expect(screen.queryByLabelText('Better when it goes')).toBeNull()
   expect(screen.queryByText('Limit very large values')).toBeNull()
-  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · yes/no')
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
   const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
   expect(body).toMatchObject({ slug: 'hero-cta', source: 'click:hero-cta', direction: 'increase', capping: { type: null, value: null } })
@@ -431,7 +462,7 @@ test.each(['🚀', 'Hero'])('invalid click slug (%s) opens Advanced with the gra
   vi.stubGlobal('fetch', fetch)
   await newClick(name)
   if (name === 'Hero') changeField(screen.getByLabelText('Short name'), { target: { value: 'BAD KEY' } })
-  fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!)
+  fireEvent.submit(screen.getByRole('button', { name: 'Create goal' }).closest('form')!)
   expect(screen.getByText(slugRule)).toBeTruthy()
   expect(screen.getByLabelText('Short name').closest('details')!.open).toBe(true)
   expect(fetch).not.toHaveBeenCalled()
@@ -443,7 +474,7 @@ test('server slug errors for click: use authored duplicate copy and open Advance
   await screen.findByLabelText('Name')
   changeField(screen.getByLabelText('Name'), { target: { value: 'Hero' } })
   changeField(screen.getByRole('combobox', { name: 'Measured by' }), { target: { value: 'click:' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   expect(await screen.findByText(duplicateSlug)).toBeTruthy()
   expect(document.querySelector('details')!.open).toBe(true)
   expect(screen.queryByText('Value must be unique')).toBeNull()
@@ -456,7 +487,7 @@ test('server slug errors for signup point at the main Short name field and leave
   render(<GoalForm surface={clickSurface} />)
   await screen.findByLabelText('Name')
   fill('Hero')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   expect(await screen.findByText('Another goal already uses this short name. Choose another.')).toBeTruthy()
   const shortName = screen.getByLabelText('Short name')
   expect(shortName.getAttribute('aria-invalid')).toBe('true')
@@ -471,14 +502,14 @@ test('a repeated server slug error reopens Advanced after the click goal disclos
   const fetch = vi.fn().mockResolvedValueOnce(duplicateResponse()).mockReturnValueOnce(secondSave)
   vi.stubGlobal('fetch', fetch)
   await newClick('Hero')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   expect(await screen.findByText(duplicateSlug)).toBeTruthy()
   const details = document.querySelector('details')!
   expect(details.open).toBe(true)
   details.open = false
   fireEvent(details, new Event('toggle'))
   expect(details.open).toBe(false)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   expect(fetch).toHaveBeenCalledTimes(2)
   await act(async () => { resolveSave(duplicateResponse()) })
   expect(details.open).toBe(true)
@@ -507,8 +538,12 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   const list = document.getElementById('xp-goal-usage')!
   expect(within(list).getByRole('heading', { name: 'Used by' })).toBeTruthy()
   expect(within(list).getByRole('link', { name: 'A clearer button' }).getAttribute('href')).toBe('/control/experiments/test%2Fone')
-  expect(within(list).getByText('Main goal · Must not get worse · Also tracked · Running')).toBeTruthy()
-  expect(within(list).getByText('Also tracked · Stopped')).toBeTruthy()
+  const running = within(within(list).getByRole('link', { name: 'A clearer button' }).closest('li')!)
+  const stopped = within(within(list).getByRole('link', { name: 'A shorter form' }).closest('li')!)
+  expect(running.getByText('Main goal · Also tracked · Must not get worse')).toBeTruthy()
+  expect(stopped.getByText('Also tracked')).toBeTruthy()
+  expect(running.getByText('Running').classList.contains('xp-ui-status')).toBe(true)
+  expect(stopped.getByText('Stopped').classList.contains('xp-ui-status')).toBe(true)
   expect(within(list).getByRole('link', { name: 'A shorter heading' }).getAttribute('href')).toBe('/control/experiments/third')
   expect(within(list).getAllByRole('link')).toHaveLength(3)
   expect(screen.queryByText('Not related')).toBeNull()
@@ -542,4 +577,130 @@ test('a failed usage read retains existing load-failure behaviour and offers no 
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await screen.findByLabelText('Name')
   expect(document.getElementById('xp-goal-usage')).toBeNull()
+})
+
+test('new and existing goals share registered source labels, including server-only events', async () => {
+  const opts = resolveOptions({ ...sampleOptions(),
+    metricSources: [
+      { id: 'gift_amount', label: 'Total gifts', kind: 'revenue', keyedBy: 'user', query: async () => [] },
+      { id: 'registrations_completed', label: '', kind: 'count', keyedBy: 'user', query: async () => [] },
+    ],
+    eventSources: [{ name: 'donation_completed', clientWritable: false }, 'newsletter_signup'],
+  })
+  const props = { ...surface, metricSources: serializeMetricSources(opts) }
+  const view = render(<GoalForm surface={props} />)
+  await screen.findByLabelText('Name')
+  openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
+  for (const label of ['Donation completed · yes/no', 'Newsletter signup · yes/no', 'Total gifts · amount', 'Registrations completed · count']) {
+    expect(screen.getByRole('option', { name: label })).toBeTruthy()
+  }
+  view.unmount()
+  await loadForm([], { ...goal, source: 'events:donation_completed' }, props)
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('Donation completed · yes/no')
+})
+
+test('an existing goal saves on blur and serializes edits, showing Saving and then Saved without navigation', async () => {
+  const fetch = await loadForm()
+  const finish = vi.fn<(value: Response) => void>()
+  fetch.mockReturnValueOnce(new Promise(resolve => { finish.mockImplementation(resolve) }))
+  changeName('Registration')
+  changeName('Registrations')
+  expect(fetch).toHaveBeenCalledTimes(2)
+  fireEvent.blur(screen.getByLabelText('Name'))
+  expect(screen.getByText('Saving…')).toBeTruthy()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  changeName('Completed registrations')
+  fireEvent.blur(screen.getByLabelText('Name'))
+  expect(fetch).toHaveBeenCalledTimes(3)
+  await act(async () => { finish(response({ doc: { ...goal, name: 'Registrations' } })) })
+  expect(await screen.findByText('Saved')).toBeTruthy()
+  expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({
+    method: 'PATCH', body: '{"name":"Completed registrations"}',
+  }))
+  expect((screen.getByLabelText('Short name') as HTMLInputElement).value).toBe('register')
+  expect(push).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()
+})
+
+test('days display rounds stored hours, preserves the original until edited and only accepts whole days', async () => {
+  const fetch = await loadForm([], { ...goal, attributionWindowHours: 37 })
+  const days = screen.getByLabelText('Count results for (days)') as HTMLInputElement
+  expect(days.value).toBe('1.5')
+  changeName('New name')
+  submitEdit()
+  await screen.findByText('Saved')
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ name: 'New name' })
+  expect(days.value).toBe('1.5')
+  changeField(days, { target: { value: '2.5' } })
+  submitEdit()
+  expect(screen.getByText('Enter a whole number of days, at least 1.')).toBeTruthy()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  changeField(days, { target: { value: '3' } })
+  submitEdit()
+  await screen.findByText('Saved')
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).attributionWindowHours).toBe(72)
+})
+
+test.each([
+  [{ type: 'percentile', value: 0.99 }, 'Limit the largest 1%'],
+  [{ type: 'percentile', value: 0.95 }, 'Limit the largest 5%'],
+  [{ type: 'absolute', value: 20 }, 'Limit to a fixed amount'],
+  [{ type: 'percentile', value: 0.873 }, 'Limit the largest 12.7%'],
+  [{ type: null, value: null }, "Don't limit"],
+] as const)('revenue limits round-trip %j', async (capping, label) => {
+  const fetch = await loadForm([], { ...goal, source: 'gift', capping })
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  expect(screen.getByRole('heading', { name: 'Limit very large values' })).toBeTruthy()
+  const select = screen.getByRole('combobox', { name: 'Limit by' })
+  expect(select.textContent).toBe(label)
+  if (capping.type === 'absolute') expect((screen.getByLabelText('Fixed amount') as HTMLInputElement).value).toBe('20')
+  else expect(screen.queryByLabelText('Fixed amount')).toBeNull()
+  openSelect(select)
+  expect(screen.getByRole('option', { name: label }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(select, { key: 'Escape' })
+  changeName('New name')
+  submitEdit()
+  await screen.findByText('Saved')
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ name: 'New name' })
+  expect(select.textContent).toBe(label)
+})
+
+test('selecting a 5% limit and clearing it send the stored collection representation', async () => {
+  const fetch = await loadForm([], { ...goal, source: 'gift' })
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  const select = screen.getByRole('combobox', { name: 'Limit by' })
+  changeField(select, { target: { value: '0.95' } })
+  await screen.findByText('Saved')
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).capping).toEqual({ type: 'percentile', value: 0.95 })
+  changeField(select, { target: { value: '' } })
+  await screen.findByText('Saved')
+  expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).capping).toEqual({ type: null, value: null })
+})
+
+test('a transient save failure can retry the same edit', async () => {
+  const fetch = await loadForm()
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  changeName('New name')
+  fireEvent.blur(screen.getByLabelText('Name'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  await screen.findByText('Saved')
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init?.body)).toEqual([
+    '{"name":"New name"}', '{"name":"New name"}',
+  ])
+})
+
+test('edits committed during a save still PATCH after the goal page closes', async () => {
+  const fetch = await loadForm()
+  let finish!: (value: Response) => void
+  fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  changeName('Renamed')
+  fireEvent.blur(screen.getByLabelText('Name'))
+  changeField(screen.getByLabelText('Count results for (days)'), { target: { value: '14' } })
+  fireEvent.blur(screen.getByLabelText('Count results for (days)'))
+  cleanup()
+  await act(async () => { finish(response({ doc: { ...goal, name: 'Renamed' } })) })
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init?.body)).toEqual([
+    '{"name":"Renamed"}', '{"attributionWindowHours":336}',
+  ])
 })

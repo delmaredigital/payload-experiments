@@ -512,13 +512,21 @@
 .xp-slot-weight-inputs { align-items: flex-start; }
 .xp-slot-weight-inputs .xp-ui-field { flex: 1 1 120px; max-width: 200px; }
 .xp-slot-readout { display: grid; gap: var(--xp-space-2); }
-.xp-slot-readout > .xp-ui-button { justify-self: start; }
+.xp-slot-readout-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: var(--xp-space-2); }
+.xp-slot-readout-status { grid-column: 2; padding-block: var(--xp-space-2); font: var(--xp-text-small); }
+.xp-slot-readout-refresh { grid-column: 3; }
+.xp-slot-more { grid-column: 1; min-width: 0; }
+.xp-slot-more > button { gap: var(--xp-space-2); }
+.xp-slot-more > button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.xp-slot-more > div > button { white-space: normal; }
+.xp-slot-lock-detail { margin: var(--xp-space-2) 0 0; }
 .xp-slot-editor .xp-ui-tablist { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .xp-slot-root.xp-puck-field { display: grid; gap: var(--xp-space-3); min-width: 0; }
 
 /* Puck's inline field sidebar stays light, including under Payload's dark-mode text overrides. */
 [class*="_PuckFields"] .xp-slot-root .xp-ui-button--secondary { color: var(--xp-text); }
 [class*="_PuckFields"] .xp-slot-root .xp-ui-button--primary { color: var(--xp-accent-fg); }
+[class*="_PuckFields"] .xp-slot-root .xp-ui-button--danger { color: var(--xp-error); }
 [class*="_PuckFields"] .xp-slot-root .xp-ui-error { color: var(--xp-error); }
 [class*="_PuckFields"] .xp-slot-root .xp-ui-help { color: var(--xp-text-2); }
 [class*="_PuckFields"] .xp-slot-root .xp-ui-field label { color: var(--xp-text); }

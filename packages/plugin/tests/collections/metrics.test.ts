@@ -18,6 +18,13 @@ test.each(['binomial', 'count', 'events:signup'])('capping is refused for %s', s
 test('revenue defaults and explicit capping', () => {
   expect(invoke(cap, { data: { source: 'revenue' } })).toEqual({ source: 'revenue', capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: null } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: {} } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: { type: undefined, value: undefined } } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  const cleared = { type: null, value: null }
+  expect(invoke(cap, { data: { source: 'revenue', capping: cleared } })).toMatchObject({ capping: cleared })
+  expect(invoke(cap, { data: { name: 'Renamed' }, originalDoc: { source: 'revenue', capping: cleared } })).toEqual({ name: 'Renamed' })
+  expect(invoke(cap, { data: { source: 'revenue' }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: cleared }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: { type: 'absolute', value: 20 } } })).toMatchObject({ capping: { type: 'absolute', value: 20 } })
   expect(validate(capType, 'absolute', { data: { source: 'revenue' }, siblingData: { value: 20 } })).toBe(true)
   expect(validate(capType, 'unknown', { data: { source: 'revenue' }, siblingData: { value: 20 } })).not.toBe(true)
@@ -37,9 +44,9 @@ test('both event source forms validate and serialize their write permissions', (
   const config = metricsCollection(options)
   const sources = serializeMetricSources(options).filter(source => source.id.startsWith('events:'))
   expect(sources).toEqual([
-    { id: 'events:signup', label: 'signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
-    { id: 'events:donation_completed', label: 'donation_completed', kind: 'binomial', keyedBy: 'visitor', clientWritable: false },
-    { id: 'events:checkout_2', label: 'checkout_2', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:signup', label: 'Signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:donation_completed', label: 'Donation completed', kind: 'binomial', keyedBy: 'visitor', clientWritable: false },
+    { id: 'events:checkout_2', label: 'Checkout 2', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
   ])
   for (const source of sources) expect(validate(field(config.fields, 'source', 'text').validate, source.id)).toBe(true)
 })

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { TEST_PAGE } from '../../../src/testSurface/copy/testPage.js'
+import { availableActions } from '../../../src/testSurface/actions/actions.model.js'
 import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
 import { finishEditCopy } from '../../../src/testSurface/copy/readiness.js'
 import '../../_helpers/popover.js'
@@ -17,9 +18,11 @@ import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawe
 import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
 import { usePageSaveReadiness } from '../../../src/puck/editor/usePageSaveReadiness.js'
 import type { Status } from '../../../src/types/contracts.js'
-import type { PreflightResult } from '../../../src/types/endpoints.js'
+import type { PreflightResult, SummaryResponse } from '../../../src/types/endpoints.js'
+import type { TestDocument } from '../../../src/testSurface/surface/testDocument.model.js'
 
-const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }), id: 'sidebar-test', status: 'draft' as Status, phase: 0, updatedAt: 'one' }
+const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }),
+  id: 'sidebar-test', exposurePolicy: 'render', status: 'draft' as Status, phase: 0, updatedAt: 'one' } satisfies TestDocument
 let doc: typeof base
 let role: 'manager' | 'results' | 'none'
 let failed: boolean
@@ -254,22 +257,41 @@ test('stopped sidebar removal, re-add, rename and split keep the version linked 
   expect(screen.getByRole('tab', { name: 'New headline' }).getAttribute('aria-selected')).toBe('true')
 })
 
-test.each(['draft', 'running', 'stopped', 'decided'] as const)('%s sidebar has ordered Test, Versions and collapsed More with the matching controls', async status => {
+test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s sidebar follows the action model and preserves editing and notice rules', async status => {
   doc.status = status
-  await mount()
+  doc.allocation = 60
+  doc.arms[0]!.label = 'Control'
+  const original = vi.mocked(fetch).getMockImplementation()!
+  const summary: SummaryResponse = { [doc.id]: { exposures: 0, days: 0, verdict: null } }
+  vi.mocked(fetch).mockImplementation((url, init) => String(url).includes('/summary?') ? Promise.resolve(reply(summary))
+    : String(url).endsWith('/results') ? Promise.resolve(reply({ snapshot: null })) : original(url, init))
+  await mount(false, false, false, true)
   expect(fields().getByRole('region', { name: C.testGroup })).toBeTruthy()
   expect(fields().getByRole('button', { name: C.moreGroup }).getAttribute('aria-expanded')).toBe('false')
   expect(fields().queryByRole('button', { name: C.differentTest })).toBeNull()
   const versions = fields().getByRole('region', { name: C.versionsGroup })
   expect(within(versions).getAllByRole('spinbutton')).toHaveLength(2)
-  expect((within(versions).getByLabelText(C.weight('Original')) as HTMLInputElement).readOnly).toBe(status === 'running' || status === 'decided')
-  expect(!!fields().queryByRole('button', { name: C.add })).toBe(status === 'draft' || status === 'stopped')
-  expect(!!fields().queryByRole('button', { name: C.removeVersion })).toBe(status === 'draft' || status === 'stopped')
+  const editable = status === 'draft' || status === 'stopped'
+  expect((within(versions).getByLabelText(C.weight('Control')) as HTMLInputElement).readOnly).toBe(!editable)
+  for (const name of [C.add, C.removeVersion, 'Copy Control here', 'Split evenly']) {
+    expect(!!fields().queryByRole('button', { name })).toBe(editable)
+  }
   const start = status === 'stopped' ? 'Start a new round' : 'Start'
   if (status === 'draft' || status === 'stopped') await fields().findByRole('button', { name: start })
   expect(!!fields().queryByRole('button', { name: start })).toBe(status === 'draft' || status === 'stopped')
   expect(!!fields().queryByRole('button', { name: 'Stop' })).toBe(status === 'running')
-  expect(fields().queryByRole('button', { name: /Decide/ })).toBeNull()
+  const model = availableActions({ ...doc, canManage: true, canReadResults: true })
+  const rendered = Array.from(screen.getByTestId('sidebar').querySelectorAll('.xp-slot-lifecycle button'), button => button.textContent)
+  expect(rendered).toEqual(model.filter(action => status === 'running' || action.id === 'start').map(action => action.label))
+  expect(screen.queryAllByText(/Changing this content mid-test|Editing content during the test mixes/)).toHaveLength(status === 'running' ? 1 : 0)
+  if (status === 'running') {
+    expect(rendered).toHaveLength(4)
+    expect(fields().getByRole('button', { name: 'Decide' }).classList.contains('xp-ui-button--primary')).toBe(true)
+    expect(fields().getByRole('button', { name: 'Stop' }).classList.contains('xp-ui-button--danger')).toBe(true)
+    const row = (await fields().findByText('Collecting')).closest<HTMLElement>('.xp-slot-readout-bar')!
+    expect(within(row).getByRole('button', { name: 'More' }).querySelector('svg')).toBeTruthy()
+    expect(within(row).getByRole('button', { name: 'Refresh' })).toBeTruthy()
+  }
   expect(fields().getByRole('button', { name: C.configure })).toBeTruthy()
 })
 
@@ -293,6 +315,19 @@ test('compact cards use the name as their heading and keep matching actions toge
   for (const button of [copy, remove, add, split]) expect(button.classList.contains('xp-ui-button--secondary')).toBe(true)
 })
 
+test('a copy confirmation closes when the test locks and cannot replace the variant', async () => {
+  await mount(false, false, false, true)
+  fireEvent.click(fields().getByRole('button', { name: C.copy('Original') }))
+  expect(read().getItemById('sidebar-block')?.props.variantA).toHaveLength(1)
+  fireEvent.click(fields().getByRole('button', { name: C.copy('Original') }))
+  expect(await screen.findByRole('dialog', { name: /Replace Variant A/ })).toBeTruthy()
+  const content = read().getItemById('sidebar-block')?.props.variantA
+  doc = { ...doc, status: 'running', updatedAt: 'two' }
+  act(() => publishExperiment(doc.id, doc))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(read().getItemById('sidebar-block')?.props.variantA).toEqual(content)
+})
+
 test.each(['running', 'decided', 'archived'] as const)('%s locks announce attempted changes without moving focus or writing', async status => {
   doc.status = status
   await mount()
@@ -314,15 +349,7 @@ test.each(['running', 'decided', 'archived'] as const)('%s locks announce attemp
     expect(within(notice).getByRole('alert').textContent).toBe(C.locked[status])
     fireEvent.change(input, { target: { value: '7' } }); fireEvent.blur(input)
   }
-  for (const label of [C.split]) {
-    const button = fields().getByRole<HTMLButtonElement>('button', { name: label })
-    expect(button.disabled).toBe(false)
-    expect(button.getAttribute('aria-disabled')).toBe('true')
-    act(() => button.focus())
-    fireEvent.click(button)
-    fireEvent.keyDown(button, { key: 'Enter' })
-    expect(document.activeElement).toBe(button)
-  }
+  expect(fields().queryByRole('button', { name: C.split })).toBeNull()
   expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
   expect(notice.getAttribute('data-attention')).toBe('true')
   fireEvent.click(name)
