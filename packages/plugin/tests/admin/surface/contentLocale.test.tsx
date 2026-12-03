@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { TestsSurface } from '../../../src/admin/views/TestsSurfaceClient.js'
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 const locale = vi.hoisted(() => ({ code: 'fr' as string | undefined }))
-vi.mock('@payloadcms/ui', () => ({ useLocale: () => locale }))
+vi.mock('@payloadcms/ui', () => ({ useStepNav: () => ({ setStepNav: () => {} }), useLocale: () => locale }))
 vi.mock('../../../src/admin/surface/TestsSurface.js', () => ({ TestsSurface: (props: TestsSurfaceProps) => <p data-testid="locale">{props.contentLocale ?? 'default'}</p> }))
 afterEach(cleanup)
 test('admin entry forwards live Payload content language; missing context keeps server default', () => {

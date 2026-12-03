@@ -9,6 +9,8 @@ import { formatAdminURL } from 'payload/shared'
 import type { DocId, UnitType } from '../../../types/contracts.js'
 import type { BlockPageCollection } from '../../../types/surface.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
+import { useXpStepNav } from '../useXpStepNav.js'
+import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { NEW_TEST_COPY as C } from '../../copy/newTest.js'
 import { CreateRefused, createTest } from '../../../puck/editor/createTest.js'
 import { PageWizard } from './PageWizard.js'
@@ -21,6 +23,7 @@ import './newTest.css'
 type Layer = { id: DocId; name: string }
 
 export function NewTest({ surface, blockPageCollections = [] }: { surface: SurfaceProps; blockPageCollections?: BlockPageCollection[] }) {
+  useXpStepNav([{ label: SURFACE_COPY.title, url: surfaceUrls.home(surface.adminRoute) }, { label: SURFACE_COPY.newTest }])
   const router = useRouter()
   const id = useId()
   const [blockCollection, setBlockCollection] = useState('')
@@ -64,7 +67,7 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
     try {
       const { id } = await createTest(surface.apiRoute, { kind, unitType: kind === 'page' ? 'visitor' : unitType, name, ...(kind === 'flag' ? { flagPoint: point!.id } : surface.pageCollections?.length === 1 ? { pageCollection: surface.pageCollections[0]!.slug } : {}),
         ...(kind !== 'flag' || layer === undefined ? {} : { layer }), ...(hypothesis.trim() ? { hypothesis } : {}) })
-      if (kind === 'page') { setCreated(id); setPending(false); return }
+      if (kind === 'page') { setCreated(id); inFlight.current = false; setPending(false); return }
       router.push(formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` }))
     } catch (cause) {
       setError(cause instanceof CreateRefused ? cause.message : C.createError)
@@ -73,19 +76,25 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
     }
   }
 
-  if (created !== undefined) return <PageWizard id={created} surface={surface} />
+  const changeKind = () => { setError(''); setStep('kind') }
+  const choice = step === 'block' ? C.block : kind === 'page' ? C.page : C.setting
+  const kindChip = (busy = pending) => <div className="xp-new-test-kind"><span className="xp-tests-kind">{choice}</span>
+    <Button variant="link" size="sm" disabled={busy} onClick={changeKind}>{C.change}</Button>
+  </div>
+  if (created !== undefined && step === 'name' && kind === 'page') return <PageWizard id={created} surface={surface} kindChip={kindChip} />
   return <div className="xp-new-test">
+    {step !== 'kind' ? kindChip() : null}
     {step === 'kind' ? <>
       <h2>{C.question}</h2>
       <div className="xp-new-test-cards">
         {collection ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => setStep('block')}>
-          <strong>{C.block}</strong><span>{C.blockMeaning}</span>{surface.admin?.descriptions?.block ? <span>{surface.admin?.descriptions?.block}</span> : null}
+          <strong>{C.block}</strong><span>{surface.admin?.descriptions?.block?.trim() || C.blockMeaning}</span>
         </button> : null}
         {surface.pageCollections?.length ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => { setKind('page'); setStep('name') }}>
-          <strong>{C.page}</strong><span>{C.pageMeaning}</span>{surface.admin?.descriptions?.page ? <span>{surface.admin?.descriptions?.page}</span> : null}
+          <strong>{C.page}</strong><span>{surface.admin?.descriptions?.page?.trim() || C.pageMeaning}</span>
         </button> : null}
         {surface.flagPoints.length > 0 ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => { setKind('flag'); setStep('setting') }}>
-          <strong>{C.setting}</strong><span>{C.settingMeaning}</span>{surface.admin?.descriptions?.setting ? <span>{surface.admin?.descriptions.setting}</span> : null}
+          <strong>{C.setting}</strong><span>{surface.admin?.descriptions?.setting?.trim() || C.settingMeaning}</span>
         </button> : null}
       </div>
       {!collection && !surface.flagPoints.length && !surface.pageCollections?.length ? <p>{C.unavailable}</p> : null}
@@ -122,19 +131,20 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
         </Select><p id="xp-new-group-help">{C.groupHelp}</p>
         {layerState === 'loading' ? <p role="status">{C.groupsLoading}</p> : layerState === 'error' ? <p role="alert">{C.groupsError}{' '}<Button size="sm" onClick={() => setLayerRetry(value => value + 1)}>{C.retry}</Button></p> : null}
       </details>
-    </> : <form className="xp-new-test-form" onSubmit={event => { event.preventDefault(); void submit() }}>
+    </> : <form id={`${id}-details`} className="xp-new-test-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <h2>{C.nameQuestion}</h2>
       <TextInput id={`${id}-name`} label={C.name} required value={name} disabled={pending} onChange={event => setName(event.currentTarget.value)} />
       <Textarea id={`${id}-hypothesis`} label={C.hypothesis} value={hypothesis} disabled={pending} onChange={event => setHypothesis(event.currentTarget.value)} />
       {error ? <p role="alert">{error}</p> : null}
-      <Button type="submit" variant="primary" busy={pending} disabled={!name.trim()}>{pending ? C.creating : C.createTest}</Button>
     </form>}
     <div className="xp-new-test-actions">
-      <Button variant="quiet" disabled={pending} onClick={() => {
+      <Button variant="secondary" disabled={pending} onClick={() => {
         if (step === 'kind') router.push(surfaceUrls.home(surface.adminRoute))
-        else { setError(''); setStep(step === 'name' && kind === 'flag' ? 'setting' : 'kind') }
+        else if (step === 'name' && kind === 'flag') { setError(''); setStep('setting') }
+        else changeKind()
       }}>{C.back}</Button>
-      {step === 'setting' ? <Button variant="primary" disabled={!point} onClick={() => setStep('name')}>{C.next}</Button> : null}
+      {step === 'setting' ? <Button variant="primary" disabled={!point} onClick={() => setStep('name')}>{C.next}</Button> : step === 'name'
+        ? <Button type="submit" form={`${id}-details`} variant="primary" busy={pending} disabled={!name.trim()}>{pending ? C.creating : C.createTest}</Button> : null}
     </div>
   </div>
 }

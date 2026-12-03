@@ -1,9 +1,7 @@
 import type { ExperimentKind } from '../../types/contracts.js'
+import { GOAL_ROLES } from './metrics.js'
 import { API_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
-
-const guardrailsShort = 'Must not get worse'
-const secondaryShort = 'Also keep an eye on'
 
 export const TEST_PAGE = {
   noAudienceRules: 'No audience choices are available here. Everyone eligible takes part; leave this section as it is.',
@@ -27,28 +25,26 @@ export const TEST_PAGE = {
   sections: { what: "What you're testing", versions: 'Versions', win: 'What counts as a win', who: 'Who takes part (optional)', length: 'How long', advanced: 'Advanced settings · for developers' },
   hypothesis: 'Why are you testing this? (optional)', hypothesisPlaceholder: 'We believe … will … because …',
   notPlaced: 'This test needs a block on a page. Add it to an Experiment block.',
-  onPage: 'On:', openPage: 'Open the page', editedOnPage: 'Versions are edited on the page.', editOnPage: 'Edit on page',
+  onPage: 'Page:', openPage: 'Open page', published: 'Published', draft: 'Draft', editedOnPage: 'Versions are edited on the page.', editOnPage: 'Edit on page',
   empty: 'Empty', pageReady: 'Page ready', addPageAddress: 'Add a page address',
   ready: 'Content ready', emptySlot: 'Nothing in this slot yet', pageBinding: 'Each version is a whole page at its own address.',
-  pageAddress: 'Page address', holdoutContent: 'Sees the Original', label: 'Version label', weight: 'Share (%)',
+  pageAddress: 'Page address', valueColumn: 'Value', label: 'Version label', weight: 'Share (%)',
   balanceHelp: 'Changing a share balances the other versions so the total stays at 100%.',
   addVersion: 'Add a version', addHoldout: 'Add a holdout', split: 'Split evenly', remove: 'Remove version',
   invalidShare: 'Use a whole number from 0 to 100.',
   holdoutPrefix: 'Holdout: ',
-  allocation: 'How many people take part', traffic: 'How people are split',
+  allocation: 'How many people take part', everyoneMatches: 'Everyone who matches the audience takes part.', traffic: 'How people are split',
   otherGoals: 'Other goals (optional)', otherGoalsTitle: 'Other goals',
-  dontTrack: "Don't track", watch: 'Watch', mustNotWorsen: 'Must not get worse',
-  otherGoalsHelp: "Watch: shown in results. Must not get worse: you're warned if a version makes it worse.",
-  goal: 'Goal', goalHelp: 'The one thing you want more of. It decides the winner.',
-  guardrailsShort,
-  secondaryShort, manageGoals: 'Manage goals', chooseGoal: 'Choose a goal',
+  dontTrack: "Don't track", watch: GOAL_ROLES.secondary, mustNotWorsen: GOAL_ROLES.guardrail,
+  otherGoalsHelp: "Also tracked goals appear in results. Choose Must not get worse to get a warning when a version hurts that goal.",
+  goal: GOAL_ROLES.primary, goalHelp: 'The one thing you want more of. It decides the winner.', guardrailsShort: GOAL_ROLES.guardrail, secondaryShort: GOAL_ROLES.secondary, manageGoals: 'Manage goals', chooseGoal: 'Choose a goal',
   goalsError: "Couldn't load goals. Try again.", noGoal: 'None selected', missingGoal: 'A goal that no longer exists', goalUnavailable: 'Goal details unavailable',
   everyone: 'Everyone on the pages where this appears.', rulesSummary: 'Only people matching these rules.', addRule: 'Add a rule', removeRule: 'Remove rule',
   blockPathRule: 'This rule no longer applies to page block tests; remove it.',
   targetingValue: (attribute: string) => `Value for ${attribute}`,
   attribute: 'Attribute', comparison: 'Comparison', value: 'Value', yes: 'Yes', no: 'No',
   reach: 'About how many people will see this per day?', reachHelp: 'A rough number is fine. It only sets the suggested length.',
-  duration: 'Planned length (days)', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
+  duration: 'Planned length (days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
   chooseGoalSuggestion: 'Choose a goal to get a suggestion.', required: '(required)',
   apply: 'Apply', infeasible: 'This may need more people than are available.',
 } as const

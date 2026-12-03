@@ -52,7 +52,7 @@ function setup(status: Status = 'draft') {
   return { props, api: testApi, doc, surface }
 }
 
-test('picker shows setting labels, the description and defaults fallback without displaying ids', () => {
+test('picker shows setting labels and available descriptions without displaying ids', () => {
   const { props, api, doc } = setup()
   const view = render(<Binding {...props} />)
   openSelect(screen.getByRole('combobox'))
@@ -63,7 +63,8 @@ test('picker shows setting labels, the description and defaults fallback without
   expect(screen.getByRole('combobox', { name: 'Setting' })).toBeTruthy()
   api.doc = { ...doc, flagPoint: points[1]!.id }
   view.rerender(<Binding {...props} />)
-  expect(screen.getByText('Footer message', { selector: 'p' })).toBeTruthy()
+  expect(screen.queryByText('Footer message', { selector: 'p' })).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Setting' }).textContent).toBe('Footer message')
 })
 
 test('choosing a setting commits its id and the entire current versions array once', () => {
@@ -112,8 +113,8 @@ test.each(['stopped', 'running', 'decided', 'archived'] as const)('binding is re
   const { props, api } = setup(status)
   render(<Binding {...props} />)
   expect(screen.queryByRole('combobox')).toBeNull()
-  expect(screen.getByText('Setting: Welcome message')).toBeTruthy()
-  expect(screen.getByText(lockedReason(status, 'flagPoint', EDITABLE_BY_STATUS)!)).toBeTruthy()
+  expect(screen.getByText('Welcome message')).toBeTruthy()
+  expect(screen.queryByText(lockedReason(status, 'flagPoint', EDITABLE_BY_STATUS)!)).toBeNull()
   expect(api.stage).not.toHaveBeenCalled()
 })
 
@@ -165,7 +166,8 @@ test.each([
 test('Original displays effective defaults as read-only current values', () => {
   const { props, api } = setup()
   render(<VersionContent {...props} armIndex={0} />)
-  for (const value of ['Yes', 'Wide', 'Red', '2', 'Current title', 'Current message']) expect(screen.getByText(`Current: ${value}`)).toBeTruthy()
+  for (const value of ['Yes', 'Wide', 'Red', '2', 'Current title', 'Current message']) expect(screen.getByText(value)).toBeTruthy()
+  expect(screen.getAllByText('Current')).toHaveLength(1)
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(api.stage).not.toHaveBeenCalled()
@@ -174,7 +176,7 @@ test('Original displays effective defaults as read-only current values', () => {
 test('holdout and unbound versions explain what to do', () => {
   const { props, api, doc } = setup()
   const view = render(<VersionContent {...props} armIndex={2} />)
-  expect(screen.getByText('Sees the Original.')).toBeTruthy()
+  expect(screen.getByText('Sees Original')).toBeTruthy()
   api.doc = { ...doc, flagPoint: null }
   view.rerender(<VersionContent {...props} armIndex={1} />)
   expect(screen.getByText('Choose the setting first.')).toBeTruthy()
@@ -185,7 +187,8 @@ test.each(['running', 'decided', 'archived'] as const)('locked values render tex
   render(<VersionContent {...props} armIndex={1} />)
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.getAllByText(lockedReason(status, 'arms', EDITABLE_BY_STATUS)!)).toHaveLength(6)
+  expect(screen.queryByText(lockedReason(status, 'arms', EDITABLE_BY_STATUS)!)).toBeNull()
+  expect(screen.getByText('No')).toBeTruthy()
   expect(api.stage).not.toHaveBeenCalled()
 })
 

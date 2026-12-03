@@ -1,6 +1,7 @@
 :where(.xp-test-surface) .xp-setting-values { display: grid; gap: var(--xp-space-3); }
 :where(.xp-test-surface) .xp-setting-value { white-space: pre-wrap; }
-:where(.xp-test-surface) .xp-setting-lock { color: var(--xp-text-muted); }
+:where(.xp-test-surface) .xp-setting-version-name { display: grid; gap: var(--xp-space-2); min-width: 0; }
+:where(.xp-test-surface) .xp-setting-version-name > .xp-ui-button { justify-self: start; }
 :where(.xp-test-surface) .xp-setting-parameter fieldset { border: 0; padding: 0; margin: 0; }
 :where(.xp-test-surface) .xp-setting-segments { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 :where(.xp-test-surface) .xp-setting-segments label { position: relative; }

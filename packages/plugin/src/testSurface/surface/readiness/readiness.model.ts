@@ -152,7 +152,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   }), nextStep: C.choosePages },
   'page-no-targets': { ...row('versions', () => C.noTargets), nextStep: 'Choose pages' },
   'unknown-collection': row('versions', () => "That page type isn't set up for tests."),
-  'version-identical': { ...row('versions', (detail, ctx) => identicalVersionCopy(text(object(detail).path, object(detail).title ? `${group(object(detail).arm, ctx)} on ${text(object(detail).title, 'this page')}` : group(object(detail).arm, ctx)))), nextStep: (detail, ctx) => `Edit ${text(object(detail).path, group(object(detail).arm, ctx))}` },
+  'version-identical': { ...row('versions', (detail, ctx) => identicalVersionCopy(text(object(detail).path, object(detail).title ? `${group(object(detail).arm, ctx)} on ${text(object(detail).title, 'this page')}` : group(object(detail).arm, ctx)), group('control', ctx))), nextStep: (detail, ctx) => `Edit ${text(object(detail).path, group(object(detail).arm, ctx))}` },
   'version-same-address': { ...row('versions', (detail, ctx) => sameAddressCopy(group(object(detail).arm, ctx), group(object(detail).otherArm, ctx), text(object(detail).path, 'this address'))), nextStep: 'Choose pages' },
   'page-target-unpublished': { ...row('versions', (detail, ctx) => {
     const path = text(typeof detail === 'string' ? detail : object(detail).path, 'This page')

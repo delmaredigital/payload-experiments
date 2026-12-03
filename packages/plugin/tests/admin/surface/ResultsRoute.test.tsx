@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import { classifyReadinessRead } from '../../../src/testSurface/readinessRead.js'
+import { setStepNav } from '../_helpers/payloadUiMock.js'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
 import type { ResultsResponse } from '../../../src/types/endpoints.js'
 import { preflight, props } from './readiness/fixtures.js'
 
 const mocks = vi.hoisted(() => ({ hook: vi.fn(), body: vi.fn(), data: undefined as ResultsResponse | undefined }))
 vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: mocks.hook }))
-vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: (input: { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => { mocks.body(input); return input.renderPage ? input.renderPage({ children: <p>Results body</p>, actions: null, released: null, data: mocks.data }) : <p>Results body</p> } }))
+vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: (input: { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => { mocks.body(input); return input.renderPage ? input.renderPage({ children: <p>Results body</p>, roundActions: { decide: <button>Decide</button> }, editOnPage: null, refresh: null, released: null, data: mocks.data }) : <p>Results body</p> } }))
 vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   Banner: () => <p>Readiness banner</p>, SaveStatus: () => <span>Save status</span>,
 } }))
@@ -19,6 +21,10 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
   render(<ResultsRoute id="12" surface={{ ...p.surface, canReadResults: true }} />)
   expect(mocks.hook).toHaveBeenCalledWith('12', { apiRoute: '/custom-api', contentLocale: undefined })
   expect(screen.getByRole('heading', { name: 'Headline', level: 1 })).toBeTruthy()
+  expect(document.title).toBe('Headline · Tests')
+  expect(setStepNav).toHaveBeenLastCalledWith([
+    { label: 'Tests', url: '/admin/collections/xp-experiments' }, { label: 'Headline', url: '/admin/experiments/12' }, { label: 'Results' },
+  ])
   expect(screen.getAllByText('Running')).toHaveLength(2)
   expect(screen.getByRole('button', { name: 'Stop' }).closest('header')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Back to setup' }).getAttribute('href')).toBe('/admin/experiments/12')
@@ -64,7 +70,7 @@ test.each([
 })
 
 test.each([
-  ['running', 'block', ['Stop', 'Add a goal', 'Let more people in']],
+  ['running', 'block', ['Decide', 'Add a goal', 'Let more people in', 'Stop']],
   ['decided', 'block', ['Make it the content', 'Discard winner']],
   ['archived', 'page', ['Delete test']],
 ] as const)('%s %s has the existing actions in the Shell header', (status, kind, labels) => {
@@ -115,6 +121,7 @@ test('manager title and crumb keep the document name when the response has a nam
   mocks.hook.mockReturnValue(p.test)
   render(<ResultsRoute id={12} surface={p.surface} />)
   expect(screen.getByRole('heading', { name: 'Headline', level: 1 })).toBeTruthy()
+  expect(document.title).toBe('Headline · Tests')
   expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Headline')).toBeTruthy()
   expect(screen.queryByText('Response name')).toBeNull()
 })

@@ -1,5 +1,7 @@
 'use client'
 import { Banner } from '../../../ui/Banner.js'
+import { holdoutContent } from '../../copy/audience.js'
+import { actionGroupLabel } from '../../actions/actions.model.js'
 import type { KindParts, SectionProps } from '../contracts.js'
 import { Button } from '../../../ui/Button.js'
 import { placementPages } from '../../../lib/placementPages.js'
@@ -11,14 +13,16 @@ function Binding({ test, surface }: SectionProps) {
   const placements = test.preflight?.placements ?? []
   const pages = placementPages(placements)
   return <div className="xp-page-binding">{surface.editorPlacementMessage ? test.doc?.status === 'running' ? <Banner tone="warning"><span aria-hidden="true">⚠ </span>{surface.editorPlacementMessage}</Banner> : null : placements.length ? <>
-    {pages.map(placement => <p className="xp-ui-button-group" key={placement.key}>{placementLine(placement)}{placement.slotCount > 1 ? placementCount(placement.slotCount) : null}{' '}
-      {placement.editorUrl ? <Button variant="link" size="sm" href={placement.editorUrl} aria-label={pages.length > 1 ? `${C.openPage}: ${placementLabel(placement, true)}` : undefined}>{C.openPage}</Button> : null}</p>)}<p>{C.editedOnPage}</p>
+    {pages.map(placement => <div className="xp-page-binding-row xp-ui-button-group" key={placement.key}>
+      <span>{placementLine(placement)}{placement.slotCount > 1 ? placementCount(placement.slotCount) : null}</span>
+      <span className="xp-content-chip">{placement.detail === 'Published' ? C.published : C.draft}</span>
+      {placement.editorUrl ? <Button variant="secondary" size="sm" href={placement.editorUrl} aria-label={pages.length > 1 ? `${C.openPage}: ${placementLabel(placement, true)}` : undefined}>{C.openPage}</Button> : null}</div>)}<p className="xp-ui-help">{C.editedOnPage}</p>
   </> : test.preflight?.checks.some(check => !check.ok && check.code === 'no-placements') ? null : <p>{C.notPlaced}</p>}</div>
 }
 function VersionContent({ test, surface, armIndex, summary }: SectionProps & { armIndex: number; summary?: boolean }) {
   const arm = test.doc?.arms[armIndex]
   if (!arm) return null
-  if (arm.kind === 'holdout') return <span className="xp-content-chip">{C.holdoutContent}</span>
+  if (arm.kind === 'holdout') return <span className="xp-content-chip">{holdoutContent(actionGroupLabel('control', test.doc?.arms.find(arm => arm.key === 'control')?.label))}</span>
   const placements = test.preflight?.placements ?? []
   const pages = placementPages(placements)
   const localized = pages.some(page => page.allLocales || page.locales?.length)

@@ -13,7 +13,7 @@ import type { ClickKeysResult } from '../../../types/endpoints.js'
 import { createApi } from '../../api.js'
 import { sourceFor } from '../../metricSource.model.js'
 import { reviewView } from '../../review/review.model.js'
-import { FieldErrors, reasonFor, save, SelectEdit } from './fields.js'
+import { FieldErrors, ReadOnly, reasonFor, save, SelectEdit } from './fields.js'
 import { Section } from './Section.js'
 
 type Metric = { id: string | number; name: string; source: string }
@@ -86,7 +86,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   const chosen = [doc.metrics?.primary, ...(doc.metrics?.guardrails ?? []), ...(doc.metrics?.secondary ?? [])].filter(id => id != null).map(String)
   const visible = [...options]
   for (const id of chosen) if (!visible.some(option => option.value === id)) visible.push({ value: id, label: unknownGoal })
-  const otherGoals = visible.filter(option => option.value !== String(doc.metrics?.primary ?? ''))
+  const otherGoals = visible.filter(option => option.value !== String(doc.metrics?.primary ?? '') && (!reason || chosen.includes(option.value)))
   const otherCount = new Set([...(doc.metrics?.guardrails ?? []), ...(doc.metrics?.secondary ?? [])].map(String).filter(id => id !== String(doc.metrics?.primary ?? ''))).size
   const [otherOpen, setOtherOpen] = useState(otherCount > 0)
   const [previousCount, setPreviousCount] = useState(otherCount)
@@ -126,8 +126,8 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     ? reviewView(test.preflight, { primaryMetricKind: kind }).baseline : null
   return <Section surface={surface} test={test} sectionId="win">
     {failed ? <p role="alert">{C.goalsError} <span className="xp-ui-button-group"><Button onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button></span></p> : null}
-    <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
     <p>{C.goalHelp}</p>
+    <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
     {primary && isClickSource(primary.source) ? <p>{C.clickGoalHelp}</p> : null}
     {validClickSource(primary?.source) || primarySource?.clientWritable && primarySource.kind !== 'revenue'
       ? <p>{METRICS_COPY.browserWritablePrimary}</p> : null}
@@ -138,13 +138,14 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
       <div className="xp-other-goal-list">{otherGoals.map((option, index) => {
         const role = doc.metrics?.guardrails?.some(id => String(id) === option.value) ? 'guardrails'
           : doc.metrics?.secondary?.some(id => String(id) === option.value) ? 'secondary' : ''
-        return <Select key={option.value} id={`${roleId}-${index}`} label={onPage.get(option.value) ?? option.label} value={role} disabled={Boolean(reason)}
+        const label = onPage.get(option.value) ?? option.label
+        if (reason) return <ReadOnly key={option.value} label={label} value={role === 'guardrails' ? C.mustNotWorsen : C.watch} />
+        return <Select key={option.value} id={`${roleId}-${index}`} label={label} value={role}
           onChange={event => setRole(option.value, event.target.value)}>
           <option value="">{C.dontTrack}</option><option value="secondary">{C.watch}</option><option value="guardrails">{C.mustNotWorsen}</option>
         </Select>
       })}</div>
       <p>{C.otherGoalsHelp}</p>
-      {reason ? <p className="xp-ui-help">{reason}</p> : null}
       <FieldErrors test={test} path="metrics.guardrails" /><FieldErrors test={test} path="metrics.secondary" />
     </details> : null}
     {test.errors.metrics ? <p role="alert">{test.errors.metrics}</p> : null}

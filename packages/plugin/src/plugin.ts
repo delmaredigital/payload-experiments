@@ -35,7 +35,14 @@ export function createExperimentsPlugin<TUser extends { id: string | number } = 
           xpTestsSurface: { path: paths.XP_TESTS_SURFACE, type: 'component' },
         },
         components: { ...config.admin?.components,
-        views: { ...config.admin?.components?.views, xpTests: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:segments*' } },
+        views: {
+          ...config.admin?.components?.views,
+          xpNewTest: { Component: paths.XP_TESTS_VIEW, path: '/experiments/new', exact: true, meta: { title: { absolute: 'New test · Tests' }, titleSuffix: '' } },
+          xpNewGoal: { Component: paths.XP_TESTS_VIEW, path: '/experiments/goals/new', exact: true, meta: { title: { absolute: 'New goal · Tests' }, titleSuffix: '' } },
+          xpGoal: { Component: paths.XP_TESTS_VIEW, path: '/experiments/goals/:id', exact: true, meta: { title: { absolute: 'Goal · Tests' }, titleSuffix: '' } },
+          xpResults: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:id/results', exact: true, meta: { title: { absolute: 'Results · Tests' }, titleSuffix: '' } },
+          xpTests: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:segments*', meta: { title: { absolute: 'Test · Tests' }, titleSuffix: '' } },
+        },
       } },
       collections: [
         ...['xp-experiments', 'xp-metrics'].map(slug => collections.find(collection => collection.slug === slug)!),

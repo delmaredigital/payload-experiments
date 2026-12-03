@@ -8,6 +8,7 @@ import { Button } from '../../../ui/Button.js'
 import { SearchInput } from '../../../ui/Inputs.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { SurfaceShell } from '../SurfaceShell.js'
+import { useXpStepNav } from '../useXpStepNav.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { GOALS_COPY as C, goalsNoMatches, goalUsedBy } from '../../copy/goals.js'
 import { METRIC_KIND_LABELS } from '../../../testSurface/copy/metrics.js'
@@ -17,6 +18,7 @@ import { goalPages } from './data.js'
 import './goals.css'
 
 export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; returnToTest?: string }) {
+  useXpStepNav([{ label: C.title }])
   const [data, setData] = useState<{ goals: Goal[]; tests: GoalUsageTest[] }>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)

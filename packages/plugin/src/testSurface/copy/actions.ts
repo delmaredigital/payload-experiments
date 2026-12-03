@@ -9,10 +9,6 @@ export const ACTIONS_COPY = {
   archive: 'Archive', discard: 'Discard winner',
   startBody: 'The test will start showing versions to visitors and collecting results.',
   restartBody: 'Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.',
-  stopBody: 'Visitors will go back to the Original. The test stops collecting data and keeps its results. Starting again begins a new round.',
-  original: 'Everyone will see the Original.',
-  discardBody: 'Visitors go back to the Original. The test moves to Archived and keeps its results and decision note. You can then delete it.',
-  archiveBody: "The test moves out of the active list into Archived. It won't collect any more data, and visitors will keep seeing the Original. You can still view the results or delete the test later. You can't restart it.",
   finishBody: 'The updated content stays in place. The test moves to Archived and keeps its results. You can then delete it.',
   hardCodedBody: 'The test moves to Archived and keeps its results. The site will use the version your developer made permanent. You can then delete the test.',
   confirmPermanentWinner: 'Confirm permanent winner',
@@ -24,9 +20,12 @@ export const ACTIONS_COPY = {
   decideBody: 'Choose the version visitors should see going forward. The test round ends and its results are kept.',
   decideRoundMissing: "Couldn't find the versions from this round. Close this dialog and check the current round.",
   actionChanged: 'This test changed. Close this dialog to see the current actions.',
-  noResults: 'There are no results yet.', noRecommendation: "The results don't recommend a group yet.",
-  different: 'You chose a different group than the results recommend.',
-  group: 'Group', note: 'Decision note', confirmation: 'Confirmation',
+  noResults: 'There are no results yet.', noRecommendation: "The results don't recommend a version yet.",
+  different: 'You chose a different version than the results recommend.',
+  winningVersion: 'Winning version', chooseVersion: 'Choose a version',
+  note: 'Decision note (optional)', requiredNote: 'Decision note (required for this choice)', confirmation: 'Confirmation',
+  noEvidence: "No one has taken part yet, so there's nothing to compare. Deciding now picks a version without evidence.",
+  decideAnyway: 'Decide anyway',
   typePhrase: 'Type the following to confirm:', cancel: 'Cancel', retry: 'Retry', done: 'Done',
   dismiss: 'Dismiss', dismissed: 'Dismissed', undo: 'Undo',
   contentArchived: 'The winner is now the content and the test is archived.',
@@ -56,9 +55,12 @@ export const actionTitle = (action: string, test: string) => `${action} “${tes
 export const actionTitleFor = (action: string, test: string) => `${action} for “${test}”?`
 export const actionsForTest = (test: string) => `Actions for ${test}`
 
-export const decideCopy = (winner: string, holdout: boolean, original: boolean) => original ? ACTIONS_COPY.original
-  : holdout ? `Everyone except the holdout will see ${winner}. The holdout keeps seeing the Original so we can measure the shipped change.`
-    : `Everyone will see ${winner}.`
+export const stopCopy = (control: string) => `Visitors will go back to ${control}. The test stops collecting data and keeps its results. Starting again begins a new round.`
+export const discardCopy = (control: string) => `Visitors go back to ${control}. The test moves to Archived and keeps its results and decision note. You can then delete it.`
+export const archiveCopy = (control: string) => `The test moves out of the active list into Archived. It won't collect any more data, and visitors will keep seeing ${control}. You can still view the results or delete the test later. You can't restart it.`
+export const decideCopy = (winner: string, holdout: boolean, control: string, isControl: boolean) => holdout && !isControl
+  ? `Everyone except the holdout will see ${winner}. The holdout keeps seeing ${control} so we can measure the shipped change.`
+  : `Everyone will see ${winner}.`
 export const releaseCopy = (winner: string) => `The holdout will see ${winner} too. Measuring since shipping ends.`
 export const makeContentCopy = (winner: string, kind: 'block' | 'page' | 'flag') => kind === 'flag'
   ? `Saves ${winner}'s settings as the new defaults so the test can be archived.`

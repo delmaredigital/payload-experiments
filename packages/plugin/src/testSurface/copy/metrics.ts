@@ -1,3 +1,5 @@
+export const GOAL_ROLES = { primary: 'Main goal', secondary: 'Also tracked', guardrail: 'Must not get worse' } as const
+
 export const METRICS_COPY = {
   source: 'Measured by',
   browserWritablePrimary: "Visitors' browsers report this goal. Automated traffic can affect the results. For important decisions, use a goal your server records.",

@@ -55,7 +55,7 @@ test('mobile rail stays visible as a horizontally scrollable chip row at 960px',
 })
 test.each([
   ['draft', ['Start']], ['stopped', ['Start a new round', 'Archive']],
-  ['running', ['Stop', 'Add a goal', 'Let more people in']],
+  ['running', ['Add a goal', 'Let more people in', 'Stop']],
   ['decided', ['Make it the content', 'Discard winner']], ['archived', []],
 ] as const)('readiness bar selects the existing %s action set and ordering', (status, labels) => {
   const p = props({ status, decision: status === 'decided' ? { winnerArm: 'variantA' } : undefined })

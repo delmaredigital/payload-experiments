@@ -3,6 +3,7 @@ import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
 import { ReaderResultsShell } from '../../../../src/admin/surface/results/ResultsHeader.js'
@@ -67,6 +68,8 @@ test('composes verdict headline, recommendation, tables, chart, data quality, ro
   const sentence = await screen.findByText('Shorter form is most likely to be best.')
   const heading = screen.getByRole('heading', { name: snapshot.verdict.headline })
   expect(heading.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText('The main outcome improved compared with Original form.')).toBeTruthy()
+  expect(screen.getByText(/^Updated /)).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Registrations' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Completed lessons' })).toBeTruthy()
   expect(screen.getByText('Data quality')).toBeTruthy()
@@ -84,7 +87,7 @@ test.each([true, false])('actions and preflight are gated by manage: %s', async 
   }
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
   await screen.findByText('Shorter form is most likely to be best.')
-  expect(Boolean(screen.queryByRole('button', { name: 'Recompute' }))).toBe(canManage)
+  expect(Boolean(screen.queryByRole('button', { name: 'Refresh results' }))).toBe(canManage)
   expect(Boolean(screen.queryByRole('button', { name: 'Decide' }))).toBe(canManage)
   expect(screen.queryAllByRole('button', { name: /Preview/ }).length > 0).toBe(canManage)
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/preflight'))).toHaveLength(canManage ? 1 : 0)
@@ -100,7 +103,7 @@ test('Recompute posts once during rapid clicks and refreshes the selected round'
   })
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByText('Shorter form is most likely to be best.')
-  const button = screen.getByRole('button', { name: 'Recompute' })
+  const button = screen.getByRole('button', { name: 'Refresh results' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   await act(async () => { finish(json({ snapshotId: 'updated' })) })
@@ -117,12 +120,12 @@ test('Decide opens the shared dialog with newest round labels, posts once, and r
   render(<ResultsBody id={1} surface={surface} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
-  await waitFor(() => expect((within(dialog).getByRole('combobox', { name: 'Group' }) as HTMLButtonElement).value).toBe('variantA'))
-  openSelect(within(dialog).getByRole('combobox', { name: 'Group' }))
+  await waitFor(() => expect((within(dialog).getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement).value).toBe('variantA'))
+  openSelect(within(dialog).getByRole('combobox', { name: 'Winning version' }))
   expect(within(dialog).getByRole('option', { name: 'Newest shorter form' })).toBeTruthy()
   expect(within(dialog).queryByRole('option', { name: 'Shorter form' })).toBeNull()
   expect(within(dialog).queryByRole('option', { name: 'Unchanged form' })).toBeNull()
-  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/results?phase=2'))).toHaveLength(1)
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/results?phase=2'))).toHaveLength(0)
   const button = within(dialog).getByRole('button', { name: 'Decide' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
@@ -144,10 +147,10 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   render(<ResultsBody id={1} surface={surface} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
-  const group = within(dialog).getByRole('combobox', { name: 'Group' }) as HTMLButtonElement
+  const group = within(dialog).getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement
   await waitFor(() => expect(group.value).toBe('variantA'))
   changeField(group, { target: { value: 'control' } })
-  changeField(within(dialog).getByLabelText('Decision note'), { target: { value: 'Keep this note' } })
+  changeField(within(dialog).getByLabelText(/^Decision note/), { target: { value: 'Keep this note' } })
   let finish!: (response: Response) => void
   const original = fetcher.getMockImplementation()!
   fetcher.mockImplementation((url, init) => url.includes('phase=1') ? new Promise(resolve => { finish = resolve }) : original(url, init))
@@ -155,12 +158,12 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   await screen.findByText('Refreshing…')
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
-  expect((within(dialog).getByLabelText('Decision note') as HTMLTextAreaElement).value).toBe('Keep this note')
+  expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
   await act(async () => finish(json(response)))
   await screen.findByText('Shorter form is most likely to be best.')
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
-  expect((within(dialog).getByLabelText('Decision note') as HTMLTextAreaElement).value).toBe('Keep this note')
+  expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
 })
 test('guarded decisions require a note and typed confirmation', async () => {
   setup({ experiment: response.experiment, phases: [phaseFor(fixture('T4'))], snapshot: fixture('T4') })
@@ -168,10 +171,10 @@ test('guarded decisions require a note and typed confirmation', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
   await waitFor(() => expect(within(dialog).queryByRole('status')).toBeNull())
-  changeField(within(dialog).getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
+  changeField(within(dialog).getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   const submit = within(dialog).getByRole('button', { name: 'Decide' }) as HTMLButtonElement
   expect(submit.disabled).toBe(true)
-  changeField(within(dialog).getByLabelText('Decision note'), { target: { value: 'Owner decision' } })
+  changeField(within(dialog).getByLabelText(/^Decision note/), { target: { value: 'Owner decision' } })
   changeField(within(dialog).getByLabelText('Confirmation'), { target: { value: 'Shorter form' } })
   expect(submit.disabled).toBe(false)
 })
@@ -190,7 +193,9 @@ test.each(['running', 'stopped'] as const)('older rounds never inherit running c
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   await screen.findByRole('table', { name: 'Registrations' })
   expect(container.querySelector('.xp-power')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
+  const decide = screen.getByRole<HTMLButtonElement>('button', { name: 'Decide' })
+  expect(decide.disabled).toBe(true)
+  expect(document.getElementById(decide.getAttribute('aria-describedby')!)?.textContent).toBe('Choose the latest test round to decide.')
 })
 test('rollouts have no Decide; decided tests retain their frozen decision finding', async () => {
   const rollout = fixture('R3')
@@ -331,7 +336,7 @@ test.each([
   if (frozen) expect(screen.getByText(stored.verdict.finding)).toBeTruthy()
   // The decision's numbers never move, so the page says why and offers no Recompute.
   expect(container.querySelector('.xp-results-as-of')?.textContent ?? null).toEqual(frozen ? expect.stringMatching(/^· numbers from \d{1,2} [A-Z][a-z]{2} \d{4}, used for the decision$/) : null)
-  expect(screen.queryByRole('button', { name: 'Recompute' }) === null).toBe(frozen)
+  expect(screen.queryByRole('button', { name: 'Refresh results' }) === null).toBe(frozen)
   if (status !== 'decided') expect(screen.getByRole('heading', { name: newest.verdict.headline })).toBeTruthy()
   for (const table of screen.getAllByRole('table')) {
     expect(table.parentElement?.getAttribute('aria-label')).toBe(table.querySelector('caption')?.textContent)
@@ -435,7 +440,7 @@ test('readers see when a decided round was recorded, with no leading separator a
   const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
   await screen.findByRole('table', { name: 'Registrations' })
   expect(container.querySelector('.xp-results-as-of')?.textContent).toMatch(/^numbers from \d{1,2} [A-Z][a-z]{2} \d{4}, used for the decision$/)
-  expect(screen.queryByRole('button', { name: 'Recompute' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Refresh results' })).toBeNull()
 })
 
 test('results renders the legacy goal fairness notice', async () => {

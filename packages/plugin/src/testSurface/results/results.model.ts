@@ -5,7 +5,7 @@ import { READINESS_COPY, placementUncheckedCopy, versionPageUnavailableCopy, ver
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
   RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
-  ignoredCopy, metricUnavailable, moreDays, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
+  ignoredCopy, metricUnavailable, moreDays, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
@@ -33,15 +33,16 @@ export type VerdictCardModel =
   | { title: string; finding: string | null; detail: string | null }
   | { headline: string; detail: string; guardrailLine?: string }
 
-export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel }: {
-  snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
+export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel }: {
+  controlLabel?: string; snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
 }): VerdictCardModel {
+  const copy = (text: string) => controlLabel ? verdictControlCopy(text, controlLabel) : text
   if (isDecidedTestRound) return {
-    title: decidedTitle(winnerLabel), finding: decisionSnapshot?.verdict.finding ?? null,
-    detail: decisionSnapshot?.verdict.detail ?? null,
+    title: decidedTitle(winnerLabel), finding: decisionSnapshot ? copy(decisionSnapshot.verdict.finding) : null,
+    detail: decisionSnapshot ? copy(decisionSnapshot.verdict.detail) : null,
   }
   const { headline, detail, guardrailLine } = snapshot.verdict
-  return { headline, detail, ...(guardrailLine === undefined ? {} : { guardrailLine }) }
+  return { headline: copy(headline), detail: copy(detail), ...(guardrailLine === undefined ? {} : { guardrailLine }) }
 }
 
 export function rolloutLine(snapshot: DisplaySnapshot, phase: PhaseSummary, phases: PhaseSummary[], decision?: Pick<Decision, 'winnerArm'>): string | null {
@@ -89,7 +90,7 @@ export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapsh
       value: metric?.kind === 'binomial' ? formatCount(arm?.converters) : cell.statistic, capped: cell,
     }
     if (group.kind === 'holdout') return { ...row, baseline: snapshot.phaseKind === 'rollout' ? RESULTS_COPY.holdoutBaseline : RESULTS_COPY.holdout }
-    if (group.kind === 'control' && snapshot.phaseKind === 'test') return { ...row, baseline: RESULTS_COPY.original }
+    if (group.kind === 'control' && snapshot.phaseKind === 'test') return { ...row, baseline: group.label }
     const comparison = metric?.comparisons.find(comparison => comparison.arm === group.key)
     if (!comparison) return row
     row.lift = formatPercent(comparison.lift, true)

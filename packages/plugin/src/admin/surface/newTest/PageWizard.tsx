@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId } from '../../../types/contracts.js'
@@ -26,7 +26,7 @@ import { Select } from '../../../ui/Select.js'
 import './newTest.css'
 
 /** One session stays mounted across Collection, all page steps and Review. */
-export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }) {
+export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: SurfaceProps; kindChip?: (busy: boolean) => ReactNode }) {
   const router = useRouter()
   const collections = surface.pageCollections ?? []
   const [copying, setCopying] = useState(false)
@@ -54,6 +54,7 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
   }
   const picker = arm && collection ? <PageCombobox key={`${collection.slug}/${arm.key}`} collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} standalone /> : null
   return <div className="xp-new-test xp-page-wizard">
+    {kindChip?.(busy)}
     <div className="xp-page-wizard-heading"><h2>{step === 'collection' ? C.collection : step === 'review' ? C.review : arm?.kind === 'control' ? C.original : pageStepCopy(arm?.label ?? '')}</h2>
     <SaveStatus test={test} messageInBlockerList={step === 'review' && !!test.preflight && !test.preflightError} /></div>
     {test.errors._section ? <p role="alert">{test.errors._section}</p> : null}
@@ -75,20 +76,19 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
       {!test.statusReadPending && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
         ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
-      <Button variant="primary" disabled={busy || test.preflightPending || !test.preflight || test.statusReadPending || ready && (!start || !canStartTest(test, surface.editorPlacementMessage) || !!actionWaitMessage(test))} onClick={event => {
-        if (start) { event.currentTarget.focus(); setConfirmation(start) }
-        else if (next) jump(next.section, next.arm)
-      }}>{start?.label ?? C.finishSetup}</Button>
       {confirmation ? <ConfirmAction test={test} surface={surface} action={confirmation} winnerLabel="" onClose={() => setConfirmation(null)} onSuccess={leave} /> : null}
     </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection && arm ? <CopyRoute key={`${collection.slug}/${arm?.key}`} collection={collection} arm={arm} test={test} surface={surface} onBusy={setCopying}>{picker}</CopyRoute> : null}
     {arm ? <FieldErrors test={test} path={`arms.${doc.arms.findIndex(item => item.key === arm.key)}.pageTarget`} /> : null}
     <div className="xp-new-test-actions">
-      <Button variant="quiet" disabled={busy} onClick={() => {
+      <Button variant="secondary" disabled={busy} onClick={() => {
         const previous = steps[steps.indexOf(step) - 1]
         if (previous) setStep(previous); else leave()
       }}>{C.back}</Button>
       <Button variant="quiet" disabled={busy} onClick={leave}>{C.backToTest}</Button>
-      {step !== 'review' ? <Button variant="primary" disabled={busy || (step === 'collection' && !collection)} onClick={() => setStep(steps[steps.indexOf(step) + 1] ?? 'review')}>{C.next}</Button> : null}
+      {step !== 'review' ? <Button variant="primary" disabled={busy || (step === 'collection' && !collection)} onClick={() => setStep(steps[steps.indexOf(step) + 1] ?? 'review')}>{C.next}</Button> : <Button variant="primary" disabled={busy || test.preflightPending || !test.preflight || test.statusReadPending || ready && (!start || !canStartTest(test, surface.editorPlacementMessage) || !!actionWaitMessage(test))} onClick={event => {
+        if (start) { event.currentTarget.focus(); setConfirmation(start) }
+        else if (next) jump(next.section, next.arm)
+      }}>{start?.label ?? C.finishSetup}</Button>}
     </div>
     {test.errors.pageCollection ? <p role="alert">{test.errors.pageCollection}</p> : null}
   </div>

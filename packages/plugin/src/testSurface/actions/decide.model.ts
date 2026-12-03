@@ -21,5 +21,5 @@ export function decideState({ snapshot, arms, chosenArm, note, typed }: {
   const canSubmit = Boolean(chosen) && (!guarded || (note.trim() !== '' && matchesConfirm(phrase, typed)))
   const body: DecideBody = { winnerArm: chosenArm ?? '', ...(note.trim() ? { note: note.trim() } : {}),
     ...(guarded ? { confirmation: typed.trim() } : {}) }
-  return { options, prefill: snapshot?.verdict.recommendedArm ?? null, guarded, reason, phrase, canSubmit, body }
+  return { options, noEvidence: !snapshot || snapshot.exposures.total === 0, prefill: snapshot?.verdict.recommendedArm ?? null, guarded, reason, phrase, canSubmit, body }
 }

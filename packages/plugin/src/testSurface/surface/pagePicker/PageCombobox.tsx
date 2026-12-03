@@ -198,7 +198,6 @@ export function PageCombobox({ collection, test, armKey = '', apiRoute, contentL
       aria-expanded={block ? undefined : visible} aria-controls={visible ? `${id}-list` : undefined}
       aria-activedescendant={!block && visible && activeKey ? `${id}-option-${activeKey}` : undefined}
       placeholder={standalone ? C.searchHint : C.choose} value={open ? search : value} readOnly={blocked} aria-disabled={blocked || undefined}
-      aria-describedby={locked ? `${id}-lock` : undefined}
       onClick={() => show()}
       onPaste={event => {
         if (blocked || open) return
@@ -232,7 +231,6 @@ export function PageCombobox({ collection, test, armKey = '', apiRoute, contentL
           if (row) { event.preventDefault(); choose(row) }
         }
       }} />
-    {locked ? <p id={`${id}-lock`}>{locked}</p> : null}
     {visible ? <div className="xp-page-combobox-popup">
       <div ref={results} className="xp-page-results" aria-busy={loading}>
         <div id={`${id}-list`} role={block ? undefined : 'listbox'} aria-label={block ? undefined : label}>

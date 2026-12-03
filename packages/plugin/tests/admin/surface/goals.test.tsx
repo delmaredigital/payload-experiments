@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath, URL as NodeURL } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import type { SurfaceProps } from '../../../src/testSurface/surface/contracts.js'
 import { GoalForm } from '../../../src/admin/surface/goals/GoalForm.js'
 import { GoalsList } from '../../../src/admin/surface/goals/GoalsList.js'
@@ -506,8 +507,8 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   const list = document.getElementById('xp-goal-usage')!
   expect(within(list).getByRole('heading', { name: 'Used by' })).toBeTruthy()
   expect(within(list).getByRole('link', { name: 'A clearer button' }).getAttribute('href')).toBe('/control/experiments/test%2Fone')
-  expect(within(list).getByText('Goal · Must not get worse · Also keep an eye on · Running')).toBeTruthy()
-  expect(within(list).getByText('Also keep an eye on · Stopped')).toBeTruthy()
+  expect(within(list).getByText('Main goal · Must not get worse · Also tracked · Running')).toBeTruthy()
+  expect(within(list).getByText('Also tracked · Stopped')).toBeTruthy()
   expect(within(list).getByRole('link', { name: 'A shorter heading' }).getAttribute('href')).toBe('/control/experiments/third')
   expect(within(list).getAllByRole('link')).toHaveLength(3)
   expect(screen.queryByText('Not related')).toBeNull()

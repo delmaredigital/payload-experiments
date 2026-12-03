@@ -67,7 +67,7 @@ export function TestRowMenu({ name, actions, onSelect }: { name: string; actions
         const detail = action.unavailable ?? action.hint
         const detailId = `${menuId}-${index}`
         return <button key={action.id} type="button" role="menuitem" tabIndex={-1} aria-label={action.label} aria-disabled={action.unavailable ? true : undefined}
-          className={`xp-tests-menu-item${action.tone === 'danger' ? ' xp-tests-menu-item--danger' : ''}`}
+          className={`xp-tests-menu-item${action.tone === 'secondary' ? '' : ` xp-tests-menu-item--${action.tone}`}`}
           aria-describedby={detail ? detailId : undefined} onClick={() => {
             if (action.unavailable) return
             close(true)

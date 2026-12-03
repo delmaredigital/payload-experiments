@@ -47,8 +47,8 @@ export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext) =>
     const groups = ctx.phase?.arms.filter(arm => arm.kind !== 'holdout').length ?? ctx.snapshot.k + 1
     return needed === null ? C.collecting : collectingRecommendation(formatCount(Math.round(needed * groups)))
   },
-  'original-better': () => C.originalBetter,
-  'worse-none-better': ctx => worseRecommendation(label(ctx, worse(ctx))),
+  'original-better': ctx => C.originalBetter(label(ctx, 'control')),
+  'worse-none-better': ctx => worseRecommendation(label(ctx, worse(ctx)), label(ctx, 'control')),
   winner: ctx => winnerRecommendation(label(ctx, ctx.snapshot.verdict.recommendedArm)),
   mixed: ctx => mixedRecommendation(label(ctx, ctx.snapshot.verdict.recommendedArm), label(ctx, worse(ctx))),
   'keep-running': ctx => {
@@ -60,7 +60,7 @@ export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext) =>
     const end = days != null && Number.isFinite(days) && days > 0 ? start + days * 86_400_000 : NaN
     return Number.isFinite(end) ? runningRecommendation(formatDate(end)) : C.keepRunning
   },
-  'no-difference': () => C.noDifference,
+  'no-difference': ctx => C.noDifference(label(ctx, 'control')),
   'rollout-collecting': ctx => rolloutCollectingRecommendation(rolloutWinner(ctx).label),
   'rollout-readout': ctx => rolloutReadoutRecommendation(rolloutWinner(ctx).label, formatPercent(
     primary(ctx)?.comparisons.find(comparison => comparison.arm === rolloutWinner(ctx).key)?.lift, true)),

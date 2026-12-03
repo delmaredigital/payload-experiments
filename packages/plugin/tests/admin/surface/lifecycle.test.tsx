@@ -7,10 +7,10 @@ import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestPage } from '../../../src/admin/surface/test/TestPage.js'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
 import { QuickTestActions } from '../../../src/puck/editor/QuickTestActions.js'
-import { ACTIONS_COPY } from '../../../src/testSurface/copy/actions.js'
+import { ACTIONS_COPY, archiveCopy } from '../../../src/testSurface/copy/actions.js'
 import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
 import { DELETE_TEST } from '../../../src/testSurface/copy/testPage.js'
-import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
+import { API_MESSAGES, LOCKED_MESSAGES } from '../../../src/testSurface/copy/common.js'
 import { fixture, phaseFor } from '../results/fixtures.js'
 import { preflight, props } from './readiness/fixtures.js'
 
@@ -26,17 +26,18 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 const states = [
   { state: 'draft', primary: 'Continue setup', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
   { state: 'ready', primary: 'Start', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
-  { state: 'running', primary: 'View results', actions: ['Stop', 'Decide', 'Add a goal', 'Let more people in'], menu: ['Stop', 'Decide', 'Add a goal', 'Let more people in'] },
+  { state: 'running', primary: 'View results', actions: ['Decide', 'Add a goal', 'Let more people in', 'Stop'], menu: ['Decide', 'Add a goal', 'Let more people in', 'Stop'] },
   { state: 'stopped', primary: 'View results', actions: ['Start a new round', 'Decide', 'Archive'], menu: ['Start a new round', 'Decide', 'Archive'] },
   { state: 'decided', primary: 'View results', actions: ['Make it the content', 'Discard winner'], menu: ['Make it the content', 'Discard winner'] },
   { state: 'archived', primary: 'View results', actions: ['Delete test'], menu: ['Delete test'] },
 ] as const
-const labels = [...new Set<string>(states.flatMap(row => [...row.actions]))].sort()
+const labels = new Set<string>(states.flatMap(row => [...row.actions]))
 const archivedGroup = () => screen.getByRole('heading', { name: /^Archived/ }).closest('details')!
 function setup(state: typeof states[number]['state']) {
   const status = state === 'ready' ? 'draft' : state
   const phase = phaseFor(fixture('T4'))
   const p = props({ status, name: 'Registration donation ask', phase: status === 'draft' ? 0 : phase.phase,
+    arms: props().test.doc!.arms.map(arm => arm.key === 'control' ? { ...arm, label: 'Control' } : arm),
     decision: status === 'decided' ? { winnerArm: 'variantA' } : undefined }, {
     preflight: state === 'draft' ? preflight([{ code: 'no-primary-metric', ok: false }]) : preflight(),
   })
@@ -60,7 +61,25 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
   const { doc, surface } = setup(row.state)
   for (const view of [<TestPage id={doc.id} surface={surface} />, <ResultsRoute id={doc.id} surface={surface} />]) {
     const rendered = render(view)
-    await waitFor(() => expect(labels.filter(name => screen.queryByRole('button', { name }))).toEqual([...row.actions].sort()))
+    if (view.type === ResultsRoute) {
+      const header = within(rendered.container.querySelector<HTMLElement>('.xp-tests-shell-header')!)
+      await waitFor(() => expect(header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))).toEqual(row.actions))
+    }
+    if (view.type === TestPage) {
+      const bar = within(screen.getByRole('region', { name: 'Readiness' }))
+      expect(bar.queryAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))).toEqual(row.actions.filter(name => name !== 'Delete test'))
+      const editable = ['draft', 'ready', 'stopped'].includes(row.state)
+      const versions = within(rendered.container.querySelector<HTMLElement>('#section-versions')!)
+      for (const label of ['Add a version', 'Add a holdout', 'Split evenly', 'Remove version']) {
+        expect(Boolean(versions.queryByRole('button', { name: label }))).toBe(editable)
+      }
+      expect(versions.getByRole('article', { name: 'Control' })).toBeTruthy()
+      const notices = [...rendered.container.querySelectorAll('.xp-section-lock')]
+      expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
+        editable ? [] : [...(row.state === 'archived' ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-advanced'],
+      )
+      if (row.state === 'running') expect(notices.every(notice => notice.textContent === LOCKED_MESSAGES.running)).toBe(true)
+    }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
     if (row.state === 'stopped') {
       const archive = screen.getByRole('button', { name: 'Archive' })
@@ -154,7 +173,7 @@ test.each(['Test page', 'All tests', 'Puck sidebar'].flatMap(surfaceName => [
     "Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.",
     "Landing page couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.",
     "Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.",
-    'Short headline looks the same as the Original, so the test would compare nothing. Change it before you start.',
+    'Short headline looks the same as Control, so the test would compare nothing. Change it before you start.',
     goalNote,
   ])
   expect(content.getByRole('link', { name: /Landing page couldn't be checked/ }).getAttribute('href')).toBe('/admin/collections/pages/9')
@@ -193,7 +212,7 @@ test('archive runs in the list, retains a refusal, and focuses the archived disc
   expect(archive.parentElement?.classList.contains('xp-ui-confirm-actions')).toBe(true)
   expect(archive.parentElement?.firstElementChild).toBe(cancel)
   expect(readFileSync(new NodeURL('../../../src/ui/ui.css', import.meta.url), 'utf8')).toMatch(/\.xp-ui-confirm-actions\s*\{[^}]*\bgap:/)
-  const description = dialog.getByText(ACTIONS_COPY.archiveBody)
+  const description = dialog.getByText(archiveCopy('Control'))
   expect(archive.closest('dialog')?.getAttribute('aria-describedby')).toBe(description.id)
   act(() => { archive.click(); archive.click() })
   expect(archive.getAttribute('aria-busy')).toBe('true')

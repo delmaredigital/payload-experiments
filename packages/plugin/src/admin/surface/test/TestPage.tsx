@@ -1,23 +1,29 @@
 'use client'
 import type { DocId } from '../../../types/contracts.js'
-import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
+import type { SurfaceProps, TestDocApi } from '../../../testSurface/surface/contracts.js'
 import { TestSurface } from '../../../testSurface/surface/test/TestSurface.js'
 import { TEST_PAGE as C } from '../../../testSurface/copy/testPage.js'
 import { formatAdminURL } from '../../../testSurface/format/adminURL.js'
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
 import { Button } from '../../../ui/Button.js'
 import { StatusChip } from '../../../ui/StatusChip.js'
+import { useXpStepNav } from '../useXpStepNav.js'
+import type { ReactNode } from 'react'
 import { SurfaceShell } from '../SurfaceShell.js'
 
 export function TestPage({ id, surface, onTitleChange }: { id: DocId; surface: SurfaceProps; onTitleChange?: (title: string) => void }) {
-  return <TestSurface id={id} surface={surface} onTitleChange={onTitleChange} renderFrame={({ test, children }) => {
-    const doc = test.doc
-    return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test}
-      crumbs={[{ label: C.tests, href: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]}
+  return <TestSurface id={id} surface={surface} onTitleChange={onTitleChange} renderFrame={({ test, children }) => <TestPageFrame test={test} surface={surface}>{children}</TestPageFrame>} />
+}
+
+function TestPageFrame({ test, surface, children }: { test: TestDocApi; surface: SurfaceProps; children: ReactNode }) {
+  const doc = test.doc
+  const crumbs = [{ label: C.tests, url: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]
+  useXpStepNav(crumbs)
+  return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)}
+      crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
       status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={doc.status} /> : null}</> : undefined}
       actions={doc && !test.statusReadPending && surface.canReadResults && doc.status !== 'draft'
         ? <Button variant="secondary" href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}/results` })}>{C.results}</Button> : undefined}>
       {children}
     </SurfaceShell>
-  }} />
 }

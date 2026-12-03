@@ -99,7 +99,14 @@ test('registers the Tests root without injecting deprecated nav or dashboard com
   } }
   const config = await createExperimentsPlugin(options)({ secret: 'test', db: {} as Config['db'], admin })
   const paths = await import('../src/admin/paths.js')
-  expect(config.admin?.components?.views).toEqual({ host: admin.components!.views!.host, xpTests: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:segments*' } })
+  expect(config.admin?.components?.views).toEqual({
+    host: admin.components!.views!.host,
+    xpNewTest: { Component: paths.XP_TESTS_VIEW, path: '/experiments/new', exact: true, meta: { title: { absolute: 'New test · Tests' }, titleSuffix: '' } },
+    xpNewGoal: { Component: paths.XP_TESTS_VIEW, path: '/experiments/goals/new', exact: true, meta: { title: { absolute: 'New goal · Tests' }, titleSuffix: '' } },
+    xpGoal: { Component: paths.XP_TESTS_VIEW, path: '/experiments/goals/:id', exact: true, meta: { title: { absolute: 'Goal · Tests' }, titleSuffix: '' } },
+    xpResults: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:id/results', exact: true, meta: { title: { absolute: 'Results · Tests' }, titleSuffix: '' } },
+    xpTests: { Component: paths.XP_TESTS_VIEW, path: '/experiments/:segments*', meta: { title: { absolute: 'Test · Tests' }, titleSuffix: '' } },
+  })
   expect(config.admin?.components?.beforeDashboard).toEqual(['host#Dashboard'])
   expect(admin.components?.beforeDashboard).toEqual(['host#Dashboard'])
   expect(config.admin?.components?.beforeNavLinks).toEqual(['host#BeforeNav'])

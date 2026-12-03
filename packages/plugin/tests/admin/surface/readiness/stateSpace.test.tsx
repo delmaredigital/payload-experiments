@@ -11,6 +11,7 @@
 //    useTestDocument, TestSurface sharedDocument and EditorRender quickTest (4 cases).
 import { act, cleanup, fireEvent, render, renderHook, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import { ReadinessBar } from '../../../../src/testSurface/surface/test/ReadinessBar.js'
 import { ReadinessContent } from '../../../../src/testSurface/surface/readiness/Banner.js'
 import { QuickTestActions } from '../../../../src/puck/editor/QuickTestActions.js'
@@ -511,7 +512,7 @@ test.each(statuses.flatMap(status => outcomes.flatMap(outcome => [false, true].m
   p.test.preflight = read.answer ?? null
   p.test.preflightError = read.answer ? null : read.message ?? null
   p.test.preflightPending = pending
-  const view = render(<ResultsHeader {...p} actions={null} released={null}>Results</ResultsHeader>)
+  const view = render(<ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null}>Results</ResultsHeader>)
   const scope = within(view.container)
   expect(view.container.textContent).toContain({ draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' }[status])
   if (outcome.message) expect(view.container.textContent).toContain(outcome.message)

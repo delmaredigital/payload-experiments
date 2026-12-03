@@ -1,6 +1,6 @@
 'use client'
 import { canStartTest, readyToStart } from '../../readinessRead.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import { Button } from '../../../ui/Button.js'
 import { actionWaitMessage, SaveStatus, saveStatusMessage } from './SaveStatus.js'
 import { jumpToSection } from '../test/jumpToSection.js'
@@ -16,7 +16,7 @@ import { preflightPlacementLabel } from '../../placements/placementLabels.js'
 
 import { BlockerList } from './BlockerList.js'
 
-export function ReadinessContent({ test, surface, resultsVersion, embedded = false }: SectionProps & { embedded?: boolean }) {
+export function ReadinessContent({ test, surface, resultsVersion, embedded = false, barRef }: SectionProps & { embedded?: boolean; barRef?: Ref<HTMLDivElement> }) {
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
   const [audience, setAudience] = useState<{ phase?: number; people: number }>()
   const doc = test.doc!
@@ -53,7 +53,8 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
   const sentence = test.statusReadPending ? C.checking : setup ? ready && !blockers.length ? C.ready : null
     : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt), people, daysRemaining(doc, Date.now()))
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : C.archived
-  return <div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>
+  return <>
+    <div ref={barRef} className="xp-test-readiness-bar" role="region" aria-label={C.label} data-dialog-background><div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>
     {readinessCaveats(test, surface.adminRoute).map(({ key, sentence, href, emphasized }) => <p key={key} className={emphasized ? 'xp-readiness__warning' : undefined}>
       {emphasized ? <span aria-hidden="true">⚠ </span> : null}{href ? <a href={href}>{sentence}</a> : sentence}
     </p>)}
@@ -78,6 +79,7 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
           disabled={item.id === 'start' && !startEnabled} onClick={() => setSelected(item)} />
       })}
     </div>
+    </div></div>
     {selected ? <LifecycleDialog test={test} surface={surface} action={selected} onClose={() => setSelected(null)} /> : null}
-  </div>
+  </>
 }

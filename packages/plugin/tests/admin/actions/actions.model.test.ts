@@ -10,7 +10,7 @@ const ok = { collection: 'pages', id: 1, ok: true }
 const failed = { collection: 'pages', id: 2, ok: false }
 const cases: Case[] = [
   { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary'], ['delete', 'Delete test', 'danger']] },
-  { name: 'running', input: { status: 'running' }, expected: [['stop', 'Stop', 'danger'], ['decide', 'Decide', 'primary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary']] },
+  { name: 'running', input: { status: 'running' }, expected: [['decide', 'Decide', 'primary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
   { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'primary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
   { name: 'archived', input: { status: 'archived' }, expected: [['delete', 'Delete test', 'danger']] },
   { name: 'draft without permission', input: { status: 'draft', canManage: false }, expected: [] },
@@ -45,13 +45,13 @@ test('transition copy and archive modes', () => {
   const actions = availableActions({ status: 'stopped', kind: 'block', arms, canManage: true })
   expect(actions[0]?.confirm.body).toBe('Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.')
   expect(actions[2]?.archive).toEqual({ mode: 'stopped' })
-  expect(availableActions({ status: 'running', kind: 'block', arms, canManage: true })[0]?.confirm.body)
-    .toBe('Visitors will go back to the Original. The test stops collecting data and keeps its results. Starting again begins a new round.')
+  expect(availableActions({ status: 'running', kind: 'block', arms, canManage: true }).at(-1)?.confirm.body)
+    .toBe('Visitors will go back to Original. The test stops collecting data and keeps its results. Starting again begins a new round.')
   const decided = availableActions({ status: 'decided', kind: 'code', arms, canManage: true,
     decision: { winnerArm: 'variantA', contentReport: [ok] } })
   expect(decided.map(action => action.archive)).toEqual([undefined, { mode: 'after-content' }, { mode: 'discard' }, { mode: 'hard-coded' }])
   expect(decided[0]?.confirm.body).toBe('The holdout will see Short headline too. Measuring since shipping ends.')
-  expect(decided[2]?.confirm.body).toBe('Visitors go back to the Original. The test moves to Archived and keeps its results and decision note. You can then delete it.')
+  expect(decided[2]?.confirm.body).toBe('Visitors go back to Original. The test moves to Archived and keeps its results and decision note. You can then delete it.')
   expect(decided[3]?.confirm.phrase).toEqual({ action: 'hard-coded' })
 })
 test.each(['block', 'page', 'flag'] as const)('make-content copy for %s', kind => {
@@ -64,9 +64,9 @@ test.each(['block', 'page', 'flag'] as const)('make-content copy for %s', kind =
     .find(action => action.id === 'make-content')?.confirm.body).toBe(expected)
 })
 test('decide copy covers Original and variants with and without a holdout', () => {
-  expect(decideCopy('Original', true, true)).toBe('Everyone will see the Original.')
-  expect(decideCopy('Short headline', true, false)).toBe('Everyone except the holdout will see Short headline. The holdout keeps seeing the Original so we can measure the shipped change.')
-  expect(decideCopy('Short headline', false, false)).toBe('Everyone will see Short headline.')
+  expect(decideCopy('Control', true, 'Control', true)).toBe('Everyone will see Control.')
+  expect(decideCopy('Short headline', true, 'Control', false)).toBe('Everyone except the holdout will see Short headline. The holdout keeps seeing Control so we can measure the shipped change.')
+  expect(decideCopy('Short headline', false, 'Control', false)).toBe('Everyone will see Short headline.')
   expect(releaseCopy('Short headline')).toBe('The holdout will see Short headline too. Measuring since shipping ends.')
 })
 

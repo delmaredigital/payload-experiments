@@ -26,7 +26,7 @@ export const READINESS_COPY = {
   invalidRequest: "This test's setup couldn't be checked.",
   checkError: "Couldn't check readiness. Try again.", checking: 'Checking readiness…', retry: 'Try again',
   archived: 'Archived.', running: 'Running', stopped: 'Stopped', decided: 'Decided',
-  addMetric: 'Add a guardrail or something to watch', allocate: 'Let more people in',
+  addMetric: 'Add a goal to track alongside the main goal.', allocate: 'Let more people in',
   everyone: 'Everyone already takes part.',
   participation: 'How many people take part (%)',
   noPlacements: 'This test needs a block on a page. Add it to an Experiment block.',
@@ -113,7 +113,7 @@ export const versionPageUnavailableCopy = (path: string, status = 'running') => 
 export const versionPageUncheckedCopy = (path: string, status = 'running') => `Couldn't check whether ${path} is published. Check that it is still published, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
 
 export const sameAddressCopy = (label: string, other: string, path: string) => `${label} has the same address (${path}) as ${other}. Choose a different page.`
-export const identicalVersionCopy = (version: string) => `${version} looks the same as the Original, so the test would compare nothing. Change it before you start.`
+export const identicalVersionCopy = (version: string, control: string) => `${version} looks the same as ${control}, so the test would compare nothing. Change it before you start.`
 
 /** Keep named actions aligned with the actual transition buttons. */
 export function placementGuardCopy(page: { name: string; status: string }, block: { name: string; status: string }, preExisting: boolean): string {

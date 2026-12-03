@@ -13,6 +13,7 @@ import { type ActionDecision } from '../../testSurface/actions/actions.model.js'
 
 export interface HomeTest {
   id: DocId; name: string; kind: ExperimentKind; status: Status; unitType: UnitType
+  startedAt?: string | null
   updatedAt?: string | null
   flagPoint?: string | null
   analysis?: { plannedDurationDays?: number | null } | null
@@ -60,7 +61,11 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, f
       : READINESS[next.code].next(detail, { ...test, arms: test.arms ?? [], flagPoints })
     if (sentence) line = nextCopy(next.code === 'page-no-targets' ? READINESS_COPY.choosePages : sentence)
   }
-  if (test.status === 'running') line = runningLine(number(summary?.days), number(test.analysis?.plannedDurationDays), number(summary?.exposures))
+  if (test.status === 'running') {
+    const start = Date.parse(test.startedAt ?? '')
+    const elapsed = Number.isFinite(start) ? (Date.now() - start) / 86_400_000 : summary?.days ?? 0
+    line = runningLine(number(Math.max(1, Math.floor(elapsed) + 1)), number(test.analysis?.plannedDurationDays), number(summary?.exposures))
+  }
   if (test.status === 'decided') {
     const winner = test.decision?.winnerArm
     const winnerLabel = test.arms?.find(arm => arm.key === winner)?.label?.trim()

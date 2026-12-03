@@ -2,6 +2,7 @@
 import { BroadcastChannel } from 'node:worker_threads'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
 import type { TestDocument } from '../../../src/testSurface/surface/testDocument.model.js'
 import { watchTestDocument } from '../../../src/testSurface/surface/watchTestDocument.js'

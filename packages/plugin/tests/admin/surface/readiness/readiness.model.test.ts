@@ -34,7 +34,7 @@ const fixtures = {
   'page-in-use': ['versions', { paths: ['/original', '/variant'] }, 'Another running or decided test already uses /original. Choose a different page, or finish that test first.'],
   'page-no-targets': ['versions', undefined, 'Choose a page for each version.'],
   'unknown-collection': ['versions', undefined, "That page type isn't set up for tests."],
-  'version-identical': ['versions', { arm: 'variantA', path: '/version' }, '/version looks the same as the Original, so the test would compare nothing. Change it before you start.'],
+  'version-identical': ['versions', { arm: 'variantA', path: '/version' }, '/version looks the same as Original, so the test would compare nothing. Change it before you start.'],
   'version-same-address': ['versions', { arm: 'variantA', otherArm: 'control', path: '/' }, 'Short headline has the same address (/) as Original. Choose a different page.'],
   'page-target-unpublished': ['versions', '/variant', "/variant isn't a published page yet. Publish it, or choose another page."],
   'page-targets-unchecked': ['versions', undefined, "Version pages aren't checked; make sure each one is published."],

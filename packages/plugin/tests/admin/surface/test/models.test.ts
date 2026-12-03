@@ -20,8 +20,8 @@ test('traffic shares normalise finite non-negative weights without changing the 
   expect(orderedVersions([...arms].reverse()).map(row => [row.arm.key, row.index])).toEqual([['control', 1], ['variantA', 0]])
 })
 test('placement lines use the page title and publication detail', () => {
-  expect(placementLine(placements[0]!)).toBe('On: Welcome (Published)')
-  expect(placementLine({ ...placements[0]!, detail: 'Draft' })).toBe('On: Welcome (Draft)')
+  expect(placementLine(placements[0]!)).toBe('Page: Welcome')
+  expect(placementLine({ ...placements[0]!, detail: 'Draft' })).toBe('Page: Welcome')
 })
 test('content readiness is per placement and slot; a holdout uses the Original', () => {
   const arms = defaultArms('block')

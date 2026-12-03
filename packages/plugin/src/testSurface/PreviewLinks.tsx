@@ -12,8 +12,8 @@ import { TEST_PAGE } from './copy/testPage.js'
 import { API_MESSAGES, refusalMessage } from './copy/common.js'
 import { actionablePreviewPages } from './previewLinks.model.js'
 
-export function PreviewLinks({ experimentId, placements, arms, flagPoint, apiRoute }: {
-  apiRoute: string; flagPoint?: string; experimentId: DocId; placements: PreflightResult['placements']; arms: readonly { key: string; kind?: string; label?: string }[]
+export function PreviewLinks({ experimentId, placements, arms, flagPoint, apiRoute, showEditLinks = true }: {
+  showEditLinks?: boolean; apiRoute: string; flagPoint?: string; experimentId: DocId; placements: PreflightResult['placements']; arms: readonly { key: string; kind?: string; label?: string }[]
 }) {
   const api = useApi(apiRoute)
   const inFlight = useRef(false)
@@ -55,7 +55,7 @@ export function PreviewLinks({ experimentId, placements, arms, flagPoint, apiRou
         <Button variant="secondary" size="sm" key={arm.key} aria-label={pages.length > 1 ? `${C.preview} ${arm.label?.trim() || armLabel(arm.key)}: ${placementLabel(placement)}` : undefined} disabled={busy} onClick={() => { void preview(placement.url!, arm.key) }}>
           {C.preview} {arm.label?.trim() || armLabel(arm.key)}
         </Button>) : null}
-        {placement.editorUrl ? <Button variant="link" size="sm" href={placement.editorUrl} aria-label={pages.length > 1 ? `${TEST_PAGE.editOnPage}: ${placementLabel(placement)}` : undefined}>{TEST_PAGE.editOnPage}</Button> : null}</div>
+        {showEditLinks && placement.editorUrl ? <Button variant="secondary" size="sm" href={placement.editorUrl} aria-label={pages.length > 1 ? `${TEST_PAGE.editOnPage}: ${placementLabel(placement)}` : undefined}>{TEST_PAGE.editOnPage}</Button> : null}</div>
     </div>)}
     {error ? <p role="alert">{error}</p> : null}
   </div>

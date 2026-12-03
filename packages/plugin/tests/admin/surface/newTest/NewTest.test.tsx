@@ -3,6 +3,7 @@ import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
 import type { BlockPageCollection } from '../../../../src/types/surface.js'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
@@ -47,7 +48,7 @@ test('block handoff opens the shared picker for one collection, with one instruc
   expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
   expect(document.activeElement).toBe(screen.getByRole('searchbox'))
-  expect(screen.getAllByText('Set up a Puck block test from its page so you can place it on the canvas.')).toHaveLength(1)
+  expect(screen.getAllByText('Open the page you want to test, then follow these steps in the editor.')).toHaveLength(1)
   expect((await screen.findByRole('link', { name: /Welcome.*welcome/ })).getAttribute('href')).toBe('/editor/1')
   expect(fetcher).toHaveBeenCalledOnce()
   changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })
@@ -135,7 +136,7 @@ test('pending creation disables the controls and blocks a double submit', () => 
   vi.stubGlobal('fetch', fetch)
   render(<NewTest surface={surface} />); nameStep()
   const create = screen.getByRole('button', { name: 'Create' })
-  fireEvent.click(create); fireEvent.submit(create.closest('form')!)
+  fireEvent.click(create); fireEvent.submit((create as HTMLButtonElement).form!)
   expect(fetch).toHaveBeenCalledOnce()
   expect((screen.getByRole('button', { name: 'Creating…' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true)
@@ -190,7 +191,10 @@ test('whole-page card is conditional and shows the host example', () => {
   const view = render(<NewTest surface={surface} />)
   expect(screen.queryByRole('button', { name: /A whole page/ })).toBeNull()
   view.rerender(<NewTest surface={{ ...surface, pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: true }], admin: { descriptions: { page: 'Try a new welcome page.' } } }} />)
-  expect(screen.getByRole('button', { name: /A whole page/ }).textContent).toContain('Show different versions of a whole page at the same address, and see which one works better.')
+  const card = screen.getByRole('button', { name: /^A whole page/ })
+  expect(card.querySelector('span')?.textContent).toBe('Try a new welcome page.')
+  expect(card.querySelectorAll('span')).toHaveLength(1)
+  expect(screen.queryByText('Show different versions of a whole page at the same address, and see which one works better.')).toBeNull()
   expect(screen.getByText('Try a new welcome page.')).toBeTruthy()
 })
 test('returning from Setting never carries a hidden layer into page creation', async () => {
@@ -212,4 +216,18 @@ test('returning from Setting never carries a hidden layer into page creation', a
   const body = JSON.parse(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')![1].body)
   expect(body).not.toHaveProperty('layer')
   expect(body).toMatchObject({ kind: 'page', unitType: 'visitor', exposurePolicy: 'pageview' })
+})
+
+test('the chosen kind can be changed and Back precedes the primary action', () => {
+  render(<NewTest surface={surface} />)
+  settingStep()
+  expect(screen.getByText('A setting', { selector: '.xp-tests-kind' })).toBeTruthy()
+  const back = screen.getByRole('button', { name: 'Back' })
+  const next = screen.getByRole('button', { name: 'Next' })
+  expect(back.parentElement).toBe(next.parentElement)
+  expect(back.nextElementSibling).toBe(next)
+  fireEvent.click(next)
+  expect(back.parentElement).toBe(screen.getByRole('button', { name: 'Create' }).parentElement)
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
 })

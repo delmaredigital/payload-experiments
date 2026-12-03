@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
@@ -25,7 +26,7 @@ test('loading then empty state with the creation and Goals links', async () => {
     depth: '0', sort: 'id', limit: '100', page: '1',
     'select[name]': 'true', 'select[kind]': 'true', 'select[status]': 'true',
     'select[analysis]': 'true', 'select[arms]': 'true', 'select[decidedAt]': 'true',
-    'select[updatedAt]': 'true', 'select[phase]': 'true', 'select[allocation]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
+    'select[startedAt]': 'true', 'select[updatedAt]': 'true', 'select[phase]': 'true', 'select[allocation]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
   })
   expect(fetch).toHaveBeenCalledOnce()
   expect(screen.queryByText('Showing the 200 most recent tests.')).toBeNull()
@@ -43,7 +44,7 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   const { container } = render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
   await screen.findByText('Trouble')
   expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Stopped', 'Decided'])
-  expect(screen.getByText('Running 3 days of 28 · 42 people so far')).toBeTruthy()
+  expect(screen.getByText('Day 4 of 28 · 42 people so far')).toBeTruthy()
   expect(screen.queryByText('Check the data')).toBeNull()
   expect(within(screen.getByText('Trouble').closest('article')!).getByText('Needs attention')).toBeTruthy()
   const archived = container.querySelector('details')!
@@ -165,8 +166,8 @@ test('compact rows show all health labels, sentences and custom-route links', as
   }
   const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
   expect(attention.getByRole('link', { name: 'Past end' })).toBeTruthy()
-  expect(screen.getByText('Running 31 days of 28 · 2,940 people so far')).toBeTruthy()
-  expect(screen.getByText('Running 9 days of 28 · 1,204 people so far')).toBeTruthy()
+  expect(screen.getByText('Day 32 of 28 · 2,940 people so far')).toBeTruthy()
+  expect(screen.getByText('Day 10 of 28 · 1,204 people so far')).toBeTruthy()
   expect(screen.queryByText('Collecting detail')).toBeNull()
   expect(screen.getByText('Decided 12 Oct 2026: Short form')).toBeTruthy()
   expect(screen.getByText('Next: Review setup')).toBeTruthy()

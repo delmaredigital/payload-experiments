@@ -24,7 +24,7 @@ test('no verdict and no planned duration do not invent a data warning', () => {
 })
 test('card copy, kind labels and actions are user-facing', () => {
   const running = homeCard(testDoc('x/y', 'running'), summary('collecting'), '/control')
-  expect(running).toMatchObject({ kind: 'Setting', line: 'Running 5 days of 28 · 1,200 people so far', href: '/control/experiments/x%2Fy/results', action: 'View results' })
+  expect(running).toMatchObject({ kind: 'Setting', line: 'Day 6 of 28 · 1,200 people so far', href: '/control/experiments/x%2Fy/results', action: 'View results' })
   expect(homeCard(testDoc('ready'), { ...summary('collecting'), ready: true }, '/admin').line).toBe('Ready to start')
   expect(homeCard(testDoc('draft'), undefined, '/admin')).toMatchObject({ line: 'Next: Review setup', action: 'Continue setup' })
   expect(homeCard(testDoc('stopped', 'stopped'), undefined, '/admin')).toMatchObject({ action: 'View results', href: '/admin/experiments/stopped/results' })
@@ -56,7 +56,7 @@ test('decided sentence uses the stored label and UTC calendar day', () => {
 })
 test('running sentences stay compact past the planned end and omit verdict detail', () => {
   expect(homeCard(testDoc('late', 'running'), { ...summary('collecting', 31), exposures: 1204 }, '/admin'))
-    .toMatchObject({ line: 'Running 31 days of 28 · 1,204 people so far', health: 'amber' })
+    .toMatchObject({ line: 'Day 32 of 28 · 1,204 people so far', health: 'amber' })
   expect(homeCard(testDoc('late', 'running'), summary('collecting'), '/admin')).not.toHaveProperty('headline')
 })
 
@@ -121,4 +121,10 @@ test('home cards name the versions missing content across several pages', () => 
     .toBe('Next: Add or publish content for Long headline. Publish the draft content for Short headline.')
   expect(homeCard(doc, { ...notReady, next: { code: 'empty-slot' } }, '/admin').line)
     .toBe('Next: Add or publish the missing version content.')
+})
+
+test('the first day starts at Day 1 before the first results snapshot', () => {
+  const startedAt = new Date().toISOString()
+  expect(homeCard({ id: 'fresh', name: 'Fresh', kind: 'block', status: 'running', unitType: 'visitor',
+    startedAt, analysis: { plannedDurationDays: 28 } }, undefined, '/admin').line).toBe('Day 1 of 28 · — people so far')
 })

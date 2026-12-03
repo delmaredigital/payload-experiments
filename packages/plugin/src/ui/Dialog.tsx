@@ -3,6 +3,26 @@ import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from './Button.js'
 import './ui.css'
+const modalBackgrounds = new WeakMap<HTMLElement, { dialogs: number; wasInert: boolean }>()
+function inertBackground(dialog: HTMLDialogElement) {
+  const elements = [...dialog.ownerDocument.querySelectorAll<HTMLElement>('[data-dialog-background]')]
+    .filter(element => !element.contains(dialog))
+  for (const element of elements) {
+    const state = modalBackgrounds.get(element) ?? { dialogs: 0, wasInert: element.hasAttribute('inert') }
+    state.dialogs++
+    modalBackgrounds.set(element, state)
+    element.setAttribute('inert', '')
+  }
+  return () => {
+    for (const element of elements) {
+      const state = modalBackgrounds.get(element)!
+      if (--state.dialogs > 0) continue
+      if (!state.wasInert) element.removeAttribute('inert')
+      modalBackgrounds.delete(element)
+    }
+  }
+}
+
 function focusable(node: HTMLDialogElement): HTMLElement[] {
   return [...node.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(el => {
     if (el.tabIndex < 0 || el.matches(':disabled, input[type="hidden"]') || el.closest('[hidden], [inert]') || el.getAttribute('aria-disabled') === 'true') return false
@@ -46,6 +66,7 @@ export function Dialog({ open, title, descriptionId, onClose, children, dismissi
     doc.addEventListener('pointerup', up, true)
     doc.addEventListener('pointercancel', cancel, true)
     node.showModal()
+    const restoreBackground = inertBackground(node)
     const elements = focusable(node)
     const preferred = initialFocus === 'cancel' ? elements.find(element => element.hasAttribute('data-dialog-cancel')) : undefined
     ;(preferred ?? elements[0] ?? node).focus()
@@ -53,6 +74,7 @@ export function Dialog({ open, title, descriptionId, onClose, children, dismissi
       doc.removeEventListener('pointerdown', down, true)
       doc.removeEventListener('pointerup', up, true)
       doc.removeEventListener('pointercancel', cancel, true)
+      restoreBackground()
       node.close()
       if (previous?.isConnected) previous.focus()
       if (doc.activeElement === doc.body && scope?.isConnected) {

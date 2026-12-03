@@ -24,8 +24,8 @@ export function FieldErrors({ test, path }: { test: TestDocApi; path: string }) 
   return <>{Object.entries(test.errors).filter(([key]) => key === path || key.startsWith(`${path}.`))
     .map(([key, message]) => <p className="xp-field-error" role="alert" key={key}>{message}</p>)}</>
 }
-export function ReadOnly({ label, value, reason, labelAction }: { label: string; value: ReactNode; reason: string | null; labelAction?: ReactNode }) {
-  return <div className="xp-read-only" title={reason ?? undefined}><div className="xp-ui-field-label"><strong>{label}</strong>{labelAction}</div><p>{value}</p>{reason ? <small>{reason}</small> : null}</div>
+export function ReadOnly({ label, value, labelAction, hideLabel }: { label: string; value: ReactNode; labelAction?: ReactNode; hideLabel?: boolean }) {
+  return <div className="xp-read-only">{!hideLabel ? <div className="xp-ui-field-label"><strong>{label}</strong>{labelAction}</div> : null}<p>{value}</p></div>
 }
 
 export function useFieldDraft(test: TestDocApi, key: string, label: string, saved: string, scope?: string) {
@@ -52,15 +52,15 @@ export function useFieldDraft(test: TestDocApi, key: string, label: string, save
   }
 }
 
-export function SavedValueChanged({ id, value, reason, conflict, announce, onKeep, onDiscard }: {
-  id: string; value: string; reason?: string | null; conflict: boolean; announce: number; onKeep?: () => void; onDiscard: () => void
+export function SavedValueChanged({ id, value, reason, showReason = true, conflict, announce, onKeep, onDiscard }: {
+  id: string; value: string; reason?: string | null; showReason?: boolean; conflict: boolean; announce: number; onKeep?: () => void; onDiscard: () => void
 }) {
   return <div id={id} className="xp-field-draft-notice">
     <Banner tone="error" action={<div className="xp-ui-button-group">
       {onKeep ? <Button size="sm" onClick={onKeep}>{conflict ? C.keepEdit : C.retryEdit}</Button> : null}
       <Button size="sm" variant="quiet" onClick={onDiscard}>{C.useSavedValue}</Button>
     </div>}>
-      <span key={announce}>{reason ?? (conflict ? C.savedValueChanged : null)}{' '}{onKeep && conflict ? C.conflictChoice : C.draftNotSaved}{' '}
+      <span key={announce}>{reason ? showReason ? reason : null : conflict ? C.savedValueChanged : null}{' '}{onKeep && conflict ? C.conflictChoice : C.draftNotSaved}{' '}
         {C.savedValue} <strong>{value || C.emptyValue}</strong></span>
     </Banner>
   </div>
@@ -100,9 +100,9 @@ export function TextEdit({ test, label, draftKey = label, value, preview, onComm
     edit.submit(() => onCommit(draft))
     onDraft?.(null)
   }
-  if (reason && !disabled && !edit.dirty) return <ReadOnly label={label} value={value === '' && placeholder ? placeholder : value} reason={reason} />
+  if (reason && !edit.dirty) return <ReadOnly label={label} hideLabel={hideLabel} value={value === '' && placeholder ? placeholder : value} />
   const Input = multiline ? Textarea : type === 'number' ? NumberInput : TextInput
-  return <div className={hideLabel ? 'xp-grid-field' : undefined} title={reason ?? undefined}><Input id={id} label={label} aria-label={label} value={edit.dirty ? edit.value : preview ?? edit.value}
+  return <div className={hideLabel ? 'xp-grid-field' : undefined}><Input id={id} label={label} aria-label={label} value={edit.dirty ? edit.value : preview ?? edit.value}
     disabled={disabled && !edit.dirty} readOnly={locked || test.stale || edit.saving} aria-describedby={choiceId} placeholder={placeholder} min={min} max={max} required={required} help={help} error={error ?? undefined}
     onChange={e => {
       if (locked || test.stale || edit.saving) return
@@ -118,7 +118,7 @@ export function TextEdit({ test, label, draftKey = label, value, preview, onComm
         commit()
       }
     }} />
-    {choiceId ? <SavedValueChanged id={choiceId} value={String(value)} reason={reason} conflict={edit.conflict} announce={announcement}
+    {choiceId ? <SavedValueChanged id={choiceId} value={String(value)} reason={reason} showReason={false} conflict={edit.conflict} announce={announcement}
       onKeep={!locked && !test.stale && !error ? () => commit(true) : undefined} onDiscard={discard} /> : null}</div>
 
 }
@@ -130,7 +130,7 @@ export function SelectEdit({ label, value, options, groups, reason, onCommit, re
 }) {
   const id = useId()
   if (reason) {
-    return <ReadOnly label={label} reason={reason} labelAction={labelAction} value={readOnlyValue ?? options.find(o => o.value === value)?.label ?? value} />
+    return <ReadOnly label={label} labelAction={labelAction} value={readOnlyValue ?? options.find(o => o.value === value)?.label ?? value} />
   }
   return <Select id={id} label={label} labelAction={labelAction} value={value} onChange={e => onCommit(e.target.value)}>
     {groups ? groups.map((group, index) => group.label
@@ -144,7 +144,7 @@ export function CheckboxList({ label, value, options, reason, onToggle, readOnly
   onToggle: (value: string, checked: boolean) => void; readOnlyValue?: string
 }) {
   const id = useId()
-  if (reason) return <ReadOnly label={label} reason={reason} value={readOnlyValue ?? value.map(v => options.find(o => o.value === v)?.label ?? v).join(', ')} />
+  if (reason) return <ReadOnly label={label} value={readOnlyValue ?? value.map(v => options.find(o => o.value === v)?.label ?? v).join(', ')} />
   return <UICheckboxList id={id} label={label} value={value} options={options} onChange={next => {
     const changed = options.find(option => next.includes(option.value) !== value.includes(option.value))
     if (changed) onToggle(changed.value, next.includes(changed.value))

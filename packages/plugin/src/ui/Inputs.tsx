@@ -23,7 +23,7 @@ export function SearchInput(props: TextInputProps) { return <TextInput {...props
 export type SelectProps = FieldProps & { labelAction?: ReactNode } & Omit<SelectControlProps, 'id'>
 export function Select({ label, labelAction, help, error, ...props }: SelectProps) {
   const field = { id: props.id, label, help, error }
-  return <Field {...field} labelAction={labelAction}><SelectControl {...props} aria-labelledby={props['aria-labelledby'] ?? (props['aria-label'] ? undefined : `${props.id}-label`)}
+  return <Field {...field} labelAction={labelAction}><SelectControl {...props}
     aria-invalid={Boolean(error) || props['aria-invalid'] || undefined} aria-describedby={described(field, props['aria-describedby'])} /></Field>
 }
 export function Toggle({ label, help, error, className = '', ...props }: Omit<TextInputProps, 'type'>) {

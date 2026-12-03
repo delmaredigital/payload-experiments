@@ -20,7 +20,7 @@ export const SURFACE_COPY = {
 } as const
 
 export function runningLine(days: string, planned: string, people: string) {
-  return `Running ${days} days of ${planned} · ${people} people so far`
+  return `Day ${days} of ${planned} · ${people} people so far`
 }
 export function decidedLine(date: string, winner: string) { return `Decided ${date}: ${winner}` }
 export function noMatchesLine(query: string) { return `No tests match "${query}".` }

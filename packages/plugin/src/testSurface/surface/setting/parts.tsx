@@ -7,6 +7,8 @@ import type { ParamField } from '../../../types/contracts.js'
 import { coerceParam, paramIssue, paramsForArm, setParam } from '../../arms/params.model.js'
 import { SETTING_COPY } from '../../copy/setting.js'
 import { lockedReason } from '../../lockedNotice.model.js'
+import { holdoutContent } from '../../copy/audience.js'
+import { actionGroupLabel } from '../../actions/actions.model.js'
 import type { KindParts, SectionProps } from '../contracts.js'
 import { SavedValueChanged, useDraftAnnouncement, useFieldDraft } from '../test/fields.js'
 import { bindSetting, displayParam, paramCheckMessage, paramControl } from './setting.model.js'
@@ -18,9 +20,9 @@ function Binding({ test, surface }: SectionProps) {
   if (!doc) return null
   const point = surface.flagPoints.find(point => point.id === doc.flagPoint)
   const editable = surface.canManage && isEditable(doc.status, 'flagPoint')
-  const reason = lockedReason(doc.status, 'flagPoint', EDITABLE_BY_STATUS)
+  const description = point?.description?.trim() !== point?.label.trim() ? point?.description?.trim() : undefined
   return <div className="xp-setting-binding">
-    {editable ? <Select id={id} label={SETTING_COPY.setting} value={point?.id ?? ''} aria-describedby={point ? `${id}-description` : undefined} onChange={event => {
+    {editable ? <Select id={id} label={SETTING_COPY.setting} value={point?.id ?? ''} aria-describedby={description ? `${id}-description` : undefined} onChange={event => {
         const current = test.doc
         if (!current || !surface.canManage || !isEditable(current.status, 'flagPoint') || event.target.value === current.flagPoint) return
         const next = surface.flagPoints.find(point => point.id === event.target.value)
@@ -30,9 +32,8 @@ function Binding({ test, surface }: SectionProps) {
       }}>
         {!point ? <option value="">{SETTING_COPY.choose}</option> : null}
         {surface.flagPoints.map(point => <option key={point.id} value={point.id}>{point.label}</option>)}
-      </Select> : <p title={reason ?? undefined}>{SETTING_COPY.setting}: {point?.label ?? SETTING_COPY.choose}</p>}
-    {point ? <p id={`${id}-description`}>{point.description ?? point.label}</p> : null}
-    {reason ? <p className="xp-setting-lock">{reason}</p> : null}
+      </Select> : doc.name.trim() !== point?.label.trim() ? <p><strong>{point?.label ?? SETTING_COPY.choose}</strong></p> : null}
+    {description ? <p id={`${id}-description`}>{description}</p> : null}
     {test.errors.flagPoint ? <p role="alert">{test.errors.flagPoint}</p> : null}
   </div>
 }
@@ -92,13 +93,10 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
     }
     if (event.key === 'Escape' && draft.dirty && !draft.saving) { event.preventDefault(); event.stopPropagation(); draft.discard() }
   }}>
-    {arm.kind === 'control' || !editable && !draft.dirty ? <div title={reason ?? undefined}>
+    {arm.kind === 'control' || !editable && !draft.dirty ? <div>
       <span>{field.label}</span>
-      <p className="xp-setting-value">{arm.kind === 'control'
-        ? SETTING_COPY.current.replace('{value}', displayParam(field, point?.effectiveDefaults[paramKey]))
-        : displayParam(field, value)}</p>
-      {reason ? <p className="xp-setting-lock">{reason}</p> : null}
-    </div> : control === 'checkbox' ? <Checkbox {...shared} error={issue ?? undefined} name={id} checked={value === true}
+      <p className="xp-setting-value">{displayParam(field, value)}</p>
+      </div> : control === 'checkbox' ? <Checkbox {...shared} error={issue ?? undefined} name={id} checked={value === true} help={displayParam(field, value)}
       onChange={event => save(event.target.checked)} />
       : control === 'segmented' ? <fieldset aria-describedby={issue ? `${id}-error` : undefined}>
         <legend>{field.label}</legend>
@@ -118,7 +116,7 @@ function Parameter({ test, surface, armIndex, paramKey, field }: ValueProps) {
         error={issue ?? undefined} onChange={event => editDraft(event.target.value)} />
       : control === 'textarea' ? <Textarea {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />
       : <TextInput {...shared} {...draftInput} error={issue ?? undefined} value={text} onChange={event => editDraft(event.target.value)} />}
-    {conflictId ? <SavedValueChanged id={conflictId} value={saved} reason={reason} conflict={draft.conflict} announce={announcement}
+    {conflictId ? <SavedValueChanged id={conflictId} value={saved} reason={reason} showReason={false} conflict={draft.conflict} announce={announcement}
       onKeep={editable && !test.stale ? () => commit(true) : undefined} onDiscard={draft.discard} /> : null}
     {arm.kind === 'control' || !editable || control === 'segmented' ? inlineError : null}
   </div>
@@ -128,11 +126,16 @@ function VersionContent({ test, surface, armIndex }: SectionProps & { armIndex: 
   const doc = test.doc
   const arm = doc?.arms[armIndex]
   if (!doc || !arm) return null
-  if (arm.kind === 'holdout') return <span className="xp-content-chip">{SETTING_COPY.holdout}</span>
+  if (arm.kind === 'holdout') return <span className="xp-content-chip">{holdoutContent(actionGroupLabel('control', test.doc?.arms.find(arm => arm.key === 'control')?.label))}</span>
   const point = surface.flagPoints.find(point => point.id === doc.flagPoint)
   if (!point) return <p>{SETTING_COPY.choose}</p>
-  const ready = Object.entries(point.params).every(([key, field]) => !paramIssue(field, paramsForArm(arm, point)[key]))
-  return <div className="xp-setting-values"><span className={`xp-content-chip ${ready ? 'xp-content-ready' : 'xp-content-empty'}`}>{ready ? SETTING_COPY.valuesReady : SETTING_COPY.setValues}</span>{Object.entries(point.params).map(([key, field]) =>
+  const values = paramsForArm(arm, point)
+  const entries = Object.entries(point.params)
+  const ready = entries.every(([key, field]) => !paramIssue(field, values[key]))
+  const current = entries.length > 0 && entries.every(([key]) => values[key] === point.effectiveDefaults[key])
+  return <div className="xp-setting-values">
+    {current ? <span className="xp-content-chip">{SETTING_COPY.current}</span> : isEditable(doc.status, 'arms') ? <span className={`xp-content-chip ${ready ? 'xp-content-ready' : 'xp-content-empty'}`}>{ready ? SETTING_COPY.valuesReady : SETTING_COPY.setValues}</span> : null}
+    {entries.map(([key, field]) =>
     <Parameter key={`${doc.id}:${point.id}:${arm.key}:${key}`} test={test} surface={surface} armIndex={armIndex} paramKey={key} field={field} />)}</div>
 }
 

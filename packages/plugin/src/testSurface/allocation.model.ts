@@ -11,12 +11,15 @@ export function allocationSentence({ allocation, unitType, arms, layer, status }
 }): string {
   const groups = arms.filter(group => group.kind !== 'holdout')
   if (!groups.length || !Number.isFinite(allocation)) return ''
-  const equal = groups.every(group => group.weight === groups[0]!.weight)
+  const control = groups.find(group => group.kind === 'control' || group.key === 'control')
+  const labelOf = (group: AllocationGroup) => group.label?.trim() || armLabel(group.key)
+  const controlLabel = control ? labelOf(control) : armLabel('control')
+  const equal = groups.length > 1 && groups.every(group => group.weight === groups[0]!.weight)
   const shares = equal ? eachVersion(percent(allocation * groups[0]!.weight / 100))
-    : groups.map(group => groupShare(percent(allocation * group.weight / 100), armLabel(group.key, group.label))).join(', ')
+    : groups.map(group => groupShare(percent(allocation * group.weight / 100), labelOf(group))).join(', ')
   const holdout = arms.find(group => group.kind === 'holdout')
-  let sentence = participation(percent(allocation), peopleLabel[unitType], shares) + (holdout ? holdoutClause(percent(holdout.weight)) : '')
-    + (allocation < 100 ? holdout ? holdoutRemainder : uncounted : '')
+  let sentence = participation(percent(allocation), peopleLabel[unitType], shares) + (holdout ? holdoutClause(percent(holdout.weight), controlLabel) : '')
+    + (allocation < 100 ? holdout ? holdoutRemainder(controlLabel) : uncounted(controlLabel) : '')
   if ((holdout || layer || status === 'running') && !sentence.endsWith('.')) sentence += '.'
   if (layer) sentence += layerSentence(layer.name, layer.used, layer.free)
   return sentence

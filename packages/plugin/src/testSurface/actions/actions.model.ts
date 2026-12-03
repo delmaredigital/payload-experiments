@@ -2,7 +2,7 @@ import type { ExperimentKind, Status } from '../../types/contracts.js'
 import type { ArchiveBody, ContentReport } from '../../types/endpoints.js'
 import { contentDone } from '../../contentDone.js'
 import { armLabel } from '../labels.js'
-import { ACTIONS_COPY as C, actionTitle, hardCodedLabel, makeContentCopy, releaseCopy } from '../copy/actions.js'
+import { ACTIONS_COPY as C, actionTitle, archiveCopy, discardCopy, hardCodedLabel, makeContentCopy, releaseCopy, stopCopy } from '../copy/actions.js'
 import { REVIEW_COPY } from '../copy/review.js'
 import { READINESS_COPY } from '../copy/readiness.js'
 import { DELETE_TEST } from '../copy/testPage.js'
@@ -54,18 +54,19 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
     }
   }
   const start = action('start', status === 'stopped' ? C.restart : C.start, status === 'stopped' ? C.restartBody : C.startBody, 'primary')
+  const control = actionGroupLabel('control', arms?.find(group => group.kind === 'control' || group.key === 'control')?.label)
   const decide = canReadResults ? [action('decide', C.decide, C.decideBody, 'primary')] : []
   const remove = action('delete', DELETE_TEST.action, DELETE_TEST.consequences, 'danger')
   if (canDeleteTest(status)) return status === 'draft' ? [start, remove] : [
     ...(canReleasePages({ status, kind, decision }) ? [action('release-pages', RESULTS_COPY.releasePages, RESULTS_COPY.releasePagesBody)] : []), remove,
   ]
-  if (status === 'running') return [action('stop', C.stop, C.stopBody, 'danger'), ...decide,
+  if (status === 'running') return [...decide,
     action('add-metric', READINESS_COPY.addGoal, ''), {
       ...action('allocate', READINESS_COPY.allocate, REVIEW_COPY.allocationBody),
       unavailable: allocation !== undefined && allocation >= 100 ? READINESS_COPY.everyone : undefined,
-    }]
+    }, action('stop', C.stop, stopCopy(control), 'danger')]
   if (status === 'stopped') return [start, ...decide, {
-    ...action('archive', C.archive, C.archiveBody, 'secondary', { mode: 'stopped' }), hint: DELETE_TEST.archiveFirst,
+    ...action('archive', C.archive, archiveCopy(control), 'secondary', { mode: 'stopped' }), hint: DELETE_TEST.archiveFirst,
   }]
   if (status !== 'decided') return []
   const groups = arms ?? []
@@ -77,7 +78,7 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
     ...(rolloutOpen ? [action('release-holdout', C.release, releaseCopy(label))] : []),
     ...(kind !== 'code' ? [action('make-content', C.makeContent, makeContentCopy(label, kind), 'primary')] : []),
     ...(contentDone(decision?.contentReport) ? [action('after-content', C.finish, C.finishBody, 'secondary', { mode: 'after-content' })] : []),
-    action('discard', C.discard, C.discardBody, 'danger', { mode: 'discard' }, 'discard'),
+    action('discard', C.discard, discardCopy(control), 'danger', { mode: 'discard' }, 'discard'),
     ...(kind === 'code' && winner && winner.kind !== 'holdout' ? [action('hard-coded', hardCodedLabel(label), C.hardCodedBody, 'primary', { mode: 'hard-coded' }, 'hard-coded')] : []),
   ]
   const archiveOption = actions.find(item => item.id === 'after-content') ?? actions.find(item => item.archive || item.id === 'make-content')

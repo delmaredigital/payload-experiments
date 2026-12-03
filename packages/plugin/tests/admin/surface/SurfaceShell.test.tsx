@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import { SurfaceShell } from '../../../src/admin/surface/SurfaceShell.js'
 import { Button, StatusChip } from '../../../src/ui/index.js'
 

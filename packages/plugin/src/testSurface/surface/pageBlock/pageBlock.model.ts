@@ -5,7 +5,7 @@ import { placementLabel } from '../../placementLabel.js'
 
 type Placement = PreflightResult['placements'][number]
 export function placementLine(placement: Placement): string {
-  return `${C.onPage} ${placementLabel(placement, true)}`
+  return `${C.onPage} ${placementLabel(placement, false)}`
 }
 export function slotReady(placement: Placement, arm: Arm): boolean {
   const slot = arm.kind === 'holdout' ? 'control' : arm.key

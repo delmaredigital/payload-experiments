@@ -10,6 +10,8 @@ export const ADVANCED_COPY = {
   slug: { label: 'Slug', help: 'This permanent identifier connects the test to its content.' },
   kind: { label: 'Kind', help: 'The kind determines where versions live and is chosen at creation.' },
   unitType: { label: 'Unit type', help: 'Count visitors or signed-in users, as chosen at creation.' },
+  kinds: { block: 'Page block', flag: 'Setting', code: 'Developer code', page: 'Whole page' },
+  units: { visitor: 'Each visitor', user: 'Each signed-in user' },
   inheritedWindow: "Use each goal's window", automaticTuning: 'Automatic (5,000)',
   sequential: 'Sequential', bayesian: 'Bayesian', auto: 'Automatic', off: 'Off', none: 'None',
 } as const

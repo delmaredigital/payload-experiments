@@ -21,6 +21,8 @@ import { API_MESSAGES, refusalMessage } from '../../copy/common.js'
 import { createApi } from '../../api.js'
 import { blockingSteps, pageReadinessContext, readinessCaveats } from './readiness.model.js'
 import { actionWaitMessage } from './SaveStatus.js'
+import { surfaceUrls } from '../../surfaceUrls.js'
+import { Button } from '../../../ui/Button.js'
 import { useTransition } from './useTransition.js'
 
 type Props = { test: ActionTestApi; surface: SurfaceProps; onClose(): void }
@@ -120,7 +122,7 @@ export function AllocateAction({ test, surface, onClose }: Props) {
   </ConfirmDialog>
 }
 
-/** AddMetricDialog adapter; the primary goal is deliberately absent from the role picker. */
+/** AddMetricDialog adapter; the current round’s main goal is fixed. */
 export function AddMetricAction({ test, surface, onClose }: Props) {
   const [openedPhase] = useState(test.doc?.phase)
   const [metrics, setMetrics] = useState<Array<{ id: DocId; name: string }>>([])
@@ -146,6 +148,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   }, [surface.apiRoute])
   const attached = new Set([test.doc?.metrics?.primary, ...test.doc?.metrics?.secondary ?? [], ...test.doc?.metrics?.guardrails ?? []].filter(id => id != null).map(String))
   const available = metrics.filter(item => !attached.has(String(item.id)))
+  const empty = !loading && !loadError && !available.length
   const selected = available.find(item => String(item.id) === metric)
   const changed = test.doc?.status !== 'running' || test.doc?.phase !== openedPhase
   const disabled = transition.busy || test.statusReadPending || changed ||
@@ -155,10 +158,10 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
     onClose()
     transition.refreshAfterDismissal()
   }
-  return <ConfirmDialog title={dialogTitle(A.titleLead['add-metric'], test)} description={warnings ? undefined : C.addMetric}
+  return <ConfirmDialog title={C.addGoal} description={warnings || empty ? undefined : C.addMetric}
     onClose={close} busy={transition.busy} busyLabel={C.changing}
     cancelLabel={warnings ? A.done : A.cancel} error={warnings ? undefined : loadError ?? transition.error ?? (changed ? A.actionChanged : null)}
-    confirm={warnings ? undefined : {
+    confirm={warnings || empty ? undefined : {
       label: C.addGoal, disabled: disabled || loading || !!loadError || !selected, onClick: () => {
         // Goal and phase lookups share not-found; prefer the more likely missing goal without reading server text.
         if (selected && test.doc) return transition.run('add-metric', async () => {
@@ -176,14 +179,15 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
       return <p key={index}>{placement ? placement.href ? <a href={placement.href}>{placementUncheckedCopy(placement.title)}</a> : placementUncheckedCopy(placement.title) : addMetricWarningCopy(warning)}</p>
     }) : <>
       {loading ? <p role="status">{R.loadingMetrics}</p> : null}
-      <Select id="xp-add-goal-role" label={R.role} value={role} disabled={disabled} onChange={event => setRole(event.target.value as AddMetricBody['role'])}>
-        <option value="secondary">{R.supporting}</option><option value="guardrail">{R.guardrail}</option>
-      </Select>
-      <Select id="xp-add-goal-metric" label={R.metric} value={metric} disabled={disabled || loading} onChange={event => setMetric(event.target.value)}>
-        <option value="">{R.chooseMetric}</option>
-        {available.map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
-      </Select>
-      {!loading && !loadError && !available.length ? <p>{R.noMetrics}</p> : null}
+      {empty ? <><p>{R.noMetrics}</p><Button href={surfaceUrls.newGoal(surface.adminRoute)}>{R.createGoal}</Button></> : <>
+        <Select id="xp-add-goal-metric" label={R.metric} value={metric} disabled={disabled || loading} onChange={event => setMetric(event.target.value)}>
+          <option value="">{R.chooseMetric}</option>
+          {available.map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
+        </Select>
+        <Select id="xp-add-goal-role" label={R.role} value={role} disabled={disabled} onChange={event => setRole(event.target.value as AddMetricBody['role'])}>
+          <option value="primary" disabled>{R.primary}</option><option value="secondary">{R.supporting}</option><option value="guardrail">{R.guardrail}</option>
+        </Select>
+      </>}
       {!loading && !loadError && available.length > 0 && !selected ? <p>{C.chooseGoalToAdd}</p> : null}
     </>}
   </ConfirmDialog>

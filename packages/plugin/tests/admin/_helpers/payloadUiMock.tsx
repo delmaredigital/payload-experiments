@@ -94,8 +94,11 @@ function SelectInput({ label, description, options = [], value, onChange, disabl
 export const toast = Object.assign(vi.fn(), {
   success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), loading: vi.fn(), dismiss: vi.fn(), promise: vi.fn(),
 })
+export const setStepNav = vi.fn()
+
 export function payloadUiMock() {
   return {
+    useStepNav: () => ({ setStepNav }),
     useLocale: () => ({}),
     useConfig: () => {
       const snapshot = useStateSnapshot()

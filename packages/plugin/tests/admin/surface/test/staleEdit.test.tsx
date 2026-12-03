@@ -2,6 +2,7 @@
 import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import { TestPage } from '../../../../src/admin/surface/test/TestPage.js'
 import { TestSurface } from '../../../../src/testSurface/surface/test/TestSurface.js'
 import type { TestDocApi } from '../../../../src/testSurface/surface/contracts.js'

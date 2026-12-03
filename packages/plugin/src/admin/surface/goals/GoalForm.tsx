@@ -14,6 +14,7 @@ import type { Goal, GoalUsageTest } from './goals.model.js'
 import { GoalResponseError, goalPages, goalResponse } from './data.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { SurfaceShell } from '../SurfaceShell.js'
+import { useXpStepNav } from '../useXpStepNav.js'
 import { Button } from '../../../ui/Button.js'
 import { TextInput, NumberInput, Select } from '../../../ui/Inputs.js'
 import { Card } from '../../../ui/Card.js'
@@ -37,6 +38,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const base = surface.apiRoute.replace(/\/$/, '')
   const [draft, setDraft] = useState<Draft>(empty)
   const [goal, setGoal] = useState<Goal>()
+  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, { label: goal?.name ?? (id === undefined ? C.newGoal : C.goal) }])
   const [usageTests, setUsageTests] = useState<GoalUsageTest[]>([])
   const [showAllUsage, setShowAllUsage] = useState(false)
   const [usedBy, setUsedBy] = useState(0)

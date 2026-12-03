@@ -17,6 +17,8 @@ export function AdvancedSection({ test, surface }: SectionProps) {
   const numbers = [
     ['minExposuresPerArm', 200, 1], ['attributionWindowHours', '', 1], ['sequentialTuningParameter', '', 0],
   ] as const
+  const layer = typeof doc.layer === 'string' || typeof doc.layer === 'number' ? doc.layer : C.none
+  const values = { layer, slug: <code>{doc.slug}</code>, kind: C.kinds[doc.kind], unitType: C.units[doc.unitType] }
   return <Section surface={surface} test={test} sectionId="advanced">
     {doc.kind === 'page' ? <PageHoldout test={test} surface={surface} /> : null}
     <div className="xp-field-grid"><div><SelectEdit label={C.exposurePolicy.label} value={doc.exposurePolicy} reason={reasonFor(test, 'exposurePolicy')}
@@ -32,7 +34,7 @@ export function AdvancedSection({ test, surface }: SectionProps) {
     {numbers.map(([field, fallback, min]) => <div key={field}><TextEdit test={test} label={C[field].label} value={doc.analysis?.[field] ?? fallback} placeholder={field === 'attributionWindowHours' ? C.inheritedWindow : field === 'sequentialTuningParameter' ? C.automaticTuning : undefined} type="number" min={min} reason={reason}
       isValid={field === 'minExposuresPerArm' ? positiveInteger : undefined} onCommit={raw => change(field, raw.trim() ? Number(raw) : null)} /><p>{C[field].help}</p><FieldErrors test={test} path={`analysis.${field}`} /></div>)}
     {readOnlyFields.map(field => <div key={field}>
-      <ReadOnly label={C[field].label} value={field === 'slug' ? <code>{String(doc.slug)}</code> : typeof doc[field] === 'string' || typeof doc[field] === 'number' ? String(doc[field]) : C.none} reason={reasonFor(test, field)} />
+      <ReadOnly label={C[field].label} value={values[field]} />
       <p>{C[field].help}</p></div>)}
     </div>
   </Section>

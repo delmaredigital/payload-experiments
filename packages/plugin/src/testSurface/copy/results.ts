@@ -1,7 +1,7 @@
+import { GOAL_ROLES } from './metrics.js'
 import type { MetricUnavailableReason } from '../../types/reasons.js'
 
 export const RESULTS_COPY = {
-  chooseGroup: 'Choose a group',
   tests: 'Tests', results: 'Results', test: 'Test', backToSetup: 'Back to setup',
   days: 'Days', methods: { sequential: 'Sequential', bayesian: 'Bayesian' },
   asOfDecision: (date: string) => `numbers from ${date}, used for the decision`,
@@ -15,7 +15,7 @@ export const RESULTS_COPY = {
   group: 'Group', people: 'People', conversions: 'Conversions', average: 'Average', rate: 'Rate',
   lift: 'Lift', ci: 'Confidence interval', adjustedCI: 'Adjusted confidence interval',
   pValue: 'p-value', adjustedPValue: 'Adjusted p-value', chanceToWin: 'Chance to win', risk: 'Risk',
-  comparison: 'Comparison', original: 'Original', holdout: 'Measured, not compared',
+  comparison: 'Comparison', holdout: 'Measured, not compared',
   holdoutBaseline: 'Holdout · baseline', shippedGroup: 'the winner',
   significance: { better: 'Better', worse: 'Worse', none: 'No clear difference' },
   guardrails: { failing: 'Failing', ok: 'OK', warning: 'Watch', insufficient: 'Too little data' },
@@ -24,7 +24,7 @@ export const RESULTS_COPY = {
   noCap: 'Not capped: fewer than 20 people had this outcome in the 90 days before Start, so every value counts in full.',
   quality: 'Data quality',
   missingWinner: "The stored winner is missing from this round's results.",
-  missingWinnerNext: 'Recompute; if it persists, contact a developer before trusting these results.',
+  missingWinnerNext: 'Refresh results. If the problem continues, contact a developer before trusting these results.',
   srm: "Traffic isn't splitting as set. Caching, a page placed twice, or automated traffic could affect the split.",
   srmAction: "Don't trust these results. Ask a developer to check for caching, a page placed twice, or automated traffic.",
   multiGroup: 'People who saw more than one group were excluded.',
@@ -49,13 +49,13 @@ export const RESULTS_COPY = {
     'not-supplied': "has no data for this results run; the next results run will try again.",
     'analysis-failed': "couldn't be calculated this time; the next results run will try again.",
   } satisfies Record<MetricUnavailableReason, string>,
-  unavailableNext: 'Recompute; if it persists, contact a developer.',
+  unavailableNext: 'Refresh results. If the problem continues, contact a developer.',
   loading: 'Loading results…',
   refreshing: 'Refreshing…', retryPreview: 'Retry preview links',
   forbidden: "You don't have access to results.",
   empty: 'No results yet — the first results appear within the hour after Start.',
-  retry: 'Retry', round: 'Round', recompute: 'Recompute', recomputing: 'Recomputing…',
-  primary: 'Primary outcome', secondary: 'Supporting (not used for the decision)', guardrail: 'Guardrails',
+  retry: 'Retry', round: 'Round', recompute: 'Refresh results', recomputing: 'Refreshing…', updated: (time: string) => `Updated ${time}`, previousRound: 'Choose the latest test round to decide.',
+  primary: GOAL_ROLES.primary, secondary: `${GOAL_ROLES.secondary} (not used for the decision)`, guardrail: GOAL_ROLES.guardrail,
   chart: 'Confidence interval over time', noHistory: 'Not enough history yet.',
 } as const
 
@@ -83,3 +83,12 @@ export const chartSummary = (metric: string, groups: string, from: string, to: s
 export const contentChangeTitle = (date: string) => `Content changed ${date} by an editor`
 
 export const daysOfPlan = (days: string, planned: string) => `${days} of ${planned}`
+
+/** Use the frozen control label in the fixed wording stored by older verdict writers. */
+export function verdictControlCopy(sentence: string, control: string): string {
+  return sentence
+    .replace(/^The Original is better\.$/, () => `${control} is better.`)
+    .replace(/^((?:Both|All \d+ variants) beat )the Original;/, (_, lead) => `${lead}${control};`)
+    .replace(/^(The main outcome improved compared with |This describes the shipped version compared with people still seeing )the Original\.$/, (_, lead) => `${lead}${control}.`)
+    .replace(/(^|\. )((?:Smallest group so far|Fewest conversions so far): )Original,/g, (_, boundary, lead) => `${boundary}${lead}${control},`)
+}

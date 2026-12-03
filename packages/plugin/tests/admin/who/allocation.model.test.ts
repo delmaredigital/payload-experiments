@@ -7,19 +7,19 @@ const groups = (weights: number[]): AllocationGroup[] => weights.map((weight, in
 }))
 const sentence = (weights: number[], allocation = 50) => allocationSentence({ allocation, unitType: 'visitor', arms: groups(weights), status: 'draft' })
 test('equal groups use the exact participation sentence', () => {
-  expect(sentence([50, 50])).toBe('50% of visitors take part: about 25% see each version; the rest see the Original and are not counted')
+  expect(sentence([50, 50])).toBe('50% of visitors take part: about 25% see each version; the rest see Original and are not counted')
 })
 test('unequal groups and signed-in users show each share, rounded to one decimal', () => {
   expect(allocationSentence({ allocation: 30, unitType: 'user', arms: groups([34, 33, 33]), status: 'stopped' }))
-    .toBe('30% of signed-in users take part: about 10.2% see the Original, 9.9% see Variant A, 9.9% see Variant B; the rest see the Original and are not counted')
-  expect(sentence([33, 67], 33)).toContain('10.9% see the Original, 22.1% see Variant A')
+    .toBe('30% of signed-in users take part: about 10.2% see Original, 9.9% see Variant A, 9.9% see Variant B; the rest see Original and are not counted')
+  expect(sentence([33, 67], 33)).toContain('10.9% see Original, 22.1% see Variant A')
   expect(sentence([50, 50], 100)).toContain('50% see each version')
   expect(sentence([50, 50], 1)).toContain('0.5% see each version')
 })
 test('a holdout is measured and uses its share of enrolled people', () => {
   expect(allocationSentence({ allocation: 50, unitType: 'visitor', status: 'draft', arms: [
     ...groups([45, 45]), { key: 'holdout', kind: 'holdout', weight: 10 },
-  ] })).toBe('50% of visitors take part: about 22.5% see each version; the holdout (10% of them) sees the Original and is measured; everyone else sees the Original and is not counted.')
+  ] })).toBe('50% of visitors take part: about 22.5% see each version; the holdout (10% of them) sees Original and is measured; everyone else sees Original and is not counted.')
 })
 test('layer usage and running guidance are appended', () => {
   const output = allocationSentence({ allocation: 50, unitType: 'visitor', arms: groups([50, 50]), status: 'running', layer: { name: 'Homepage', used: 50, free: 30 } })
@@ -51,10 +51,10 @@ test('reads flattened form rows in order and omits incomplete layer data', () =>
 
 
 test.each([100, 60])('allocation %s describes only people who exist, with and without a holdout', allocation => {
-  const remainder = allocation < 100 ? '; the rest see the Original and are not counted' : ''
+  const remainder = allocation < 100 ? '; the rest see Original and are not counted' : ''
   expect(sentence([50, 50], allocation)).toBe(`${allocation}% of visitors take part: about ${allocation / 2}% see each version${remainder}`)
-  const holdoutRemainder = allocation < 100 ? '; everyone else sees the Original and is not counted' : ''
+  const holdoutRemainder = allocation < 100 ? '; everyone else sees Original and is not counted' : ''
   expect(allocationSentence({ allocation, unitType: 'visitor', status: 'draft', arms: [
     ...groups([45, 45]), { key: 'holdout', kind: 'holdout', weight: 10 },
-  ] })).toBe(`${allocation}% of visitors take part: about ${allocation * .45}% see each version; the holdout (10% of them) sees the Original and is measured${holdoutRemainder}.`)
+  ] })).toBe(`${allocation}% of visitors take part: about ${allocation * .45}% see each version; the holdout (10% of them) sees Original and is measured${holdoutRemainder}.`)
 })

@@ -1,5 +1,7 @@
 'use client'
 import { useState } from 'react'
+import { holdoutContent } from '../../copy/audience.js'
+import { actionGroupLabel } from '../../actions/actions.model.js'
 import type { KindParts, SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
 import { pageTargetIssue, setPageTarget, showsPageTarget } from '../../arms/pageTarget.model.js'
@@ -20,7 +22,7 @@ export function VersionContent({ test, surface, armIndex }: SectionProps & { arm
   const addressKey = `page-address:${arm?.key}`
   if (!test.fieldDrafts?.[addressKey] && wasUsingAddress !== usesAddress) setWasUsingAddress(usesAddress)
   if (!arm || !doc) return null
-  if (!showsPageTarget(doc.kind, arm.kind)) return <span className="xp-content-chip">{C.holdoutContent}</span>
+  if (!showsPageTarget(doc.kind, arm.kind)) return <span className="xp-content-chip">{holdoutContent(actionGroupLabel('control', test.doc?.arms.find(arm => arm.key === 'control')?.label))}</span>
   const placement = test.preflight?.pagePlacements?.find(entry => entry.arm === arm.key && entry.collection === collection?.slug && entry.id != null && arm.pageTarget && normalisePath(entry.path) === normalisePath(arm.pageTarget))
   if (collection && !wasUsingAddress) {
     const picker = <PageCombobox key={`${collection.slug}-${arm.key}`} collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} />

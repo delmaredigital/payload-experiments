@@ -20,10 +20,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 const arms = [{ key: 'control' }, { key: 'variantA' }, { key: 'holdout' }]
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
-const submitButton = () => screen.getByRole('button', { name: 'Decide' }) as HTMLButtonElement
+const submitButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Decide( anyway)?$/ })
 function chooseAndConfirm() {
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
-  changeField(screen.getByLabelText('Decision note'), { target: { value: 'We reviewed this.' } })
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
+  changeField(screen.getByLabelText(/^Decision note/), { target: { value: 'We reviewed this.' } })
   changeField(screen.getByLabelText('Confirmation'), { target: { value: expectedConfirm('decide', 'Variant A') } })
 }
 test('guarded submit requires note and exact typed label; sends wire body and reloads once', async () => {
@@ -32,13 +32,13 @@ test('guarded submit requires note and exact typed label; sends wire body and re
   vi.stubGlobal('fetch', fetcher)
   render(<DecideDialog apiRoute="/api" id="xp1" phase={2} arms={arms} onClose={vi.fn()} />)
   expect(submitButton().disabled).toBe(true)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
   expect(screen.getByRole('button', { name: 'Cancel' })).toBe(document.activeElement)
-  openSelect(screen.getByRole('combobox', { name: 'Group' }))
+  openSelect(screen.getByRole('combobox', { name: 'Winning version' }))
   expect(screen.queryByRole('option', { name: 'Holdout' })).toBeNull()
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   expect(submitButton().disabled).toBe(true)
-  changeField(screen.getByLabelText('Decision note'), { target: { value: 'We reviewed this.' } })
+  changeField(screen.getByLabelText(/^Decision note/), { target: { value: 'We reviewed this.' } })
   changeField(screen.getByLabelText('Confirmation'), { target: { value: 'variant a' } })
   expect(submitButton().disabled).toBe(true)
   changeField(screen.getByLabelText('Confirmation'), { target: { value: ` ${expectedConfirm('decide', 'Variant A')} ` } })
@@ -60,13 +60,13 @@ test('Decide can open from setup or the list and uses the frozen arms of the sel
   })).mockResolvedValueOnce(response({ doc: {}, revision: 2 }))
   vi.stubGlobal('fetch', fetcher)
   render(<DecideDialog apiRoute="/api" id={1} name="Registration" phase={2} onClose={vi.fn()} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
-  openSelect(screen.getByRole('combobox', { name: 'Group' }))
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
+  openSelect(screen.getByRole('combobox', { name: 'Winning version' }))
   expect(screen.getByRole('option', { name: 'Old winner' })).toBeTruthy()
   expect(screen.queryByRole('option', { name: 'New label' })).toBeNull()
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   expect(screen.getByText('Everyone will see Old winner.')).toBeTruthy()
-  changeField(screen.getByLabelText('Decision note'), { target: { value: 'Reviewed.' } })
+  changeField(screen.getByLabelText(/^Decision note/), { target: { value: 'Reviewed.' } })
   changeField(screen.getByLabelText('Confirmation'), { target: { value: 'Old winner' } })
   fireEvent.click(submitButton())
   await waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
@@ -77,7 +77,7 @@ test('recommended row 7 prefill is unguarded; refusal message stays open without
     .mockResolvedValueOnce(response({ errors: [{ code: 'future-refusal', message: 'Please review the latest settings.' }] }, 409)))
   render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={vi.fn()} />)
   await waitFor(() => expect(submitButton().disabled).toBe(false))
-  expect((screen.getByRole('combobox', { name: 'Group' }) as HTMLButtonElement).value).toBe(T7.verdict.recommendedArm)
+  expect((screen.getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement).value).toBe(T7.verdict.recommendedArm)
   expect(screen.queryByLabelText('Confirmation')).toBeNull()
   fireEvent.click(submitButton())
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Please review the latest settings.')
@@ -93,9 +93,9 @@ test('confirmation-required refetches newest results and re-evaluates the guard 
   await waitFor(() => expect(submitButton().disabled).toBe(false))
   fireEvent.click(submitButton())
   await screen.findByLabelText('Confirmation')
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
   expect(fetcher.mock.calls.filter(call => call[0].endsWith('/results'))).toHaveLength(2)
-  expect((screen.getByRole('combobox', { name: 'Group' }) as HTMLButtonElement).value).toBe('variantA')
+  expect((screen.getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement).value).toBe('variantA')
   expect(submitButton().disabled).toBe(true)
   expect(screen.getByRole('alert').textContent).toBe('Confirm this choice.')
   chooseAndConfirm()
@@ -122,7 +122,7 @@ test('failed results load can retry; Escape closes and restores trigger focus', 
   trigger.focus()
   const view = render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={onClose} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
   expect(screen.queryByRole('alert')).toBeNull()
   chooseAndConfirm()
   expect(submitButton().disabled).toBe(false)
@@ -139,14 +139,14 @@ test('rapid Decide clicks submit once; pending controls and successful submit st
   const fetcher = vi.fn().mockResolvedValueOnce(response({ phases: [], snapshot: null })).mockReturnValue(pending)
   vi.stubGlobal('fetch', fetcher)
   render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={vi.fn()} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
   chooseAndConfirm()
   const submit = submitButton()
   act(() => { submit.click(); submit.click() })
   expect(fetcher.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1)
   expect(submit.getAttribute('aria-disabled')).toBe('true')
-  expect((screen.getByRole('combobox', { name: 'Group' }) as HTMLButtonElement).disabled).toBe(true)
-  expect((screen.getByLabelText('Decision note') as HTMLTextAreaElement).readOnly).toBe(true)
+  expect((screen.getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByLabelText(/^Decision note/) as HTMLTextAreaElement).readOnly).toBe(true)
   expect((screen.getByLabelText('Confirmation') as HTMLInputElement).readOnly).toBe(true)
   expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true')
   resolve(response({ doc: {}, revision: 2 }))
@@ -157,8 +157,8 @@ test('rapid Decide clicks submit once; pending controls and successful submit st
 })
 
 test.each([
-  { name: 'Original', chosen: 'control', holdout: true, copy: 'Everyone will see the Original.' },
-  { name: 'variant with holdout', chosen: 'variantA', holdout: true, copy: 'Everyone except the holdout will see Short headline. The holdout keeps seeing the Original so we can measure the shipped change.' },
+  { name: 'Original', chosen: 'control', holdout: true, copy: 'Everyone will see Original.' },
+  { name: 'variant with holdout', chosen: 'variantA', holdout: true, copy: 'Everyone except the holdout will see Short headline. The holdout keeps seeing Original so we can measure the shipped change.' },
   { name: 'variant without holdout', chosen: 'variantA', holdout: false, copy: 'Everyone will see Short headline.' },
 ])('$name copy renders with the stored group label', async ({ chosen, holdout, copy }) => {
   const fetcher = vi.fn().mockResolvedValueOnce(response({ phases: [], snapshot: null })).mockResolvedValueOnce(response({ doc: {}, revision: 2 }))
@@ -167,14 +167,14 @@ test.each([
     { key: 'control', label: ' Original ' }, { key: 'variantA', label: ' Short headline ' },
     ...(holdout ? [{ key: 'holdout' }] : []),
   ]} onClose={vi.fn()} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
-  openSelect(screen.getByRole('combobox', { name: 'Group' }))
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
+  openSelect(screen.getByRole('combobox', { name: 'Winning version' }))
   expect(screen.getByRole('option', { name: 'Short headline' })).toBeTruthy()
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: chosen } })
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: chosen } })
   expect(screen.getByText(copy)).toBeTruthy()
   const phrase = expectedConfirm('decide', chosen === 'control' ? 'Original' : 'Short headline')
   expect(screen.getByText(phrase, { selector: 'strong' })).toBeTruthy()
-  changeField(screen.getByLabelText('Decision note'), { target: { value: 'Reviewed.' } })
+  changeField(screen.getByLabelText(/^Decision note/), { target: { value: 'Reviewed.' } })
   changeField(screen.getByLabelText('Confirmation'), { target: { value: ` ${phrase} ` } })
   fireEvent.click(submitButton())
   await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
@@ -187,16 +187,16 @@ test.each([
   { name: 'T3 guardrail, different choice', snapshot: T3, chosen: 'variantA', reason: T3.verdict.headline },
   { name: 'T4 collecting', snapshot: T4, chosen: 'variantA', reason: T4.verdict.headline },
   { name: 'no results', snapshot: null, chosen: 'variantA', reason: 'There are no results yet.' },
-  { name: 'no recommendation', snapshot: { ...T7, verdict: { ...T7.verdict, recommendedArm: null } }, chosen: 'variantA', reason: "The results don't recommend a group yet." },
-  { name: 'different choice', snapshot: T7, chosen: 'control', reason: 'You chose a different group than the results recommend.' },
+  { name: 'no recommendation', snapshot: { ...T7, verdict: { ...T7.verdict, recommendedArm: null } }, chosen: 'variantA', reason: "The results don't recommend a version yet." },
+  { name: 'different choice', snapshot: T7, chosen: 'control', reason: 'You chose a different version than the results recommend.' },
 ])('$name reason renders only after a group is chosen', async ({ snapshot, chosen, reason }) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [], snapshot })))
   render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={vi.fn()} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: '' } })
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: '' } })
   expect(screen.queryByText(reason)).toBeNull()
   expect(submitButton().disabled).toBe(true)
-  changeField(screen.getByRole('combobox', { name: 'Group' }), { target: { value: chosen } })
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: chosen } })
   expect(screen.getByText(reason)).toBeTruthy()
   expect(submitButton().disabled).toBe(true)
 })
@@ -205,13 +205,13 @@ test('Escape consumed by the group dropdown leaves the dialog open', async () =>
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [], snapshot: null })))
   const onClose = vi.fn()
   render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={onClose} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
   chooseAndConfirm()
-  const group = screen.getByRole('combobox', { name: 'Group' })
+  const group = screen.getByRole('combobox', { name: 'Winning version' })
   group.addEventListener('keydown', event => event.preventDefault(), { once: true })
   fireEvent.keyDown(group, { key: 'Escape' })
   expect(onClose).not.toHaveBeenCalled()
-  expect((screen.getByLabelText('Decision note') as HTMLTextAreaElement).value).toBe('We reviewed this.')
+  expect((screen.getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('We reviewed this.')
   expect((screen.getByLabelText('Confirmation') as HTMLInputElement).value).toBe('Variant A')
   fireEvent.keyDown(group, { key: 'Escape' })
   expect(onClose).toHaveBeenCalledTimes(1)
@@ -221,11 +221,11 @@ test('Escape consumed by the group dropdown leaves the dialog open', async () =>
 test('no recommendation displays an explicit empty selection before choosing Original', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [], snapshot: null })))
   render(<DecideDialog apiRoute="/api" id={1} arms={arms} onClose={vi.fn()} />)
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
-  const group = screen.getByRole('combobox', { name: 'Group' }) as HTMLButtonElement
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
+  const group = screen.getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement
   expect(group.value).toBe('')
-  expect(group.textContent).toBe('Choose a group')
+  expect(group.textContent).toBe('Choose a version')
   changeField(group, { target: { value: 'control' } })
   expect(group.value).toBe('control')
-  expect(screen.getByText('Everyone will see the Original.')).toBeTruthy()
+  expect(screen.getByText('Everyone will see Original.')).toBeTruthy()
 })

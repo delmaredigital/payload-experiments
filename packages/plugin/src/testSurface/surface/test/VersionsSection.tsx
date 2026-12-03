@@ -5,8 +5,10 @@ import { Range } from '../../../ui/Inputs.js'
 import type { Arm } from '../../../types/contracts.js'
 import type { KindParts, SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
+import { actionGroupLabel } from '../../actions/actions.model.js'
 import { ARMS_COPY, GROUP_LABELS, issueMessage } from '../../copy/arms.js'
 import { addHoldoutArm, addVariant, issuesByRow, removeArm, splitEvenly, totalWeight, withSlotsFor } from '../../arms/arms.model.js'
+import { LOCKED_MESSAGES } from '../../copy/common.js'
 import { allocationSentence } from '../../allocation.model.js'
 import { balanceWeight, orderedVersions, trafficShares, trafficSplit } from './testPage.model.js'
 import { FieldErrors, ReadOnly, reasonFor, save, SavedValueChanged, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
@@ -27,6 +29,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   const allocationConflict = allocationEdit.dirty && !allocationEdit.saving && (allocationEdit.conflict || allocationEdit.retry || allocationReason) ? `${id}-new-value` : undefined
   if (weightEdit && (weightEdit.split !== split || test.mountDraft && !test.fieldDrafts?.[`share:${weightEdit.key}`])) setWeightEdit(null)
   const reason = reasonFor(test, 'arms')
+  const setting = doc.kind === 'flag' || doc.kind === 'code'
   const live = weightEdit && !reason ? balanceWeight(doc.arms, weightEdit.key, weightEdit.weight) : doc.arms
   const ordered = orderedVersions(live)
   const shares = trafficShares(ordered.map(row => row.arm))
@@ -41,39 +44,45 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   return <Section surface={surface} test={test} sectionId="versions">
     {doc.kind === 'page' && testPageCollection(surface.pageCollections, doc, test.preflight?.pagePlacements)?.contentChecks === false ? <p>{PAGE_COPY.contentChecksOff}</p> : null}
     {contentOnCanvas ? <p>{C.editVersionsOnCanvas}</p> : null}
-    {reason ? <p className="xp-ui-help">{reason}</p> : null}
-    <div className="xp-version-rows"><div className="xp-version-grid-head" aria-hidden="true"><span>{C.label}</span><span>{C.weight}</span><span /><span /></div>
-    {ordered.filter(({ arm }) => doc.kind !== 'page' || arm.kind !== 'holdout').map(({ arm, index }) => <article className="xp-version-row" key={arm.key} id={`xp-version-${arm.key}`} tabIndex={-1}>
-      {contentOnCanvas ? <span>{arm.label}</span> : <TextEdit test={test} label={`${GROUP_LABELS[arm.key]}: ${C.label}`} value={arm.label} reason={reason} hideLabel disabled={Boolean(reason)}
-        onCommit={label => update(arms => arms.map(current => current.key === arm.key ? { ...current, label } : current))} />}
-      <TextEdit test={test} draftKey={`share:${arm.key}`} label={`${GROUP_LABELS[arm.key]}: ${C.weight}`} type="number" min={0} max={100} value={doc.arms[index]!.weight} preview={weightEdit?.key !== arm.key ? arm.weight : undefined} scope={split} reason={reason} hideLabel disabled={Boolean(reason)}
+    <div className={`xp-version-rows${setting ? ' xp-version-rows--setting' : ''}`}>
+      <div className="xp-version-grid-head" aria-hidden="true"><span>{C.label}</span>{setting ? <span>{C.valueColumn}</span> : <><span>{C.weight}</span><span /><span /></>}</div>
+    {ordered.filter(({ arm }) => doc.kind !== 'page' || arm.kind !== 'holdout').map(({ arm, index }) => {
+      const name = contentOnCanvas ? <span>{arm.label}</span> : <TextEdit test={test} label={`${GROUP_LABELS[arm.key]}: ${C.label}`} value={arm.label} reason={reason} hideLabel
+        onCommit={label => update(arms => arms.map(current => current.key === arm.key ? { ...current, label } : current))} />
+      const weight = <TextEdit test={test} draftKey={`share:${arm.key}`} label={`${GROUP_LABELS[arm.key]}: ${C.weight}`} type="number" min={0} max={100} value={doc.arms[index]!.weight} preview={weightEdit?.key !== arm.key ? arm.weight : undefined} scope={split} reason={reason} hideLabel={!setting}
         isValid={raw => raw.trim() !== '' && Number.isInteger(Number(raw)) && Number(raw) >= 0 && Number(raw) <= 100} invalidMessage={C.invalidShare}
         onDraft={value => setWeightEdit(value === null ? null : { split, key: arm.key, weight: Number(value) })}
         onCommit={value => update(arms => balanceWeight(arms, arm.key, Number(value)))} />
+      const remove = !reason && !contentOnCanvas && arm.kind !== 'control'
+        ? <Button variant="quiet" size="sm" onClick={() => update(arms => splitEvenly(removeArm(arms, arm.key)))}>{C.remove}</Button> : null
+      return <article className="xp-version-row" key={arm.key} id={`xp-version-${arm.key}`} aria-label={arm.label} tabIndex={-1}>
+      {setting ? <div className="xp-setting-version-name">{name}{!reason || test.fieldDrafts?.[`share:${arm.key}`] ? weight : null}{remove}</div> : <>{name}{weight}</>}
       <parts.VersionContent test={test} surface={surface} armIndex={index} summary={contentOnCanvas} />
-      <div className="xp-ui-button-group xp-version-remove">{!contentOnCanvas && arm.kind !== 'control' ? <Button variant="quiet" size="sm" disabled={Boolean(reason)} title={reason ?? undefined} onClick={() => update(arms => splitEvenly(removeArm(arms, arm.key)))}>{C.remove}</Button> : null}</div>
+      {!setting && !reason ? <div className="xp-ui-button-group xp-version-remove">{remove}</div> : null}
       {issues.rows[index]?.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live))}</p>)}
       <FieldErrors test={test} path={`arms.${index}`} />
-    </article>)}</div>
+    </article>
+    })}</div>
     <div className="xp-traffic-bar" role="img" aria-label={`${C.traffic}: ${ordered.map(({ arm }) => `${arm.label} ${arm.weight}%`).join(', ')}`}>
       {ordered.map(({ arm }, i) => <span key={arm.key} style={{ width: `${shares[i]}%`, background: COLOURS[arm.key] }} />)}</div>
     <div className="xp-split-legend">{ordered.map(({ arm }) => <span key={arm.key}><i style={{ background: COLOURS[arm.key] }} />{arm.label} {arm.weight}%</span>)}</div>
-    <p className="xp-ui-help">{C.balanceHelp}</p>
+    {!reason ? <p className="xp-ui-help">{C.balanceHelp}</p> : null}
     {issues.form.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live))}</p>)}
     {test.errors.arms ? <p role="alert">{test.errors.arms}</p> : null}
-    {!contentOnCanvas ? <div className="xp-section-actions xp-ui-button-group" title={reason ?? undefined}>
-      <Button disabled={Boolean(reason) || doc.arms.filter(arm => arm.kind === 'variant').length >= 3} onClick={() => update(arms => addVariant(arms, doc.kind))}>{C.addVersion}</Button>
-      {doc.kind !== 'page' ? <Button disabled={Boolean(reason) || doc.arms.some(arm => arm.kind === 'holdout')} onClick={() => update(addHoldoutArm)}>{C.addHoldout}</Button> : null}
-      <Button disabled={Boolean(reason)} onClick={() => update(splitEvenly)}>{C.split}</Button></div> : null}{doc.kind !== 'page' && doc.arms.some(arm => arm.kind === 'holdout') ? <p className="xp-ui-help">{ARMS_COPY.holdout}</p> : null}
-    {allocationReason && !allocationEdit.dirty ? <ReadOnly label={C.allocation} value={`${doc.allocation}%`} reason={allocationReason} />
+    {!reason && !contentOnCanvas ? <div className="xp-section-actions xp-ui-button-group">
+      <Button disabled={doc.arms.filter(arm => arm.kind === 'variant').length >= 3} onClick={() => update(arms => addVariant(arms, doc.kind))}>{C.addVersion}</Button>
+      {doc.kind !== 'page' ? <Button disabled={doc.arms.some(arm => arm.kind === 'holdout')} onClick={() => update(addHoldoutArm)}>{C.addHoldout}</Button> : null}
+      <Button onClick={() => update(splitEvenly)}>{C.split}</Button></div> : null}{doc.kind !== 'page' && doc.arms.some(arm => arm.kind === 'holdout') ? <p className="xp-ui-help">{ARMS_COPY.holdout(actionGroupLabel('control', doc.arms.find(arm => arm.key === 'control')?.label))}</p> : null}
+    {allocationReason && !allocationEdit.dirty ? <ReadOnly label={C.allocation} value={`${doc.allocation}%`} />
       : <Range id={id} label={C.allocation} help={`${allocation}%`} min={1} max={100} value={allocation} aria-describedby={allocationConflict}
         disabled={Boolean(allocationReason || test.stale || allocationEdit.saving)} onChange={e => allocationEdit.change(e.target.value)} onPointerUp={() => commitAllocation()}
         onKeyDown={e => { if (e.key === 'Enter' && allocationConflict) { e.preventDefault(); announce() }
           if (e.key === 'Escape' && allocationEdit.dirty && !allocationEdit.saving) { e.preventDefault(); e.stopPropagation(); allocationEdit.discard() } }}
         onKeyUp={e => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) commitAllocation() }}
         onBlur={() => commitAllocation()} />}
-    {allocationConflict ? <SavedValueChanged id={allocationConflict} value={`${doc.allocation}%`} reason={allocationReason} conflict={allocationEdit.conflict} announce={announcement}
+    {allocationConflict ? <SavedValueChanged id={allocationConflict} value={`${doc.allocation}%`} reason={allocationReason} showReason={false} conflict={allocationEdit.conflict} announce={announcement}
       onKeep={!allocationReason && !test.stale ? () => commitAllocation(true) : undefined} onDiscard={allocationEdit.discard} /> : null}
+    {doc.status === 'running' ? <p className="xp-ui-help">{doc.allocation >= 100 ? C.everyoneMatches : LOCKED_MESSAGES.runningAllocation}</p> : null}
     <p>{allocationSentence({ allocation: allocationReason ? doc.allocation : allocation, unitType: doc.unitType, arms: live, status: doc.status })}</p>
     <FieldErrors test={test} path="allocation" />
   </Section>

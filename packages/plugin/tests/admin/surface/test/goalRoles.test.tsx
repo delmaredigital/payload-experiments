@@ -24,13 +24,13 @@ test.each([false, true])('one collapsed optional list has one role per remaining
   expect(within(other).queryByLabelText('Registration · signup')).toBeNull()
   for (const name of ['Completion · signup', 'Donation · signup']) {
     expect(within(other).getAllByRole('combobox', { name })).toHaveLength(1)
-    expect(openSelect(within(other).getByRole('combobox', { name })).getAllByRole('option').map(node => node.textContent)).toEqual(["Don't track", 'Watch', 'Must not get worse'])
+    expect(openSelect(within(other).getByRole('combobox', { name })).getAllByRole('option').map(node => node.textContent)).toEqual(["Don't track", 'Also tracked', 'Must not get worse'])
     fireEvent.keyDown(within(other).getByRole('combobox', { name }), { key: 'Escape' })
   }
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.getByText("Watch: shown in results. Must not get worse: you're warned if a version makes it worse.")).toBeTruthy()
+  expect(screen.getByText("Also tracked goals appear in results. Choose Must not get worse to get a warning when a version hurts that goal.")).toBeTruthy()
   expect(screen.getByText('The one thing you want more of. It decides the winner.')).toBeTruthy()
-  expect(screen.getByRole('combobox', { name: 'Goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: 'Main goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
   p.test.doc!.metrics = { primary: 1, guardrails: [3], secondary: ['two'] }
   view.rerender(<GoalSection {...p} embedded={embedded} />)
   expect(screen.getByText('Other goals · 2').closest('details')!.open).toBe(true)
@@ -52,7 +52,7 @@ test('a role changes exclusively, and promoting a watched goal clears its other 
   view.rerender(<GoalSection {...p} />)
   changeField(screen.getByRole('combobox', { name: 'Completion · signup' }), { target: { value: '' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: 1, guardrails: [3], secondary: [] } })
-  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: 'two' } })
+  changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: 'two' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: 'two', guardrails: [3], secondary: [] } })
   p.test.doc!.metrics = { primary: 'two', guardrails: [3], secondary: [] }
   view.rerender(<GoalSection {...p} />)
@@ -63,7 +63,7 @@ test('a role changes exclusively, and promoting a watched goal clears its other 
 test('no other goals means no optional section', async () => {
   vi.mocked(fetch).mockImplementation(async () => Response.json({ docs: goals.slice(0, 1) }))
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toBe('Registration · signup'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registration · signup'))
   expect(screen.queryByText(/Other goals/)).toBeNull()
 })
 

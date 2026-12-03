@@ -147,17 +147,18 @@ test('running sections show read-only values and the exact lock reason', async (
   const p = props({ status: 'running' })
   render(<><VersionsSection {...p} parts={pageBlockParts} /><LengthSection {...p} /><AdvancedSection {...p} /><TargetingSection {...p} /><GoalSection {...p} /><TestName {...p} /></>)
   expect(screen.queryByRole('slider')).toBeNull()
-  expect((screen.getByLabelText('Original: Share (%)') as HTMLInputElement).disabled).toBe(true)
+  expect(screen.queryByLabelText('Original: Share (%)')).toBeNull()
+  expect(screen.getByText('Original 50%')).toBeTruthy()
   expect(screen.queryByLabelText('Planned length (days)')).toBeNull()
-  expect(screen.queryByLabelText('Goal')).toBeNull()
-  expect((screen.getByRole('button', { name: 'Add a version' }) as HTMLButtonElement).disabled).toBe(true)
-  expect((screen.getByRole('button', { name: 'Remove version' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByLabelText('Main goal')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add a version' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Remove version' })).toBeNull()
   const versionsSection = document.querySelector<HTMLElement>('#section-versions')!
   const notice = within(versionsSection).getByText(lockedReason('running', 'arms', EDITABLE_BY_STATUS)!)
   expect(notice.tagName).toBe('P')
-  expect(notice.className).toBe('xp-ui-help')
+  expect(notice.classList.contains('xp-ui-help')).toBe(true)
   expect(p.test.stage).not.toHaveBeenCalled()
-  await waitFor(() => expect(screen.getByText('Goal')).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('Main goal')).toBeTruthy())
 })
 test('archived name is read-only and the analysis method is hidden for non-admins', () => {
   const p = props({ status: 'archived' }); p.surface = { ...surface, isAdmin: false }
@@ -207,8 +208,8 @@ test('block placement links and slot readiness distinguish each page and group',
   const p = props()
   p.test.preflight!.placements = [{ collection: 'pages', id: 1, title: 'Landing', editorUrl: '/edit/page', detail: 'Published', ok: true, slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }]
   render(<><pageBlockParts.Binding {...p} /><pageBlockParts.VersionContent {...p} armIndex={0} /><pageBlockParts.VersionContent {...p} armIndex={1} /></>)
-  expect(screen.getByText('On: Landing (Published)')).toBeTruthy()
-  expect(screen.getByText('Open the page').getAttribute('href')).toBe('/edit/page')
+  expect(screen.getByText('Page: Landing')).toBeTruthy()
+  expect(screen.getByText('Open page').getAttribute('href')).toBe('/edit/page')
   expect(screen.getByText('Content ready')).toBeTruthy(); expect(screen.getByText('Empty')).toBeTruthy()
 })
 test('suggestion Apply and reach blur preserve current analysis and write both suggestion fields', () => {
@@ -271,7 +272,7 @@ test('goals load via the host API and preserve the current metrics group on sele
   expect(screen.getByText('Other goals (optional)').closest('details')?.querySelector('label')?.textContent).toBe('Completed · yes/no')
   p.test.doc = { ...p.test.doc!, metrics: { primary: 1, guardrails: [], secondary: [2] } }
   view.rerender(<GoalSection {...p} />)
-  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: '' } })
+  changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: '' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: null, guardrails: [], secondary: [2] } })
   expect(screen.getByText('Manage goals').getAttribute('href')).toBe('/cms/collections/xp-metrics?return=1')
 })
@@ -288,11 +289,11 @@ test.each([1, 'uuid-goal'])('goal choices preserve original ids (%s), and resele
   const p = props({ metrics: { primary: null, guardrails: [], secondary: [] } })
   const view = render(<GoalSection {...p} />)
   await waitFor(() => expect(screen.getAllByText('Selected goal · yes/no').length).toBeGreaterThan(0))
-  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: String(id) } })
+  changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: String(id) } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: id, guardrails: [], secondary: [] } })
   p.test.doc!.metrics!.primary = id
   view.rerender(<GoalSection {...p} />)
-  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: String(id) } })
+  changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: String(id) } })
   expect(p.test.stage).toHaveBeenCalledTimes(1)
   expect(p.test.commit).toHaveBeenCalledTimes(1)
 })
@@ -408,7 +409,7 @@ test('a goal missing from a successful load reads as no longer existing', async 
   expect(screen.queryByText('Goal details unavailable')).toBeNull()
 })
 
-test.each(['in', 'nin'] as const)('legacy %s lists load as chips and save arrays; running lists stay disabled', op => {
+test.each(['in', 'nin'] as const)('legacy %s lists load as chips and save arrays; running lists are read-only', op => {
   const p = props({ kind: 'flag', targeting: [{ attribute: 'path', op, value: 'US, CA' }] })
   const view = render(<TargetingSection {...p} />)
   expect(screen.getByRole('button', { name: 'Remove US' })).toBeTruthy()
@@ -416,8 +417,9 @@ test.each(['in', 'nin'] as const)('legacy %s lists load as chips and save arrays
   expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [{ attribute: 'path', op, value: ['US'] }] })
   p.test.doc!.status = 'running'
   view.rerender(<TargetingSection {...p} />)
-  expect((screen.getByRole('textbox', { name: 'Value' }) as HTMLInputElement).disabled).toBe(true)
-  expect((screen.getByRole('button', { name: 'Remove US' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Remove US' })).toBeNull()
+  expect(screen.getByText('US, CA')).toBeTruthy()
 })
 
 test('switching a legacy list operator and editing another row normalize whole-group writes', () => {
@@ -459,7 +461,7 @@ test('real Shell owns the setup title, name breadcrumb, chips and Results link w
   expect(view.container.querySelectorAll('.xp-ui-section')).toHaveLength(5)
   expect(view.container.querySelectorAll('.xp-ui-section-number')).toHaveLength(5)
   expect(view.container.querySelector('.xp-test-page--setup')?.getAttribute('style')).toContain('padding-bottom: 0px')
-  await waitFor(() => expect(screen.getByText('Goal')).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('Main goal')).toBeTruthy())
 })
 
 test('name validation errors appear with the first field inside What you are testing', async () => {
@@ -508,11 +510,12 @@ test('block binding groups repeated placements per page using the maximum count 
   p.test.preflight!.placements = [placement, placement, { ...placement, detail: 'Draft' },
     { ...placement, id: 2, title: 'Thank you', editorUrl: '/edit/2', detail: 'Draft' }]
   const view = render(<pageBlockParts.Binding {...p} />)
-  expect(screen.getByText('On: Landing (Published) (placed 2 times)')).toBeTruthy()
-  expect(screen.getByText('On: Thank you (Draft)')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Open the page: Landing (Published)' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Open the page: Thank you (Draft)' })).toBeTruthy()
-  expect(view.container.querySelectorAll('.xp-page-binding > p')).toHaveLength(3)
+  expect(screen.getByText('Page: Landing (placed 2 times)')).toBeTruthy()
+  expect(screen.getByText('Page: Thank you')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open page: Landing (Published)' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open page: Thank you (Draft)' })).toBeTruthy()
+  expect(view.container.querySelectorAll('.xp-page-binding-row')).toHaveLength(2)
+  expect(view.container.querySelector('.xp-page-binding > p')?.textContent).toBe('Versions are edited on the page.')
 })
 
 test('Advanced opens when a threshold error arrives and leaves the field error visible', () => {
@@ -585,7 +588,7 @@ test('a deleted primary goal displays Choose a goal with a matching old baseline
   p.test.preflight!.baseline = { metricId: 99, value: .03, days: 28 }
   render(<GoalSection {...p} />)
   await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
-  expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toBe('Choose a goal')
+  expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Choose a goal')
   expect(p.test.stage).not.toHaveBeenCalled()
 })
 
@@ -600,10 +603,10 @@ test('whole-page versions show Page ready or Add a page address for their curren
 test('holdout explanation appears only when there is a holdout arm', () => {
   const p = props()
   const view = render(<VersionsSection {...p} parts={pageBlockParts} />)
-  expect(screen.queryByText(/The holdout sees the Original and is measured/)).toBeNull()
+  expect(screen.queryByText(/The holdout sees Original and is measured/)).toBeNull()
   p.test.doc!.arms = [...p.test.doc!.arms, { key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0 }]
   view.rerender(<VersionsSection {...p} parts={pageBlockParts} />)
-  expect(screen.getByText(/The holdout sees the Original and is measured/)).toBeTruthy()
+  expect(screen.getByText(/The holdout sees Original and is measured/)).toBeTruthy()
 })
 
 test.each([2, 8])('there is no goal search with %s goals', async count => {
@@ -662,7 +665,7 @@ test('click goals found on the page lead every role picker, with block labels an
   clickGoalsFetch()
   render(<GoalSection {...clickProps()} />)
   await screen.findByRole('combobox', { name: 'Hero interest · Hero' })
-  const select = screen.getByRole('combobox', { name: 'Goal' })
+  const select = screen.getByRole('combobox', { name: 'Main goal' })
   const menu = openSelect(select)
   expect(menu.getByRole('group', { name: "On this test's page" }).textContent).toContain('Hero interest · Hero')
   expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a goal', 'Hero interest · Hero', 'Registration · yes/no', 'Other clicks · yes/no'])
@@ -674,8 +677,8 @@ test('click goals found on the page lead every role picker, with block labels an
 test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal list', async status => {
   clickGoalsFetch(status)
   render(<GoalSection {...clickProps(3)} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toBe('Hero interest · yes/no'))
-  openSelect(screen.getByRole('combobox', { name: 'Goal' }))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Hero interest · yes/no'))
+  openSelect(screen.getByRole('combobox', { name: 'Main goal' }))
   expect(screen.queryByRole('group', { name: "On this test's page" })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByText('A click shows interest, not the result you want.')).toBeTruthy()
@@ -697,7 +700,7 @@ test('click-key reads refetch once on a visible tab return and are manager only'
 test('no click goals means no linked-document note and no click-primary help', async () => {
   metricsFetch()
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toBe('Registered · yes/no'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registered · yes/no'))
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
 })
@@ -710,7 +713,7 @@ test.each([
   const p = clickProps(primary)
   p.surface.metricSources = p.surface.metricSources.map(source => source.id === 'signup' ? { ...source, clientWritable } : source)
   render(<GoalSection {...p} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Goal' }).textContent).toContain(primary === 3 ? 'Hero interest' : 'Registration'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toContain(primary === 3 ? 'Hero interest' : 'Registration'))
   expect(Boolean(screen.queryByText(METRICS_COPY.browserWritablePrimary))).toBe(warns)
 })
 test('grouped and plain SelectEdit and the targeting CheckboxList retain values and commit behaviour', () => {
@@ -743,7 +746,7 @@ test('an older click-key response arriving last cannot replace the latest page g
   fireEvent.focus(window)
   expect(pending).toHaveLength(2)
   await act(async () => { pending[1]!(new Response(JSON.stringify({ keys: [{ key: 'hero-cta', arms: ['control'], label: 'Latest Hero' }] }))) })
-  const group = () => openSelect(screen.getByRole('combobox', { name: 'Goal' })).getByRole('group', { name: "On this test's page" }).querySelector('[role="option"]')!
+  const group = () => openSelect(screen.getByRole('combobox', { name: 'Main goal' })).getByRole('group', { name: "On this test's page" }).querySelector('[role="option"]')!
   expect(group().textContent).toBe('Hero interest · Latest Hero')
   await act(async () => { pending[0]!(new Response(JSON.stringify({ keys: [{ key: 'hero-cta', arms: ['control'], label: 'Old Hero' }] }))) })
   expect(group().textContent).toBe('Hero interest · Latest Hero')
@@ -769,12 +772,12 @@ test.each(['localizedPlacements', 'differingPlacements'] as const)('binding pres
   const p = props()
   p.test.preflight!.placements = localizedPlacements
   const view = render(<><pageBlockParts.Binding {...p} /><pageBlockParts.VersionContent {...p} armIndex={0} /></>)
-  expect(Array.from(view.container.querySelectorAll('.xp-page-binding > p')).slice(0, 3).map(row => row.textContent)).toEqual([
-    'On: Home (Published) · Languages: English Open the page',
-    fixture === 'differingPlacements' ? 'On: Accueil (Published) · Languages: French (placed 3 times) Open the page' : 'On: Home (Published) · Languages: French Open the page',
-    fixture === 'differingPlacements' ? 'On: Home draft (Draft) · All languages Open the page' : 'On: Home (Draft) · All languages Open the page',
+  expect(Array.from(view.container.querySelectorAll('.xp-page-binding-row')).map(row => Array.from(row.children).map(child => child.textContent).join(' '))).toEqual([
+    'Page: Home · Languages: English Published Open page',
+    fixture === 'differingPlacements' ? 'Page: Accueil · Languages: French (placed 3 times) Published Open page' : 'Page: Home · Languages: French Published Open page',
+    fixture === 'differingPlacements' ? 'Page: Home draft · All languages Draft Open page' : 'Page: Home · All languages Draft Open page',
   ])
-  expect(screen.getAllByRole('link', { name: /^Open the page:/ }).map(link => link.getAttribute('href'))).toEqual(['/edit/en', '/edit/fr', '/edit/draft'])
+  expect(screen.getAllByRole('link', { name: /^Open page:/ }).map(link => link.getAttribute('href'))).toEqual(['/edit/en', '/edit/fr', '/edit/draft'])
   expect(screen.getAllByRole('link', { name: /Edit on page/ }).map(link => link.getAttribute('href'))).toEqual(['/edit/en', '/edit/fr', '/edit/draft'])
   expect(screen.getAllByRole('link', { name: /Edit on page/ }).map(link => [link.textContent, link.getAttribute('aria-label')])).toEqual([
     ['Edit on page: Home (Published) · Languages: English', 'Edit on page: Home (Published) · Languages: English'],
@@ -810,8 +813,8 @@ test.each([false, true])('same editor URL combines language and publication cove
   const label = `Home (Published, Draft) · ${all ? 'All languages' : 'Languages: English, French'}`
   expect(screen.getByRole('link', { name: `Edit on page: ${label}` }).textContent).toBe(`Edit on page: ${label}`)
   expect(screen.getAllByRole('link', { name: /^Edit on page:/ })).toHaveLength(1)
-  expect(screen.getByRole('link', { name: 'Open the page: Home (Published) · Languages: English' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Open the page: Home (Draft) · Languages: French' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open page: Home (Published) · Languages: English' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open page: Home (Draft) · Languages: French' })).toBeTruthy()
 })
 
 test('same editor URL combines two published language rows', () => {

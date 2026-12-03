@@ -9,24 +9,24 @@ import type { ResultsResponse, PreflightResult } from '../../types/endpoints.js'
 import type { ApiResult } from '../api.js'
 import { useApi } from '../useApi.js'
 import { reloadPage } from '../reload.js'
-import { RESULTS_COPY } from '../copy/results.js'
+import { Banner } from '../../ui/Banner.js'
 import { ACTIONS_COPY as C, actionTitle, decideCopy } from '../copy/actions.js'
 import { READINESS_COPY } from '../copy/readiness.js'
-import { isDestructiveAction, type ActionGroup } from './actions.model.js'
+import { actionGroupLabel, isDestructiveAction, type ActionGroup } from './actions.model.js'
 import { decideState } from './decide.model.js'
 import { ConfirmDialog } from '../../ui/Dialog.js'
 import { notifyTestDocument } from '../surface/watchTestDocument.js'
 
-export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, pending, onClose, apiRoute, onSuccess, onRefusal }: { apiRoute: string; name?: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; pending?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms?: readonly ActionGroup[]; checks?: PreflightResult['checks']; onClose: () => void }) {
+export function DecideDialog({ id, name, phase, arms, results, checks = [], unavailable, pending, onClose, apiRoute, onSuccess, onRefusal }: { apiRoute: string; name?: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; pending?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms?: readonly ActionGroup[]; results?: ResultsResponse; checks?: PreflightResult['checks']; onClose: () => void }) {
   const api = useApi(apiRoute)
-  const [snapshot, setSnapshot] = useState<ResultsResponse['snapshot']>(null)
+  const [snapshot, setSnapshot] = useState<ResultsResponse['snapshot']>(results?.snapshot ?? null)
   const [roundArms, setRoundArms] = useState<readonly ActionGroup[]>()
   const frozenArms = roundArms ?? arms
   const [chosen, setChosenArm] = useState<string | null>()
   const chosenArm = chosen === undefined ? snapshot?.verdict.recommendedArm ?? null : chosen
   const [note, setNote] = useState('')
   const [typed, setTyped] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!results)
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
   const refreshing = useRef(false)
@@ -36,6 +36,7 @@ export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, 
   const statusRefused = accessRefused || error?.code === 'round-changed' || error?.code === 'invalid-status'
   const state = decideState({ snapshot, arms: frozenArms ?? [], chosenArm, note, typed })
   useEffect(() => {
+    if (results) return
     let current = true
     void api.results(id, { phase }).then(result => {
       if (!current) return
@@ -47,7 +48,7 @@ export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, 
       setLoading(false)
     })
     return () => { current = false }
-  }, [api, id, phase])
+  }, [api, id, phase, results])
 
   async function refresh() {
     if (refreshing.current) return
@@ -85,23 +86,27 @@ export function DecideDialog({ id, name, phase, arms, checks = [], unavailable, 
     setBusy(false)
   }
   const enabled = !unavailable && !pending && !statusRefused && !busy && !loading && !loadFailed && state.canSubmit
+  const noEvidence = !loading && !loadFailed && state.noEvidence
+  const control = actionGroupLabel('control', frozenArms?.find(arm => arm.key === 'control')?.label)
   const label = state.options.find(option => option.value === chosenArm)?.label
+  const noteRequired = state.guarded && Boolean(label)
   return <ConfirmDialog title={name ? actionTitle(C.titleLead.decide, name) : C.decide} description={C.decideBody} onClose={() => { onClose(); if (accessRefused) onRefusal?.() }}
     busy={busy} busyLabel={READINESS_COPY.changing}
     cancelLabel={C.cancel} error={error?.message ?? (unavailable ? C.decisionUnavailable : !loading && !frozenArms ? C.decideRoundMissing : null)}
-    confirm={{ label: C.decide, disabled: !enabled, destructive: isDestructiveAction('decide'), onClick: submit }}
+    confirm={{ label: noEvidence ? C.decideAnyway : C.decide, disabled: !enabled, destructive: isDestructiveAction('decide'), onClick: submit }}
     secondaryAction={!unavailable && error?.retryable ? <Button disabled={busy || pending || loading || (!loadFailed && !state.canSubmit)}
       onClick={() => { if (loadFailed) { setError(null); void refresh() } else void submit() }}>{C.retry}</Button> : null}>
     {loading ? <p role="status">{C.loading}</p> : null}
-    <Select id="xp-winner" name="xp-winner" label={C.group} value={chosenArm ?? ''}
+    {noEvidence ? <Banner tone="warning">{C.noEvidence}</Banner> : null}
+    <Select id="xp-winner" name="xp-winner" label={C.winningVersion} value={chosenArm ?? ''}
       disabled={busy || loading} required onChange={event => {
         setChosenArm(event.target.value || null)
         setTyped('')
-      }}><option value="">{RESULTS_COPY.chooseGroup}</option>{state.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-    {label ? <p>{decideCopy(label, !!frozenArms?.some(group => group.key === 'holdout'), chosenArm === 'control')}</p> : null}
+      }}><option value="">{C.chooseVersion}</option>{state.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
+    {label ? <p>{decideCopy(label, !!frozenArms?.some(group => group.key === 'holdout'), control, chosenArm === 'control')}</p> : null}
     {checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map(check => <p key={check.code}>{unsupportedContentCopy(typeof check.detail === 'string' ? check.detail : 'This page')}</p>)}
     {state.reason ? <p>{state.reason}</p> : null}
-    <Textarea id="xp-note" label={C.note} value={note} required={state.guarded} readOnly={busy}
+    <Textarea id="xp-note" label={noteRequired ? C.requiredNote : C.note} value={note} required={noteRequired} readOnly={busy}
       onChange={event => { if (chosenArm !== null) setChosenArm(chosenArm); setNote(event.target.value) }} />
     {state.guarded && label ? <><p>{C.typePhrase} <strong>{state.phrase}</strong></p>
       <TextInput id="xp-decide-confirmation" label={C.confirmation} value={typed} readOnly={busy}

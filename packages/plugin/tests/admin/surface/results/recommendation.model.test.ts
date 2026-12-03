@@ -10,16 +10,16 @@ function verdictInput(name: string): VerdictInput {
 }
 
 const cases: Record<VerdictCode, [string, string]> = {
-  unavailable: ['T1', "Results aren't available right now. Recompute, and ask a developer if it keeps happening."],
+  unavailable: ['T1', "Results aren't available right now. Refresh results, and ask a developer if it keeps happening."],
   'data-problem': ['T2', 'Stop: the data looks unbalanced, check the setup.'],
   'guardrail-failing': ['T3', 'Stop: Shorter form is making Completed lessons worse.'],
   collecting: ['T4', 'Too early to tell. About 24,000 more people needed to be sure.'],
-  'original-better': ['T5', 'The Original is best. Keep the Original.'],
-  'worse-none-better': ['T6', 'No version beats the Original, and Shorter form does worse. Keep the Original.'],
+  'original-better': ['T5', 'Original form is best. Keep Original form.'],
+  'worse-none-better': ['T6', 'No version beats Original form, and Shorter form does worse. Keep Original form.'],
   winner: ['T7', 'Shorter form is most likely to be best.'],
   mixed: ['T8', 'Mixed: Shorter form does better, One page form does worse. Review before deciding.'],
   'keep-running': ['T9', 'No difference so far. Keep running until 13 Nov 2026.'],
-  'no-difference': ['T10', 'No difference found. Keep the Original, or test a bigger change.'],
+  'no-difference': ['T10', 'No difference found. Keep Original form, or test a bigger change.'],
   'rollout-collecting': ['R2', 'Since shipping Shorter form: still collecting data.'],
   'rollout-readout': ['R3', 'Since shipping Shorter form: +12.0% compared with the holdout.'],
 }

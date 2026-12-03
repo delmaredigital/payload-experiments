@@ -8,7 +8,7 @@ import type { TargetingRule } from '../../../types/contracts.js'
 import type { TargetingOp } from '../../../targeting/ops.js'
 import { coerceValue, emptyListHint, humaniseAttribute, opLabel, opsFor, readListValue, readTargetingRules, valueInput } from '../../targeting/targeting.model.js'
 import { TEST_PAGE as C, NUMBER_COMPARISONS } from '../../copy/testPage.js'
-import { CheckboxList, FieldErrors, reasonFor, save, SavedValueChanged, SelectEdit, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
+import { CheckboxList, FieldErrors, ReadOnly, reasonFor, save, SavedValueChanged, SelectEdit, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
 import { Section } from './Section.js'
 
 export function TargetingSection({ test, surface }: SectionProps) {
@@ -83,12 +83,13 @@ function TargetingChips({ test, draftKey, id, label, values, reason, onCommit }:
     if (text !== draft.value || !draft.dirty) draft.change(text)
     draft.submit(() => onCommit(next))
   }
+  if (reason && !draft.dirty) return <ReadOnly label={C.value} value={values.join(', ')} />
   const choiceId = choice ? `${id}-new-value` : undefined
   return <>
     <ChipsInput id={id} label={C.value} value={values} disabled={locked}
-      description={reason ?? AUDIENCE_COPY.listDescription} placeholder={AUDIENCE_COPY.listPlaceholder} onChange={onCommit}
+      description={reason ? undefined : AUDIENCE_COPY.listDescription} placeholder={AUDIENCE_COPY.listPlaceholder} onChange={onCommit}
       draft={{ value: draft.dirty ? draft.value : '', change: draft.change, submit: commit, discard: draft.discard, describedBy: choiceId }} />
-    {choiceId ? <SavedValueChanged id={choiceId} value={saved} reason={reason} conflict={draft.conflict} announce={announcement}
+    {choiceId ? <SavedValueChanged id={choiceId} value={saved} reason={reason} showReason={false} conflict={draft.conflict} announce={announcement}
       onKeep={!locked ? () => commit(draft.value, true) : undefined} onDiscard={draft.discard} /> : null}
   </>
 }

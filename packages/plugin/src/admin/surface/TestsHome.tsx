@@ -21,6 +21,7 @@ import type { HomeTest } from './home.model.js'
 import type { ReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
 import { availableActions, type ActionDecision, type ExperimentAction } from '../../testSurface/actions/actions.model.js'
 import { LifecycleDialog } from '../../testSurface/actions/LifecycleAction.js'
+import { useXpStepNav } from './useXpStepNav.js'
 import { TestRowMenu } from './TestRowMenu.js'
 import { useTestDocument } from '../../testSurface/surface/useTestDocument.js'
 import type { SurfaceProps } from '../../testSurface/surface/contracts.js'
@@ -29,7 +30,7 @@ import { ACTIONS_COPY } from '../../testSurface/copy/actions.js'
 import { API_MESSAGES } from '../../testSurface/copy/common.js'
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 
-const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt', 'phase', 'allocation'] as const
+const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt', 'phase', 'allocation', 'startedAt'] as const
 // Typecheck fails if HomeTest gains a field the list request does not select (Payload always returns id).
 const homeFieldsComplete: Exclude<keyof HomeTest, 'id'> extends (typeof HOME_FIELDS)[number] ? true : never = true
 void homeFieldsComplete
@@ -42,6 +43,7 @@ type Selection = { row: HomeTest; action: ExperimentAction }
 export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints }: {
   adminRoute: string; apiRoute: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: SurfaceProps['flagPoints']
 }) {
+  useXpStepNav([{ label: SURFACE_COPY.title }])
   const api = useMemo(() => createApi(apiRoute), [apiRoute])
   const [state, setState] = useState<State>({ loading: true })
   const [search, setSearch] = useState('')
