@@ -11,6 +11,34 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.0-rc.11] - 2026-12-03
+
+### plugin
+
+- Changed: running-test actions are ordered **Decide**, **Add a goal**, **Let more people in**, and **Stop** in the test list, setup, results, and Puck sidebar. Decide is primary, and Stop is destructive and last. Results puts **Back to setup**, **Edit on page** when available, and **Refresh results** in the header, with the last update time. The running-test list counts the start day as Day 1. Migration impact: none.
+
+- Changed: Tests, the new-test wizard, setup, results, Goals, and both goal forms have consistent breadcrumbs and browser tab titles. The wizard keeps the selected test kind in view with a **Change** link and puts **Back** beside the next action. Migration impact: none.
+
+- Changed: locked sections explain the lock once and hide controls that cannot be used, such as adding, splitting, or removing versions. Locked values stay readable. The goal section still explains how to add a goal while a test runs, and the flag point explains when it was set. Setup shows human-readable advanced values, the planned end date in place of locked duration guidance, a clearer page link, and the current setting value. At 100% participation it says everyone who matches the audience takes part. Migration impact: none.
+
+- Changed: setup, confirmations, and results comparisons and recommendations use the control version's saved label. Setup, results, and goal usage share the labels **Main goal**, **Also tracked**, and **Must not get worse**. Migration impact: update host tests and screenshots that match plugin UI strings or exact accessible names.
+
+- Changed: **Decide** asks for a **Winning version** with the placeholder **Choose a version** and labels the optional note **Decision note (optional)**. It warns when there are no exposures or no results snapshot, and **Decide anyway** lets the editor confirm the choice. **Add a goal** explains whether there are no goals or every goal is already attached, and offers **Create a goal** with a return link to the test. Migration impact: none.
+
+- Fixed: comboboxes have a single accessible name, version articles use their visible labels, and open dialogs make the page behind them inert, including the sticky test action bar. Migration impact: none.
+
+- Added: search the Goals list by name, open a goal by its name, and use its row menu for available actions such as deleting an unused goal. **Measured by** shows friendly source labels, including host-registered events, on both goal forms. Goal dropdowns use the same comboboxes as test setup. Migration impact: tests that use native select helpers on goal forms should choose an option from the combobox instead.
+
+- Changed: existing goals autosave and show save status. **New goal** derives **Short name** from **Name** until you edit it yourself and uses **Create goal** to submit. **Count results for (days)** takes whole days and preserves existing fractional-day windows until edited. **Limit very large values** offers a select for percentile or fixed caps, or **Don't limit**. Migration impact: `attributionWindowHours` still stores hours and cap fields retain their stored types. No schema migration is needed. See BREAKING for explicit revenue cap clears.
+
+- Changed: the Puck sidebar hides **Copy [version] here** and **Split evenly** when versions are locked, shows one running notice, and gives **More**, **Collecting**, and **Refresh** a shared row. The block's display label is **Test block**. Migration impact: the block slug and Puck type key stay the same.
+
+- Recommended: upgrade to payload-puck 0.12.6 to fix the 0.12.5 dark-mode regression that made the Outline, Audit, and History panels hard to read in the Payload admin. Migration impact: update the host's payload-puck dependency if you use it. This is a recommendation and adds no peer requirement.
+
+### BREAKING
+
+- Changed: on an existing revenue goal or when creating a revenue goal, `capping: { type: null, value: null }` opts out of capping. Previously it selected the default 99th-percentile cap. Migration impact: if you send two nulls to request the default, send `capping: { type: 'percentile', value: 0.99 }` explicitly. Check existing revenue goals with both fields null and set the explicit cap where intended before starting a round or adding the goal to a running test. No schema migration is needed.
+
 ## [0.4.0-rc.10] - 2026-12-02
 
 ### plugin
