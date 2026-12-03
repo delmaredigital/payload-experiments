@@ -56,6 +56,7 @@ test('the third token block restores light tokens only in the Puck field sidebar
 
 test.each([
   ['.xp-ui-button--secondary', '--xp-text'], ['.xp-ui-button--primary', '--xp-accent-fg'],
+  ['.xp-ui-button--danger', '--xp-error'],
   ['.xp-ui-error', '--xp-error'], ['.xp-ui-help', '--xp-text-2'], ['.xp-ui-field label', '--xp-text'],
 ])('sidebar %s colour beats the host dark-mode text override', (target, token) => {
   const selector = `[class*="_PuckFields"] .xp-slot-root ${target}`
@@ -187,6 +188,8 @@ test('unbound and deleted sentences wrap and Puck uses shared confirmation spaci
   const rules = generatedRules()
   expect(properties(rules.get('.xp-slot-title-sentence')!)).toMatchObject({ 'white-space': 'normal', overflow: 'visible', 'text-overflow': 'clip' })
   expect(properties(rules.get('.xp-ui-confirm-actions')!)).toMatchObject({ gap: 'var(--xp-space-2)', 'justify-content': 'flex-end' })
+  expect(properties(rules.get('.xp-ui-dialog::backdrop')!).background).toMatch(/var\(--xp-overlay,\s*rgb\(0 0 0\s*\/\s*50%\)\)/)
+  expect(properties(rules.get('.xp-ui-dialog>.xp-ui-banner:has(+.xp-ui-field)')!)['margin-block-end']).toBe('var(--xp-space-4)')
   expect(rules.has('.xp-slot-copy-confirm')).toBe(false)
   expect(rules.has('.xp-slot-confirm')).toBe(false)
   expect(rules.has('.xp-slot-sidebar h4')).toBe(false)

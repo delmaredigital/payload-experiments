@@ -151,6 +151,26 @@ test('existing revenue goals without a cap show the same default the server appl
   expect((screen.getByRole('combobox', { name: 'Limit by' }) as HTMLButtonElement).value).toBe('0.99')
   expect(screen.queryByLabelText('Fixed amount')).toBeNull()
 })
+test('an untouched fixed amount can lose focus without an autosave error', async () => {
+  const fetch = await loadForm([], { ...goal, source: 'gift' })
+  fireEvent.click(screen.getByText('Advanced', { selector: 'summary' }))
+  changeField(screen.getByRole('combobox', { name: 'Limit by' }), { target: { value: 'absolute' } })
+  const amount = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fixed amount' })
+  fireEvent.focus(amount)
+  fireEvent.blur(amount)
+  expect(amount.value).toBe('')
+  expect(amount.getAttribute('aria-invalid')).not.toBe('true')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/couldn.t save/i)).toBeNull()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  changeField(amount, { target: { value: '25.50' } })
+  fireEvent.blur(amount)
+  await screen.findByText('Saved')
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({
+    method: 'PATCH', body: JSON.stringify({ capping: { type: 'absolute', value: 25.5 } }),
+  }))
+})
 test.each([[0.07, '7'], [0.29, '29']] as const)('threshold %s displays as %s without float noise', async (guardrailThreshold, display) => {
   await loadForm([], { ...goal, guardrailThreshold })
   expect((screen.getByLabelText('Warn when it gets worse by (%)') as HTMLInputElement).value).toBe(display)

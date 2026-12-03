@@ -133,7 +133,7 @@ test('the page save readiness hook removes its window listener on unmount', () =
 
 test.each([
   [false, false, 'Add content for Variant A on the page.'],
-  [false, true, 'Fill Variant A in the empty Experiment blocks on Home.'],
+  [false, true, 'Fill Variant A in the empty Test blocks on Home.'],
   [true, true, 'Add content for Variant A on the page.'],
 ] as const)('live removal wins over filled drafts (hidden block %s, second version filled %s)', async (hidden, filled, sentence) => {
   window.history.replaceState(null, '', '/admin/puck/pages/here')
@@ -285,7 +285,7 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s s
   expect(rendered).toEqual(model.filter(action => status === 'running' || action.id === 'start').map(action => action.label))
   expect(screen.queryAllByText(/Changing this content mid-test|Editing content during the test mixes/)).toHaveLength(status === 'running' ? 1 : 0)
   if (status === 'running') {
-    expect(rendered).toHaveLength(4)
+    expect(rendered).toEqual(['Decide', 'Add a goal', 'Let more people in', 'Stop'])
     expect(fields().getByRole('button', { name: 'Decide' }).classList.contains('xp-ui-button--primary')).toBe(true)
     expect(fields().getByRole('button', { name: 'Stop' }).classList.contains('xp-ui-button--danger')).toBe(true)
     const row = (await fields().findByText('Collecting')).closest<HTMLElement>('.xp-slot-readout-bar')!

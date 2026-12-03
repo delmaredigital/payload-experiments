@@ -29,7 +29,7 @@ export const READINESS_COPY = {
   addMetric: 'Add a goal to track alongside the main goal.', allocate: 'Let more people in',
   everyone: 'Everyone already takes part.',
   participation: 'How many people take part (%)',
-  noPlacements: 'This test needs a block on a page. Add it to an Experiment block.',
+  noPlacements: 'This test needs a block on a page. Add it to a Test block.',
   placementRemoved: "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page.",
   noPoint: 'Choose the setting to test.',
   busy: 'Another test is already running on this setting. Stop it first.',
@@ -68,7 +68,7 @@ export const versionsNext = (detail: string) => `Fix the versions: ${withoutPeri
 export const contentNext = (group: string, page = 'the page') => `Add content for ${group} on ${page}.`
 export const draftContentNext = (group: string, page: string) => `${group} has content in the draft of ${page}. ${READINESS_COPY.publishPage}.`
 export const unsavedContentNext = (group: string) => `${group} has unsaved content. ${READINESS_COPY.saveAndPublishPage}.`
-export const partialContentNext = (group: string, page: string) => `Fill ${group} in the empty Experiment blocks on ${page}.`
+export const partialContentNext = (group: string, page: string) => `Fill ${group} in the empty Test blocks on ${page}.`
 export function summaryContentNext(groups: string[], draftGroups: string[] = []) {
   const format = new Intl.ListFormat('en-US')
   return [
@@ -146,4 +146,4 @@ export const unpublishedPlacementCopy = (title = 'this page') => `The block you'
 
 export const finishEditCopy = (field: string) => `Finish your edit to “${field}” before starting the test.`
 
-export const duplicateVersionCopy = (page: string) => `The Experiment block on ${page} has the same version twice. Remove the extra version.`
+export const duplicateVersionCopy = (page: string) => `The Test block on ${page} has the same version twice. Remove the extra version.`

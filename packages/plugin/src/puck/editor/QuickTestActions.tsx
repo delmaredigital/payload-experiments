@@ -28,7 +28,7 @@ export function QuickTestActions({ test, surface }: { test: ActionTestApi; surfa
     {startVisible ? <p role="status">{READINESS_COPY.ready}</p> : null}
     {triggers.length ? <div className="xp-ui-button-group xp-slot-lifecycle">
       {triggers.map(action => <LifecycleButton key={action.id} action={action}
-        reason={action.unavailable} disabled={action.id === 'start' && !ready && !confirm}
+        reason={action.unavailable} disabled={action.id === 'start' && !ready && !confirm} ariaDisabled={!!confirm}
         onClick={() => { if (!confirm) setConfirm(action) }} />)}
     </div> : null}
     {confirm ? <div onClickCapture={event => {

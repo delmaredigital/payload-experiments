@@ -176,7 +176,7 @@ test.each(rows)('$surface / $status / $outcome.name / $pageState / pending=$pend
   if (row.outcome.message) expect(text).toContain(row.outcome.message)
   else if (setup && row.surface !== 'chrome') {
     const expected = row.pageState === 'published' ? 'Ready to start.' : row.surface === 'admin'
-      ? row.pageState === 'unsaved' ? 'This test needs a block on a page. Add it to an Experiment block.' : row.pageState === 'another page only' ? otherPage : "The block you're testing is only on a draft of Landing. Publish the page before you start."
+      ? row.pageState === 'unsaved' ? 'This test needs a block on a page. Add it to a Test block.' : row.pageState === 'another page only' ? otherPage : "The block you're testing is only on a draft of Landing. Publish the page before you start."
       : local!
     expect(text).toContain(expected)
   } else if (local && (row.surface === 'sidebar' || row.surface === 'chrome')) expect(text).toContain(local)

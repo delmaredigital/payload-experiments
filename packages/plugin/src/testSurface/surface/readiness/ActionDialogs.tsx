@@ -179,7 +179,8 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
       return <p key={index}>{placement ? placement.href ? <a href={placement.href}>{placementUncheckedCopy(placement.title)}</a> : placementUncheckedCopy(placement.title) : addMetricWarningCopy(warning)}</p>
     }) : <>
       {loading ? <p role="status">{R.loadingMetrics}</p> : null}
-      {empty ? <><p>{R.noMetrics}</p><Button href={surfaceUrls.newGoal(surface.adminRoute)}>{R.createGoal}</Button></> : <>
+      {empty ? <><p>{metrics.length ? R.allMetricsAttached : R.noMetrics}</p>
+        <Button href={surfaceUrls.newGoal(surface.adminRoute, { return: test.doc ? String(test.doc.id) : undefined })}>{R.createGoal}</Button></> : <>
         <Select id="xp-add-goal-metric" label={R.metric} value={metric} disabled={disabled || loading} onChange={event => setMetric(event.target.value)}>
           <option value="">{R.chooseMetric}</option>
           {available.map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}

@@ -78,7 +78,11 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
         editable ? [] : [...(row.state === 'archived' ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-advanced'],
       )
-      if (row.state === 'running') expect(notices.every(notice => notice.textContent === LOCKED_MESSAGES.running)).toBe(true)
+      if (row.state === 'running') {
+        expect(notices.map(notice => notice.textContent)).toEqual([
+          LOCKED_MESSAGES.running, LOCKED_MESSAGES.runningMetrics, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running,
+        ])
+      }
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
     if (row.state === 'stopped') {
@@ -100,6 +104,30 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
   if (row.state === 'stopped') {
     const archive = card.getByRole('menuitem', { name: 'Archive' })
     expect(archive.querySelector('span[id]')?.textContent).toBe(DELETE_TEST.archiveFirst)
+  }
+})
+
+test.each([
+  ['flag', 'running'], ['flag', 'stopped'], ['code', 'running'], ['code', 'stopped'],
+] as const)('the What section stays editable for a %s test that is %s', async (kind, status) => {
+  const flagPoint = { id: 'signup', label: 'Signup callout', params: {}, defaultParams: {}, effectiveDefaults: {} }
+  const p = props({ kind, status, exposurePolicy: 'manual', flagPoint: kind === 'flag' ? flagPoint.id : undefined })
+  hook.mockReturnValue(p.test)
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/xp-metrics') ? { docs: [] } : { keys: [] })))
+  const { container } = render(<TestPage id={p.test.doc!.id} surface={{ ...p.surface, flagPoints: [flagPoint] }} />)
+  await act(async () => {})
+  const section = container.querySelector<HTMLElement>('#section-what')!
+  const what = within(section)
+  expect(what.getByRole<HTMLInputElement>('textbox', { name: 'Test name' }).readOnly).toBe(false)
+  expect(what.getByRole<HTMLTextAreaElement>('textbox', { name: 'Why are you testing this? (optional)' }).readOnly).toBe(false)
+  expect(section.querySelector('.xp-section-lock')).toBeNull()
+  expect(what.queryByText("Can't be changed in this state.")).toBeNull()
+  if (kind === 'flag') {
+    const binding = within(what.getByText('Signup callout').closest<HTMLElement>('.xp-setting-binding')!)
+    expect(binding.getByText('Set when the test was created.').classList.contains('xp-ui-help')).toBe(true)
+    expect(what.getAllByText('Set when the test was created.')).toHaveLength(1)
+  } else {
+    expect(what.queryByText('Set when the test was created.')).toBeNull()
   }
 })
 

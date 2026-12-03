@@ -6,6 +6,7 @@ import { EDITABLE_BY_STATUS, isEditable } from '../../../collections/experiments
 import type { ParamField } from '../../../types/contracts.js'
 import { coerceParam, paramIssue, paramsForArm, setParam } from '../../arms/params.model.js'
 import { SETTING_COPY } from '../../copy/setting.js'
+import { LOCKED_MESSAGES } from '../../copy/common.js'
 import { lockedReason } from '../../lockedNotice.model.js'
 import { holdoutContent } from '../../copy/audience.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
@@ -33,6 +34,7 @@ function Binding({ test, surface }: SectionProps) {
         {!point ? <option value="">{SETTING_COPY.choose}</option> : null}
         {surface.flagPoints.map(point => <option key={point.id} value={point.id}>{point.label}</option>)}
       </Select> : doc.name.trim() !== point?.label.trim() ? <p><strong>{point?.label ?? SETTING_COPY.choose}</strong></p> : null}
+    {!editable && doc.flagPoint ? <p className="xp-ui-help">{LOCKED_MESSAGES.creation}</p> : null}
     {description ? <p id={`${id}-description`}>{description}</p> : null}
     {test.errors.flagPoint ? <p role="alert">{test.errors.flagPoint}</p> : null}
   </div>

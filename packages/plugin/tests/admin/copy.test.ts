@@ -41,8 +41,7 @@ test.each(['toString', 'constructor'])('refusal codes ignore inherited %s', code
 })
 
 function checkStrings(value: unknown) {
-  // "Experiment block" is the Puck block's own name; every other user-facing string says "test".
-  if (typeof value === 'string') expect(value.replace(/Experiment block/g, ''), value).not.toMatch(/\b(arms?|phases?|experiments?)\b/i)
+  if (typeof value === 'string') expect(value, value).not.toMatch(/\b(arms?|phases?|experiments?)\b/i)
   else if (value && typeof value === 'object') for (const item of Object.values(value)) checkStrings(item)
 }
 function modules(directory: URL): URL[] {
@@ -91,7 +90,7 @@ test('automatic sequential tuning copy matches the analysis default', () => {
 })
 
 function helperCopyHits(source: string, path?: string) {
-  return helperStrings(source, path).filter(value => /\b(arms?|phases?|experiments?)\b/i.test(value.replace(/Experiment block/g, '')))
+  return helperStrings(source, path).filter(value => /\b(arms?|phases?|experiments?)\b/i.test(value))
 }
 
 test('all admin and Puck helper copy says test, not experiment', () => {
@@ -101,12 +100,13 @@ test('all admin and Puck helper copy says test, not experiment', () => {
 
 test('only surfaceUrls admin paths are excluded from helper copy', () => {
   const path = fileURLToPath(new URL('../../src/testSurface/surfaceUrls.ts', import.meta.url))
-  for (const source of [
-    "export const home = () => '/collections/xp-experiments'",
-    'export const home = () => `/collections/xp-experiments${query}`',
-  ]) {
+  for (const [source, literal] of [
+    ["export const home = () => '/collections/xp-experiments'", '/collections/xp-experiments'],
+    ['export const home = () => `/collections/xp-experiments${query}`', '/collections/xp-experiments'],
+    ['export const newGoal = () => `/experiments/goals/new${query}`', '/experiments/goals/new'],
+  ] as const) {
     expect(helperCopyHits(source, path)).toEqual([])
-    expect(helperCopyHits(source, 'other.ts')).toEqual(['/collections/xp-experiments'])
+    expect(helperCopyHits(source, 'other.ts')).toEqual([literal])
   }
   expect(helperCopyHits("export const title = () => 'Choose an experiment'", path)).toEqual(['Choose an experiment'])
 })

@@ -340,13 +340,13 @@ test('editor placement instructions and named goal warnings use editor language'
 test('smoke editor copy names setup, version fields and goal roles, and removes the superseded invitations', async () => {
   const { editorCopy } = await import('../../src/puck/editor/copy.js')
   const { TEST_PAGE } = await import('../../src/testSurface/copy/testPage.js')
-  expect(editorCopy.unbound).toBe('This Experiment block has no test yet.')
+  expect(editorCopy.unbound).toBe('This Test block has no test yet.')
   expect(editorCopy.createLabel).toBe('Set up test')
   expect(editorCopy.existingTest).toBe('Use an existing test')
   expect(editorCopy.differentTest).toBe('Use a different test')
   expect(editorCopy.saved).toBe('Saved')
   expect(TEST_PAGE.goalHelp).toBe('The one thing you want more of. It decides the winner.')
-  expect([TEST_PAGE.dontTrack, TEST_PAGE.watch, TEST_PAGE.mustNotWorsen]).toEqual(["Don't track", 'Watch', 'Must not get worse'])
+  expect([TEST_PAGE.dontTrack, TEST_PAGE.watch, TEST_PAGE.mustNotWorsen]).toEqual(["Don't track", 'Also tracked', 'Must not get worse'])
   const files = [...copyPaths, ...editorFiles, new URL('../../REFERENCE.md', import.meta.url).pathname, new URL('../../../../CHANGELOG.md', import.meta.url).pathname]
   const removed = ['Test this block', 'Choose or create a test to show different versions.', 'Start a new test from this block', 'Remove the test from this block']
   for (const path of files) {
@@ -381,7 +381,7 @@ test('nested test guidance participates in the copy audit', async () => {
   const { editorCopy } = await import('../../src/puck/editor/copy.js')
   expect(editorCopy.nested('Outer', 'Inner')).toBe("“Inner” is inside a version of “Outer”. A test can't go inside another test's version. Move “Inner” out of that version before you start either test.")
   const { nestedTestCopy } = await import('../../src/puck/nestedTestCopy.js')
-  expect(nestedTestCopy.start('Outer')).toBe("An Experiment block with no test chosen is inside a version of “Outer”. A test can't go inside another test's version. Move that block out of that version before you start either test.")
+  expect(nestedTestCopy.start('Outer')).toBe("A Test block with no test chosen is inside a version of “Outer”. A test can't go inside another test's version. Move that block out of that version before you start either test.")
   for (const outer of ['Outer', undefined]) for (const inner of ['Inner', undefined]) {
     expect(hits([editorCopy.nested(outer, inner), nestedTestCopy.start(outer, inner), nestedTestCopy.publish(outer, inner),
       editorCopy.nestedHidden(outer), editorCopy.nestedPaste])).toEqual([])

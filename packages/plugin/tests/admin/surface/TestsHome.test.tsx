@@ -189,7 +189,7 @@ test('home renders shared readiness sentences, context and safe fallback copy', 
   const secret = 'pg: password=hunter2'
   const rows = [
     ['goal', 'draft', 'no-primary-metric', { message: secret }, 'Next: Choose a goal.'],
-    ['placement', 'stopped', 'no-placements', secret, 'Next: This test needs a block on a page. Add it to an Experiment block.'],
+    ['placement', 'stopped', 'no-placements', secret, 'Next: This test needs a block on a page. Add it to a Test block.'],
     ['length', 'draft', 'no-planned-duration', secret, 'Next: Choose how long to run it.'],
     ['versions', 'draft', 'weights-total', { message: secret }, 'Next: Fix the versions: check the group settings.'],
     ['raw-versions', 'draft', 'weights-total', secret, 'Next: Fix the versions: check the group settings.'],

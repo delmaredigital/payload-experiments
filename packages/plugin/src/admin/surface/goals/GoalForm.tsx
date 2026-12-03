@@ -27,7 +27,7 @@ import { DeleteGoalDialog } from './DeleteGoalDialog.js'
 import './goals.css'
 
 type Draft = Omit<Goal, 'id' | 'capping' | 'guardrailThreshold'> & {
-  capType: '' | 'percentile' | 'absolute'; capValue: string; warningPercent: string; windowDays?: string
+  capType: '' | 'percentile' | 'absolute'; capValue: string; capValueEdited?: boolean; warningPercent: string; windowDays?: string
 }
 type FieldErrors = Partial<Record<keyof Draft, string>>
 const fieldNames: Record<string, keyof Draft> = { name: 'name', slug: 'slug', source: 'source', direction: 'direction',
@@ -36,6 +36,10 @@ const fieldNames: Record<string, keyof Draft> = { name: 'name', slug: 'slug', so
 const empty = (): Draft => ({ name: '', slug: '', source: '', direction: 'increase', attributionWindowHours: 168,
   minSampleSize: 150, capType: '', capValue: '', warningPercent: '5' })
 const HOURS_PER_DAY = 24
+
+function awaitingFixedAmount(draft: Draft) {
+  return draft.capType === 'absolute' && !draft.capValue.trim() && !draft.capValueEdited
+}
 
 function goalBody(draft: Draft, lockedGoal?: Goal) {
   const click = draft.source.startsWith('click:')
@@ -119,6 +123,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }))
   const submit = useCallback(async function save(draft: Draft) {
     if (!ready || !surface.canManage || confirmDelete || existing && persisted.current === draft) return
+    if (existing && awaitingFixedAmount(draft)) return
     if (inFlight.current) {
       if (existing) queued.current = draft
       return
@@ -247,12 +252,16 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
                       disabled={!!source && source.kind !== 'revenue'} error={fieldErrors.capType ?? (draft.capType !== 'absolute' ? fieldErrors.capValue : undefined)}
                       onChange={event => {
                         const value = event.currentTarget.value
-                        const next: Draft = { ...draft, capType: value === '' || value === 'absolute' ? value : 'percentile', capValue: value === 'absolute' ? '' : value }
+                        const next: Draft = { ...draft, capType: value === '' || value === 'absolute' ? value : 'percentile',
+                          capValue: value === 'absolute' ? '' : value, capValueEdited: false }
                         if (value === 'absolute') setDraft(next)
                         else select(next)
                       }} />
                     {draft.capType === 'absolute' ? <NumberInput id="xp-goal-cap-value" label={C.capValue} step="any" min="0" value={draft.capValue}
-                      error={fieldErrors.capValue} onChange={event => set('capValue', event.currentTarget.value)} /> : null}
+                      error={existing && awaitingFixedAmount(draft) ? undefined : fieldErrors.capValue} onChange={event => {
+                        const capValue = event.currentTarget.value
+                        setDraft(current => ({ ...current, capValue, capValueEdited: true }))
+                      }} /> : null}
                   </fieldset>}
                   <NumberInput id="xp-goal-threshold" label={C.threshold} min="0" step="any" value={draft.warningPercent} error={fieldErrors.warningPercent}
                     onInvalid={() => setFieldErrors(current => ({ ...current, warningPercent: C.thresholdError }))} onChange={event => set('warningPercent', event.currentTarget.value)} />

@@ -16,5 +16,6 @@ export const REVIEW_COPY = {
   chooseMetric: 'Choose a goal',
   loadingMetrics: 'Loading goals…',
   createGoal: 'Create a goal',
-  noMetrics: 'Every goal is already on this test.',
+  noMetrics: 'There are no goals yet.',
+  allMetricsAttached: 'Every goal is already on this test.',
 } as const

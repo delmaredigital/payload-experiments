@@ -12,6 +12,6 @@ export function surfaceQuery(query: SurfaceQuery = {}): string {
 
 export const surfaceUrls = {
   home: (adminRoute: string, query?: SurfaceQuery) => formatAdminURL({ adminRoute, path: `/collections/xp-experiments${surfaceQuery(query)}` }),
-  newGoal: (adminRoute: string) => formatAdminURL({ adminRoute, path: '/experiments/goals/new' }),
+  newGoal: (adminRoute: string, query?: SurfaceQuery) => formatAdminURL({ adminRoute, path: `/experiments/goals/new${surfaceQuery(query)}` }),
   goals: (adminRoute: string, query?: SurfaceQuery) => formatAdminURL({ adminRoute, path: `/collections/xp-metrics${surfaceQuery(query)}` }),
 }

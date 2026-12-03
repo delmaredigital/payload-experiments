@@ -14,9 +14,9 @@ const fixtures = {
   'placement-unchecked': ['versions', { path: '/landing' }, "/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it."],
   'invalid-status': ['header', undefined, null],
   'placement-removed': ['what', undefined, "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page."],
-  'no-placements': ['what', undefined, 'This test needs a block on a page. Add it to an Experiment block.'],
+  'no-placements': ['what', undefined, 'This test needs a block on a page. Add it to a Test block.'],
   'placement-unpublished': ['versions', [{ title: 'Landing' }], "The block you're testing is only on a draft of Landing. Publish the page before you start."],
-  'duplicate-version-row': ['versions', [{ title: 'Landing' }], 'The Experiment block on Landing has the same version twice. Remove the extra version.'],
+  'duplicate-version-row': ['versions', [{ title: 'Landing' }], 'The Test block on Landing has the same version twice. Remove the extra version.'],
   'nested-tests': ['versions', [{ outer: 'Outer', inner: 'Inner' }], "“Inner” is inside a version of “Outer”. A test can't go inside another test's version. Move “Inner” out of that version before you start either test."],
   'interacting-tests': ['versions', [{ path: '/landing', name: 'Other', status: 'decided' }], 'This test uses /landing, which the decided test Other also changes. Finish one of them first.'],
   'empty-slot': ['versions', [{ slots: { control: 1, variantA: 0 } }], 'Add content for Short headline on the page.'],
@@ -102,7 +102,7 @@ test('editor and draft content apply only to their matching page and language', 
 test('a filled occurrence cannot stand in for an empty block on the same page', () => {
   const answer = { ...preflight([{ code: 'empty-slot', ok: false, detail: [published] }]), placements: [published] }
   const surface = { ...props().surface, editorPage: { collection: 'pages', id: '1', versionContent: { variantA: 'partial' as const } } }
-  expect(nextStep(answer, pageReadinessContext(doc, answer, surface))?.sentence).toBe('Fill Short headline in the empty Experiment blocks on Home.')
+  expect(nextStep(answer, pageReadinessContext(doc, answer, surface))?.sentence).toBe('Fill Short headline in the empty Test blocks on Home.')
 })
 
 test('removed placement has authored copy without detail or a link', () => {
@@ -256,7 +256,7 @@ test.each(['duplicate-version-row', 'placement-unpublished'] as const)('%s rende
 
 test('single-language duplicate details keep their complete baseline text and action', () => {
   const detail = [{ title: 'Home' }, { title: 'Start' }]
-  expect(READINESS['duplicate-version-row'].next(detail, ctx)).toBe('The Experiment block on Home has the same version twice. Remove the extra version.')
+  expect(READINESS['duplicate-version-row'].next(detail, ctx)).toBe('The Test block on Home has the same version twice. Remove the extra version.')
   const action = READINESS['duplicate-version-row'].nextStep
   expect(typeof action === 'function' && action(detail, ctx)).toBe('Edit Home')
 })

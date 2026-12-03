@@ -7,15 +7,20 @@ import { ReleasePagesDialog } from '../surface/results/ReleasePages.js'
 import { actionGroupLabel, availableActions, type ActionDecision, type ExperimentAction } from './actions.model.js'
 import { DecideDialog } from './DecideDialog.js'
 
-export function LifecycleButton({ action, reason, showReason = true, disabled, busy, onClick }: {
-  action: ExperimentAction; reason?: string; showReason?: boolean; disabled?: boolean; busy?: boolean; onClick: () => void
+export function LifecycleButton({ action, reason, showReason = true, disabled, ariaDisabled, busy, onClick }: {
+  action: ExperimentAction; reason?: string; showReason?: boolean; disabled?: boolean; ariaDisabled?: boolean; busy?: boolean; onClick: () => void
 }) {
   const id = useId()
   const help = showReason ? reason ?? action.hint : action.hint
   return <span className="xp-lifecycle-action">
     <Button variant={action.tone === 'danger' ? 'danger' : action.tone === 'primary' ? 'primary' : 'secondary'}
-      busy={busy} disabled={disabled || !!reason} aria-describedby={help ? id : undefined} title={!showReason ? reason : undefined}
-      onClick={event => { event.currentTarget.focus(); onClick() }}>{action.label}</Button>
+      busy={busy} disabled={disabled || !!reason} aria-disabled={ariaDisabled || undefined}
+      aria-describedby={help ? id : undefined} title={!showReason ? reason : undefined}
+      onClick={event => {
+        if (ariaDisabled) return
+        event.currentTarget.focus()
+        onClick()
+      }}>{action.label}</Button>
     {help ? <span className="xp-ui-help" id={id}>{help}</span> : null}
   </span>
 }

@@ -63,13 +63,16 @@ test('the readiness bar is inert behind the Stop dialog and regains focus on clo
   expect(document.activeElement).toBe(stop)
 })
 
-test('Add a goal links to creation when every goal is attached', async () => {
-  const p = props({ status: 'running' })
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ docs: [{ id: 1, name: 'Main' }, { id: 2, name: 'Also tracked' }, { id: 3, name: 'Must not get worse' }] })))
+test.each([
+  { docs: [], message: 'There are no goals yet.' },
+  { docs: [{ id: 1, name: 'Main' }, { id: 2, name: 'Also tracked' }, { id: 3, name: 'Must not get worse' }], message: 'Every goal is already on this test.' },
+])('Add a goal links back through goal creation when $message', async ({ docs, message }) => {
+  const p = props({ id: 'test-1', status: 'running' })
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ docs })))
   render(<ReadinessBar {...p} surface={{ ...p.surface, adminRoute: '/cms' }} onHeightChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Add a goal' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Add a goal' }))
-  expect(await dialog.findByText('Every goal is already on this test.')).toBeTruthy()
-  expect(dialog.getByRole('link', { name: 'Create a goal' }).getAttribute('href')).toBe('/cms/experiments/goals/new')
+  expect(await dialog.findByText(message)).toBeTruthy()
+  expect(dialog.getByRole('link', { name: 'Create a goal' }).getAttribute('href')).toBe('/cms/experiments/goals/new?return=test-1')
   expect(dialog.queryByRole('combobox')).toBeNull()
 })
