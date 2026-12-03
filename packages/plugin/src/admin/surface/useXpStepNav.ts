@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect } from 'react'
 import type { TestsRoute } from '../../types/surface.js'
 
-type StepNavItem = { label: string; url?: string }
+export type StepNavItem = { label: string; url?: string }
 
 export const XpStepNavContext = createContext<{
   route: TestsRoute

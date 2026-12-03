@@ -1,13 +1,27 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { Profiler, useCallback, useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
+vi.mock('@payloadcms/ui', async () => ({
+  ...(await import('../_helpers/payloadUiMock.js')).payloadUiMock(),
+  useStepNav: usePersistentStepNav,
+}))
 import { classifyReadinessRead } from '../../../src/testSurface/readinessRead.js'
 import { setStepNav } from '../_helpers/payloadUiMock.js'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
 import { TestsSurface } from '../../../src/admin/views/TestsSurfaceClient.js'
 import type { ResultsResponse } from '../../../src/types/endpoints.js'
 import { preflight, props } from './readiness/fixtures.js'
+
+function usePersistentStepNav() {
+  type Item = { label: string; url?: string }
+  const [stepNav, setItems] = useState<Item[]>([])
+  const publish = useCallback((items: Item[]) => {
+    setStepNav(items)
+    setItems(items)
+  }, [])
+  return { stepNav, setStepNav: publish }
+}
 
 const mocks = vi.hoisted(() => ({ hook: vi.fn(), body: vi.fn(), data: undefined as ResultsResponse | undefined }))
 vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: mocks.hook }))
@@ -32,6 +46,34 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
   expect(screen.queryByRole('link', { name: 'Results' })).toBeNull()
   expect(screen.getByText('Results body')).toBeTruthy()
 })
+
+test('navigating to another test’s results never displays the previous test in the breadcrumb', () => {
+  const first = props({ id: '12', name: 'First test' })
+  const second = props({ id: '13', name: 'Second test' })
+  const loading = props({}, { loadState: 'loading', doc: null })
+  const committedCrumbs: string[] = []
+  const results = (id: string) => <Profiler id="results" onRender={() => {
+    // Record the committed shell before passive effects can publish the new breadcrumbs.
+    committedCrumbs.push(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent ?? '')
+  }}><TestsSurface {...first.surface} route="results" id={id} canReadResults /></Profiler>
+
+  mocks.hook.mockReturnValue(first.test)
+  const { rerender } = render(results('12'))
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'First test' }).getAttribute('href')).toBe('/admin/experiments/12')
+
+  committedCrumbs.length = 0
+  mocks.hook.mockReturnValue(loading.test)
+  rerender(results('13'))
+  expect(screen.getByRole('status').textContent).toBe('Loading test…')
+  expect(committedCrumbs.length).toBeGreaterThan(0)
+  for (const crumbs of committedCrumbs) expect(crumbs).not.toContain('First test')
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Test')).toBeTruthy()
+
+  mocks.hook.mockReturnValue(second.test)
+  rerender(results('13'))
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Second test' }).getAttribute('href')).toBe('/admin/experiments/13')
+})
+
 test('results-only readers render the body without requesting the manager document or showing forbidden copy', () => {
   const { surface } = props()
   render(<ResultsRoute id="12" surface={{ ...surface, canManage: false, canReadResults: true }} />)
