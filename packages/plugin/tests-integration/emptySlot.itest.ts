@@ -116,7 +116,7 @@ test('preflight keeps same-label locales and partially filled draft blocks disti
     expect.objectContaining({ id: page.id, detail: 'Draft', localeCodes: ['en-US'], partlyFilledSlots: ['variantA'] }),
   ]))
   expect(nextStep(answer, { arms: defaultArms('block'), unitType: 'visitor', placements: answer.placements, contentLocales: answer.contentLocales })?.sentence)
-    .toBe('Fill Variant A in the empty Experiment blocks on Localized home · Languages: English (en-US).\nAdd content for Variant A on Localized home · Languages: English (en-GB).')
+    .toBe('Fill Variant A in the empty Test blocks on Localized home · Languages: English (en-US).\nAdd content for Variant A on Localized home · Languages: English (en-GB).')
 }, 30_000)
 
 test('stopped version edits persist canonical slots and restart freezes them only in the new round', async () => {

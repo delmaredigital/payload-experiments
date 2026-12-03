@@ -76,6 +76,6 @@ test.each(['localizedPlacements', 'differingPlacements'] as const)('actionable %
   expect(new Set(rows.map(row => row.key)).size).toBe(3)
   const { placementLine } = await import('../../../src/testSurface/surface/pageBlock/pageBlock.model.js')
   expect(rows.map(placementLine)).toEqual(fixture === 'localizedPlacements' ? [
-    'On: Home (Published) · Languages: English', 'On: Home (Published) · Languages: French', 'On: Home (Draft) · All languages',
-  ] : ['On: Home (Published) · Languages: English', 'On: Accueil (Published) · Languages: French', 'On: Home draft (Draft) · All languages'])
+    'Page: Home · Languages: English', 'Page: Home · Languages: French', 'Page: Home · All languages',
+  ] : ['Page: Home · Languages: English', 'Page: Accueil · Languages: French', 'Page: Home draft · All languages'])
 })

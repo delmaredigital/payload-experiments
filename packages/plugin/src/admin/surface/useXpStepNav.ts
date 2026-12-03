@@ -1,11 +1,19 @@
 'use client'
 
-import { useStepNav } from '@payloadcms/ui'
-import { useEffect } from 'react'
+import { createContext, useContext, useEffect } from 'react'
+import type { TestsRoute } from '../../types/surface.js'
 
-export function useXpStepNav(items: { label: string; url?: string }[]): void {
-  const { setStepNav } = useStepNav()
+type StepNavItem = { label: string; url?: string }
+
+export const XpStepNavContext = createContext<{
+  route: TestsRoute
+  items: StepNavItem[]
+  setStepNav: (items: StepNavItem[]) => void
+} | undefined>(undefined)
+
+export function useXpStepNav(items: StepNavItem[]): void {
+  const setStepNav = useContext(XpStepNavContext)?.setStepNav
   // Callers can pass inline crumbs without resetting Payload's provider on every render.
   const crumbs = JSON.stringify(items)
-  useEffect(() => { setStepNav(JSON.parse(crumbs)) }, [crumbs, setStepNav])
+  useEffect(() => { setStepNav?.(JSON.parse(crumbs)) }, [crumbs, setStepNav])
 }

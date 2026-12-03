@@ -10,5 +10,5 @@ test.each([
     .toBe(`Over the last 28 days: ${expected}`)
 })
 test('missing baseline explains that no data is available yet', () => {
-  expect(reviewView({ ...preflight, baseline: null }, {}).baseline).toBe('No data yet for this metric.')
+  expect(reviewView({ ...preflight, baseline: null }, {}).baseline).toBe('No data yet for this goal.')
 })

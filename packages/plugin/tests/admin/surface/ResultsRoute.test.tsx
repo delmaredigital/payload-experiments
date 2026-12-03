@@ -5,6 +5,7 @@ vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.j
 import { classifyReadinessRead } from '../../../src/testSurface/readinessRead.js'
 import { setStepNav } from '../_helpers/payloadUiMock.js'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
+import { TestsSurface } from '../../../src/admin/views/TestsSurfaceClient.js'
 import type { ResultsResponse } from '../../../src/types/endpoints.js'
 import { preflight, props } from './readiness/fixtures.js'
 
@@ -18,7 +19,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.data = undefined })
 test('managers see Shell title, kind, status, subtitle, header actions and results body', () => {
   const p = props({ id: 12, status: 'running' })
   mocks.hook.mockReturnValue(p.test)
-  render(<ResultsRoute id="12" surface={{ ...p.surface, canReadResults: true }} />)
+  render(<TestsSurface {...p.surface} route="results" id="12" canReadResults />)
   expect(mocks.hook).toHaveBeenCalledWith('12', { apiRoute: '/custom-api', contentLocale: undefined })
   expect(screen.getByRole('heading', { name: 'Headline', level: 1 })).toBeTruthy()
   expect(document.title).toBe('Headline · Tests')

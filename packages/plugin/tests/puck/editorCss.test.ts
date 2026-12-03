@@ -188,7 +188,7 @@ test('unbound and deleted sentences wrap and Puck uses shared confirmation spaci
   const rules = generatedRules()
   expect(properties(rules.get('.xp-slot-title-sentence')!)).toMatchObject({ 'white-space': 'normal', overflow: 'visible', 'text-overflow': 'clip' })
   expect(properties(rules.get('.xp-ui-confirm-actions')!)).toMatchObject({ gap: 'var(--xp-space-2)', 'justify-content': 'flex-end' })
-  expect(properties(rules.get('.xp-ui-dialog::backdrop')!).background).toMatch(/var\(--xp-overlay,\s*rgb\(0 0 0\s*\/\s*50%\)\)/)
+  expect(properties(rules.get('.xp-ui-dialog::backdrop')!).background).toBe('var(--xp-overlay)')
   expect(properties(rules.get('.xp-ui-dialog>.xp-ui-banner:has(+.xp-ui-field)')!)['margin-block-end']).toBe('var(--xp-space-4)')
   expect(rules.has('.xp-slot-copy-confirm')).toBe(false)
   expect(rules.has('.xp-slot-confirm')).toBe(false)

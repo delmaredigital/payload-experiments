@@ -275,7 +275,7 @@ test('panel leaves the editor goal query untouched', async () => {
   window.history.replaceState({}, '', '/editor?goal=2')
   const fetcher = setup()
   const { drawer } = await open()
-  await within(drawer).findByRole('combobox', { name: 'Goal' })
+  await within(drawer).findByRole('combobox', { name: 'Main goal' })
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-metrics'))).toBe(true))
   await act(async () => {})
   expect(window.location.search).toBe('?goal=2')
@@ -446,7 +446,7 @@ test('the real editor drawer uses one other-goal list and moves a role exclusive
   expect(other.open).toBe(true)
   expect(within(other).getAllByRole('combobox')).toHaveLength(2)
   expect(win.queryByRole('checkbox')).toBeNull()
-  expect(win.getByRole('combobox', { name: 'Goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
+  expect(win.getByRole('combobox', { name: 'Main goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
   changeField(await within(other).findByRole('combobox', { name: 'Lessons · lessons' }), { target: { value: 'guardrails' } })
   await waitFor(() => expect(saved.metrics).toEqual({ primary: 1, guardrails: [3, 2], secondary: [] }))
   const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!

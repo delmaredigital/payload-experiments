@@ -57,7 +57,7 @@ test.each(Object.keys(fixtures))('%s rows keep round order and stored labels; ho
   const holdout = rows.find(row => row.key === 'holdout')!
   expect(holdout.baseline).toBe(snapshot.phaseKind === 'rollout' ? 'Holdout · baseline' : 'Measured, not compared')
   expect(holdout).not.toHaveProperty('comparison')
-  if (snapshot.phaseKind === 'test') expect(rows.find(row => row.key === 'control')?.baseline).toBe('Original')
+  if (snapshot.phaseKind === 'test') expect(rows.find(row => row.key === 'control')?.baseline).toBe('Original form')
   else {
     const winner = rows.find(row => row.key !== 'holdout')!
     expect(winner).not.toHaveProperty('baseline')

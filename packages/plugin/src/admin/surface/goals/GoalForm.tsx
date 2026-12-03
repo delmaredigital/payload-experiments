@@ -24,6 +24,7 @@ import { Banner, StatusChip } from '../../../ui/Feedback.js'
 import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
 import { sameTestValue } from '../../../testSurface/surface/testDocument.model.js'
 import { DeleteGoalDialog } from './DeleteGoalDialog.js'
+import '../../../ui/ui.css'
 import './goals.css'
 
 type Draft = Omit<Goal, 'id' | 'capping' | 'guardrailThreshold'> & {
@@ -271,7 +272,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
             <div className="xp-ui-button-group">
               {existing ? <Button variant="danger" disabled={saving === 'saving' || usedBy > 0 || !surface.canManage} aria-describedby={usedBy ? 'xp-goal-used' : undefined}
                 onClick={event => { event.currentTarget.focus(); setConfirmDelete(true) }}>{C.remove}</Button>
-                : <Button variant="primary" type="submit" disabled={saving === 'saving' || !surface.canManage} busy={saving === 'saving'}>{saving === 'saving' ? C.saving : C.create}</Button>}
+                : <Button variant="primary" type="submit" disabled={saving === 'saving' || !surface.canManage} busy={saving === 'saving'}>{saving === 'saving' ? C.saving : C.createGoal}</Button>}
             </div>
             {id !== undefined && usedBy ? <p className="xp-ui-help" id="xp-goal-used">{goalDeleteLockedStart(usedBy)}<a href="#xp-goal-usage">{C.thoseTests}</a>{C.deleteLockedEnd}</p> : null}
           </Card>

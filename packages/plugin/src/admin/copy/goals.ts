@@ -14,7 +14,7 @@ export const GOALS_COPY = {
   minimum: 'Minimum completions before deciding', minimumError: 'Enter a number of at least 1.',
   advanced: 'Advanced', capping: 'Limit very large values', capType: 'Limit by', capValue: 'Fixed amount',
   noCap: "Don't limit", absolute: 'Limit to a fixed amount', fixedAmountError: 'Enter an amount of zero or more.',
-  threshold: 'Warn when it gets worse by (%)', create: 'Create goal', saving: 'Saving…', cancel: 'Cancel', remove: 'Delete goal',
+  threshold: 'Warn when it gets worse by (%)', createGoal: 'Create goal', saving: 'Saving…', cancel: 'Cancel', remove: 'Delete goal',
   thresholdError: 'Enter a percentage of zero or more, or leave blank for 5%.',
   deleting: 'Deleting…', saveError: CLICK_GOAL_COPY.saveError, deleteError: "Couldn't delete the goal. Try again.",
   breadcrumb: 'Breadcrumb', missing: 'This goal no longer exists.', notFound: 'This goal no longer exists.',
