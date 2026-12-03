@@ -1,29 +1,32 @@
 'use client'
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
-import { GOALS_COPY as C, goalDeleteLockedStart, goalInUse, goalShowAll } from '../../copy/goals.js'
-import { metricSourceHint, metricSourceOptions, sourceFor } from '../../../testSurface/metricSource.model.js'
-import { validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
+import { GOALS_COPY as C, goalDeleteLockedStart, goalInUse, goalShowAll, largestValues } from '../../copy/goals.js'
+import { metricSourceOptions, sourceFor } from '../../../testSurface/metricSource.model.js'
+import { isClearedCapping, validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
 import { CLICK_KEY } from '../../../goals/key.js'
-import { clickGoalSlug } from '../../../goals/picker/clickGoalPicker.model.js'
+import { goalSourceLabel } from '../../../goals/sourceLabel.js'
 import { goalSlug, goalUsage, goalUsageRows, visibleGoalUsage } from './goals.model.js'
 import type { Goal, GoalUsageTest } from './goals.model.js'
 import { GoalResponseError, goalPages, goalResponse } from './data.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { SurfaceShell } from '../SurfaceShell.js'
 import { Button } from '../../../ui/Button.js'
-import { TextInput, NumberInput, Select } from '../../../ui/Inputs.js'
+import { TextInput, NumberInput } from '../../../ui/Inputs.js'
+import { Select } from '../../../ui/Select.js'
+import type { SelectOption } from '../../../ui/SelectControl.js'
 import { Card } from '../../../ui/Card.js'
-import { Banner } from '../../../ui/Feedback.js'
-import { ConfirmDialog } from '../../../ui/Dialog.js'
-import { actionTitle } from '../../../testSurface/copy/actions.js'
+import { Banner, StatusChip } from '../../../ui/Feedback.js'
+import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
+import { sameTestValue } from '../../../testSurface/surface/testDocument.model.js'
+import { DeleteGoalDialog } from './DeleteGoalDialog.js'
 import './goals.css'
 
 type Draft = Omit<Goal, 'id' | 'capping' | 'guardrailThreshold'> & {
-  capType: '' | 'percentile' | 'absolute'; capValue: string; warningPercent: string
+  capType: '' | 'percentile' | 'absolute'; capValue: string; warningPercent: string; windowDays?: string
 }
 type FieldErrors = Partial<Record<keyof Draft, string>>
 const fieldNames: Record<string, keyof Draft> = { name: 'name', slug: 'slug', source: 'source', direction: 'direction',
@@ -31,6 +34,20 @@ const fieldNames: Record<string, keyof Draft> = { name: 'name', slug: 'slug', so
   'capping.type': 'capType', 'capping.value': 'capValue', guardrailThreshold: 'warningPercent' }
 const empty = (): Draft => ({ name: '', slug: '', source: '', direction: 'increase', attributionWindowHours: 168,
   minSampleSize: 150, capType: '', capValue: '', warningPercent: '5' })
+const HOURS_PER_DAY = 24
+
+function goalBody(draft: Draft, lockedGoal?: Goal) {
+  const click = draft.source.startsWith('click:')
+  const slug = lockedGoal?.slug ?? draft.slug
+  return {
+    name: draft.name, slug, source: lockedGoal?.source ?? (click ? `click:${slug}` : draft.source),
+    direction: click ? 'increase' : draft.direction,
+    attributionWindowHours: draft.windowDays === undefined ? draft.attributionWindowHours : Number(draft.windowDays) * HOURS_PER_DAY,
+    minSampleSize: draft.minSampleSize,
+    capping: { type: click ? null : draft.capType || null, value: click || !draft.capValue.trim() ? null : Number(draft.capValue) },
+    guardrailThreshold: (draft.warningPercent.trim() === '' ? 5 : Number(draft.warningPercent)) / 100,
+  }
+}
 
 export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps; id?: string; returnToTest?: string }) {
   const router = useRouter()
@@ -46,12 +63,14 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [seenFieldErrors, setSeenFieldErrors] = useState(fieldErrors)
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [pending, setPending] = useState<'save' | 'delete' | null>(null)
+  const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [slugEdited, setSlugEdited] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const inFlight = useRef(false)
+  const persisted = useRef<Draft>(undefined)
+  const queued = useRef<Draft>(undefined)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleteError, setDeleteError] = useState<string>()
+  const existing = id !== undefined
   const listUrl = surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined)
   useEffect(() => {
     const controller = new AbortController()
@@ -67,17 +86,18 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
           if (loaded.id == null) throw new Error(C.missing)
           if (controller.signal.aborted) return
           const defaultCap = sourceFor(loaded.source, surface.metricSources)?.kind === 'revenue'
-            && loaded.capping?.type == null && loaded.capping?.value == null
+            && loaded.capping?.type == null && loaded.capping?.value == null && !isClearedCapping(loaded.capping)
           setGoal(loaded); setUsageTests(tests); setShowAllUsage(false); setUsedBy(goalUsage(tests).get(loaded.id) ?? 0)
-          setDraft({ ...empty(), ...loaded, capType: loaded.capping?.type ?? (defaultCap ? 'percentile' : ''), capValue: loaded.capping?.value == null ? defaultCap ? '0.99' : '' : String(loaded.capping.value),
-            warningPercent: String(Number(((loaded.guardrailThreshold ?? 0.05) * 100).toPrecision(12))) })
-          setSlugEdited(true)
+          const loadedDraft: Draft = { ...empty(), ...loaded, capType: loaded.capping?.type ?? (defaultCap ? 'percentile' : ''), capValue: loaded.capping?.value == null ? defaultCap ? '0.99' : '' : String(loaded.capping.value),
+            warningPercent: String(Number(((loaded.guardrailThreshold ?? 0.05) * 100).toPrecision(12))) }
+          persisted.current = loadedDraft
+          setDraft(loadedDraft)
         }
         if (!controller.signal.aborted) setReady(true)
       } catch (cause) { if (!controller.signal.aborted) setLoadError(cause instanceof Error ? cause.message : C.loadError) }
     })()
     return () => controller.abort()
-  }, [base, id, attempt])
+  }, [base, id, attempt, surface.metricSources])
   const source = sourceFor(draft.source, surface.metricSources)
   const click = draft.source.startsWith('click:')
   // Keep the disclosure and its new field errors in the same commit.
@@ -85,46 +105,83 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
     setSeenFieldErrors(fieldErrors)
     if ((click && fieldErrors.slug) || fieldErrors.capType || fieldErrors.capValue || fieldErrors.warningPercent) setAdvancedOpen(true)
   }
-  const hint = metricSourceHint(source)
-  const options = metricSourceOptions(surface.metricSources)
+  const selectedSource = click ? 'click:' : draft.source
+  const options: SelectOption[] = [{ value: '', label: C.chooseSource }, ...metricSourceOptions(surface.metricSources)]
+  if (selectedSource && !source) options.push({ value: selectedSource, label: goalSourceLabel(selectedSource) })
+  const capChoice = draft.capType === 'percentile' ? draft.capValue : draft.capType
+  const capOptions = [{ value: '', label: C.noCap }, ...['0.99', '0.95'].map(value => ({ value, label: largestValues(value) })), { value: 'absolute', label: C.absolute }]
+  if (draft.capType === 'percentile' && capChoice && !capOptions.some(option => option.value === capChoice)) {
+    capOptions.splice(3, 0, { value: capChoice, label: largestValues(capChoice) })
+  }
+  const hasUnsaved = !persisted.current || !sameTestValue(goalBody(persisted.current), goalBody(draft))
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }))
-  async function submit() {
-    if (inFlight.current || !ready || !surface.canManage) return
-    const capValue = click || draft.capValue.trim() === '' ? null : Number(draft.capValue)
-    const typeError = validateCappingType(click ? null : draft.capType || null, capValue, source?.kind)
-    const valueError = validateCappingValue(capValue, click ? null : draft.capType || null)
-    const warningPercent = draft.warningPercent.trim() === '' ? 5 : Number(draft.warningPercent)
-    const errors = { ...(click && !CLICK_KEY.test(draft.slug) ? { slug: C.slugRule } : {}), ...(typeError !== true ? { capType: typeError } : {}), ...(valueError !== true ? { capValue: valueError } : {}),
-      ...(!Number.isFinite(warningPercent) || warningPercent < 0 ? { warningPercent: C.thresholdError } : {}) }
+  const submit = useCallback(async function save(draft: Draft) {
+    if (!ready || !surface.canManage || confirmDelete || existing && persisted.current === draft) return
+    if (inFlight.current) {
+      if (existing) queued.current = draft
+      return
+    }
+    const lockedGoal = usedBy ? goal : undefined
+    const click = draft.source.startsWith('click:')
+    const body = goalBody(draft, lockedGoal)
+    const kind = sourceFor(draft.source, surface.metricSources)?.kind
+    const typeError = validateCappingType(body.capping.type, body.capping.value, kind)
+    const valueError = validateCappingValue(body.capping.value, body.capping.type)
+    const days = draft.windowDays === undefined ? undefined : Number(draft.windowDays)
+    const errors: FieldErrors = {
+      ...(!draft.name.trim() ? { name: C.nameRequired } : {}),
+      ...(!draft.slug || ((!existing || click) && !CLICK_KEY.test(draft.slug)) ? { slug: C.slugRule } : {}),
+      ...(!draft.source ? { source: C.chooseSource } : {}),
+      ...(days !== undefined && (!Number.isInteger(days) || days < 1 || !Number.isFinite(days * HOURS_PER_DAY)) ? { attributionWindowHours: C.windowError } : {}),
+      ...(draft.minSampleSize == null || !Number.isFinite(draft.minSampleSize) || draft.minSampleSize < 1 ? { minSampleSize: C.minimumError } : {}),
+      ...(typeError !== true ? { capType: typeError } : {}),
+      ...(valueError !== true ? draft.capType === 'absolute' ? { capValue: C.fixedAmountError } : { capType: valueError } : {}),
+      ...(!Number.isFinite(body.guardrailThreshold) || body.guardrailThreshold < 0 ? { warningPercent: C.thresholdError } : {}) }
     setFieldErrors(errors)
-    if (Object.keys(errors).length) return
-    inFlight.current = true; setPending('save'); setError('')
+    setError('')
+    if (Object.keys(errors).length) {
+      setSaving('error')
+      return
+    }
+    // Send only this editor's changes. Groups such as capping stay atomic.
+    const baseline = existing && persisted.current ? goalBody(persisted.current, lockedGoal) : undefined
+    const patch = baseline ? Object.fromEntries(Object.entries(body).filter(([key, value]) =>
+      !sameTestValue(value, baseline[key as keyof typeof baseline]))) : body
+    if (!Object.keys(patch).length) {
+      persisted.current = draft
+      setSaving('saved')
+      return
+    }
+    inFlight.current = true; setSaving('saving')
     try {
-      // Use an explicit body: loaded metadata and presentation fields never go back to Payload.
-      const body = { name: draft.name, slug: usedBy && goal ? goal.slug : draft.slug, source: usedBy && goal ? goal.source : click ? `click:${draft.slug}` : draft.source, direction: click ? 'increase' : draft.direction,
-        attributionWindowHours: draft.attributionWindowHours, minSampleSize: draft.minSampleSize,
-        capping: { type: click ? null : draft.capType || null, value: capValue }, guardrailThreshold: warningPercent / 100 }
       const response = await fetch(`${base}/xp-metrics${id === undefined ? '' : `/${encodeURIComponent(id)}`}`, {
-        method: id === undefined ? 'POST' : 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: existing ? 'PATCH' : 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
       })
       const saved = await goalResponse(response, C.saveError, { notFound: C.notFound }) as { doc?: Goal }
       if (saved.doc?.id == null) throw new Error(C.saveError)
-      router.push(id === undefined && returnToTest ? formatAdminURL({ adminRoute: surface.adminRoute,
-        path: `/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(saved.doc.id) })}` }) : listUrl)
+      if (existing) {
+        persisted.current = draft
+        setGoal(saved.doc)
+        setSaving('saved')
+      } else {
+        router.push(returnToTest ? formatAdminURL({ adminRoute: surface.adminRoute,
+          path: `/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(saved.doc.id) })}` }) : listUrl)
+      }
     } catch (cause) {
       setError(cause instanceof GoalResponseError ? cause.message : C.saveError)
       if (cause instanceof GoalResponseError) setFieldErrors(Object.fromEntries(Object.entries(cause.fields).flatMap(([path, message]) => fieldNames[path] ? [[fieldNames[path], path === 'slug' ? click ? C.duplicateSlug : C.duplicateSlugMain : message]] : [])))
-      inFlight.current = false; setPending(null)
+      setSaving('error')
+    } finally {
+      inFlight.current = false
+      // Blur commits can outlive this screen, including edits made during a PATCH.
+      const next = queued.current
+      queued.current = undefined
+      if (next) await save(next)
     }
-  }
-  async function remove() {
-    if (inFlight.current || !confirmDelete || !ready || !surface.canManage || usedBy || id === undefined) return
-    inFlight.current = true; setPending('delete'); setDeleteError(undefined)
-    try {
-      const response = await fetch(`${base}/xp-metrics/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' })
-      await goalResponse(response, C.deleteError, { notFound: C.notFound })
-      router.push(listUrl)
-    } catch (cause) { setDeleteError(cause instanceof Error ? cause.message : C.deleteError); inFlight.current = false; setPending(null) }
+  }, [base, confirmDelete, existing, goal, id, listUrl, ready, returnToTest, router, surface.adminRoute, surface.canManage, surface.metricSources, usedBy])
+  function select(next: Draft) {
+    setDraft(next)
+    if (existing) void submit(next)
   }
   const usage = goal ? goalUsageRows(usageTests, goal.id) : []
   const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
@@ -134,57 +191,66 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
     status={usedBy ? <span className="xp-tests-kind">{goalInUse(usedBy)}</span> : undefined}>
     <div className="xp-goals">
       {loadError ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{loadError}</Banner>
-        : !ready ? <p role="status">{C.loading}</p> : <form className="xp-goal-form" onSubmit={event => { event.preventDefault(); void submit() }}>
+        : !ready ? <p role="status">{C.loading}</p> : <form className="xp-goal-form" noValidate
+          onBlur={event => { if (existing && event.target instanceof HTMLInputElement) void submit(draft) }}
+          onSubmit={event => { event.preventDefault(); void submit(draft) }}>
           {usage.length ? <Card className="xp-goal-usage" id="xp-goal-usage">
             <h2>{C.usedBy}</h2>
             <ul>{visibleGoalUsage(usage, showAllUsage).map(test => <li key={test.id}>
               <a href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(test.id))}` })}>{test.name}</a>
-              <span>{test.roles.join(' · ')}{test.status ? ` · ${test.status}` : ''}</span>
+              <span className="xp-goal-usage-roles">{test.roles.join(' · ')}</span>
+              {test.status ? <StatusChip status={test.status} /> : null}
             </li>)}</ul>
             {usage.length > 5 ? <Button type="button" variant="link" aria-expanded={showAllUsage} aria-controls="xp-goal-usage" onClick={() => setShowAllUsage(value => !value)}>
               {showAllUsage ? C.showLess : goalShowAll(usage.length)}
             </Button> : null}
           </Card> : null}
-          {error ? <Banner tone="error">{error}</Banner> : null}
+          {error ? <Banner tone="error" action={existing && !Object.keys(fieldErrors).length ? <Button size="sm" onClick={() => void submit(draft)}>{C.retry}</Button> : undefined}>{error}</Banner> : null}
           <Card className="xp-goal-card">
             <h2>{C.fields}</h2>
-            <fieldset disabled={pending !== null || !surface.canManage}>
+            <fieldset disabled={(!existing && saving === 'saving') || !surface.canManage}>
               <TextInput id="xp-goal-name" label={C.name} required value={draft.name} error={fieldErrors.name} onChange={event => {
                 const name = event.currentTarget.value
-                setDraft(current => ({ ...current, name, ...(!slugEdited && !usedBy ? { slug: click ? clickGoalSlug(name) : goalSlug(name) } : {}) }))
-                if (click && !slugEdited && !usedBy) setFieldErrors(current => ({ ...current, slug: clickGoalSlug(name) ? undefined : C.slugRule }))
+                setDraft(current => ({ ...current, name, ...(!existing && !slugEdited ? { slug: goalSlug(name) } : {}) }))
+                if (click && !existing && !slugEdited) setFieldErrors(current => ({ ...current, slug: goalSlug(name) ? undefined : C.slugRule }))
               }} />
               {!click ? <><TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={usedBy > 0}
                 help={usedBy ? C.slugLocked : C.slugHelp} error={fieldErrors.slug}
                 onChange={event => { setSlugEdited(true); set('slug', event.currentTarget.value) }} /></> : null}
-              <Select id="xp-goal-source" label={C.source} required value={click ? 'click:' : draft.source} disabled={usedBy > 0} help={usedBy ? C.sourceLocked : hint || undefined} error={fieldErrors.source} onChange={event => {
+              <Select id="xp-goal-source" label={C.source} required value={selectedSource} options={options} disabled={usedBy > 0} help={usedBy ? C.sourceLocked : undefined} error={fieldErrors.source} onChange={event => {
                 const sourceId = event.currentTarget.value
                 const revenue = sourceFor(sourceId, surface.metricSources)?.kind === 'revenue'
-                setDraft(current => ({ ...current, source: sourceId, ...(!slugEdited && !usedBy ? { slug: sourceId === 'click:' ? clickGoalSlug(current.name) : goalSlug(current.name) } : {}), capType: revenue ? 'percentile' : '', capValue: revenue ? '0.99' : '' }))
-                if (sourceId === 'click:' && !slugEdited && !usedBy) setFieldErrors(current => ({ ...current, slug: clickGoalSlug(draft.name) ? undefined : C.slugRule }))
+                select({ ...draft, source: sourceId, capType: revenue ? 'percentile' : '', capValue: revenue ? '0.99' : '' })
+                if (sourceId === 'click:' && !existing && !slugEdited) setFieldErrors(current => ({ ...current, slug: goalSlug(draft.name) ? undefined : C.slugRule }))
                 // The slug error's copy and place depend on the kind; drop it when the kind changes, the next save re-checks.
                 else if ((sourceId === 'click:') !== click) setFieldErrors(current => ({ ...current, slug: undefined }))
-              }}><option value="">{C.chooseSource}</option>{options.map(option => <option key={option.value} value={option.value}>{option.value === 'click:' ? sourceFor(option.value, surface.metricSources)?.label : option.label}</option>)}
-                {!click && draft.source && !options.some(option => option.value === draft.source) ? <option value={draft.source}>{draft.source}</option> : null}
-              </Select>
-              {!click ? <Select id="xp-goal-direction" label={C.direction} value={draft.direction} error={fieldErrors.direction} onChange={event => set('direction', event.currentTarget.value as Draft['direction'])}>
+              }} />
+              {!click ? <Select id="xp-goal-direction" label={C.direction} value={draft.direction} error={fieldErrors.direction} onChange={event => select({ ...draft, direction: event.currentTarget.value === 'decrease' ? 'decrease' : 'increase' })}>
                 <option value="increase">{C.increase}</option><option value="decrease">{C.decrease}</option>
               </Select> : null}
-              <NumberInput id="xp-goal-window" label={C.window} required min="1" step="any" value={draft.attributionWindowHours ?? ''} error={fieldErrors.attributionWindowHours}
-                onChange={event => set('attributionWindowHours', event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} />
+              <NumberInput id="xp-goal-window" label={C.window} required min="1" step="1"
+                value={draft.windowDays ?? (draft.attributionWindowHours == null ? ''
+                  : draft.attributionWindowHours % HOURS_PER_DAY === 0 ? draft.attributionWindowHours / HOURS_PER_DAY
+                    : (draft.attributionWindowHours / HOURS_PER_DAY).toFixed(1))}
+                error={fieldErrors.attributionWindowHours} onChange={event => set('windowDays', event.currentTarget.value)} />
               <NumberInput id="xp-goal-minimum" label={C.minimum} required min="1" step="any" value={draft.minSampleSize ?? ''} error={fieldErrors.minSampleSize}
                 onChange={event => set('minSampleSize', event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} />
               <details className="xp-goal-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>{C.advanced}</summary>
                 <div className="xp-goal-advanced-fields">
                   {click ? <><TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={usedBy > 0}
                 help={usedBy ? C.slugLocked : C.slugHelp} error={fieldErrors.slug}
-                onChange={event => { setSlugEdited(true); set('slug', event.currentTarget.value) }} /></> : <fieldset><legend>{C.capping}</legend>
-                    <Select id="xp-goal-cap-type" label={C.capType} required={source?.kind === 'revenue'} value={draft.capType} error={fieldErrors.capType} onChange={event => {
-                      const capType = event.currentTarget.value as Draft['capType']
-                      setDraft(current => ({ ...current, capType, capValue: capType ? current.capValue : '' }))
-                    }}>{source?.kind !== 'revenue' ? <option value="">{C.noCap}</option> : null}<option value="percentile">{C.percentile}</option><option value="absolute">{C.absolute}</option></Select>
-                    <NumberInput id="xp-goal-cap-value" label={C.capValue} step="any" min="0" disabled={!draft.capType} value={draft.capValue}
-                      error={fieldErrors.capValue} help={C.capHelp} onChange={event => set('capValue', event.currentTarget.value)} />
+                onChange={event => { setSlugEdited(true); set('slug', event.currentTarget.value) }} /></> : <fieldset aria-labelledby="xp-goal-capping-heading">
+                    <h3 id="xp-goal-capping-heading">{C.capping}</h3>
+                    <Select id="xp-goal-cap-type" label={C.capType} value={capChoice} options={capOptions}
+                      disabled={!!source && source.kind !== 'revenue'} error={fieldErrors.capType ?? (draft.capType !== 'absolute' ? fieldErrors.capValue : undefined)}
+                      onChange={event => {
+                        const value = event.currentTarget.value
+                        const next: Draft = { ...draft, capType: value === '' || value === 'absolute' ? value : 'percentile', capValue: value === 'absolute' ? '' : value }
+                        if (value === 'absolute') setDraft(next)
+                        else select(next)
+                      }} />
+                    {draft.capType === 'absolute' ? <NumberInput id="xp-goal-cap-value" label={C.capValue} step="any" min="0" value={draft.capValue}
+                      error={fieldErrors.capValue} onChange={event => set('capValue', event.currentTarget.value)} /> : null}
                   </fieldset>}
                   <NumberInput id="xp-goal-threshold" label={C.threshold} min="0" step="any" value={draft.warningPercent} error={fieldErrors.warningPercent}
                     onInvalid={() => setFieldErrors(current => ({ ...current, warningPercent: C.thresholdError }))} onChange={event => set('warningPercent', event.currentTarget.value)} />
@@ -192,17 +258,18 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
               </details>
             </fieldset>
             <div className="xp-ui-button-group">
-              <Button variant="primary" type="submit" disabled={pending !== null || !surface.canManage} busy={pending === 'save'}>{pending === 'save' ? C.saving : C.save}</Button>
-              <Button variant="quiet" href={listUrl}>{C.cancel}</Button>
-              {id === undefined ? null : <Button variant="danger" disabled={pending !== null || usedBy > 0 || !surface.canManage} aria-describedby={usedBy ? 'xp-goal-used' : undefined}
-                onClick={event => { event.currentTarget.focus(); setDeleteError(undefined); setConfirmDelete(true) }}>{pending === 'delete' ? C.deleting : C.remove}</Button>}
+              {existing ? <Button variant="danger" disabled={saving === 'saving' || usedBy > 0 || !surface.canManage} aria-describedby={usedBy ? 'xp-goal-used' : undefined}
+                onClick={event => { event.currentTarget.focus(); setConfirmDelete(true) }}>{C.remove}</Button>
+                : <Button variant="primary" type="submit" disabled={saving === 'saving' || !surface.canManage} busy={saving === 'saving'}>{saving === 'saving' ? C.saving : C.create}</Button>}
             </div>
             {id !== undefined && usedBy ? <p className="xp-ui-help" id="xp-goal-used">{goalDeleteLockedStart(usedBy)}<a href="#xp-goal-usage">{C.thoseTests}</a>{C.deleteLockedEnd}</p> : null}
           </Card>
+          {existing && surface.canManage ? <div className="xp-goal-save">
+            <SaveStatus save={{ saving, hasUnsaved, stale: false, errors: {} }} />
+          </div> : null}
         </form>}
-      <ConfirmDialog open={confirmDelete} title={goal ? actionTitle(C.confirmDelete, goal.name) : C.deleteTitle}
-        onClose={() => setConfirmDelete(false)} cancelLabel={C.cancel} busy={pending === 'delete'} busyLabel={C.deleting}
-        description={C.deleteBody} error={deleteError} confirm={{ label: C.confirmDelete, destructive: true, disabled: pending !== null, onClick: remove }} />
+      {confirmDelete && goal ? <DeleteGoalDialog goal={goal} apiRoute={base} onClose={() => setConfirmDelete(false)}
+        onDeleted={() => router.push(listUrl)} /> : null}
     </div>
   </SurfaceShell>
 }

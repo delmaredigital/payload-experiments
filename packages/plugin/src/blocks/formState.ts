@@ -49,7 +49,7 @@ export function freshBlockIds<T>(value: T, field: RowsField, config: RowConfig =
   return copyRows(value, field) as T
 }
 export function wrapExperimentBlock(block: HostBlock, experiment: string, field: RowsField, config: RowConfig = {}, blockSlug = EXPERIMENT_BLOCK_SLUG): ExperimentBlock {
-  if (block.blockType === blockSlug) throw new Error('Experiment blocks cannot be nested.')
+  if (block.blockType === blockSlug) throw new Error("Test blocks can't be placed inside another Test block.")
   return { id: globalThis.crypto.randomUUID(), blockType: blockSlug, experiment, slots: [
     { id: globalThis.crypto.randomUUID(), slot: 'control', blocks: [block] },
     { id: globalThis.crypto.randomUUID(), slot: 'variantA', blocks: freshBlockIds([block], field, config) },

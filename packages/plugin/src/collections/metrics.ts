@@ -5,7 +5,7 @@ import type { ResolvedOptions } from '../types/contracts.js'
 import { XP_METRIC_SOURCE_SELECT, XP_GOALS_COLLECTION_LIST, XP_GOAL_EDIT_REDIRECT } from '../admin/paths.js'
 import { managedAccess } from './access.js'
 import { serializeMetricSources } from './serialize.js'
-import { validateCappingType, validateCappingValue } from './metricValidation.js'
+import { isClearedCapping, validateCappingType, validateCappingValue } from './metricValidation.js'
 import { metricChangeGuard, metricDeleteGuard } from './metricsGuards.js'
 
 export function metricsCollection(options: ResolvedOptions): CollectionConfig {
@@ -22,9 +22,13 @@ export function metricsCollection(options: ResolvedOptions): CollectionConfig {
       }
       const source = sources.find(source => source.id === (data.source ?? originalDoc?.source))
       const capping = data.capping === undefined ? originalDoc?.capping : data.capping
-      // Payload may submit an empty optional group as { type: null, value: null }.
-      const hasCapping = capping != null && (capping.type != null || capping.value != null)
-      if (source?.kind === 'revenue' && !hasCapping) data.capping = { type: 'percentile', value: 0.99 }
+      // Payload materializes an omitted group as {}. An explicit pair of nulls opts out.
+      const previousSource = sources.find(source => source.id === originalDoc?.source)
+      const inheritedNonRevenueClear = originalDoc && previousSource?.kind !== 'revenue' && isClearedCapping(originalDoc.capping)
+      const explicitlyCleared = isClearedCapping(capping) && !inheritedNonRevenueClear
+      if (source?.kind === 'revenue' && !explicitlyCleared && capping?.type == null && capping?.value == null) {
+        data.capping = { type: 'percentile', value: 0.99 }
+      }
       return data
     }] },
     fields: [

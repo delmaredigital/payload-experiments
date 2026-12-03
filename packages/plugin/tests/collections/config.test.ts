@@ -169,7 +169,7 @@ test('serialized options omit host functions and include event sources', () => {
   expect(serializeMetricSources(options)).toEqual([
     { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
     ...['binomial', 'count', 'revenue'].map(kind => ({ id: kind, label: kind, kind, keyedBy: 'user', clientWritable: false })),
-    { id: 'events:signup', label: 'signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:signup', label: 'Signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
   ])
   expect(JSON.parse(JSON.stringify(serializeFlagPoints(options)))).toEqual(flagPoints)
 })

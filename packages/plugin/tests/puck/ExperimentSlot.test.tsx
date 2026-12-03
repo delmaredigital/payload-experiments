@@ -57,7 +57,8 @@ test('a viewport exposure renders the fixed wrapper and sentinel markup', () => 
 })
 
 test('config defines four slots, a custom experiment field, and empty serialized defaults', () => {
-  expect(ExperimentSlot.label).toBe('Experiment block')
+  expect(ExperimentSlot.label).toBe('Test block')
+  expect(EXPERIMENT_SLOT_TYPE).toBe('ExperimentSlot')
   expect(Object.keys(ExperimentSlot.fields!)[0]).toBe('experiment')
   expect(ExperimentSlot.fields).toEqual({
     experiment: { type: 'custom', label: 'Test', render: expect.any(Function) },

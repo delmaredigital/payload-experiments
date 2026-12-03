@@ -1,4 +1,4 @@
-const innerLabel = (inner?: string) => inner ? `“${inner}”` : 'An Experiment block with no test chosen'
+const innerLabel = (inner?: string) => inner ? `“${inner}”` : 'A Test block with no test chosen'
 const outerLabel = (outer?: string) => outer ? `“${outer}”` : 'another test'
 const moveLabel = (inner?: string) => inner ? `“${inner}”` : 'that block'
 const location = (outer?: string, inner?: string) => `${innerLabel(inner)} is inside a version of ${outerLabel(outer)}.`

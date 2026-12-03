@@ -8,7 +8,7 @@ export function validateExperimentSlots(value: unknown): true | string {
   return new Set(slots).size === slots.length ? true : 'Each version appears once'
 }
 export function createExperimentBlock({ blocks, slug = EXPERIMENT_BLOCK_SLUG }: { blocks: Block[]; slug?: string }): Block {
-  if (blocks.some(block => block.slug === slug)) throw new Error('Experiment blocks cannot be nested.')
+  if (blocks.some(block => block.slug === slug)) throw new Error("Test blocks can't be placed inside another Test block.")
   return { slug, labels: { singular: 'Experiment', plural: 'Experiments' }, fields: [
     { name: 'xpBlockStatus', type: 'ui', admin: { components: { Field: XP_BLOCK_STATUS } } },
     { name: 'experiment', label: 'Test', type: 'text', required: true },

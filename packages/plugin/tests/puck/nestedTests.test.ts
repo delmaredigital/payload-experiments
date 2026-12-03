@@ -77,7 +77,7 @@ test.each([true, false])('publish refusal handles an unconfigured inner and oute
   const inner = { ...testBlock('inner'), props: { id: 'inner', experiment: null } }
   const outer = { ...testBlock('outer'), props: { id: 'outer', experiment: named ? { slug: 'Outer' } : null, control: [inner] } }
   expect(() => refuseNewNestedTests(req, 'pages', undefined, { puckData: page([outer]) }, []))
-    .toThrow(named ? 'An Experiment block with no test chosen is inside a version of “Outer”.' : 'An Experiment block with no test chosen is inside a version of another test.')
+    .toThrow(named ? 'A Test block with no test chosen is inside a version of “Outer”.' : 'A Test block with no test chosen is inside a version of another test.')
 })
 
 

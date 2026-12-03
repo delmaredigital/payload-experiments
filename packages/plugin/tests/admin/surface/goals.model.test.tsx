@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest'
 import { goalSlug, goalUsage, goalUsageRows, visibleGoalUsage } from '../../../src/admin/surface/goals/goals.model.js'
-import { TEST_PAGE } from '../../../src/testSurface/copy/testPage.js'
 
 test('usage counts tests once across all roles, preserving API id types', () => {
   const counts = goalUsage([
@@ -23,15 +22,13 @@ test('usage rows keep all roles, dedupe readable tests and retain statuses', () 
     { id: 3, name: 'Other', status: 'stopped', metrics: { primary: '7' } },
   ], 7)
   expect(rows).toEqual([
-    { id: 'test/one', name: 'A clearer button', status: 'Running', roles: ['Goal', 'Must not get worse', 'Also keep an eye on'] },
+    { id: 'test/one', name: 'A clearer button', status: 'running', roles: ['Main goal', 'Also tracked', 'Must not get worse'] },
   ])
   expect(goalUsageRows([], 7)).toEqual([])
 })
-test('usage roles use plain labels while the test form marks optional fields', () => {
+test('usage roles use the shared plain labels', () => {
   const [row] = goalUsageRows([{ id: 1, name: 'First', metrics: { guardrails: [7], secondary: [7] } }], 7)
-  expect(row!.roles).toEqual([TEST_PAGE.guardrailsShort, TEST_PAGE.secondaryShort])
-  expect(TEST_PAGE.guardrailsShort).toBe('Must not get worse')
-  expect(TEST_PAGE.secondaryShort).toBe('Also keep an eye on')
+  expect(row!.roles).toEqual(['Also tracked', 'Must not get worse'])
 })
 test('usage list shows five until expanded', () => {
   const rows = Array.from({ length: 7 }, (_, id) => id)

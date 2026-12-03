@@ -2,6 +2,7 @@ import { DocsResponseError, fetchAllDocs } from '../../../lib/fetchAllDocs.js'
 import { refusalMessage } from '../../../testSurface/copy/common.js'
 import { GOALS_COPY as C } from '../../copy/goals.js'
 import { payloadFieldErrors } from '../../../testSurface/surface/testDocument.model.js'
+import type { DocId } from '../../../types/contracts.js'
 
 export class GoalResponseError extends Error {
   constructor(message: string, public readonly fields: Record<string, string>) { super(message) }
@@ -28,4 +29,9 @@ export async function goalPages<T>(base: string, collection: 'xp-metrics' | 'xp-
   })
   if (!result.ok) goalRefusal(result.body, result.status, C.loadError)
   return result.docs
+}
+
+export async function deleteGoal(apiRoute: string, id: DocId) {
+  const response = await fetch(`${apiRoute.replace(/\/$/, '')}/xp-metrics/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' })
+  await goalResponse(response, C.deleteError, { notFound: C.notFound })
 }

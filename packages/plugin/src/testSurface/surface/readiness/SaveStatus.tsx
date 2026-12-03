@@ -12,7 +12,9 @@ export function actionWaitMessage(test: Pick<ActionTestApi, 'stale' | 'hasUnsave
   return draft ? finishEditCopy(draft.label) : test.hasUnsaved ? C.finishEdits : undefined
 }
 
-export function saveStatusMessage(test: ActionTestApi): string | null {
+type SaveState = Pick<ActionTestApi, 'saving' | 'hasUnsaved' | 'stale' | 'errors'>
+
+export function saveStatusMessage(test: SaveState): string | null {
   return test.saving === 'saving' ? C.saving : test.hasUnsaved ? null : test.saving === 'saved' || test.saving === 'idle' ? C.saved : test.saving === 'error' && !test.stale ? test.errors._section ? C.saveGeneralError : C.saveError : null
 }
 
@@ -34,10 +36,11 @@ export function ReadinessReadStatus({ test, messageInBlockerList = false }: Prop
   </>
 }
 
-export function SaveStatus({ test, messageInBlockerList }: Props) {
-  const message = saveStatusMessage(test)
+export function SaveStatus(props: Props | { save: SaveState }) {
+  const state = 'test' in props ? props.test : props.save
+  const message = saveStatusMessage(state)
   return <div className="xp-save-status" aria-live="polite">
-    {message ? <span role={test.saving === 'error' ? 'alert' : 'status'}>{message}</span> : null}
-    <ReadinessReadStatus test={test} messageInBlockerList={messageInBlockerList} />
+    {message ? <span role={state.saving === 'error' ? 'alert' : 'status'}>{message}</span> : null}
+    {'test' in props ? <ReadinessReadStatus test={props.test} messageInBlockerList={props.messageInBlockerList} /> : null}
   </div>
 }

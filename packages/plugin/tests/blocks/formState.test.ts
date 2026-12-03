@@ -8,13 +8,15 @@ const text = { id: 'source', blockType: 'text', rows: [{ id: 'nested', text: 'Sa
 test('factory passes host configs through unmodified and validates row uniqueness without a unique index', () => {
   const blocks: Block[] = [{ slug: 'text', fields: [{ name: 'text', type: 'text' }] }]
   const wrapper = createExperimentBlock({ blocks })
+  expect(wrapper.slug).toBe('xpExperiment')
   const slots = wrapper.fields[2] as Extract<Field, { type: 'array' }>
   expect(slots.unique).toBeUndefined()
   expect((slots.fields[2] as Extract<Field, { type: 'blocks' }>).blocks).toBe(blocks)
   expect(slots.validate).toBe(validateExperimentSlots)
   expect(validateExperimentSlots([{ slot: 'control' }, { slot: 'control' }])).toBe('Each version appears once')
   expect(validateExperimentSlots([{ slot: 'control' }, { slot: 'variantA' }])).toBe(true)
-  expect(() => createExperimentBlock({ blocks: [wrapper] })).toThrow('nested')
+  expect(() => createExperimentBlock({ blocks: [wrapper] })).toThrow("Test blocks can't be placed inside another Test block.")
+  expect(() => wrapExperimentBlock({ blockType: wrapper.slug }, 'hero', field)).toThrow("Test blocks can't be placed inside another Test block.")
 })
 test('wrap, sync, copy and unwrap make fresh ids on every nested row without mutating source', () => {
   const block = wrapExperimentBlock(text, 'hero', field)

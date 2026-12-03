@@ -1,6 +1,5 @@
-import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
-import { statusLabel } from '../../../testSurface/labels.js'
 import type { DocId, Status } from '../../../types/contracts.js'
+import { GOALS_COPY } from '../../copy/goals.js'
 
 export interface Goal {
   id: DocId
@@ -37,28 +36,24 @@ export function goalUsage(tests: readonly GoalUsageTest[]): Map<DocId, number> {
   return new Map([...byGoal].map(([id, tests]) => [id, tests.size]))
 }
 
-export { goalSlug } from '../../../goals/picker/clickGoalPicker.model.js'
+export { clickGoalSlug as goalSlug } from '../../../goals/picker/clickGoalPicker.model.js'
 
 const referenceId = (reference: Reference | undefined) => reference && typeof reference === 'object' ? reference.id : reference
-const usageLabels = {
-  primary: TEST_PAGE.goal,
-  guardrails: TEST_PAGE.guardrailsShort,
-  secondary: TEST_PAGE.secondaryShort,
-}
+const usageLabels = GOALS_COPY.roles
 
 /** One row per readable test returned by the API, retaining every role. */
 export function goalUsageRows(tests: readonly GoalUsageTest[], goalId: DocId) {
-  const rows = new Map<DocId, { id: DocId; name: string; roles: string[]; status?: string }>()
+  const rows = new Map<DocId, { id: DocId; name: string; roles: string[]; status?: Status | null }>()
   for (const test of tests) {
     const roles = [
       ...(referenceId(test.metrics?.primary) === goalId ? [usageLabels.primary] : []),
-      ...(test.metrics?.guardrails?.some(reference => referenceId(reference) === goalId) ? [usageLabels.guardrails] : []),
       ...(test.metrics?.secondary?.some(reference => referenceId(reference) === goalId) ? [usageLabels.secondary] : []),
+      ...(test.metrics?.guardrails?.some(reference => referenceId(reference) === goalId) ? [usageLabels.guardrails] : []),
     ]
     if (!roles.length) continue
     const previous = rows.get(test.id)
     rows.set(test.id, { id: test.id, name: test.name,
-      roles: [...new Set([...(previous?.roles ?? []), ...roles])], status: test.status ? statusLabel(test.status) : undefined })
+      roles: [...new Set([...(previous?.roles ?? []), ...roles])], status: test.status })
   }
   return [...rows.values()]
 }

@@ -3,35 +3,38 @@ import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../testSurface/readinessRead.js'
 import { METRICS_COPY } from '../../testSurface/copy/metrics.js'
 import { useState } from 'react'
-import { Button } from '../../ui/Button.js'
 import { Banner } from '../../ui/Feedback.js'
 import type { ActionTestApi, SurfaceProps } from '../../testSurface/surface/contracts.js'
 import { availableActions, type ExperimentAction } from '../../testSurface/actions/actions.model.js'
-import { ConfirmAction } from '../../testSurface/surface/readiness/ActionDialogs.js'
+import { LifecycleButton, LifecycleDialog } from '../../testSurface/actions/LifecycleAction.js'
 import { actionWaitMessage } from '../../testSurface/surface/readiness/SaveStatus.js'
 
-/** Same transition runner and confirmation as the drawer; Decide stays there. */
+/** Render sidebar actions in the lifecycle model's order. */
 export function QuickTestActions({ test, surface }: { test: ActionTestApi; surface: SurfaceProps }) {
   const [confirm, setConfirm] = useState<ExperimentAction | null>(null)
   const doc = test.doc!
-  const action = availableActions({ ...doc, canManage: surface.canManage }).find(item =>
-    doc.status === 'draft' || doc.status === 'stopped' ? item.id === 'start' : doc.status === 'running' && item.id === 'stop')
-  if (!action && !confirm) return null
-  const displayedAction = confirm ?? action!
+  const actions = availableActions({ ...doc, canManage: surface.canManage, canReadResults: surface.canReadResults })
+    .filter(action => doc.status === 'running' || action.id === 'start')
+  const start = actions.some(action => action.id === 'start')
+  const startVisible = start && readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
   const ready = canStartTest(test, surface.editorPlacementMessage)
-  const showAction = displayedAction.id !== 'start' || readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
-  const wait = displayedAction.id === 'start' ? actionWaitMessage(test) : undefined
+  const wait = start ? actionWaitMessage(test) : undefined
+  const visible = test.statusReadPending ? [] : actions.filter(action => action.id !== 'start' || startVisible)
+  const triggers = confirm && !visible.some(action => action.id === confirm.id) ? [...visible, confirm] : visible
   return <>
-    {!test.statusReadPending && displayedAction.id === 'start' && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
+    {!test.statusReadPending && start && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
       ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
     {wait ? <p role="status">{wait}</p> : null}
-    {showAction && displayedAction.id === 'start' ? <p role="status">{READINESS_COPY.ready}</p> : null}
-    {confirm || showAction && !test.statusReadPending ? <Button disabled={!confirm && displayedAction.id === 'start' && !ready}
-      aria-disabled={!!confirm || undefined} onClick={event => {
-        if (confirm || !action) return
-        event.currentTarget.focus()
-        setConfirm(action)
-      }}>{displayedAction.label}</Button> : null}
-    {confirm ? <ConfirmAction test={test} surface={surface} action={confirm} winnerLabel="" onClose={() => setConfirm(null)} /> : null}
+    {startVisible ? <p role="status">{READINESS_COPY.ready}</p> : null}
+    {triggers.length ? <div className="xp-ui-button-group xp-slot-lifecycle">
+      {triggers.map(action => <LifecycleButton key={action.id} action={action}
+        reason={action.unavailable} disabled={action.id === 'start' && !ready && !confirm}
+        onClick={() => { if (!confirm) setConfirm(action) }} />)}
+    </div> : null}
+    {confirm ? <div onClickCapture={event => {
+      // Goal creation and other dialog links must leave the current page open.
+      const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
+      if (link && !link.getAttribute('href')?.startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
+    }}><LifecycleDialog test={test} surface={surface} action={confirm} onClose={() => setConfirm(null)} /></div> : null}
   </>
 }

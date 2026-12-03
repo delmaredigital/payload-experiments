@@ -56,7 +56,7 @@ const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.metho
 test.each([false, true])('one click creates populated versions, binds and opens Configure (taken name: %s)', async occupied => {
   taken = occupied
   await mount()
-  expect(screen.getByText('This Experiment block has no test yet.')).toBeTruthy()
+  expect(screen.getByText('This Test block has no test yet.')).toBeTruthy()
   expect(posts()).toHaveLength(0)
   const button = screen.getByRole('button', { name: 'Set up test' })
   fireEvent.click(button); fireEvent.click(button)

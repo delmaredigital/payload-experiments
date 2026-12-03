@@ -3,7 +3,7 @@ import { EXPERIMENT_SLOT_TYPE, type ExperimentSlotProps } from '../types/puck.js
 import { createExperimentSlotField } from './experimentSlotField.js'
 import { slotLabels } from './copy.js'
 
-export const experimentSlotLabel = 'Experiment block'
+export const experimentSlotLabel = 'Test block'
 
 export const experimentSlotFields: NonNullable<ComponentConfig<ExperimentSlotProps>['fields']> = {
   experiment: createExperimentSlotField(),

@@ -1,6 +1,7 @@
 import type { ResolvedOptions } from '../types/contracts.js'
 import type { SerializedAttributeKeys, SerializedFlagPoint, SerializedMetricSource } from '../types/admin.js'
 import { browserWritableMetric } from '../events/writable.js'
+import { goalSourceLabel } from '../goals/sourceLabel.js'
 
 export function serializeFlagPoints(options: ResolvedOptions): SerializedFlagPoint[] {
   return (options.flagPoints ?? []).map(({ id, label, description, params, defaultParams }) => ({
@@ -12,10 +13,10 @@ export function serializeMetricSources(options: ResolvedOptions): SerializedMetr
   return [
     { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
     ...(options.metricSources ?? []).map(({ id, label, kind, keyedBy }) => ({
-      id, label, kind, keyedBy, clientWritable: browserWritableMetric(id, options),
+      id, label: label?.trim() || goalSourceLabel(id), kind, keyedBy, clientWritable: browserWritableMetric(id, options),
     })),
     ...(options.eventSources ?? []).map(({ name }) => ({
-      id: `events:${name}`, label: name, kind: 'binomial' as const, keyedBy: 'visitor' as const, clientWritable: browserWritableMetric(`events:${name}`, options),
+      id: `events:${name}`, label: goalSourceLabel(name), kind: 'binomial' as const, keyedBy: 'visitor' as const, clientWritable: browserWritableMetric(`events:${name}`, options),
     })),
   ]
 }

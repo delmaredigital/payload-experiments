@@ -2,6 +2,7 @@ import { resolvePercentileCap } from '@delmaredigital/experiments-stats'
 import { perUnitHistory } from '../results/history.js'
 import type { DocId, MetricSource } from '../types/contracts.js'
 import type { StartExperimentWarning } from '../types/endpoints.js'
+import { isClearedCapping } from '../collections/metricValidation.js'
 
 export interface MetricDefinition extends Record<string, unknown> {
   id: DocId
@@ -25,7 +26,8 @@ export async function resolveCaps(metrics: MetricDefinition[], sources: MetricSo
     const kind = (metric.source.startsWith('events:') || metric.source.startsWith('click:')) ? 'binomial' : source?.kind
     const definition = { ...structuredClone(metric), ...(source ? { keyedBy: source.keyedBy } : {}), kind, resolvedCap: null as number | null, historyUnits: undefined as number | undefined, capNotice: undefined as 'no-history' | undefined }
     if (metric.source.startsWith('click:')) { definition.direction = 'increase'; definition.capping = null }
-    const cap = metric.capping?.type ? metric.capping : kind === 'revenue' ? { type: 'percentile' as const, value: 0.99 } : null
+    const cap = metric.capping?.type ? metric.capping
+      : kind === 'revenue' && !isClearedCapping(metric.capping) ? { type: 'percentile' as const, value: 0.99 } : null
     if (kind === 'revenue' || !source && cap && !(metric.source.startsWith('events:') || metric.source.startsWith('click:'))) {
       definition.capping = cap
       if (cap?.type === 'absolute' && typeof cap.value === 'number' && Number.isFinite(cap.value) && cap.value >= 0) {
