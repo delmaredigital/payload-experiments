@@ -45,6 +45,7 @@
       "holdout": 2000
     },
     "excludedMultiArm": 0,
+    "cohortExits": 0,
     "multiArmShare": 0,
     "armMismatch": 0,
     "identityConflictShare": 0,

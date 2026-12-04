@@ -2,6 +2,7 @@ import pg from 'pg'
 import type { Pool, PoolClient } from 'pg'
 
 export interface Executor {
+  schemaName?: string
   query<R>(text: string, params?: unknown[]): Promise<{ rows: R[]; rowCount: number }>
 }
 
@@ -141,7 +142,7 @@ export class ResultsBudgetError extends Error {
 
 /** SQL errors leave a usable connection after rollback. Transport failures and
  * deadline races can leave queries in flight, so those clients must be discarded. */
-function connectionError(error: unknown): Error | undefined {
+export function connectionError(error: unknown): Error | undefined {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
   if (!(error instanceof ResultsBudgetError) && typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)
     && !code.startsWith('08') && !code.startsWith('57P')) return undefined

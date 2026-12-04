@@ -73,8 +73,12 @@ test('retains round goal reporting provenance and recognizes current browser-wri
 test('decided defaults to decision round, retains decision snapshot and offers selected round series', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'decided', snapshotId: 1, winnerArm: 'variantA' })
   vi.mocked(newestSnapshotIds).mockResolvedValue([2, 3])
+  const decision = snap(1, 1, '2026-10-02T00:00:00Z')
+  decision.snapshot.exposures = { ...decision.snapshot.exposures, cohortExits: 2 }
+  const latest = snap(2, 1, '2026-10-03T00:00:00Z')
+  const { cohortExits: _legacyMissing, ...legacyExposures } = latest.snapshot.exposures
   const payload = fakePayload({ collections: { 'xp-phases': [phase(1), phase(2, 'rollout')], 'xp-results-snapshots': [
-    snap(1, 1, '2026-10-02T00:00:00Z'), snap(2, 1, '2026-10-03T00:00:00Z'), snap(3, 2, '2026-10-04T00:00:00Z'),
+    decision, { ...latest, snapshot: { ...latest.snapshot, exposures: legacyExposures } }, snap(3, 2, '2026-10-04T00:00:00Z'),
   ] } })
   const invoke = (query = '') => handleResults(fakeReq({ payload, routeParams: { id: 'exp' }, url: `http://localhost/results${query}` }), { options })
   const response = await (await invoke()).json()
@@ -83,6 +87,7 @@ test('decided defaults to decision round, retains decision snapshot and offers s
   expect(response.decisionSnapshot.computedAt).toBe('2026-10-02T00:00:00Z')
   expect(response.decision).toEqual({ phase: 1, winnerArm: 'variantA' })
   expect(response.snapshot.exposures.cohortExits).toBe(0)
+  expect(response.decisionSnapshot.exposures.cohortExits).toBe(2)
   const snapshotReads = payload.calls.filter(call => call.args.collection === 'xp-results-snapshots')
   expect(snapshotReads).toHaveLength(1)
   expect(snapshotReads[0]!.args).toMatchObject({ limit: 3, where: { id: { in: [2, 3, 1] } } })

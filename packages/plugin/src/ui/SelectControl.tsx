@@ -2,7 +2,7 @@
 import { Children, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { INPUT_COPY } from '../testSurface/copy/common.js'
+import { INPUT_COPY } from '../testSurface/copy/inputs.js'
 
 // Style-free client leaf for the server-safe /puck entry. Inputs.tsx and the
 // admin/editor stylesheets load ui.css for their respective rendering contexts.

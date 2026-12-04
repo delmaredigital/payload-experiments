@@ -577,7 +577,7 @@ test('drops an exposure received exactly at the scheduled end even with a cached
   await accepted(await f.run(f.request({ events: [exposure] })))
   expect(stored()).toEqual([])
   expect(f.load).toHaveBeenCalledOnce()
-  expect(f.warn).toHaveBeenCalledWith({ droppedExposures: 1 }, expect.stringContaining('inactive'))
+  expect(f.warn).toHaveBeenCalledWith({ droppedRequests: 1 }, expect.stringContaining('inactive'))
 })
 test('drops beacons after a committed pause while the cache still contains the test', async () => {
   const f = fixture()
@@ -589,7 +589,7 @@ test('drops beacons after a committed pause while the cache still contains the t
   await accepted(await f.run(f.request({ events: [exposure, { ...exposure, arm: 'control' }] })))
   expect(stored()).toEqual([])
   expect(f.load).toHaveBeenCalledOnce()
-  expect(f.warn).toHaveBeenCalledWith({ droppedExposures: 1 }, expect.stringContaining('inactive'))
+  expect(f.warn).toHaveBeenCalledWith({ droppedRequests: 1 }, expect.stringContaining('inactive'))
   await accepted(await f.run(f.request({ events: [exposure, conversion] })))
   expect(stored().map(row => row.type)).toEqual(['conversion'])
 })
@@ -666,11 +666,11 @@ test.each([undefined, [], ['missing'], ['amount']].map(dimensions => ({ dimensio
 
 test.each(['member', 'non-member', 'timeout', 'missing', 'conversion-only'] as const)(
   'cohort beacon validation with %s lookup', async outcome => {
-    const f = fixture({ cohorts: [{ key: 'audience', include: true, sourceClosedAt: null }] })
-    const query = vi.fn(async ({ text }: { text: string }) => {
-      if (!text.startsWith('WITH')) return { rows: [] }
+    const key = '0123456789abcdef'
+    const f = fixture({ cohorts: [{ key, include: true, sourceClosedAt: null }] })
+    const query = vi.fn(async (_text: string) => {
       if (outcome === 'timeout') throw Object.assign(new Error('cancelled'), { code: '57014' })
-      return { rows: outcome === 'member' ? [{ cohort_key: 'audience' }] : [] }
+      return [{ command: 'SET', rows: [] }, { command: 'SELECT', rows: outcome === 'member' ? [{ cohort_key: key }] : [] }]
     })
     const connect = vi.fn(async () => ({ query, release: vi.fn() }))
     if (outcome !== 'missing') Object.assign(f.payload.db, { pool: { connect } })
@@ -687,13 +687,13 @@ test.each(['member', 'non-member', 'timeout', 'missing', 'conversion-only'] as c
     }
     if (outcome !== 'missing' && outcome !== 'conversion-only') {
       expect(connect).toHaveBeenCalledOnce()
-      expect(query).toHaveBeenNthCalledWith(3, expect.objectContaining({ values: [['audience'], 'visitor', null] }))
+      expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`ARRAY['${key}']`))
     }
   },
 )
 
 test('an unresolved session cannot validate an exclusion-cohort variant beacon', async () => {
-  const f = fixture({ cohorts: [{ key: 'audience', include: false, sourceClosedAt: null }] })
+  const f = fixture({ cohorts: [{ key: '0123456789abcdef', include: false, sourceClosedAt: null }] })
   const { runtime } = f.options
   runtime.proxyRuntime = { ...runtime.proxyRuntime, getUnit: () => ({ attributes: {}, sessionUnknown: true }) }
   const connect = vi.fn()

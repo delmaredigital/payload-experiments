@@ -61,6 +61,7 @@ const shape = object({
   object({ code: oneOf('goal-in-some-versions'), metricId: id, name: string }),
   object({ code: oneOf('placement-unchecked'), detail: object({}, { collection: string, id, path: string }) }),
   object({ code: oneOf('rapid-browser-events') }),
+  object({ code: oneOf('cohort-no-exposures') }),
   object({ code: oneOf('paused-share'), pausedDays: number }),
   object({ code: oneOf('schedule-population'), summary: string }),
 )) })
@@ -68,9 +69,9 @@ const shape = object({
 /** Validate the frozen JSON shape and headline/rollout invariants before storage.
  * This also accepts the shared CORE-13/admin fixtures without any I/O.
  */
-export function validateSnapshot(value: unknown): asserts value is Snapshot {
+export function validateSnapshot(value: unknown): asserts value is SnapshotWithLegacyExposures {
   if (!shape(value)) throw new XpAnalysisError('snapshot-shape')
-  const snapshot = value as Snapshot
+  const snapshot = value as SnapshotWithLegacyExposures
   if ((snapshot.phaseKind === 'test' && snapshot.winnerArm !== null)
     || (snapshot.phaseKind === 'rollout' && (snapshot.winnerArm === null || !(snapshot.winnerArm in snapshot.exposures.perArm)))
     || snapshot.verdict.headline !== snapshot.verdict.finding + (snapshot.verdict.action ? ` ${snapshot.verdict.action}` : '')
@@ -79,7 +80,7 @@ export function validateSnapshot(value: unknown): asserts value is Snapshot {
   }
 }
 
-type SnapshotWithLegacyExposures = Omit<Snapshot, 'exposures'> & {
+export type SnapshotWithLegacyExposures = Omit<Snapshot, 'exposures'> & {
   exposures: Omit<Snapshot['exposures'], 'cohortExits'> & { cohortExits?: number }
 }
 

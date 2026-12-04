@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server.js'
 import { createLocalReq } from 'payload'
+import { Pool } from 'pg'
 import { expect, test } from 'vitest'
 import { cohortKey } from '../src/cohorts/key.js'
 import { cohortMembershipQuery } from '../src/db/cohortMembership.js'
@@ -84,5 +85,39 @@ test('the proxy sees a link committed after the cohort build and probes membersh
     expect(scansMembershipTable(rows[0]!['QUERY PLAN'][0]!.Plan)).toBe(false)
   } finally {
     await teardown()
+  }
+}, 60_000)
+
+test('a timed-out cohort lookup restores the default statement timeout on the same pooled client', async () => {
+  const harness = await createIntegrationHarness()
+  const lookupPool = new Pool({ ...harness.pool.options, max: 1, statement_timeout: 5_000 })
+  try {
+    const blocker = await harness.pool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query(`LOCK TABLE "${harness.schemaName}".xp_cohort_members IN ACCESS EXCLUSIVE MODE`)
+      const client = await lookupPool.connect()
+      let defaultTimeout
+      try {
+        defaultTimeout = (await client.query('SHOW statement_timeout')).rows
+      } finally {
+        client.release()
+      }
+      const lookup = createPostgresCohortLookup({ pool: lookupPool, schemaName: harness.schemaName })
+      await expect(lookup({ keys: ['0123456789abcdef'], visitorId: 'current-browser' })).rejects.toMatchObject({ code: '57014' })
+      const reused = await lookupPool.connect()
+      try {
+        expect(reused).toBe(client)
+        expect((await reused.query('SHOW statement_timeout')).rows).toEqual(defaultTimeout)
+      } finally {
+        reused.release()
+      }
+    } finally {
+      try { await blocker.query('ROLLBACK') }
+      finally { blocker.release() }
+    }
+  } finally {
+    await lookupPool.end()
+    await harness.teardown()
   }
 }, 60_000)

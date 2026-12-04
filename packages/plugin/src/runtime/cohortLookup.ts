@@ -5,9 +5,7 @@ import { COHORT_LOOKUP_TIMEOUT_MS, lookupPooledCohorts } from '../db/cohortPool.
 export type CohortLookup = (args: CohortLookupArgs) => Promise<Set<string>>
 
 export function createPostgresCohortLookup({ pool, schemaName }: { pool: Pool; schemaName?: string }): CohortLookup {
-  return async args => args.keys.length && (args.visitorId || args.userId)
-    ? lookupPooledCohorts(pool, schemaName, args)
-    : new Set()
+  return args => lookupPooledCohorts(pool, schemaName, args)
 }
 
 /** Bound host-supplied adapters too. Missing and failed lookups leave all requested keys unknown. */

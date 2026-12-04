@@ -867,7 +867,7 @@ function cohortFixture() {
   return context
 }
 
-test('Start freezes latest test round and reuses a closed registry row, omitting the test from the manifest', async () => {
+test('Start freezes latest test round and reuses a closed registry row, publishing the cohort in the manifest', async () => {
   const { req, payload, options, manifests, executor } = cohortFixture()
   const restRequest = Object.assign(new Request('https://example.test/api/xp/experiments/1/start', {
     method: 'POST', headers: { 'X-Manager-Scope': 'site' },
@@ -882,7 +882,11 @@ test('Start freezes latest test round and reuses a closed registry row, omitting
     { attribute: 'country', type: 'string' },
     { kind: 'cohort', experiment: '7', phase: 3, arms: ['control', 'variantA'], include: true, key: expect.stringMatching(/^[a-f0-9]{16}$/) },
   ] })
-  expect(manifests[0]).toMatchObject({ experiments: [] })
+  const frozen = payload.documents['xp-phases']![0]!.targeting as Array<{ key?: string }>
+  expect(manifests[0]).toMatchObject({ experiments: [{
+    slug: 'hero', targeting: [{ attribute: 'country', op: 'eq', type: 'string', value: 'US' }],
+    cohorts: [{ key: frozen[1]!.key, include: true, sourceClosedAt: null }],
+  }] })
   const sql = executor.calls.map(call => call.text)
   expect(sql.filter(text => text.includes("hashtext('xp:cohort')"))).toHaveLength(1)
   expect(sql.some(text => text.includes('INSERT INTO "xp_cohort_members"'))).toBe(false)

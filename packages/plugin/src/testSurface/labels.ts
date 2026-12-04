@@ -1,16 +1,10 @@
-import type { ArmKey, ExperimentKind, Status } from '../types/contracts.js'
+import type { ArmKey, ExperimentKind } from '../types/contracts.js'
 import type { VerdictCode } from '../types/snapshot.js'
 import { ARM_LABELS } from '../labels/arms.js'
+import { STATUS_LABELS, type DisplayStatus } from '../labels/status.js'
 
 export { ARM_LABELS }
-export const STATUS_LABELS = {
-  draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived',
-  scheduled: 'Scheduled', paused: 'Paused',
-} satisfies Record<Status | 'scheduled', string>
-export type DisplayStatus = keyof typeof STATUS_LABELS
-export function displayStatus({ status, startedAt }: { status: Status; startedAt?: string | null }, now = Date.now()): DisplayStatus {
-  return status === 'running' && Date.parse(startedAt ?? '') > now ? 'scheduled' : status
-}
+export { STATUS_LABELS, displayStatus, type DisplayStatus } from '../labels/status.js'
 export const PHASE_KIND_LABELS = { test: 'during the test', rollout: 'after shipping' } as const
 export const KIND_LABELS = {
   block: 'Block on a page', page: 'Whole page', flag: 'Setting in code', code: 'Developer code',

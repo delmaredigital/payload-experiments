@@ -1,10 +1,9 @@
 import { cohortRelationshipId, readCohortRule } from '../cohorts/rule.js'
 import { cohortRuleSummary } from '../testSurface/copy/cohorts.js'
-import { withCohortExitDefault } from '../results/snapshot.js'
+import { withCohortExitDefault, type SnapshotWithLegacyExposures } from '../results/snapshot.js'
 import type { PayloadRequest } from 'payload'
 import type { EndpointContext, ErrorEnvelope, ResultsResponse, RefusalCode, PhaseSummary } from '../types/endpoints.js'
 import type { DocId } from '../types/contracts.js'
-import type { Snapshot } from '../types/snapshot.js'
 import type { ResultsPhase } from '../db/snapshots.js'
 import { resultsMetadata, newestSnapshotIds } from '../db/snapshots.js'
 import { pooledExecutor } from '../db/executor.js'
@@ -18,7 +17,7 @@ export function resultsError(status: number, code: RefusalCode, message: string)
   return Response.json({ errors: [{ code, message }] } satisfies ErrorEnvelope, { status, headers })
 }
 
-export type SnapshotDocument = { id: DocId; experiment: DocId | { id: DocId }; phase: number; computedAt: string; snapshot: Snapshot }
+export type SnapshotDocument = { id: DocId; experiment: DocId | { id: DocId }; phase: number; computedAt: string; snapshot: SnapshotWithLegacyExposures }
 export async function readSnapshots(req: PayloadRequest, ids: DocId[], { per = 'phase', decisionId, seriesPhase }: {
   per?: 'phase' | 'experiment'; decisionId?: DocId | null; seriesPhase?: number
 } = {}): Promise<SnapshotDocument[]> {
@@ -30,7 +29,6 @@ export async function readSnapshots(req: PayloadRequest, ids: DocId[], { per = '
     where: seriesPhase === undefined ? { id: { in: snapshotIds } }
       : { and: [{ experiment: { in: ids } }, { phase: { equals: seriesPhase } }] } })
   return (docs as unknown as SnapshotDocument[])
-    .map(doc => ({ ...doc, snapshot: withCohortExitDefault(doc.snapshot) }))
     .sort((a, b) => Date.parse(b.computedAt) - Date.parse(a.computedAt) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }
 
@@ -96,7 +94,8 @@ export async function handleResults<TUser extends { id: string | number } = { id
   if (selected !== null && !records.some(record => record.phase === phase)) return resultsError(404, 'not-found', 'Round not found')
   const snapshot = snapshots.find(snapshot => snapshot.phase === phase)?.snapshot ?? null
   const response: ResultsResponse = { experiment: { name: metadata.name ?? '', kind: metadata.kind, status: metadata.status },
-    phases, snapshot, ...(decision ? { decisionSnapshot: decision } : {}) }
+    phases, snapshot: snapshot ? withCohortExitDefault(snapshot) : null,
+    ...(decision ? { decisionSnapshot: withCohortExitDefault(decision) } : {}) }
   const decisionPhase = decision?.phase ?? records.filter(record => record.phaseKind === 'test').at(-1)?.phase
   if (typeof metadata.winnerArm === 'string' && metadata.winnerArm.length > 0 && decisionPhase !== undefined) {
     response.decision = { phase: decisionPhase, winnerArm: metadata.winnerArm }
