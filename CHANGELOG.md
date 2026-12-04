@@ -13,6 +13,13 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+## [0.20.0-next.2] - 2026-12-04
+
+### plugin
+
+- Includes [plugin 0.5.1](#051---2026-12-04) for Payload 4. Editors can pause and resume tests, schedule when they run, build audiences from earlier tests, and publish content independently in each language.
+- Migration impact is the same as [0.5.0](#050---2026-12-04). Hosts upgrading from `0.20.0-next.1` also apply the intervening upgrade steps for [0.4.0](#040---2026-12-03).
+
 ## [0.20.0-next.1] - 2026-11-04
 
 ### plugin
