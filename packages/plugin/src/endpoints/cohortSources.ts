@@ -11,9 +11,20 @@ import type { TestDocument } from '../testSurface/surface/testDocument.model.js'
 import type { DocId, Status } from '../types/contracts.js'
 import type { CohortSourceOption, CohortSourceRound, CohortSourcesResult, EndpointContext } from '../types/endpoints.js'
 import { experimentId } from './routeId.js'
+import { phasesCollection } from '../collections/phases.js'
+import type { ResolvedOptions } from '../types/contracts.js'
 import { readSnapshots, resultsError, type SnapshotDocument } from './results.js'
 
 const PAGE_SIZE = 20
+
+/** Round numbers and dates follow xp-phases read access exactly: the collection's own access function
+ * (built from the same options), called with the manager's req. */
+async function canReadPhases(req: PayloadRequest, options: Pick<ResolvedOptions, "access">): Promise<boolean> {
+  // phasesCollection reads only options.access.
+  const read = phasesCollection(options as ResolvedOptions).access?.read
+  if (typeof read !== 'function') return false
+  try { return (await read({ req } as Parameters<typeof read>[0])) === true } catch { return false }
+}
 const LIVE: Status[] = ['running', 'paused']
 const PAST: Status[] = ['draft', 'stopped', 'decided', 'archived']
 
@@ -61,7 +72,8 @@ function metricIds(metrics: Candidate['metrics']) {
   })
 }
 
-async function currentRounds(req: PayloadRequest, candidates: Candidate[], latest: Awaited<ReturnType<typeof latestCohortRounds>>) {
+/** Without xp-phases read access, show no round number or dates: only the test document's own fields. */
+async function currentRounds(req: PayloadRequest, candidates: Candidate[]) {
   const goals = [...new Set(candidates.flatMap(doc => metricIds(doc.metrics)))]
   const names = new Map<string, string>()
   if (goals.length) {
@@ -70,11 +82,8 @@ async function currentRounds(req: PayloadRequest, candidates: Candidate[], lates
     for (const doc of docs) names.set(String(doc.id), String(doc.name))
   }
   const roundsByTest = new Map<string, CohortSourceRound[]>()
-  const byId = new Map(candidates.map(doc => [String(doc.id), doc]))
-  for (const round of latest) {
-    const doc = byId.get(String(round.id))
-    if (!doc) continue
-    roundsByTest.set(String(doc.id), [{ phase: round.phase, ...roundDates(round.startedAt, round.endedAt), arms: roundVersions(doc.arms),
+  for (const doc of candidates) {
+    roundsByTest.set(String(doc.id), [{ phase: null, startedAt: null, endedAt: null, closedAt: null, arms: roundVersions(doc.arms),
       goals: metricIds(doc.metrics).flatMap(metricId => {
         const name = names.get(String(metricId))
         return name === undefined ? [] : [{ metricId, name }]
@@ -84,9 +93,9 @@ async function currentRounds(req: PayloadRequest, candidates: Candidate[], lates
   return roundsByTest
 }
 
-async function optionsFor(req: PayloadRequest, candidates: Candidate[], canRead: boolean, now: number, latest?: Awaited<ReturnType<typeof latestCohortRounds>>) {
+async function optionsFor(req: PayloadRequest, candidates: Candidate[], phasesReadable: boolean, now: number) {
   if (!candidates.length) return []
-  const rounds = canRead ? await frozenRounds(req, candidates.map(doc => doc.id)) : await currentRounds(req, candidates, latest ?? await latestCohortRounds(pooledExecutor(req.payload), candidates.map(doc => doc.id)))
+  const rounds = phasesReadable ? await frozenRounds(req, candidates.map(doc => doc.id)) : await currentRounds(req, candidates)
   return candidates.flatMap(doc => {
     const available = rounds.get(String(doc.id))
     return available?.length ? [{ id: doc.id, name: doc.name, status: displayStatus(doc, now), unitType: doc.unitType, rounds: available }] : []
@@ -119,8 +128,9 @@ export async function savedCohortSources<TUser extends { id: DocId }>(req: Paylo
   const canRead = (await (options.access.readResults ?? options.access.manage)({ req })) === true
   const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
     where: { id: { in: wanted } }, select: selectCandidate })
-  const sources = await optionsFor(req, docs as unknown as Candidate[], canRead, Date.now())
-  if (canRead) await addEstimates(req, sources)
+  const phasesReadable = await canReadPhases(req, options)
+  const sources = await optionsFor(req, docs as unknown as Candidate[], phasesReadable, Date.now())
+  if (canRead && phasesReadable) await addEstimates(req, sources)
   return sources
 }
 
@@ -139,10 +149,10 @@ export async function handleCohortSources<TUser extends { id: DocId }>(req: Payl
   const term = q.trim().replace(/[\\%_]/g, '\\$&')
   const canRead = (await (options.access.readResults ?? options.access.manage)({ req })) === true
   const now = Date.now()
+  const phasesReadable = await canReadPhases(req, options)
   const dependencies = new Map<string, string[]>()
   const exec = pooledExecutor(req.payload)
   const selected: Candidate[] = []
-  const latest: Awaited<ReturnType<typeof latestCohortRounds>> = []
   for (const statuses of [LIVE, PAST]) {
     if (selected.length === PAGE_SIZE) break
     const and: Where[] = [{ status: { in: statuses } }]
@@ -150,18 +160,21 @@ export async function handleCohortSources<TUser extends { id: DocId }>(req: Payl
     if (exclude !== undefined) and.push({ id: { not_equals: exclude } })
     const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
       where: { and }, select: selectCandidate })
-    const candidates = new Map((docs as unknown as Candidate[]).map(doc => [String(doc.id), doc]))
-    const rounds = await latestCohortRounds(exec, [...candidates.values()].map(doc => doc.id))
-    rounds.sort((a, b) => timestampMs(b.startedAt) - timestampMs(a.startedAt) || String(a.id).localeCompare(String(b.id)))
-    for (const round of rounds) {
+    const candidates = docs as unknown as Candidate[]
+    // Only tests with a test round are listed. Without xp-phases access the phase rows decide existence
+    // only; nothing from them is returned, and ordering uses the test document's own start time.
+    const latestRounds = await latestCohortRounds(exec, candidates.map(doc => doc.id))
+    const started = new Map(latestRounds.map(round => [String(round.id), phasesReadable ? timestampMs(round.startedAt)
+      : (() => { const doc = candidates.find(candidate => String(candidate.id) === String(round.id)); return doc?.startedAt ? timestampMs(doc.startedAt) : 0 })()]))
+    const ordered = candidates.filter(doc => started.has(String(doc.id)))
+      .sort((a, b) => started.get(String(b.id))! - started.get(String(a.id))! || String(a.id).localeCompare(String(b.id)))
+    for (const doc of ordered) {
       if (selected.length === PAGE_SIZE) break
-      const doc = candidates.get(String(round.id))
-      if (!doc || exclude !== undefined && await reachesTarget(exec, String(doc.id), String(exclude), dependencies)) continue
+      if (exclude !== undefined && await reachesTarget(exec, String(doc.id), String(exclude), dependencies)) continue
       selected.push(doc)
-      latest.push(round)
     }
   }
-  const docs = await optionsFor(req, selected, canRead, now, latest)
-  if (canRead) await addEstimates(req, docs)
+  const docs = await optionsFor(req, selected, phasesReadable, now)
+  if (canRead && phasesReadable) await addEstimates(req, docs)
   return Response.json({ docs } satisfies CohortSourcesResult, { headers: { 'Cache-Control': 'private, no-store' } })
 }

@@ -62,7 +62,7 @@ export const COHORT_EDITOR = {
 } as const
 
 export const cohortRoundCount = (count: number) => count === 1 ? '1 round' : `${count} rounds`
-export const latestCohortRound = (round: number) => `Latest round (round ${round})`
+export const latestCohortRound = (round: number | null) => round == null ? 'Latest round' : `Latest round (round ${round})`
 /** Dates read in the site's time zone (the schedule default), else the browser's. */
 export function cohortRoundLabel({ phase, startedAt, endedAt }: { phase: number; startedAt: string; endedAt: string | null }, timeZone?: string) {
   const roundDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) })

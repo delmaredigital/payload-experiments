@@ -143,3 +143,19 @@ test('a locked audience shows the saved summary without editing controls', () =>
   expect(screen.queryByRole('combobox', { name: 'Test' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Add people from an earlier test' })).toBeNull()
 })
+
+test('without phase access the round shows only "Latest round", with no number, dates or round count', async () => {
+  const hidden: CohortSourceRound = { ...latest, phase: null, startedAt: null, endedAt: null, closedAt: null, estimate: undefined }
+  setup([hidden])
+  fireEvent.click(screen.getByRole('button', { name: 'Add people from an earlier test' }))
+  const search = screen.getByRole('combobox', { name: 'Test' })
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  const option = await screen.findByRole('option', { name: /Signup/ })
+  expect(option.textContent).not.toMatch(/round/i)
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  const round = await screen.findByRole('combobox', { name: 'Round' })
+  expect(round.textContent).toContain('Latest round')
+  expect(round.textContent).not.toMatch(/round \d|Oct/)
+  expect(screen.getByText('Size shows after the first results run.')).toBeTruthy()
+})

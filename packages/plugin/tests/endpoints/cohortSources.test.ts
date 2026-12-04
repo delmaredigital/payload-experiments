@@ -77,13 +77,16 @@ test('only managers can list cohort sources', async () => {
   expect(payload.calls).toEqual([])
 })
 
-test('without results access the manager sees the latest round with current labels and goals and no sizes', async () => {
+test('without phase access the manager sees only "Latest round": no round number, no dates, no sizes', async () => {
   vi.mocked(readSnapshots).mockClear()
   const { response, payload } = await request('?q=EMAIL', { readResults: false })
   const { docs } = await response.json()
   expect(docs).toMatchObject([{ id: 'earlier', rounds: [{
-    phase: 2, arms: [{ label: 'Current label' }], goals: [{ metricId: 3, name: 'Current goal' }],
+    phase: null, startedAt: null, endedAt: null, closedAt: null,
+    arms: [{ label: 'Current label' }], goals: [{ metricId: 3, name: 'Current goal' }],
   }] }])
+  expect(docs[0].rounds).toHaveLength(1)
+  expect(JSON.stringify(docs)).not.toContain(endedAt)
   expect(docs[0].rounds[0]).not.toHaveProperty('estimate')
   expect(payload.calls.some(call => call.args.collection === 'xp-phases')).toBe(false)
   expect(readSnapshots).not.toHaveBeenCalled()
@@ -121,8 +124,8 @@ test.each(['?q=%00', '?q=a&q=b', '?exclude=', '?exclude=%00'])('invalid query %s
 test('the latest test round survives canceling a restart and discarding a rollout winner', async () => {
   for (const readResults of [true, false]) {
     const canceled = await request('?q=canceled', { readResults })
-    expect((await canceled.response.json()).docs).toMatchObject([{ id: 'canceled', rounds: [{ phase: 1 }] }])
+    expect((await canceled.response.json()).docs).toMatchObject([{ id: 'canceled', rounds: [{ phase: readResults ? 1 : null }] }])
     const discarded = await request('?q=discarded', { readResults })
-    expect((await discarded.response.json()).docs).toMatchObject([{ id: 'discarded', rounds: [{ phase: 2 }] }])
+    expect((await discarded.response.json()).docs).toMatchObject([{ id: 'discarded', rounds: [{ phase: readResults ? 2 : null }] }])
   }
 })

@@ -66,7 +66,7 @@ export function CohortRuleEditor({ test, surface, index, pending = false, draftI
       onChange={event => update({ ...rule, phase: event.target.value === 'latest' ? 'latest' : Number(event.target.value), arms: [], goal: undefined })}>
       <option value="latest">{source?.rounds[0] ? latestCohortRound(source.rounds[0].phase) : C.chooseTestFirst}</option>
       {rule.phase !== 'latest' && !round ? <option value={rule.phase}>{C.round} {rule.phase}</option> : null}
-      {source?.rounds.map(item => <option value={item.phase} key={item.phase}>{cohortRoundLabel(item, surface.timeZone || undefined)}</option>)}
+      {source?.rounds.flatMap(item => item.phase == null || item.startedAt == null ? [] : [<option value={item.phase} key={item.phase}>{cohortRoundLabel({ ...item, phase: item.phase, startedAt: item.startedAt }, surface.timeZone || undefined)}</option>])}
     </Select>
     <fieldset className="xp-cohort-options" disabled={disabled || !round} aria-describedby={!rule.arms.length ? `${id}-versions-error` : undefined}>
       <legend>{C.versions}</legend>
@@ -181,7 +181,7 @@ function CohortSourceCombobox({ apiRoute, exclude, value, disabled, focusOnMount
           onMouseDown={event => event.preventDefault()} onClick={() => choose(row)}>
           <span className="xp-page-option-main">{row.name}</span>
           <StatusChip status={row.status} />
-          <span className="xp-page-option-detail">{cohortRoundCount(row.rounds.length)}</span>
+          {row.rounds.every(round => round.phase != null) ? <span className="xp-page-option-detail">{cohortRoundCount(row.rounds.length)}</span> : null}
         </div>)}
       </div>
       {!result ? <p className="xp-page-message" role="status">{C.loading}</p>

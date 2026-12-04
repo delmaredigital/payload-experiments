@@ -61,8 +61,9 @@ export interface CohortEstimate {
   perArm: Partial<Record<ArmKey, { exposed: number; converters: Record<string, number> }>>
 }
 export interface CohortSourceRound {
-  phase: number
-  startedAt: string
+  /** null: the manager cannot read this test's rounds (xp-phases access), so only "Latest round" is offered. */
+  phase: number | null
+  startedAt: string | null
   endedAt: string | null
   closedAt: string | null
   arms: Array<{ key: ArmKey; label: string; kind: ArmKind }>
