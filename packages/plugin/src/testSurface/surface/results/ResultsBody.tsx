@@ -143,11 +143,11 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const roundActions: ResultsPageParts['roundActions'] = {}
   for (const action of lifecycle) {
     if (statusReadPending) break
-    if (action.id === 'decide' && (decisionRound || state !== 'loading')) roundActions.decide = <LifecycleButton action={action}
+    if (action.id === 'decide' && (decisionRound || state !== 'loading')) roundActions.decide = <LifecycleButton key={action.id} action={action}
       reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing} onClick={() => {
         if (decisionRound) setDeciding({ ...decisionRound, results: data && round === decisionRound.phase && 'arms' in decisionRound && (state === 'ready' || state === 'empty') ? data : undefined })
       }} />
-    if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton action={action}
+    if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton key={action.id} action={action}
       disabled={busy || !!deciding} onClick={() => {
         setActionError(null)
         setReleasing({ phase: managerDoc?.phase })
