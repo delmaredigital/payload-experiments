@@ -91,10 +91,10 @@ const samples: Record<string, unknown[][]> = {
   unpublishedPlacementCopy: [[], ['Home']], goalInSomeVersionsCopy: [[], ['Sign up']],
   labelWithCode: [['English', 'en-US'], ['English', 'en-GB']],
   placementLanguageSuffix: [[{}], [{ locales: [] }], [{ locales: ['English', 'French'] }], [{ allLocales: true }]],
-  stoppedCopy: [[null], ['2 Nov 2026']], decidedCopy: [[null, 'Example'], ['2 Nov 2026', 'Example']],
+  stoppedCopy: [[null], ['Nov 2, 2026']], decidedCopy: [[null, 'Example'], ['Nov 2, 2026', 'Example']],
   firstStartOnlyCopy: [['draft'], ['running'], ['stopped'], ['decided'], ['archived']],
   chartSummary: [['Example', 'Example', 'Example', 'Example', []], ['Example', 'Example', 'Example', 'Example', ['Example']]],
-  pagesReleasedCopy: [['2 Nov 2026'], ['2 Nov 2026', 'Example']],
+  pagesReleasedCopy: [['Nov 2, 2026'], ['Nov 2, 2026', 'Example']],
   suggestedWeeks: [[3]], weeksHint: [[28]], layerSummary: [[30, 70]], layerRow: [['Example', 'Example', 30]],
   issueMessage: [[{ code: 'weights-total', message: 'Example' }, 50], [{ code: 'future', message: 'Example' }, 100]],
   refusalMessage: [

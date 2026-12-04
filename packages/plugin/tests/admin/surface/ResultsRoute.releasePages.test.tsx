@@ -12,7 +12,7 @@ vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readines
   Banner: () => null, SaveStatus: () => null,
 } }))
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
-const at = '2026-11-03T12:00:00Z'
+const at = new Date(2026, 10, 3, 12).toISOString()
 const eligible = props({ id: 'page/test', kind: 'page', status: 'archived', phase: 1, decision: { phase: 1, winnerArm: 'variantA' } }).test.doc!
 const surface = { ...props().surface, canReadResults: true, userId: 7, userCollection: 'editors' }
 beforeEach(() => {
@@ -111,14 +111,14 @@ test('success posts once, latches Escape while busy, refetches the document and 
     },
   ])
   await act(async () => finish())
-  await screen.findByText('Pages released 3 Nov 2026 by you')
+  await screen.findByText('Pages released Nov 3, 2026 by you')
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Release pages' })).toBeNull())
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(reads()).toBeGreaterThan(before)
   expect(fetcher.mock.calls.some(([url]) => url.includes('/editors/'))).toBe(false)
   view.unmount()
   render(<ResultsRoute id={eligible.id} surface={surface} />)
-  expect(await screen.findByText('Pages released 3 Nov 2026 by you')).toBeTruthy()
+  expect(await screen.findByText('Pages released Nov 3, 2026 by you')).toBeTruthy()
 })
 
 test('refusal stays in the dialog with the mapped error until dismissed', async () => {
@@ -159,10 +159,10 @@ test('a successful release notifies another watcher after the results view unmou
 })
 
 test.each([
-  [json({ name: 'Alex Editor', email: 'alex@example.test' }), 'Pages released 3 Nov 2026 by Alex Editor'],
-  [json({ email: 'alex@example.test' }), 'Pages released 3 Nov 2026 by alex@example.test'],
-  [json({}, 403), 'Pages released 3 Nov 2026'],
-  [new Error('offline'), 'Pages released 3 Nov 2026'],
+  [json({ name: 'Alex Editor', email: 'alex@example.test' }), 'Pages released Nov 3, 2026 by Alex Editor'],
+  [json({ email: 'alex@example.test' }), 'Pages released Nov 3, 2026 by alex@example.test'],
+  [json({}, 403), 'Pages released Nov 3, 2026'],
+  [new Error('offline'), 'Pages released Nov 3, 2026'],
 ] as const)('later visits resolve the author once or retain the date (%s)', async (author, line) => {
   const fetcher = setup({ ...eligible, decision: { winnerArm: 'variantA', pagesReleasedAt: at, pagesReleasedBy: 'other/editor' } }, { author })
   render(<ResultsRoute id={eligible.id} surface={surface} />)
@@ -174,12 +174,12 @@ test.each([
 })
 
 test.each([
-  [json({ name: 'Alex Editor' }), 'Pages released 3 Nov 2026 by Alex Editor'],
-  [json({}, 403), 'Pages released 3 Nov 2026'],
+  [json({ name: 'Alex Editor' }), 'Pages released Nov 3, 2026 by Alex Editor'],
+  [json({}, 403), 'Pages released Nov 3, 2026'],
 ] as const)('a user-less surface resolves the release author or keeps the date (%s)', async (author, line) => {
   const fetcher = setup({ ...eligible, decision: { winnerArm: 'variantA', pagesReleasedAt: at, pagesReleasedBy: '7' } }, { author })
   render(<ResultsRoute id={eligible.id} surface={{ ...surface, userId: undefined }} />)
   await screen.findByText(line)
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.includes('/editors/7?'))).toHaveLength(1))
-  expect(screen.queryByText('Pages released 3 Nov 2026 by you')).toBeNull()
+  expect(screen.queryByText('Pages released Nov 3, 2026 by you')).toBeNull()
 })

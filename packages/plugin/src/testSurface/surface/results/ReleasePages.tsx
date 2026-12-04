@@ -7,7 +7,7 @@ import { createApi } from '../../api.js'
 import { ACTIONS_COPY, actionTitle } from '../../copy/actions.js'
 import { READINESS_COPY } from '../../copy/readiness.js'
 import { RESULTS_COPY as C, pagesReleasedCopy } from '../../copy/results.js'
-import { formatDate } from '../../format/date.js'
+import { useDateFormatter } from '../../format/useDateFormatter.js'
 import { pagesReleasedBy, type PageReleaseDecision } from '../../results/releasePages.model.js'
 
 export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClose, onSuccess, onRefusal }: {
@@ -46,6 +46,7 @@ export function ReleasePagesDialog({ id, name, phase, disabled, apiRoute, onClos
 export function PagesReleased({ decision, apiRoute, userId, userCollection: collection }: {
   decision: PageReleaseDecision; apiRoute: string; userId?: DocId; userCollection?: string
 }) {
+  const formatDate = useDateFormatter()
   const by = decision.pagesReleasedBy
   const [resolved, setResolved] = useState<{ key: string; author: { name?: string | null; email?: string | null } } | null>(null)
   const key = JSON.stringify([apiRoute, collection, by])

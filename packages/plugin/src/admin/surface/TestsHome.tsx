@@ -11,6 +11,7 @@ import { createApi } from '../../testSurface/api.js'
 import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { noMatchesLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { Banner, EmptyState, StatusChip } from '../../ui/Feedback.js'
+import { useDateFormatter } from '../../testSurface/format/useDateFormatter.js'
 import { Button } from '../../ui/Button.js'
 import { SearchInput } from '../../ui/Inputs.js'
 import { SurfaceShell } from './SurfaceShell.js'
@@ -180,6 +181,8 @@ function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canRea
   canManage: boolean; canReadResults: boolean; onSelect: (test: HomeTest, action: ExperimentAction) => void
   tests: HomeTest[]; summaries: SummaryResponse; goalNames: Record<string, string>; adminRoute: string; flagPoints?: ReadinessContext['flagPoints']; search: string; clear: () => void
 }) {
+  const formatDate = useDateFormatter()
+  const now = Date.now()
   const groups = groupTests(tests, summaries, search)
   if (!groups.some(group => group.tests.length)) return <div className="xp-tests-no-matches"><p>{noMatchesLine(search)}</p>
     <Button variant="quiet" size="sm" onClick={clear}>{SURFACE_COPY.clear}</Button></div>
@@ -187,7 +190,7 @@ function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canRea
     if (!group.tests.length) return null
     const rows = <div className="xp-tests-list">{group.tests.map(test => {
       const summary = summaries[test.id]
-      const card = homeCard(test, summary, adminRoute, flagPoints, goalNames, canReadResults)
+      const card = homeCard(test, summary, adminRoute, { formatDate, now, flagPoints, goalNames, canReadResults })
       const ready = test.status === 'draft' && summary?.ready === true
       const actions = availableActions({ ...test, canManage, canReadResults })
       const primary = ready ? actions.find(action => action.id === 'start') : undefined

@@ -144,11 +144,11 @@ test.each(['draft', 'stopped'] as const)('a Start access refusal stays in the %s
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 test('stopped test shows the date and restart copy, confirms before posting, then reloads', async () => {
-  const p = props({ status: 'stopped', stoppedAt: '2026-11-01T12:00:00Z' })
+  const p = props({ status: 'stopped', stoppedAt: new Date(2026, 10, 1, 12).toISOString() })
   const fetcher = vi.fn().mockResolvedValue(success())
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
-  expect(screen.getByText('Stopped 1 Nov 2026. You can edit the versions, goal, audience or length. Starting again resets the results.')).toBeTruthy()
+  expect(screen.getByText('Stopped Nov 1, 2026. You can edit the versions, goal, audience or length. Starting again resets the results.')).toBeTruthy()
   fireEvent.click(button('Start a new round'))
   expect(fetcher).not.toHaveBeenCalled()
   expect(screen.getByText('Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.')).toBeTruthy()
@@ -168,11 +168,11 @@ test('running sentence omits unknown parts and offers only the three status acti
 test('running people count comes from the summary with results access, once per mount and status', async () => {
   const fetcher = vi.fn().mockImplementation(async () => response({ xp1: { exposures: 1200, days: 1, verdict: null } }))
   vi.stubGlobal('fetch', fetcher)
-  const p = props({ status: 'running', startedAt: '2026-11-01T12:00:00Z' })
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
   p.surface.canReadResults = true
   const view = render(<Banner {...p} />)
   await waitFor(() => expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('1,200 people so far'))
-  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toMatch(/^Running since 1 Nov 2026 · 1,200 people so far · about \d+ days to go$/)
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toMatch(/^Running since Nov 1, 2026 · 1,200 people so far · about \d+ days to go$/)
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher).toHaveBeenCalledWith('/custom-api/xp/experiments/summary?ids=xp1', { method: 'GET', credentials: 'include' })
   view.rerender(<Banner {...p} test={{ ...p.test, doc: { ...p.test.doc!, name: 'New name' } }} />)
@@ -237,13 +237,13 @@ test('Stop uses the established confirmation and displays a refusal inside the d
   expect(p.test.reload).toHaveBeenCalledTimes(1)
 })
 test('decided uses saved winner label and model actions, including typed discard and Archive after content', async () => {
-  const p = props({ status: 'decided', decidedAt: '2026-11-01T12:00:00Z',
+  const p = props({ status: 'decided', decidedAt: new Date(2026, 10, 1, 12).toISOString(),
     arms: [...doc.arms, { key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0 }],
     decision: { winnerArm: 'variantA', contentReport: { docs: [{ collection: 'pages', id: 1, ok: true }] } } })
   const fetcher = vi.fn().mockResolvedValue(success())
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
-  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Decided 1 Nov 2026: Short headline.')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Decided Nov 1, 2026: Short headline.')
   for (const name of ['Make it the content', 'Release holdout', 'Discard winner', 'Finish archiving']) expect(button(name)).toBeTruthy()
   fireEvent.click(button('Discard winner'))
   expect(dialogButton('Discard winner').classList.contains('xp-ui-button--danger')).toBe(true)

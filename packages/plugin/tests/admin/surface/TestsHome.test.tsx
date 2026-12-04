@@ -151,7 +151,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
     { id: 'green', name: 'Healthy test', kind: 'flag', status: 'running', analysis: { plannedDurationDays: 28 } },
     { id: 'ready', name: 'Ready test', kind: 'flag', status: 'draft' },
     { id: 'next', name: 'Setup test', kind: 'flag', status: 'draft' },
-    { id: 'decided', name: 'Decided test', kind: 'flag', status: 'decided', decidedAt: '2026-10-12T23:30:00Z', arms: [{ key: 'variantA', label: 'Short form' }], decision: { winnerArm: 'variantA' } },
+    { id: 'decided', name: 'Decided test', kind: 'flag', status: 'decided', decidedAt: new Date(2026, 9, 12, 19, 30).toISOString(), arms: [{ key: 'variantA', label: 'Short form' }], decision: { winnerArm: 'variantA' } },
     { id: 'old', name: 'Archived test', kind: 'flag', status: 'archived' },
   ], {
     red: { days: 2, exposures: 30, verdict: { code: 'data-problem', headline: 'Extra verdict' } },
@@ -169,7 +169,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
   expect(screen.getByText('Day 32 of 28 · 2,940 people so far')).toBeTruthy()
   expect(screen.getByText('Day 10 of 28 · 1,204 people so far')).toBeTruthy()
   expect(screen.queryByText('Collecting detail')).toBeNull()
-  expect(screen.getByText('Decided 12 Oct 2026: Short form')).toBeTruthy()
+  expect(screen.getByText('Decided Oct 12, 2026: Short form')).toBeTruthy()
   expect(screen.getByText('Next: Review setup')).toBeTruthy()
   for (const [name, id, action, suffix] of [
     ['Data trouble', 'red', 'View results', '/results'],

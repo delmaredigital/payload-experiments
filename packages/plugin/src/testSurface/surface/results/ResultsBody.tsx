@@ -9,7 +9,8 @@ import type { DocId } from '../../../types/contracts.js'
 import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.js'
 import type { SurfaceProps } from '../contracts.js'
 import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
-import { formatDate, relativeTime } from '../../format/date.js'
+import { relativeTime } from '../../format/date.js'
+import { useDateFormatter } from '../../format/useDateFormatter.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { LifecycleButton } from '../../actions/LifecycleAction.js'
 import { percentileTail } from '../../copy/metrics.js'
@@ -43,6 +44,7 @@ export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, 
 }
 
 function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+  const formatDate = useDateFormatter()
   const results = useResults(id, surface, documentVersion)
   const { api, doc, round, phases, state, data } = results
   const manage = surface.canManage && surface.canReadResults
@@ -147,7 +149,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   // A decided round displays the frozen snapshot used for the decision.
   const refresh = manage && !showingDecision ? <div className="xp-results-refresh">
     <Button size="sm" busy={busy} disabled={!!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button>
-    {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt))}</span> : null}
+    {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt, undefined, formatDate))}</span> : null}
   </div> : null
   // Release details come only from the manager's own document, never the results response.
   const releaseDecision = managerDoc?.decision as ActionDecision | undefined
@@ -172,7 +174,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
     {phase && shown ? <>
-      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, plannedDurationDays: round === newestRound ? doc?.analysis?.plannedDurationDays : undefined })}
+      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, plannedDurationDays: round === newestRound ? doc?.analysis?.plannedDurationDays : undefined }, formatDate)}
         guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus })}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
         browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
