@@ -2,6 +2,8 @@
 
 A/B testing for Payload CMS and Next.js, from the content you already manage. Test a block on a page, a whole page against another page, or a setting your developer makes testable. Pick a goal, including click goals you name and attach to buttons and links, then compare the Original with your new versions. Results appear in the admin: they count only people who actually saw the content, warn when traffic looks wrong, and check guardrail goals (goals you don't want to hurt). You pick a winner and can make it permanent. Your data stays in your own Postgres database. There is no vendor.
 
+![A Test block in the Puck editor with Original and Variant A tabs, and the test's status, actions and traffic split in the sidebar](https://plugins.delmaredigital.com/images/experiments/editor-test-block.png)
+
 ## Install
 
 ```bash
