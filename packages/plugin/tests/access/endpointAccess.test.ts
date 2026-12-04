@@ -36,7 +36,7 @@ const routes = [
   ['get', '/xp/experiments/summary', 'readResults'],
   ['post', '/xp/blocks/wrap', 'manage'],
   ['get', '/xp/experiments/:id/click-keys', 'manage'],
-  ['get', '/xp/pages', 'manage'], ['get', '/xp/experiments/:id/duplicate-original', 'manage'], ['post', '/xp/experiments/:id/duplicate-original', 'manage'],
+  ['get', '/xp/pages', 'manage'], ['get', '/xp/cohort-sources', 'manage'], ['get', '/xp/experiments/:id/duplicate-original', 'manage'], ['post', '/xp/experiments/:id/duplicate-original', 'manage'],
   ['post', '/xp/placements/status', 'manage'],
   ['get', '/xp/editor-surface', 'surface'],
 ] as const

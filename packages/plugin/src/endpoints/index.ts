@@ -17,6 +17,7 @@ import { handleResults } from './results.js'
 import { handleRecompute } from './recompute.js'
 import { handleWrapBlock } from './wrapBlock.js'
 import { handleDuplicateOriginal } from './duplicateOriginal.js'
+import { handleCohortSources } from './cohortSources.js'
 import { handlePages } from './pages.js'
 import { handlePlacementStatus } from './placementStatus.js'
 import { handleSummary } from './summary.js'
@@ -50,6 +51,7 @@ export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: A
   { method: 'post', path: '/xp/blocks/wrap', access: 'manage', handler: handleWrapBlock },
   { method: 'get', path: '/xp/experiments/:id/click-keys', access: 'manage', handler: handleClickKeys },
   { method: 'get', path: '/xp/pages', access: 'manage', handler: handlePages },
+  { method: 'get', path: '/xp/cohort-sources', access: 'manage', handler: handleCohortSources },
   { method: 'get', path: '/xp/experiments/:id/duplicate-original', access: 'manage', handler: handleDuplicateOriginal },
   { method: 'post', path: '/xp/experiments/:id/duplicate-original', access: 'manage', handler: handleDuplicateOriginal },
   { method: 'post', path: '/xp/placements/status', access: 'manage', handler: handlePlacementStatus },

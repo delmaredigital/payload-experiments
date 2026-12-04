@@ -1,3 +1,5 @@
+import { cohortRelationshipId, readCohortRule } from '../cohorts/rule.js'
+import { cohortRuleSummary } from '../testSurface/copy/cohorts.js'
 import { withCohortExitDefault } from '../results/snapshot.js'
 import type { PayloadRequest } from 'payload'
 import type { EndpointContext, ErrorEnvelope, ResultsResponse, RefusalCode, PhaseSummary } from '../types/endpoints.js'
@@ -32,6 +34,35 @@ export async function readSnapshots(req: PayloadRequest, ids: DocId[], { per = '
     .sort((a, b) => Date.parse(b.computedAt) - Date.parse(a.computedAt) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }
 
+async function readAudienceSummaries(req: PayloadRequest, records: ResultsPhase[], canManage: () => Promise<boolean>) {
+  const rulesByRound = records.map(record => (record.targeting ?? []).flatMap(row => {
+    const rule = readCohortRule(row)
+    return rule ? [rule] : []
+  }))
+  const rules = rulesByRound.flat()
+  if (!rules.length) return []
+  const ids = [...new Set(rules.map(rule => rule.experiment))]
+  const sources = await req.payload.find({ collection: 'xp-phases', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
+    where: { and: [{ experiment: { in: ids } }, { phaseKind: { equals: 'test' } }, { phase: { in: [...new Set(rules.flatMap(rule => typeof rule.phase === 'number' ? [rule.phase] : []))] } }] },
+    select: { experiment: true, phase: true, arms: true, metricDefinitions: true } })
+  const sourceByRound = new Map((sources.docs as unknown as Array<ResultsPhase & { experiment: DocId }>).map(source => [
+    JSON.stringify([String(cohortRelationshipId(source.experiment)), source.phase]), source,
+  ]))
+  const names = new Map<string, string>()
+  if (await canManage()) {
+    const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
+      where: { id: { in: ids } }, select: { name: true } })
+    for (const doc of docs) if (typeof doc.name === 'string') names.set(String(doc.id), doc.name)
+  }
+  return rulesByRound.map(entries => entries.map(rule => {
+    const source = sourceByRound.get(JSON.stringify([rule.experiment, rule.phase]))
+    return cohortRuleSummary(rule, { experiment: names.get(rule.experiment),
+      arms: source && Object.fromEntries(source.arms.map(arm => [arm.key, arm.label])),
+      goal: source?.metricDefinitions.find(goal => String(goal.metricId) === rule.goal?.metricId)?.name,
+    })
+  }))
+}
+
 export async function handleResults<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   const id = routeId(req)
   if (id === undefined) return resultsError(404, 'not-found', 'Experiment not found')
@@ -43,9 +74,13 @@ export async function handleResults<TUser extends { id: string | number } = { id
   const { docs } = await req.payload.find({ collection: 'xp-phases', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
     where: { experiment: { equals: id } }, sort: 'phase' })
   const records = (docs as unknown as ResultsPhase[]).sort((a, b) => a.phase - b.phase)
-  const phases: PhaseSummary[] = records.map(record => ({ phase: record.phase, phaseKind: record.phaseKind,
+  const cohortSummaries = await readAudienceSummaries(req, records, async () => {
+    try { return (await options.access.manage({ req })) === true } catch { return false }
+  })
+  const phases: PhaseSummary[] = records.map((record, index) => ({ phase: record.phase, phaseKind: record.phaseKind,
     startedAt: String(record.startedAt), endedAt: record.endedAt == null ? null : String(record.endedAt),
     ...publicRoundTiming(record),
+    ...(cohortSummaries[index]?.length ? { cohortSummaries: cohortSummaries[index] } : {}),
     ...(record.phaseKind === 'test' && record.analysis?.plannedDurationDays != null
       ? { plannedDurationDays: record.analysis.plannedDurationDays } : {}),
     arms: record.arms.map(({ key, label, kind }) => ({ key, label, kind })),

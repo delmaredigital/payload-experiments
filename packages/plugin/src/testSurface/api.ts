@@ -2,10 +2,11 @@ import { XP_IF_UPDATED_AT_HEADER } from '../constants.js'
 import { contentLocaleURL } from './contentLocaleURL.js'
 import type { DocId } from '../types/contracts.js'
 import type {
-  CopyPagePlan, CopyPageResult, DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
+  CohortSourcesResult, CopyPagePlan, CopyPageResult, DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
   AddMetricResult, ClickKeysResult, PauseBody, PreflightResult, PreviewTokenResult, RefusalCode, RescheduleBody, ResultsResponse, SummaryResponse, TransitionSuccess,
 } from '../types/endpoints.js'
 import { API_MESSAGES, refusalMessage } from './copy/common.js'
+import { COHORT_REFUSALS } from './copy/cohorts.js'
 import { CONTENT_ENTRY_REFUSALS } from './copy/actions.js'
 
 // `data` is undefined when a 2xx response has no JSON body (the server always sends one; callers must not assume it).
@@ -69,12 +70,16 @@ export function createApi(apiBase: string, contentLocale?: string) {
         if (contentLocale) params.set('locale', contentLocale)
         return `${apiBase.replace(/\/$/, '')}/xp/pages?${params}`
       }, 'GET', undefined, undefined, signal),
+    cohortSources: (q: string, exclude: DocId, signal?: AbortSignal) => request<CohortSourcesResult>(
+      () => `${apiBase.replace(/\/$/, '')}/xp/cohort-sources?${new URLSearchParams({ q, exclude: String(exclude) })}`,
+      'GET', undefined, undefined, signal),
+    buildCohorts: (id: DocId) => post<{ cohorts: Array<{ key: string; members: number }> }>(id, 'build-cohorts', {}, { codes: COHORT_REFUSALS }),
     previewPageCopy: (id: DocId, arm: string, signal?: AbortSignal) => request<CopyPagePlan>(
       () => `${route(id, 'duplicate-original')}?arm=${encodeURIComponent(arm)}`, 'GET', undefined, undefined, signal),
     makePageCopy: (id: DocId, arm: string, plan: CopyPagePlan) => request<CopyPageResult>(
       () => route(id, 'duplicate-original'), 'POST', { ...plan, arm }, undefined, undefined, plan.updatedAt),
     placementStatus: (body: PlacementStatusBody) => request<PlacementStatusResult>(() => `${apiBase.replace(/\/$/, '')}/xp/placements/status`, 'POST', body),
-    start: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'start', phase === undefined ? undefined : { phase }),
+    start: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'start', phase === undefined ? undefined : { phase }, { codes: COHORT_REFUSALS }),
     allocate: (id: DocId, body: AllocateBody, options?: RequestOptions) => post<TransitionSuccess>(id, 'allocate', body, options),
     addMetric: (id: DocId, body: AddMetricBody, options?: RequestOptions) => post<AddMetricResult>(id, 'add-metric', body, options),
     stop: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'stop', phase === undefined ? undefined : { phase }),

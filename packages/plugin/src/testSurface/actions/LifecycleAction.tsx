@@ -4,7 +4,7 @@ import { Button } from '../../ui/Button.js'
 import type { ActionTestApi, SurfaceProps } from '../surface/contracts.js'
 import { AddMetricAction, AllocateAction, ConfirmAction } from '../surface/readiness/ActionDialogs.js'
 import { ReleasePagesDialog } from '../surface/results/ReleasePages.js'
-import { actionGroupLabel, availableActions, type ActionDecision, type ExperimentAction } from './actions.model.js'
+import { actionGroupLabel, availableActions, buildAudienceAction, type ActionDecision, type ExperimentAction } from './actions.model.js'
 import { DecideDialog } from './DecideDialog.js'
 import { useScheduleClock } from '../format/useScheduleClock.js'
 
@@ -35,7 +35,8 @@ export function LifecycleDialog({ action, test, surface, onClose, onSuccess }: {
   const decision = doc.decision as ActionDecision | undefined
   const winner = actionGroupLabel(decision?.winnerArm ?? 'control', doc.arms.find(arm => arm.key === decision?.winnerArm)?.label)
   const props = { test, surface, onClose }
-  const current = availableActions({ ...doc, decision, timeZone: surface.timeZone, now, canManage: surface.canManage, canReadResults: surface.canReadResults })
+  const current = action.id === 'build-cohorts' && surface.canManage && (doc.status === 'draft' || doc.status === 'stopped')
+    ? buildAudienceAction : availableActions({ ...doc, decision, timeZone: surface.timeZone, now, canManage: surface.canManage, canReadResults: surface.canReadResults })
     .find(item => item.id === action.id)
   const changed = !test.doc || doc.phase !== opened.phase || !current ||
     (action.id === 'start' && (current.label !== action.label || current.confirm.body !== action.confirm.body))

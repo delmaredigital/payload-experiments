@@ -1,3 +1,4 @@
+import { COHORT_COPY, cohortExitsLabel } from '../copy/cohorts.js'
 import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
@@ -169,7 +170,8 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
 
 export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
-  const items: DataQualityItem[] = (snapshot.health ?? []).filter(item => item.code !== 'cohort-no-exposures').map(item => {
+  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => {
+    if (item.code === 'cohort-no-exposures') return { id: item.code, message: COHORT_COPY.noExposures, nextStep: '' }
     if (item.code === 'paused-share') return { id: item.code, message: pausedShareCopy(item.pausedDays), nextStep: '' }
     if (item.code === 'schedule-population') return { id: item.code, message: schedulePopulationCopy(item.summary), nextStep: '' }
     if (item.code === 'rapid-browser-events') return {
@@ -190,6 +192,9 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
     )),
   })
   const exposures = snapshot.exposures
+  if ((exposures.cohortExits ?? 0) > 0) items.push({
+    id: 'cohort-exits', message: cohortExitsLabel(exposures.cohortExits!), nextStep: '',
+  })
   if (exposures.excludedMultiArm > 0 || exposures.multiArmShare > 0) items.push({
     id: 'multi-group', message: RESULTS_COPY.multiGroup,
     detail: exclusionCopy(formatCount(exposures.excludedMultiArm), formatPercent(exposures.multiArmShare)), nextStep: RESULTS_COPY.multiGroupNext,

@@ -623,3 +623,14 @@ test.each([true, false])('results shell links the Tests crumb only for managers:
   expect(within(crumbs).queryByRole('link', { name: 'Tests' })?.getAttribute('href') ?? null)
     .toBe(canManage ? '/admin/collections/xp-experiments' : null)
 })
+
+test('results show frozen audience summaries and the audience health notes', async () => {
+  setup({ ...response, phases: [{ ...phase, cohortSummaries: ['People who saw Early checkout in Signup (round 2)'] }],
+    snapshot: { ...snapshot, exposures: { ...snapshot.exposures, cohortExits: 12 }, health: [{ code: 'cohort-no-exposures' }] } })
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByText('Who took part')).toBeTruthy()
+  expect(screen.getByText('People who saw Early checkout in Signup (round 2)')).toBeTruthy()
+  fireEvent.click(screen.getByText('Data quality'))
+  expect(screen.getByText(/No one has seen this test in its first hour/)).toBeTruthy()
+  expect(screen.getByText('12 people left this audience after they first saw the test. They stay in the results, and saw the Original afterwards.')).toBeTruthy()
+})

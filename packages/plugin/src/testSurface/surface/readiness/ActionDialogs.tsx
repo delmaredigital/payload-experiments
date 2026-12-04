@@ -25,6 +25,9 @@ import { surfaceUrls } from '../../surfaceUrls.js'
 import { Button } from '../../../ui/Button.js'
 import { useTransition } from './useTransition.js'
 import { formatLocalDateTime, isValidTimeZone, parseLocalDateTime } from '../../../schedule/activeTime.js'
+import { COHORT_EDITOR } from '../../copy/cohorts.js'
+import { readCohortRule } from '../../../cohorts/rule.js'
+import { audienceReview, cohortSize } from '../../review/cohortEstimate.js'
 import { SCHEDULE_COPY } from '../../copy/schedule.js'
 import { ScheduleDateInput } from '../test/ScheduleDateInput.js'
 
@@ -58,22 +61,34 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
   const transition = useTransition(test, () => { onClose(); onSuccess?.() }, surface, true)
   const changed = unavailable || test.doc?.phase !== openedPhase || test.doc?.status !== openedStatus ||
     action.id === 'reschedule' && (test.doc?.schedule?.endAt ?? null) !== originalEnd
-  const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
+  const buildAction = action.id === 'build-cohorts'
+  const wait = action.id === 'start' || buildAction ? actionWaitMessage(test) : undefined
+  const [building, setBuilding] = useState(false)
+  const [recoverAudience, setRecoverAudience] = useState(false)
+  const review = action.id === 'start' && test.doc ? audienceReview((test.doc.targeting ?? []).flatMap(row => {
+    const rule = readCohortRule(row)
+    return rule ? [{ include: rule.include, size: cohortSize(rule, test.preflight?.cohortSources?.find(source => String(source.id) === rule.experiment)) }] : []
+  }), test.doc.analysis?.minExposuresPerArm ?? 200, test.doc.arms.filter(arm => arm.kind !== 'holdout').length) : undefined
   const phrase = action.confirm.phrase ? expectedConfirm(action.confirm.phrase.action, winnerLabel) : null
   const ready = action.id !== 'start' || (!transition.checking && canStartTest(test, surface.editorPlacementMessage))
   const blocker = action.id === 'start' && !readyToStart(test, surface.editorPlacementMessage)
     ? test.preflightError ?? (test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence : undefined) ?? C.checking
     : undefined
   const startMessage = wait ?? blocker
-  const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !wait && !endError && (!phrase || matchesConfirm(phrase, typed))
+  const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !recoverAudience && !wait && !endError && (!phrase || matchesConfirm(phrase, typed))
   async function submit(finish = false) {
     if (!enabled || !test.doc) return
     const { id } = test.doc
     const phase = openedPhase
     await transition.run(finish ? 'archive' : action.id === 'start' && test.doc.status === 'stopped' ? 'restart' : action.id, async () => {
+      if (action.id === 'build-cohorts') return api.buildCohorts(id)
       if (finish) return api.archive(id, { mode: 'after-content', phase })
       if (action.archive) return api.archive(id, { ...action.archive, phase, ...(phrase ? { confirmation: typed.trim() } : {}) })
-      if (action.id === 'start') return api.start(id, openedPhase)
+      if (action.id === 'start') {
+        const result = await api.start(id, openedPhase)
+        if (!result.ok && result.code === 'cohort-build-timeout') setRecoverAudience(true)
+        return result
+      }
       if (action.id === 'stop') return api.stop(id, openedPhase)
       if (action.id === 'pause') return api.pause(id, { phase, reason: pauseReason.trim() || undefined })
       if (action.id === 'resume') return api.resume(id, phase)
@@ -93,6 +108,18 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       return result
     }, { closeOnSuccess: finish || action.id !== 'make-content' })
   }
+  async function buildAudience() {
+    if (!test.doc || changed || wait || !surface.canManage || transition.busy) return
+    setBuilding(true)
+    const id = test.doc.id
+    try {
+      await transition.run('build-cohorts', async () => {
+        const result = await api.buildCohorts(id)
+        if (result.ok) setRecoverAudience(false)
+        return result
+      }, { closeOnSuccess: false })
+    } finally { setBuilding(false) }
+  }
   function close() {
     if (transition.busy || reportBusy) return
     onClose()
@@ -108,7 +135,8 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
   </> : body
   return <ConfirmDialog title={action.confirm.title === label ? dialogTitle(label, test) : action.confirm.title} onClose={close}
     description={content ? undefined : description}
-    busy={transition.busy || reportBusy} busyLabel={C.changing} cancelLabel={content ? A.done : A.cancel}
+    busy={transition.busy || reportBusy} busyLabel={buildAction || building ? COHORT_EDITOR.progress : C.changing} cancelLabel={content ? A.done : A.cancel}
+    secondaryAction={recoverAudience ? <Button disabled={!!wait || changed || transition.busy} onClick={() => void buildAudience()}>{COHORT_EDITOR.build}</Button> : undefined}
     error={transition.error ?? (changed && !transition.busy && !content ? A.actionChanged : null)}
     confirm={content ? undefined : { label, disabled: !enabled, destructive: isDestructiveAction(action.id), onClick: () => submit() }}>
     {content ? <MakeContentResult result={content} id={test.doc?.id} api={api} canManage={surface.canManage} isDecided={(content.doc?.status ?? test.doc?.status) === 'decided'}
@@ -123,6 +151,8 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       {action.id === 'reschedule' ? <ScheduleDateInput label={SCHEDULE_COPY.end} timeZone={zone} value={endAt} error={endError}
         readOnly={transition.busy} onChange={event => setEndAt(event.target.value)} /> : null}
     </>}
+    {review?.lines.map((line, index) => <p key={index}>{line}</p>)}
+    {review?.warning ? <p className="xp-ui-help">{review.warning}</p> : null}
     {!content && startMessage && startMessage !== transition.error ? <p>{startMessage}</p> : null}
   </ConfirmDialog>
 }

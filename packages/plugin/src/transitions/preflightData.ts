@@ -1,3 +1,4 @@
+import { savedCohortSources } from '../endpoints/cohortSources.js'
 import { isCohortRule, readCohortRule } from '../cohorts/rule.js'
 import { cohortRuleSummary } from '../testSurface/copy/cohorts.js'
 import { loadCohortFacts } from '../cohorts/readinessData.js'
@@ -429,8 +430,14 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
       arms: Object.fromEntries(phase.arms.map(arm => [arm.key, arm.label])), goal })
     return [{ rule, summary }]
   })
+  const sourceIds = [...new Set((e.targeting ?? []).flatMap(row => {
+    const rule = readCohortRule(row)
+    return rule ? [rule.experiment] : []
+  }))].filter(id => id !== String(e.id))
+  const cohortSources = sourceIds.length ? await savedCohortSources(req, options, sourceIds) : []
   const [timing] = e.status === 'paused' ? await currentRoundTiming(pooledExecutor(req.payload), [e.id]) : []
   return {
+    ...(cohortSources.length ? { cohortSources } : {}),
     ...(cohortSummaries.length ? { cohortSummaries } : {}),
     document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
     ...(timing && Number(timing.phase) === e.phase ? { timing: publicRoundTiming(timing) } : {}),

@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import type { RefusalCode } from '../../../types/endpoints.js'
 import type { ApiResult } from '../../api.js'
 import type { ActionTestApi } from '../contracts.js'
 import { blockingSteps, pageReadinessContext } from './readiness.model.js'
@@ -12,6 +13,7 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
   const inFlight = useRef(false)
   const [busyRound, setBusyRound] = useState<string>()
   const [checking, setChecking] = useState(false)
+  const [code, setCode] = useState<RefusalCode>()
   const [error, setError] = useState<string | null>(null)
   const [reloadRequired, setReloadRequired] = useState(false)
   const round = JSON.stringify([test.doc?.id, test.doc?.status, test.doc?.phase])
@@ -30,7 +32,7 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
   latestAnswer.current = answer
   // Dismissal mutates the lifetime once; a later ready answer cannot revive it.
   useEffect(() => {
-    if (!refusal.current) return
+    if (!refusal.current || code === 'cohort-build-timeout') return
     if (refusal.current.status !== test.doc?.status) { if (!keepRefusal) clearError(); return }
     if (refusal.current.kind !== 'start' && refusal.current.kind !== 'restart') return
     const successful = !!answer && !test.preflightError
@@ -42,10 +44,10 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
         if (explained) clearError()
       }
     } else if (explained && answer !== refusal.current.answer) clearError()
-  }, [answer, checking, error, keepRefusal, test.preflightPending, test.preflightError, test.doc?.status])
-  function clearError() { refusal.current = null; setError(null) }
+  }, [answer, checking, code, error, keepRefusal, test.preflightPending, test.preflightError, test.doc?.status])
+  function clearError() { refusal.current = null; setError(null); setCode(undefined) }
   async function run(kind: ActionId | 'restart', request: () => Promise<ApiResult<unknown>>, { closeOnSuccess = true } = {}) {
-    if (inFlight.current || test.statusReadPending || (kind === 'start' || kind === 'restart') && (test.hasUnsaved || test.saving === 'saving')) return
+    if (inFlight.current || test.statusReadPending || (kind === 'start' || kind === 'restart' || kind === 'build-cohorts') && (test.hasUnsaved || test.saving === 'saving')) return
     clearError()
     inFlight.current = true
     setBusyRound(round)
@@ -54,8 +56,11 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
     try {
       const result = await request()
       if (result.ok) {
-        test.acceptTransition?.(result.data)
-        await test.reload()
+        if (kind === 'build-cohorts') await test.refreshPreflight(true)
+        else {
+          test.acceptTransition?.(result.data)
+          await test.reload()
+        }
         if (closeOnSuccess) onSuccess?.()
         // Keep successful actions latched until the dialog or old status goes away.
         if (closeOnSuccess && kind !== 'allocate') {
@@ -63,6 +68,7 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
           if (latestRound.current === round) { completed.current = round; return }
         }
       } else {
+        setCode(result.code)
         if (keepRefusal && [401, 403, 404].includes(result.status)) {
           setError(result.message)
           setReloadRequired(true)
@@ -71,8 +77,8 @@ export function useTransition(test: ActionTestApi, onSuccess?: () => void, surfa
           return
         }
         refused = true
-        readDocument = result.status === 409 || result.status === 403 || result.status === 401 || result.status === 404
-          || result.code === 'invalid-status' || result.code === 'stale-draft'
+        readDocument = result.code !== 'cohort-build-timeout' && ([409, 403, 401, 404].includes(result.status)
+          || result.code === 'invalid-status' || result.code === 'stale-draft')
         setError(result.message)
       }
     } catch {

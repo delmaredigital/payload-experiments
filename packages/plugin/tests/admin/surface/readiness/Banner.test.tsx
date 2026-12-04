@@ -643,3 +643,57 @@ test('an open Start confirmation distinguishes checking, blockers and a failed r
   view.rerender(confirm())
   expect(screen.getByText("Couldn't check readiness. Try again.")).toBeTruthy()
 })
+
+test.each([
+  ['cohort-source-invalid', 'Check the earlier test, round, versions and goal for this audience.'],
+  ['cohort-cycle', 'An earlier test in this audience also depends on this test.'],
+  ['cohort-source-open', "To use people who didn't complete a goal, wait until 24 hours after the earlier round ends."],
+  ['cohort-lookup-missing', 'Ask your developer to connect earlier-test audiences to the experiments proxy.'],
+  ['cohort-build-timeout', 'This audience needs more time. Build the audience, then start the test.'],
+] as const)('readiness links %s to the affected row', (code, sentence) => {
+  const p = props({}, { preflight: preflight([{ code, ok: false, detail: { rule: 2 } }]) })
+  render(<><Banner {...p} /><div id="section-who"><div id="xp-targeting-2" tabIndex={-1} /></div></>)
+  const link = screen.getByRole('link', { name: sentence })
+  expect(link.getAttribute('href')).toBe('#xp-targeting-2')
+  fireEvent.click(link)
+  expect(document.activeElement?.id).toBe('xp-targeting-2')
+})
+
+test.each([true, false])('Build the audience refreshes readiness on success and shows refusal on failure (%s)', async ok => {
+  const p = props({}, { preflight: preflight([{ code: 'cohort-build-timeout', ok: false }]) })
+  let finish!: (response: Response) => void
+  const fetcher = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+  vi.stubGlobal('fetch', fetcher)
+  const view = render(<Banner {...p} />)
+  fireEvent.click(button('Build the audience'))
+  fireEvent.click(dialogButton('Build the audience'))
+  expect(screen.getByText('Building the audience… this can take up to a minute')).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledWith('/custom-api/xp/experiments/xp1/build-cohorts', expect.objectContaining({ method: 'POST', body: '{}' }))
+  await act(async () => finish(ok ? response({ cohorts: [] }) : response({ errors: [{ code: 'cohort-source-open', message: 'refused' }] }, 422)))
+  if (ok) {
+    expect(p.test.refreshPreflight).toHaveBeenCalledWith(true)
+    view.rerender(<Banner {...p} test={{ ...p.test, preflight: preflight() }} />)
+    expect(button('Start').disabled).toBe(false)
+  } else {
+    expect(screen.getByRole('alert').textContent).toMatch(/wait until 24 hours/)
+  }
+})
+
+test('a failed build after a Start timeout leaves recovery available until a build succeeds', async () => {
+  const p = props()
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(response({ errors: [{ code: 'cohort-build-timeout', message: 'timeout' }] }, 409))
+    .mockResolvedValueOnce(response({ errors: [{ code: 'cohort-source-open', message: 'refused' }] }, 422))
+    .mockResolvedValueOnce(response({ cohorts: [] }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<Banner {...p} />)
+  fireEvent.click(button('Start'))
+  fireEvent.click(dialogButton('Start'))
+  await within(screen.getByRole('dialog')).findByRole('button', { name: 'Build the audience' })
+  fireEvent.click(dialogButton('Build the audience'))
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toMatch(/wait until 24 hours/))
+  expect(dialogButton('Start').disabled).toBe(true)
+  fireEvent.click(dialogButton('Build the audience'))
+  await waitFor(() => expect(dialogButton('Start').disabled).toBe(false))
+  expect(p.test.refreshPreflight).toHaveBeenCalledTimes(3)
+})

@@ -1,4 +1,5 @@
 'use client'
+import { COHORT_EDITOR } from '../../copy/cohorts.js'
 import { theme } from '../../theme.js'
 
 import { useEffect, useId, useRef, useState } from 'react'
@@ -174,6 +175,10 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
       {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
     </div></>
+  const participation = phase?.cohortSummaries?.length ? <section aria-label={COHORT_EDITOR.whoTookPart} className="xp-results-block">
+    <h2>{COHORT_EDITOR.whoTookPart}</h2>
+    <ul>{phase.cohortSummaries.map((line, index) => <li key={index}>{line}</li>)}</ul>
+  </section> : null
   const leader = shown?.verdict.recommendedArm
   const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
   const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
@@ -192,6 +197,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
         browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
+      {participation}
       {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
       <div className="xp-stat-tiles">
         <StatTile label={C.people} value={formatCount(shown.exposures.total)} />
@@ -207,7 +213,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
         ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
-    </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
+    </> : <>{meta}{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
     {placements && pages.length > 0 && (editorUrls.length !== 1 || pages.some(page => page.url)) ? <section id={previewId} className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks showEditLinks={editorUrls.length !== 1 || !renderPage} apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
     {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}

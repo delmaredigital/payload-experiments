@@ -6,7 +6,7 @@ import { actionWaitMessage, SaveStatus, saveStatusMessage } from './SaveStatus.j
 import { jumpToSection } from '../test/jumpToSection.js'
 import type { SectionId, SectionProps } from '../contracts.js'
 import type { ActionDecision, ExperimentAction } from '../../actions/actions.model.js'
-import { actionGroupLabel, availableActions } from '../../actions/actions.model.js'
+import { actionGroupLabel, availableActions, buildAudienceAction } from '../../actions/actions.model.js'
 import { createApi } from '../../api.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { READINESS_COPY as C, decidedCopy, fixFieldsNext, runningCopy, stoppedCopy } from '../../copy/readiness.js'
@@ -49,7 +49,7 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
   const ready = readyToStart(test, surface.editorPlacementMessage)
   const startEnabled = canStartTest(test, surface.editorPlacementMessage)
   const wait = setup ? actionWaitMessage(test) : undefined
-  const blockers: Array<{ section: SectionId | 'header'; sentence: string; code: string; arm?: string }> = [...readinessBlockers]
+  const blockers: Array<{ section: SectionId | 'header'; sentence: string; code: string; arm?: string; rule?: number }> = [...readinessBlockers]
   if (wait && !test.stale) blockers.unshift({ section: 'header', sentence: wait, code: 'unsaved' })
   else if (!test.preflight && !test.preflightError) blockers.unshift({ section: 'header', sentence: C.checking, code: 'checking' })
   const errorSections = [...new Set(Object.keys(test.errors).filter(path => path !== '_section').map(path => errorSection(path) ?? 'what'))]
@@ -73,14 +73,16 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
       {!test.statusReadPending && embedded && schedule.line ? <p role="status">{schedule.line}</p> : null}
       {setup ? <BlockerList steps={blockers} renderSentence={(_, index) => {
         const step = blockers[index]!
-        return step.section === 'header' ? step.sentence : <a href={`#section-${step.section}`} onClick={event => {
-          event.preventDefault(); if (step.section !== 'header') jumpToSection(step.section, step.arm)
+        return step.section === 'header' ? step.sentence : <a href={step.rule === undefined ? `#section-${step.section}` : `#xp-targeting-${step.rule}`} onClick={event => {
+          event.preventDefault(); if (step.section !== 'header') jumpToSection(step.section, step.arm, step.rule, event.currentTarget.ownerDocument)
         }}>{step.sentence}</a>
       }} /> : null}
     </div>
     <div className="xp-readiness__actions">
       {setup && readinessBlockers.length > 0 && !test.preflightRead?.message && !test.statusReadPending
         ? <Button variant="quiet" disabled={test.preflightPending || !!selected} onClick={() => { void test.refreshPreflight(true) }}>{C.refresh}</Button> : null}
+      {setup && surface.canManage && readinessBlockers.some(step => step.code === 'cohort-build-timeout')
+        ? <LifecycleButton action={buildAudienceAction} disabled={!!wait || test.statusReadPending || test.preflightPending} onClick={() => setSelected(buildAudienceAction)} /> : null}
       {actions.map(item => {
         if (test.statusReadPending) return null
         const reason = item.id === 'start' ? startReason : item.unavailable

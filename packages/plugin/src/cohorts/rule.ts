@@ -40,6 +40,8 @@ export function readCohortRule(row: unknown): CohortRule | undefined {
     ...(metric === undefined ? {} : { goal: { metricId: String(metric), completed: completed! } }), include: fields.include !== false }
 }
 
+export type StoredCohortRule = ReturnType<typeof writeCohortRule> & { id?: string }
+
 export function writeCohortRule(rule: CohortRule) {
   return { kind: rule.kind, sourceExperiment: rule.experiment, sourcePhase: rule.phase === 'latest' ? null : rule.phase,
     arms: rule.arms, goalMetric: rule.goal?.metricId ?? null,

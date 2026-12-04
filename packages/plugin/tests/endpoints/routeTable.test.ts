@@ -17,7 +17,7 @@ const paths = [
   ...['build-cohorts', 'start', 'allocate', 'add-metric', 'stop', 'pause', 'resume', 'reschedule', 'cancel-schedule', 'decide', 'release-holdout', 'release-pages', 'make-content', 'content-report/dismiss', 'content-report/restore', 'archive'].map(action => ['post', `/xp/experiments/:id/${action}`]),
   ['get', '/xp/experiments/:id/delete-impact'], ['get', '/xp/experiments/:id/preflight'], ['get', '/xp/experiments/:id/version'], ['get', '/xp/experiments/:id/preview-token'],
   ['get', '/xp/experiments/:id/results'], ['post', '/xp/experiments/:id/recompute'], ['get', '/xp/experiments/summary'],
-  ['post', '/xp/blocks/wrap'], ['get', '/xp/experiments/:id/click-keys'], ['get', '/xp/pages'], ['get', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/placements/status'], ['get', '/xp/editor-surface'],
+  ['post', '/xp/blocks/wrap'], ['get', '/xp/experiments/:id/click-keys'], ['get', '/xp/pages'], ['get', '/xp/cohort-sources'], ['get', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/experiments/:id/duplicate-original'], ['post', '/xp/placements/status'], ['get', '/xp/editor-surface'],
 ]
 function options(value: unknown = true, readResults?: ExperimentsAccess): ResolvedOptions {
   return {
@@ -40,8 +40,8 @@ async function assertResponse(response: Response, status: number, code: string) 
 }
 test('each frozen route is registered once, with the expected access kind', () => {
   expect(ROUTES.map(({ method, path }) => [method, path])).toEqual(paths)
-  expect(new Set(ROUTES.map(({ method, path }) => `${method}:${path}`)).size).toBe(32)
-  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'browserEvents', ...Array(20).fill('manage'), 'readResults', 'manage', 'readResults', ...Array(6).fill('manage'), 'surface'])
+  expect(new Set(ROUTES.map(({ method, path }) => `${method}:${path}`)).size).toBe(33)
+  expect(ROUTES.map(route => route.access)).toEqual(['manifestKey', 'browserEvents', ...Array(20).fill('manage'), 'readResults', 'manage', 'readResults', ...Array(7).fill('manage'), 'surface'])
   expect(buildEndpoints({ options: options() }).map(({ method, path }) => [method, path])).toEqual(paths)
 })
 

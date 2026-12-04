@@ -1,4 +1,4 @@
-import type { CohortRule } from '../../cohorts/rule.js'
+import type { CohortRule, StoredCohortRule } from '../../cohorts/rule.js'
 import type { TargetingRule } from '../../types/contracts.js'
 import type { SerializedAttributeKeys } from '../../types/admin.js'
 import { TARGETING_OPS, isOpValid } from '../../targeting/ops.js'
@@ -38,7 +38,7 @@ export function coerceValue(type: AttributeType, op: TargetingOp, raw: unknown):
   return raw === true || raw === 'true' ? true : raw === false || raw === 'false' ? false : null
 }
 /** Normalize the read boundary before any whole-group edit. */
-export function readTargetingRules<T extends TargetingRule | CohortRule>(rules: T[]): T[] {
+export function readTargetingRules<T extends TargetingRule | CohortRule | StoredCohortRule>(rules: T[]): T[] {
   return rules.map(rule => rule.kind !== 'cohort' && (rule.op === 'in' || rule.op === 'nin') ? { ...rule, value: readListValue(rule.value) } : rule)
 }
 export function rowPath(path: string): string { return path.slice(0, Math.max(0, path.lastIndexOf('.'))) }

@@ -191,3 +191,25 @@ test('unknown experiment returns 404', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue(null)
   expect((await handleResults(fakeReq({ routeParams: { id: 'missing' } }), { options })).status).toBe(404)
 })
+
+test.each([true, false])('results describe the audience from its frozen rule and source round (manager %s)', async manage => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Checkout', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const source = phase(2)
+  const payload = fakePayload({ collections: {
+    'xp-experiments': [{ id: 'source', name: 'Earlier signup', arms: [{ key: 'variantA', label: 'Current label' }] }],
+    'xp-phases': [
+      { ...phase(1), targeting: [{ kind: 'cohort', experiment: 'source', phase: 2, arms: ['variantA'],
+        goal: { metricId: 'primary', completed: true }, include: true, key: 'private-membership-key' }] },
+      { ...source, id: 7, experiment: 'source' },
+      { ...phase(3), id: 8, experiment: 'source', arms: [{ key: 'variantA', label: 'Newer label' }] },
+    ],
+  } })
+  const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'exp' } })
+  const response = await handleResults(req, { options: { ...options, access: { ...options.access, manage: () => manage } } })
+  const body = await response.json()
+  expect(body.phases[0].cohortSummaries).toEqual([`People who saw Short form in ${manage ? 'Earlier signup' : 'an earlier test'} (round 2) and completed Signup`])
+  expect(JSON.stringify(body)).not.toContain('private-membership-key')
+  expect(payload.calls.every(call => call.args.overrideAccess === false && call.args.req === req)).toBe(true)
+  expect(payload.calls.some(call => call.args.collection === 'xp-experiments')).toBe(manage)
+})

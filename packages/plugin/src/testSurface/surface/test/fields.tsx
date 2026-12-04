@@ -20,8 +20,8 @@ export function save(test: TestDocApi, field: EditableField, patch: () => TestDo
   void test.commit()
   return true
 }
-export function FieldErrors({ test, path }: { test: TestDocApi; path: string }) {
-  return <>{Object.entries(test.errors).filter(([key]) => key === path || key.startsWith(`${path}.`))
+export function FieldErrors({ test, path, exact = false }: { test: TestDocApi; path: string; exact?: boolean }) {
+  return <>{Object.entries(test.errors).filter(([key]) => key === path || !exact && key.startsWith(`${path}.`))
     .map(([key, message]) => <p className="xp-field-error" role="alert" key={key}>{message}</p>)}</>
 }
 export function ReadOnly({ label, value, labelAction, hideLabel }: { label: string; value: ReactNode; labelAction?: ReactNode; hideLabel?: boolean }) {

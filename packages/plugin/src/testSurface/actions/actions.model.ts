@@ -10,12 +10,13 @@ import { RESULTS_COPY } from '../copy/results.js'
 import { canReleasePages, type PageReleaseDecision } from '../results/releasePages.model.js'
 import { isValidTimeZone } from '../../schedule/activeTime.js'
 import type { ScheduleWindow } from '../../schedule/types.js'
+import { COHORT_COPY, COHORT_EDITOR } from '../copy/cohorts.js'
 import { scheduleDate } from '../copy/schedule.js'
 
 export type ActionGroup = { key: string; label?: string; kind?: string }
 export type { ContentReport } from '../../types/endpoints.js'
 export type ActionDecision = PageReleaseDecision & { holdoutReleasedAt?: string | null; contentReport?: ContentReport | null }
-export type ActionId = 'start' | 'stop' | 'pause' | 'resume' | 'reschedule' | 'cancel-schedule' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
+export type ActionId = 'build-cohorts' | 'start' | 'stop' | 'pause' | 'resume' | 'reschedule' | 'cancel-schedule' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
 const destructiveActions = new Set<ActionId>([
   'stop', 'cancel-schedule', 'decide', 'release-holdout', 'make-content', 'after-content', 'archive', 'discard', 'hard-coded', 'delete', 'release-pages',
 ])
@@ -31,6 +32,11 @@ export type ExperimentAction = {
   archive?: ArchiveBody
   hint?: string
   unavailable?: string
+}
+
+export const buildAudienceAction: ExperimentAction = {
+  id: 'build-cohorts', label: COHORT_EDITOR.build, tone: 'secondary',
+  confirm: { title: COHORT_EDITOR.build, body: COHORT_COPY.timeout },
 }
 
 export function actionGroupLabel(key: string, storedLabel?: string): string {

@@ -1,3 +1,4 @@
+import { isCohortRule } from '../../../cohorts/rule.js'
 import { COHORT_COPY } from '../../copy/cohorts.js'
 import { nestedTestCopy } from '../../../puck/nestedTestCopy.js'
 import { SURFACE_COPY } from '../../copy/surface.js'
@@ -18,7 +19,7 @@ import { normalisePath } from '../../../runtime/normalisePath.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
 import type { ActionTestApi, SurfaceProps } from '../contracts.js'
 import { SECTION_ORDER, type SectionId } from '../contracts.js'
-export type ReadinessContext = Pick<TestDocument, 'arms' | 'unitType' | 'flagPoint'> & {
+export type ReadinessContext = Pick<TestDocument, 'arms' | 'unitType' | 'flagPoint' | 'targeting'> & {
   editorPage?: SurfaceProps['editorPage']
   editorPlacementMessage?: string
   collectionLabel?: string
@@ -225,7 +226,13 @@ export function blockingSteps(preflight: PreflightResult | null, ctx: ReadinessC
     if (check.ok || (mapping?.section ?? 'what') !== section) return []
     const sentence = mapping ? mapping.next(check.detail, ctx) : SURFACE_COPY.next
     const arm = readinessArm(check.code, check.detail, ctx)
-    return sentence ? [{ section, sentence, code: check.code, ...(arm ? { arm } : {}) }] : []
+    const index = object(check.detail).rule
+    const firstCohort = ctx.targeting?.findIndex(isCohortRule)
+    const rule = check.code.startsWith('cohort-')
+      ? typeof index === 'number' && Number.isSafeInteger(index) && index >= 0 ? index : firstCohort
+      : undefined
+    return sentence ? [{ section, sentence, code: check.code, ...(arm ? { arm } : {}),
+      ...(rule !== undefined && rule >= 0 ? { rule } : {}) }] : []
   }))
 }
 export function nextStep(preflight: PreflightResult | null, ctx: ReadinessContext) {

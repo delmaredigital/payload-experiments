@@ -129,6 +129,20 @@ export async function readCohortSource(exec: Executor, experiment: DocId, phase:
   return rows[0]
 }
 
+/** Managers may see the latest test round's dates and number. Frozen settings
+ * and snapshots are still read through Payload under readResults. */
+export async function latestCohortRounds(exec: Executor, ids: DocId[]) {
+  if (!ids.length) return []
+  const p = COLUMNS.phases
+  const { rows } = await exec.query<{ id: DocId; phase: number; startedAt: string | Date; endedAt: string | Date | null }>(
+    `SELECT DISTINCT ON (${q(p.experimentId)}) ${q(p.experimentId)} AS id, ${q(p.phase)} AS phase,
+      ${q(p.startedAt)} AS "startedAt", ${q(p.endedAt)} AS "endedAt"
+    FROM ${qualifiedTable(exec, TABLES.phases)}
+    WHERE ${q(p.experimentId)} = ANY($1) AND ${q(p.phaseKind)} = 'test'
+    ORDER BY ${q(p.experimentId)}, ${q(p.phase)} DESC`, [ids])
+  return rows
+}
+
 export async function cohortDependencies(exec: Executor, experiment: DocId): Promise<string[]> {
   const t = COLUMNS.experimentsTargeting
   const { rows } = await exec.query<{ source: string }>(`SELECT t.${q(t.sourceExperimentId)}::text AS source

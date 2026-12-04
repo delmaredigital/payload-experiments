@@ -1,4 +1,4 @@
-import type { ArmKind, DocId, ExperimentKind, ExposurePolicy, MetricSource, ResolvedOptions, Status } from './contracts.js'
+import type { ArmKey, ArmKind, UnitType, DocId, ExperimentKind, ExposurePolicy, MetricSource, ResolvedOptions, Status } from './contracts.js'
 import type { ContentReportReason } from './reasons.js'
 import type { ArmSlot } from './puck.js'
 import type { ReadinessCode } from '../transitions/checkStart.js'
@@ -42,6 +42,7 @@ export type PreflightResult = {
   document?: { status: Status; phase?: number; updatedAt?: string }
   /** Content language selection and labels when block placements are localized. */
   contentLocales?: { selected: string; labels: Record<string, string> }
+  cohortSources?: CohortSourceOption[]
   cohortSummaries?: Array<{ rule: import('../cohorts/rule.js').CohortRule; summary: string }>
   goalNotes?: Array<{ metricId: DocId; message: string }>
   /** Advisory only. This does not affect Start readiness. */
@@ -55,10 +56,32 @@ export type PreflightResult = {
   timing?: RoundTiming
   estimate: { weeks: number; plannedDurationDays: number; sequentialTuningParameter: number; feasible: boolean } | null
 }
+export interface CohortEstimate {
+  computedAt: string
+  perArm: Partial<Record<ArmKey, { exposed: number; converters: Record<string, number> }>>
+}
+export interface CohortSourceRound {
+  phase: number
+  startedAt: string
+  endedAt: string | null
+  closedAt: string | null
+  arms: Array<{ key: ArmKey; label: string; kind: ArmKind }>
+  goals: Array<{ metricId: DocId; name: string }>
+  estimate?: CohortEstimate
+}
+export interface CohortSourceOption {
+  id: DocId
+  name: string
+  status: Status | 'scheduled'
+  unitType: UnitType
+  rounds: CohortSourceRound[]
+}
+export type CohortSourcesResult = { docs: CohortSourceOption[] }
 export type PreviewTokenResult = { token: string }
 export interface PhaseSummary extends RoundTiming {
   phase: number; phaseKind: 'test' | 'rollout'; startedAt: string; endedAt: string | null
   plannedDurationDays?: number
+  cohortSummaries?: string[]
   arms: Array<{ key: string; label: string; kind: ArmKind }>
   metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
 }
