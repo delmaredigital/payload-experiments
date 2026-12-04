@@ -1,6 +1,6 @@
 # Compare numerically at the parity tolerance, never by byte diff: fixture
-# headers and platform noise must not report drift. All upstream inputs
-# (gbstats, SDK cases.json, util.ts and power.ts) move together to main.
+# headers and platform noise must not report drift. Use main for upstream
+# inputs except for case modules with a ref override.
 # Generate into a temporary directory; never touch committed fixtures.
 name: gbstats parity drift
 
@@ -40,10 +40,19 @@ jobs:
         run: python3 -I scripts/gbstats-parity/generate.py --ref main --out "$RUNNER_TEMP/fx" 2>&1 | tee "$RUNNER_TEMP/generation.log"
       - name: Compare at the parity tolerance
         id: cmp
-        if: steps.gen.outcome == 'success'
+        if: steps.gen.outcome == 'success' || steps.gen.outcome == 'failure'
         continue-on-error: true
         shell: bash
-        run: XP_FIXTURE_DIR="$RUNNER_TEMP/fx" pnpm exec vitest run --project stats tests/parity/parity.test.ts 2>&1 | tee "$RUNNER_TEMP/parity.log"
+        env:
+          GEN_OUTCOME: ${{ steps.gen.outcome }}
+        run: |
+          if [ "$GEN_OUTCOME" = failure ]; then
+            if ! compgen -G "$RUNNER_TEMP/fx/*.json" > /dev/null; then
+              exit 0
+            fi
+            export XP_ALLOW_PARTIAL_FIXTURES=1
+          fi
+          XP_FIXTURE_DIR="$RUNNER_TEMP/fx" pnpm exec vitest run --project stats tests/parity/parity.test.ts 2>&1 | tee "$RUNNER_TEMP/parity.log"
       - name: Report failure
         if: always() && (steps.gen.outcome == 'failure' || steps.cmp.outcome == 'failure')
         shell: bash
@@ -54,20 +63,26 @@ jobs:
           date=$(date -u +%F)
           if [ "$GEN_OUTCOME" = failure ]; then
             title="gbstats drift: environment/generation failure $date"
-            log="$RUNNER_TEMP/generation.log"
           else
             title="gbstats drift: material change vs main $date"
-            log="$RUNNER_TEMP/parity.log"
           fi
           {
             echo "$title"
             echo
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
-            echo 'Last 200 lines:'
-            echo '```text'
-            tail -n 200 "$log"
-            echo '```'
+            for log in generation parity; do
+              if [ "$log" = generation ] && [ "$GEN_OUTCOME" != failure ]; then
+                continue
+              fi
+              if [ -f "$RUNNER_TEMP/$log.log" ]; then
+                echo "Last 200 lines of $log:"
+                echo '```text'
+                tail -n 200 "$RUNNER_TEMP/$log.log"
+                echo '```'
+                echo
+              fi
+            done
           } > "$RUNNER_TEMP/drift-issue.md"
           gh issue create --title "$title" --body-file "$RUNNER_TEMP/drift-issue.md"
       - name: Fail when generation or comparison failed

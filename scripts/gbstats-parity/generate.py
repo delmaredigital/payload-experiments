@@ -117,25 +117,26 @@ def interpreter():
     return python, version, implementation
 
 
-def ensure_venv(ref, resolved):
+def ensure_venv(resolved):
     python, version, implementation = interpreter()
-    # Including the resolved SHA makes repeated --ref main runs refresh on drift.
+    venv = VENV / resolved
     stamp = hashlib.sha256(
         LOCK.read_bytes() + b"\0" + str(Path(python).resolve()).encode() + b"\0"
         + implementation.encode() + b"\0" + version.encode() + b"\0"
-        + ref.encode() + b"\0" + resolved.encode()
+        + resolved.encode()
     ).hexdigest()
-    stamp_path = VENV / ".xp-stamp"
-    venv_python = VENV / "bin" / "python"
+    stamp_path = venv / ".xp-stamp"
+    venv_python = venv / "bin" / "python"
     if (venv_python.exists() and stamp_path.exists()
             and stamp_path.read_text(encoding="utf-8").strip() == stamp):
         return venv_python
-    if VENV.exists():
-        shutil.rmtree(VENV)
+    if venv.exists():
+        shutil.rmtree(venv)
+    VENV.mkdir(exist_ok=True)
     if os.environ.get("XP_PYTHON"):
-        subprocess.run([python, "-I", "-m", "venv", str(VENV)], check=True)
+        subprocess.run([python, "-I", "-m", "venv", str(venv)], check=True)
     else:
-        subprocess.run(["uv", "venv", "--seed", "--python", python, str(VENV)], check=True)
+        subprocess.run(["uv", "venv", "--seed", "--python", python, str(venv)], check=True)
     subprocess.run([str(venv_python), "-I", "-m", "pip", "install",
                     "--only-binary", ":all:", "--require-hashes", "-r", str(LOCK)], check=True)
     subprocess.run([str(venv_python), "-I", "-m", "pip", "install", "--no-deps",
@@ -145,32 +146,69 @@ def ensure_venv(ref, resolved):
     return venv_python
 
 
-def run_cases(args, out, resolved):
-    failed = False
+def case_failed(path, error):
+    print(f"case module failed: {path.stem} ({error})", file=sys.stderr)
+    traceback.print_exc()
+
+
+def run_case(path, out, resolved):
+    if Path(sys.prefix).resolve() != (VENV / resolved).resolve():
+        raise RuntimeError(f"case worker did not land in {VENV / resolved}")
+    assert sys.implementation.name == "cpython", "generator requires CPython"
+    if os.environ.get("XP_PYTHON"):
+        assert (3, 10) <= sys.version_info[:2] < (3, 13), "XP_PYTHON requires Python 3.10–3.12"
+    else:
+        assert sys.version_info[:2] == (3, 12), "generator requires Python 3.12"
+    static_names = fixture_names(path)
+    module = load_module("_xp_cases_" + path.stem, path)
+    fixtures = module.cases()
+    if not isinstance(fixtures, dict):
+        raise TypeError("cases() must return a dict")
+    if set(fixtures) != static_names:
+        raise ValueError("cases() keys differ from the literal return keys")
+    for fixture in fixtures.values():
+        common.validate_fixture(fixture)
+    for name, fixture in sorted(fixtures.items()):
+        common.write_fixture(out, name, fixture["module"], fixture["symbol"],
+                             fixture["cases"], resolved)
+
+
+def run_cases(args, paths, steps, out, resolved):
+    failed_modules = []
+    environments = {}
+    environment_errors = {}
     written = set()
-    for path in case_paths(args):
+    for path in paths:
+        ref = common.MODULE_REF_OVERRIDES.get(path.stem, resolved)
         try:
             static_names = fixture_names(path)
-            module = load_module("_xp_cases_" + path.stem, path)
-            fixtures = module.cases()
-            if not isinstance(fixtures, dict):
-                raise TypeError("cases() must return a dict")
-            if set(fixtures) != static_names:
-                raise ValueError("cases() keys differ from the literal return keys")
-            for fixture in fixtures.values():
-                common.validate_fixture(fixture)
-            for name, fixture in sorted(fixtures.items()):
-                if name in written:
-                    raise ValueError("duplicate fixture: " + name)
-                common.write_fixture(out, name, fixture["module"], fixture["symbol"],
-                                     fixture["cases"], resolved)
-                written.add(name)
-        except Exception:
-            print("case module failed: " + path.stem, file=sys.stderr)
-            traceback.print_exc()
-            failed = True
-    # A script matching both patterns still runs only once.
-    for step in node_steps(args.areas):
+            duplicates = written & static_names
+            if duplicates:
+                raise ValueError("duplicate fixture: " + ", ".join(sorted(duplicates)))
+            if ref in environment_errors:
+                raise RuntimeError(environment_errors[ref])
+            if ref not in environments:
+                try:
+                    environments[ref] = ensure_venv(ref)
+                except Exception as error:
+                    environment_errors[ref] = f"could not set up gbstats at {ref}: {error}"
+                    raise
+            # Each module imports gbstats in the interpreter for its effective ref.
+            result = subprocess.run([
+                str(environments[ref]), "-I", str(HERE / "generate.py"),
+                "--case-worker", "--include-examples", "--only", path.stem,
+                "--out", str(out), "--ref", ref,
+            ])
+            if result.returncode:
+                failed_modules.append(path.stem)
+            else:
+                written.update(static_names)
+        except Exception as error:
+            case_failed(path, error)
+            failed_modules.append(path.stem)
+
+    failed = False
+    for step in steps:
         command = ["node", str(step), "--out", str(out), "--ref", resolved]
         if args.only is not None:
             command.extend(["--only", args.only])
@@ -180,7 +218,14 @@ def run_cases(args, out, resolved):
             print("Node step failed: " + step.name, file=sys.stderr)
             traceback.print_exc()
             failed = True
-    return 1 if failed else 0
+    print("failed modules: " + (", ".join(failed_modules) or "none"), file=sys.stderr)
+    if out == DEFAULT_OUT and environments:
+        python = environments.get(resolved, next(iter(environments.values())))
+        freeze = subprocess.check_output([str(python), "-I", "-m", "pip", "freeze"], text=True)
+        (HERE / "last-freeze.txt").write_text(
+            "\n".join(sorted(freeze.splitlines())) + "\n", encoding="utf-8",
+        )
+    return 1 if failed_modules or failed else 0
 
 
 def node_steps(areas):
@@ -203,6 +248,7 @@ def main():
     parser.add_argument("--only", help="comma-separated case-module stems")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--ref", default=common.PIN, help="full commit SHA or main (drift)")
+    parser.add_argument("--case-worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.areas = set(args.only.split(",")) if args.only is not None else None
     if args.areas is not None and ("" in args.areas or any(
@@ -211,15 +257,29 @@ def main():
     if (args.areas is not None and not args.include_examples
             and any(area.startswith("_") for area in args.areas)):
         parser.error("--only selecting a _* stem requires --include-examples")
-    print("Python modules: " + (", ".join(path.stem for path in case_paths(args))
+    paths = case_paths(args)
+    if args.case_worker:
+        if len(paths) != 1:
+            parser.error("case worker requires exactly one case module")
+        path = paths[0]
+        try:
+            resolved = common.MODULE_REF_OVERRIDES.get(path.stem) or resolve_ref(args.ref)
+            run_case(path, args.out.resolve(), resolved)
+        except Exception as error:
+            case_failed(path, error)
+            return 1
+        return 0
+
+    steps = node_steps(args.areas)
+    print("Python modules: " + (", ".join(path.stem for path in paths)
                                or "none selected"), file=sys.stderr)
-    print("Node steps: " + (", ".join(step.name for step in node_steps(args.areas))
+    print("Node steps: " + (", ".join(step.name for step in steps)
                            or "none selected")
           + (" (not run in --list mode)" if args.list else ""), file=sys.stderr)
     if args.list:
         names = set()
         failed = False
-        for path in case_paths(args):
+        for path in paths:
             try:
                 load_module("_xp_cases_" + path.stem, path)
                 module_names = fixture_names(path)
@@ -227,42 +287,15 @@ def main():
                 if duplicates:
                     raise ValueError("duplicate fixture: " + ", ".join(sorted(duplicates)))
                 names.update(module_names)
-            except Exception:
-                print("case module failed: " + path.stem, file=sys.stderr)
-                traceback.print_exc()
+            except Exception as error:
+                case_failed(path, error)
                 failed = True
         for name in sorted(names):
             print(name)
         return 1 if failed else 0
 
-    # Carry the resolution through exec: resolving main again could label
-    # commit A's installed code as commit B if upstream advances during setup.
-    carried = os.environ.pop("_XP_GBSTATS_RESOLVED_REF", None)
-    resolved = carried if carried is not None else resolve_ref(args.ref)
-    if not re.fullmatch(r"[0-9a-f]{40}", resolved):
-        raise ValueError("invalid resolved upstream commit")
-    if Path(sys.prefix).resolve() != VENV.resolve():
-        if carried is not None:
-            raise RuntimeError("re-exec did not land in " + str(VENV))
-        python = ensure_venv(args.ref, resolved)
-        environment = dict(os.environ, _XP_GBSTATS_RESOLVED_REF=resolved)
-        os.execve(str(python),
-                  [str(python), "-I", str(Path(__file__).resolve()), *sys.argv[1:]],
-                  environment)
-    if Path(sys.prefix).resolve() != VENV.resolve():
-        raise RuntimeError("re-exec did not land in " + str(VENV))
-    assert sys.implementation.name == "cpython", "generator requires CPython"
-    if os.environ.get("XP_PYTHON"):
-        assert (3, 10) <= sys.version_info[:2] < (3, 13), "XP_PYTHON requires Python 3.10–3.12"
-    else:
-        assert sys.version_info[:2] == (3, 12), "generator requires CPython 3.12"
-    out = args.out.resolve()
-    if out == DEFAULT_OUT:
-        freeze = subprocess.check_output([sys.executable, "-I", "-m", "pip", "freeze"], text=True)
-        (HERE / "last-freeze.txt").write_text(
-            "\n".join(sorted(freeze.splitlines())) + "\n", encoding="utf-8",
-        )
-    return run_cases(args, out, resolved)
+    # Resolve main once so installation and fixture provenance use the same commit.
+    return run_cases(args, paths, steps, args.out.resolve(), resolve_ref(args.ref))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,12 @@ from pathlib import Path
 
 PIN = "0553a68def700abbcaaca8f5096da913f197804c"
 
+# GrowthBook ca55f403f935e689730c4ca9b4e1e4958cd2ad51 moved mid-experiment
+# power to non-MIT enterprise code. Keep using the last MIT Python source.
+MODULE_REF_OVERRIDES = {
+    "midPower": "3b0604e6d0424e5aa9ba148b163c04c531ca1c10",
+}
+
 
 def _plain(obj):
     # Avoid importing numpy in the system-Python launcher (or --list).
