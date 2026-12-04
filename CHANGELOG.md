@@ -5,13 +5,15 @@ All notable changes to this workspace are documented here, per package.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.0] - 2026-12-04
+## [Unreleased]
 
 ### stats
 
 #### Changed
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
+## [0.5.0] - 2026-12-04
 
 ### plugin
 
