@@ -4,6 +4,7 @@ import type { Arm, DocId, ExperimentKind, ExposurePolicy, Status, TargetingRule,
 import type { Manifest, ManifestExperiment } from '../types/manifest.js'
 import { txExecutor } from '../db/executor.js'
 import { bumpRevision, writeManifest } from '../db/state.js'
+import { LATE_BEACON_GRACE_MS } from '../db/snapshots.js'
 import { XpRefusal } from '../errors.js'
 import { xpOptionsFromReq } from '../options/fromReq.js'
 import type { AttributeKeys } from '../runtime/targeting.js'
@@ -33,9 +34,12 @@ export interface ManifestInputExperiment {
 export interface ManifestInputs {
   experiments: ManifestInputExperiment[]
   flagDefaults: Manifest['flagDefaults']
+  cohortSourcePhases?: Array<{ experiment: DocId; phase: number; endedAt?: string | null }>
   excludeIds?: DocId[]
   pruneFlagDefaultIds?: DocId[]
 }
+
+const sourceId = (experiment: DocId, phase: number) => JSON.stringify([String(experiment), phase])
 
 export async function loadManifestInputs(req: PayloadRequest, { excludeIds = [], pruneFlagDefaultIds = [], signal }: { excludeIds?: DocId[]; pruneFlagDefaultIds?: DocId[]; signal?: AbortSignal } = {}): Promise<ManifestInputs> {
   signal?.throwIfAborted()
@@ -71,9 +75,28 @@ export async function loadManifestInputs(req: PayloadRequest, { excludeIds = [],
       ...(rollout ? { lastTestPhase: test!.docs[0] } : {}),
     } as unknown as ManifestInputExperiment)
   }
+  const sources = new Map<string, FrozenCohortRule>()
+  for (const experiment of experiments) {
+    for (const rule of experiment.currentPhase?.targeting ?? []) {
+      if (isCohortRule(rule) && 'key' in rule) sources.set(sourceId(rule.experiment, rule.phase), rule)
+    }
+  }
+  let cohortSourcePhases: ManifestInputs['cohortSourcePhases']
+  if (sources.size) {
+    // §7.8 manifest reads: frozen cohort rules refer to exact rounds, including stopped sources.
+    const phases = await req.payload.find({
+      collection: 'xp-phases', req, overrideAccess: true, depth: 0, limit: 0,
+      where: { or: [...sources.values()].map(rule => ({
+        experiment: { equals: rule.experiment }, phase: { equals: rule.phase },
+      })) },
+      select: { experiment: true, phase: true, endedAt: true },
+    })
+    signal?.throwIfAborted()
+    cohortSourcePhases = phases.docs as NonNullable<typeof cohortSourcePhases>
+  }
   // §7.8 manifest reads: defaults are part of the private compiled manifest.
   const state = await req.payload.findGlobal({ slug: 'xp-state', req, overrideAccess: true, depth: 0 })
-  return { experiments, flagDefaults: (state.flagDefaults ?? {}) as Manifest['flagDefaults'], excludeIds, pruneFlagDefaultIds }
+  return { experiments, flagDefaults: (state.flagDefaults ?? {}) as Manifest['flagDefaults'], cohortSourcePhases, excludeIds, pruneFlagDefaultIds }
 }
 
 /** The builder has already acquired the state lock with bumpRevision. */
@@ -109,6 +132,7 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
   const compiledAt = now()
   const excluded = new Set(inputs.excludeIds?.map(String))
   const prunedDefaults = new Set(inputs.pruneFlagDefaultIds?.map(String))
+  const sourceEnds = new Map(inputs.cohortSourcePhases?.map(source => [sourceId(source.experiment, source.phase), source.endedAt]))
   const manifest: Manifest = { v: 1, revision, experiments: [], flagDefaults: {}, archivedWinners: {}, archivedPages: {} }
   for (const [point, value] of Object.entries(inputs.flagDefaults)) {
     if (!prunedDefaults.has(String(value.experiment))) manifest.flagDefaults[point] = structuredClone(value)
@@ -134,19 +158,22 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
     }
     if (experiment.status !== 'running' && experiment.status !== 'decided') continue
     if (!phase) throw new Error(`Missing current phase for experiment ${experiment.slug}`)
-    if (phase.targeting?.some(isCohortRule)) {
-      onInvalid?.(experiment.slug, 'cohort-rule')
-      continue
-    }
     const targeting: TypedTargetingRule[] = []
+    const cohorts: NonNullable<ManifestExperiment['cohorts']> = []
     for (const rule of phase.targeting ?? []) {
-      if (isCohortRule(rule)) continue
+      if (isCohortRule(rule)) {
+        if (!('key' in rule) || !rule.key) break
+        const endedAt = sourceEnds.get(sourceId(rule.experiment, rule.phase))
+        const closedAtMs = endedAt ? Date.parse(endedAt) + LATE_BEACON_GRACE_MS : NaN
+        cohorts.push({ key: rule.key, include: rule.include, sourceClosedAt: Number.isFinite(closedAtMs) ? new Date(closedAtMs).toISOString() : null })
+        continue
+      }
       // Legacy phases have no stored type. Only those consult today's registry.
       const type = rule.type ?? (attributeKeys && Object.hasOwn(attributeKeys, rule.attribute) ? attributeKeys[rule.attribute]?.type : undefined)
       if (type !== 'string' && type !== 'number' && type !== 'boolean') break
       targeting.push({ attribute: rule.attribute, op: rule.op, value: rule.value, type })
     }
-    if (targeting.length !== (phase.targeting ?? []).length) {
+    if (targeting.length + cohorts.length !== (phase.targeting ?? []).length) {
       onInvalid?.(experiment.slug, 'untyped-targeting-rule')
       continue
     }
@@ -169,6 +196,7 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
         return { key, kind, weight, ...(contentSlot != null ? { slot: contentSlot } : {}), ...(pageTarget != null ? { pageTarget } : {}), ...(params != null ? { params } : {}) }
       }),
       targeting, exposurePolicy: experiment.exposurePolicy,
+      ...(cohorts.length ? { cohorts } : {}),
       deferrable: targeting.some(rule => rule.attribute === 'loggedIn' || rule.attribute === 'staff'),
       ...(experiment.flagPoint ? { flagPoint: experiment.flagPoint } : {}),
       ...(layer ? { layer } : {}),

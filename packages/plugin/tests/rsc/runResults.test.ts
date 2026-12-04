@@ -1273,3 +1273,24 @@ test.each([
   expect(recovered).toHaveLength(frozen ? 2 : 3)
   expect((recovered.at(-1)!.snapshot as Snapshot).health).toEqual([])
 }, 5_000) // Measured 9 ms locally; cap exceeds 3×.
+
+test('results flag zero cohort exposures only while the test is running and clear the health when an exposure arrives', async () => {
+  const phase = await seed('visitor', { targeting: [
+    { kind: 'cohort', key: 'audience', experiment: '42', phase: 1, arms: ['variantA'], include: true },
+  ] })
+  const context = payload()
+  const clock = () => new Date(start + 3_600_000)
+  context.options.runtime.proxyRuntime = { ...context.options.runtime.proxyRuntime, now: clock }
+  const resultOptions = { experimentId: phase.experiment, sweep: false }
+  const latest = async () => (await snapshots()).at(-1)!.snapshot as Snapshot
+  await database.db.update(xp_experiments).set({ status: 'paused' }).where(eq(xp_experiments.id, Number(phase.experiment)))
+  expect(await runResults(context.payload, resultOptions)).toMatchObject({ ran: 1, failed: 0 })
+  expect((await latest()).health ?? []).not.toContainEqual({ code: 'cohort-no-exposures' })
+  await database.db.update(xp_experiments).set({ status: 'running' }).where(eq(xp_experiments.id, Number(phase.experiment)))
+  expect(await runResults(context.payload, resultOptions)).toMatchObject({ ran: 1, failed: 0 })
+  expect((await latest()).health).toContainEqual({ code: 'cohort-no-exposures' })
+  await events(phase, [{}])
+  expect(await runResults(context.payload, resultOptions)).toMatchObject({ ran: 1, failed: 0 })
+  expect((await latest()).exposures.total).toBe(1)
+  expect((await latest()).health ?? []).not.toContainEqual({ code: 'cohort-no-exposures' })
+}, 60_000)

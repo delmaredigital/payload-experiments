@@ -13,8 +13,14 @@ export function defineExperimentsProxyRuntime(opts: ExperimentsProxyRuntimeOptio
   const secrets = typeof opts.secret === 'string' ? [opts.secret] : opts.secret
   assertSigningSecrets(secrets)
   assertUnitRateLimit(opts.rateLimitUnit)
+  if (opts.lookupCohorts !== undefined && typeof opts.lookupCohorts !== 'function') {
+    throw new Error('Experiments requires lookupCohorts to be a function when configured.')
+  }
   const maxAgeDays = opts.cookie?.maxAgeDays
   const cookie = Object.freeze({ ...opts.cookie, name: opts.cookie?.name ?? XP_COOKIE, maxAgeDays: maxAgeDays === undefined ? 365 : maxAgeDays })
   assertCookieOptions(cookie)
-  return Object.freeze({ secrets: Object.freeze([...secrets]), apiRoute: opts.apiRoute, cookie, loadManifest: opts.loadManifest, getUnit: opts.getUnit, rateLimitUnit: opts.rateLimitUnit })
+  return Object.freeze({
+    secrets: Object.freeze([...secrets]), apiRoute: opts.apiRoute, cookie,
+    loadManifest: opts.loadManifest, getUnit: opts.getUnit, rateLimitUnit: opts.rateLimitUnit, lookupCohorts: opts.lookupCohorts,
+  })
 }

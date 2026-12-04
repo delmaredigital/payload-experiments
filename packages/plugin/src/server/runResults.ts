@@ -6,7 +6,7 @@ import { metricUnitValues, readUnitMetricEvents, unitValueContext } from '../res
 import { asymmetricGoal, goalContent, goalPlacementDetail, LEGACY_FAIRNESS } from '../goals/fairness.js'
 import type { Arm } from '../types/contracts.js'
 import { XpAnalysisError } from '../errors.js'
-import { canonicalHealth, mergePageHealth, rapidBrowserEvents } from '../results/health.js'
+import { canonicalHealth, cohortNoExposures, mergePageHealth, rapidBrowserEvents } from '../results/health.js'
 import { safeError } from '../log.js'
 import { createLocalReq, type Payload } from 'payload'
 import type { MetricUnavailableReason } from '../types/reasons.js'
@@ -138,6 +138,9 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
     } : {}),
   })
   if (rapidActivity) (snapshot.health ??= []).push({ code: 'rapid-browser-events' })
+  const cohortHealth = phase.phaseKind === 'test' && phase.endedAt == null
+    ? cohortNoExposures(phase, candidate.status, now, exposed.units.size + exposed.excludedMultiArm) : undefined
+  if (cohortHealth) (snapshot.health ??= []).push(cohortHealth)
   return snapshot
 }
 
@@ -145,10 +148,11 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   ran: number; skipped: number; failed: number; swept: number; processedIds: DocId[]; budgetExhausted: boolean; unavailableMetrics?: UnavailableMetric[]; sweepAttempted?: boolean
 }> {
   if (!Number.isFinite(budgetMs) || budgetMs < 0) throw new RangeError('budgetMs must be finite and nonnegative')
-  const started = Date.now(), deadline = started + budgetMs, now = new Date(started)
+  const started = Date.now(), deadline = started + budgetMs
   const summary = { ran: 0, skipped: 0, failed: 0, swept: 0, processedIds: [] as DocId[], budgetExhausted: false, unavailableMetrics: [] as UnavailableMetric[], sweepAttempted: false }
   if (budgetMs === 0) return { ...summary, budgetExhausted: true }
   const options = payload.config.custom?.xp as ResolvedOptions
+  const now = options.runtime?.proxyRuntime.now?.() ?? new Date(started)
   const retentionDays = options.events?.retentionDays ?? 180
   // Reserve up to one second (25% of short runs) for retention, even when host
   // code never settles. The safety margin also leaves time to return the summary.
@@ -174,7 +178,7 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
     }
     if (experimentId === undefined) await refreshCohorts(payload, { now,
       budgetMs: Math.max(0, Math.min(budgetMs / 4, analysisDeadline - Date.now())) })
-    candidates = await resultsCandidates(exec, { cutoff: new Date(started - retentionDays * DAY_MS).toISOString(), experimentId })
+    candidates = await resultsCandidates(exec, { cutoff: new Date(+now - retentionDays * DAY_MS).toISOString(), experimentId })
   } catch (error) {
     summary.skipped++
     if (!(error instanceof ResultsBudgetError)) summary.failed++
@@ -187,7 +191,7 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   for (const candidate of candidates) {
     const id = candidate.phase.experiment
     // A scheduled round can still be canceled and must have no results before go-live.
-    if (failedStops.has(String(id)) || timestampMs(candidate.phase.startedAt) > started) continue
+    if (failedStops.has(String(id)) || timestampMs(candidate.phase.startedAt) > +now) continue
     experiments.set(id, [...(experiments.get(id) ?? []), candidate])
   }
   let remaining = experiments.size

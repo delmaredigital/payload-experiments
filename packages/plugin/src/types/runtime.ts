@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 import type { NextRequest } from 'next/server'
 import type { Attributes } from './contracts.js'
 import type { Manifest } from './manifest.js'
+import type { CohortLookup } from '../runtime/cohortLookup.js'
 
 type CookieOptions = {
   name?: string
@@ -20,6 +21,7 @@ export interface ExperimentsProxyRuntimeOptions {
   rateLimitUnit: false | ((req: NextRequest) => boolean | Promise<boolean>)
   cookie?: CookieOptions
   loadManifest?: (opts?: { ifRevision?: number }) => Promise<Manifest | 'not-modified' | null>
+  lookupCohorts?: CohortLookup
   getUnit?: (req: NextRequest) => { userId?: string; attributes: Attributes; sessionUnknown?: boolean } | Promise<{ userId?: string; attributes: Attributes; sessionUnknown?: boolean }>
 }
 export interface ExperimentsProxyRuntime {
@@ -30,6 +32,7 @@ export interface ExperimentsProxyRuntime {
   readonly rateLimitUnit: ExperimentsProxyRuntimeOptions['rateLimitUnit']
   readonly cookie: CookieOptions & { name: string; maxAgeDays: number }
   readonly loadManifest?: ExperimentsProxyRuntimeOptions['loadManifest']
+  readonly lookupCohorts?: CohortLookup
   readonly getUnit?: ExperimentsProxyRuntimeOptions['getUnit']
 }
 export interface ExperimentsServerRuntimeOptions<TUser extends { id: string | number } = { id: string | number }> {

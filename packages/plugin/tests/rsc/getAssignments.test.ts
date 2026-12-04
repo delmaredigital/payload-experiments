@@ -393,3 +393,41 @@ test('Payload load failure with malformed manifest returns empty non-exposable a
   expect(await getAssignments(rt)).toMatchObject({ revision: 0, bySlug: {}, flagPoints: {}, archivedWinners: {} })
   expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] getPayload failed; serving non-exposable control')
 })
+
+test.each(['signed', 'recompute', 'deferred'] as const)('cohort lookup follows the %s assignment path', async path => {
+  trustedContext()
+  requestState.headers.set('cookie', `xp_id=${encodeUnitCookie('visitor', secrets)}`)
+  const rule = { key: 'audience', include: true, sourceClosedAt: null }
+  const m = manifest([experiment({ cohorts: [rule] }), experiment({ slug: 'user-test', unitType: 'user',
+    cohorts: [{ ...rule, key: 'user-audience' }] })])
+  const { rt, payload } = runtime(m, {}, { getUser: async () => ({ id: 'account' }) })
+  const query = vi.fn(async () => ({ rows: [{ cohort_key: 'audience' }, { cohort_key: 'user-audience' }] }))
+  Object.assign(payload, { db: { pool: { connect: async () => ({ query, release: vi.fn() }) } } })
+  if (path !== 'recompute') {
+    const userId = path === 'signed' ? 'account' : undefined
+    const a = assign(m, { visitorId: 'visitor', userId }, {}, {
+      now: new Date(), cohorts: new Map([['audience', true], ['user-audience', true]]),
+    })
+    header(a, m)
+  }
+  const result = await getAssignments(rt)
+  expect(result.bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
+  expect(result.bySlug['user-test']).toMatchObject({ arm: 'variantA', exposable: true })
+  if (path === 'signed') expect(query).not.toHaveBeenCalled()
+  else expect(query).toHaveBeenNthCalledWith(3, expect.objectContaining({
+    values: [['audience', 'user-audience'], 'visitor', 'account'],
+  }))
+})
+
+test('keeps the signed page arm when server user resolution changes cohort membership', async () => {
+  trustedContext()
+  requestState.headers.set('cookie', `xp_id=${encodeUnitCookie('visitor', secrets)}`)
+  const m = manifest([page({ cohorts: [{ key: 'audience', include: true, sourceClosedAt: null }] })])
+  const { rt, payload } = runtime(m, {}, { getUser: async () => ({ id: 'account' }) })
+  const connect = vi.fn()
+  Object.assign(payload, { db: { pool: { connect } } })
+  header(assign(m, { visitorId: 'visitor' }, {}, { now: new Date(), cohorts: new Map([['audience', false]]) }), m)
+  const result = await getAssignments(rt, { user: { id: 'account' } })
+  expect(result.bySlug.hero).toMatchObject({ arm: 'control', exposable: false, source: 'header' })
+  expect(connect).not.toHaveBeenCalled()
+})

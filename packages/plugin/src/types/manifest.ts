@@ -11,6 +11,7 @@ export interface ManifestExperiment {
   id: DocId; slug: string; kind: ExperimentKind; unitType: UnitType; status: 'running' | 'decided'
   phase: number; phaseKind: 'test' | 'rollout'; seed: string; flagPoint?: string
   coverage: number; arms: Array<Omit<Arm, 'label'>>; targeting: Array<TargetingRule & { type: 'string' | 'number' | 'boolean' }>
+  cohorts?: Array<{ key: string; include: boolean; sourceClosedAt: string | null }>
   layer?: { slug: string; slices: number[] }
   active?: ActiveSpec
   /** Lower bound for requests validated after the most recent resume. */

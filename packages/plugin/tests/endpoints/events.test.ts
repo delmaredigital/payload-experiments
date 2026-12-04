@@ -663,3 +663,42 @@ test.each([undefined, [], ['missing'], ['amount']].map(dimensions => ({ dimensio
   await accepted(await f.run(f.request({ events: [{ ...exposure, dimensions: { amount: 1 }, attributes: { amount: 1 } }] })))
   expect(stored()).toMatchObject([{ type: 'exposure', dimensions: null }])
 })
+
+test.each(['member', 'non-member', 'timeout', 'missing', 'conversion-only'] as const)(
+  'cohort beacon validation with %s lookup', async outcome => {
+    const f = fixture({ cohorts: [{ key: 'audience', include: true, sourceClosedAt: null }] })
+    const query = vi.fn(async ({ text }: { text: string }) => {
+      if (!text.startsWith('WITH')) return { rows: [] }
+      if (outcome === 'timeout') throw Object.assign(new Error('cancelled'), { code: '57014' })
+      return { rows: outcome === 'member' ? [{ cohort_key: 'audience' }] : [] }
+    })
+    const connect = vi.fn(async () => ({ query, release: vi.fn() }))
+    if (outcome !== 'missing') Object.assign(f.payload.db, { pool: { connect } })
+    const body = outcome === 'conversion-only' ? { events: [conversion] }
+      : { events: [exposure, { ...exposure, arm: 'control' }] }
+    await accepted(await f.run(f.request(body)))
+    if (outcome === 'conversion-only') {
+      expect(stored().map(row => row.type)).toEqual(['conversion'])
+      expect(connect).not.toHaveBeenCalled()
+    } else if (outcome === 'member') {
+      expect(stored().map(row => [row.type, row.arm])).toEqual([['exposure', 'variantA'], ['arm-mismatch', 'control']])
+    } else {
+      expect(stored().map(row => [row.type, row.arm])).toEqual([['arm-mismatch', 'variantA']])
+    }
+    if (outcome !== 'missing' && outcome !== 'conversion-only') {
+      expect(connect).toHaveBeenCalledOnce()
+      expect(query).toHaveBeenNthCalledWith(3, expect.objectContaining({ values: [['audience'], 'visitor', null] }))
+    }
+  },
+)
+
+test('an unresolved session cannot validate an exclusion-cohort variant beacon', async () => {
+  const f = fixture({ cohorts: [{ key: 'audience', include: false, sourceClosedAt: null }] })
+  const { runtime } = f.options
+  runtime.proxyRuntime = { ...runtime.proxyRuntime, getUnit: () => ({ attributes: {}, sessionUnknown: true }) }
+  const connect = vi.fn()
+  Object.assign(f.payload.db, { pool: { connect } })
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toEqual([])
+  expect(connect).not.toHaveBeenCalled()
+})

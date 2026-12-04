@@ -222,13 +222,34 @@ test('excluding deleted experiment routing keeps its shipped flag default unless
 })
 
 
-test('cohort targeting omits the test and reports a fail-closed compilation reason', () => {
+test.each(['running', 'decided', 'rollout'] as const)('loads and stamps frozen cohort rules for %s entries in phase order', async kind => {
+  const targeting: ManifestPhase['targeting'] = [
+    { kind: 'cohort', key: 'open', experiment: '7', phase: 1, arms: ['variantA'], include: false },
+    { attribute: 'loggedIn', op: 'eq', type: 'boolean', value: true },
+    { kind: 'cohort', key: 'ended', experiment: '8', phase: 2, arms: ['variantA'], include: true },
+  ]
+  const current = phase({ targeting, ...(kind === 'rollout' ? { phaseKind: 'rollout', phase: 2 } : {}) })
+  const doc = experiment({ status: kind === 'running' ? 'running' : 'decided',
+    ...(kind === 'running' ? {} : { decision: { winnerArm: 'variantA' } }) })
+  const find = vi.fn()
+    .mockResolvedValueOnce({ docs: [doc] })
+    .mockResolvedValueOnce({ docs: [current] })
+  if (kind === 'rollout') find.mockResolvedValueOnce({ docs: [phase({ targeting })] })
+  find.mockResolvedValueOnce({ docs: [
+    { experiment: 7, phase: 1, endedAt: null },
+    { experiment: 8, phase: 2, endedAt: '2026-12-04T12:00:00Z' },
+  ] })
+  const req = { payload: { find, findGlobal: vi.fn(async () => ({})) } } as unknown as PayloadRequest
+  const loaded = await loadManifestInputs(req)
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({ collection: 'xp-phases', req, overrideAccess: true }))
   const onInvalid = vi.fn()
-  const doc = experiment({ currentPhase: phase({ targeting: [
-    { kind: 'cohort', key: 'key', experiment: '7', phase: 1, arms: ['variantA'], include: false },
-  ] }) })
-  expect(compileManifest(inputs([doc]), 1, { onInvalid }).experiments).toEqual([])
-  expect(onInvalid).toHaveBeenCalledExactlyOnceWith(doc.slug, 'cohort-rule')
+  expect(compileManifest(loaded, 1, { onInvalid }).experiments).toMatchObject([{
+    targeting: [targeting[1]], cohorts: [
+      { key: 'open', include: false, sourceClosedAt: null },
+      { key: 'ended', include: true, sourceClosedAt: '2026-12-05T12:00:00.000Z' },
+    ],
+  }])
+  expect(onInvalid).not.toHaveBeenCalled()
 })
 
 test('archived routing ignores targeting, so a cohort-targeted test still serves its winner to everyone', () => {

@@ -1,11 +1,26 @@
 import type { Snapshot, SnapshotHealth } from '../types/snapshot.js'
+import type { Status } from '../types/contracts.js'
+import { isCohortRule } from '../cohorts/rule.js'
 import { inactiveIntervals } from '../schedule/activeTime.js'
-import { DAY_MS } from '../schedule/roundTime.js'
+import { DAY_MS, roundActiveSpec } from '../schedule/roundTime.js'
 import type { RoundTiming } from '../schedule/types.js'
 import { scheduleWindowsCopy } from '../testSurface/copy/schedule.js'
+import { timestampMs, type Timestamp } from './aggregate.js'
 
 const rapidAgeMs = 5_000
 const minimumKnownPerArm = 30
+const HOUR_MS = 60 * 60 * 1000
+
+export function cohortNoExposures(round: RoundTiming & { startedAt: Timestamp; targeting?: readonly unknown[] },
+  status: Status, now: Date, exposures: number): SnapshotHealth | undefined {
+  if (status !== 'running' || exposures !== 0 || !round.targeting?.some(isCohortRule)) return undefined
+  const from = new Date(timestampMs(round.startedAt))
+  const elapsed = +now - +from
+  if (elapsed < HOUR_MS) return undefined
+  const inactive = inactiveIntervals(roundActiveSpec(round), round.pauses ?? [], { from, to: now })
+  const inactiveMs = inactive.reduce((total, interval) => total + (+interval.to - +interval.from), 0)
+  return elapsed - inactiveMs >= HOUR_MS ? { code: 'cohort-no-exposures' } : undefined
+}
 
 export function timeHealth({ schedule, pauses }: RoundTiming, range: { from: Date; to: Date }): SnapshotHealth[] {
   const health: SnapshotHealth[] = []

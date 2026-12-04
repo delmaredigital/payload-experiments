@@ -16,7 +16,7 @@ export function consentFallback(manifest: Manifest, attributes: Attributes, cont
     delete identityFreeAttributes.staff
   }
   for (const experiment of manifest.experiments) {
-    if (experiment.status !== 'decided' || experiment.phaseKind === 'rollout') continue
+    if (experiment.status !== 'decided' || experiment.phaseKind === 'rollout' || experiment.cohorts?.length) continue
     const winner = experiment.arms.find(arm => arm.key === experiment.winnerArm)
     if (!winner || !evaluateTargeting(experiment.targeting, identityFreeAttributes)) continue
     result.bySlug[experiment.slug]!.arm = winner.key

@@ -59,6 +59,7 @@ export async function handleSummary<TUser extends { id: string | number } = { id
           case 'placement-unchecked': return { code: item.code, detail: sanitizeReadinessDetail(item.code, item.detail) as typeof item.detail }
           case 'goal-in-some-versions': return { code: item.code, metricId: item.metricId, name: item.name.slice(0, 128) }
           case 'rapid-browser-events': return { code: item.code }
+          case 'cohort-no-exposures': return { code: item.code }
           case 'paused-share': return { code: item.code, pausedDays: item.pausedDays }
           case 'schedule-population': return { code: item.code, summary: item.summary.slice(0, 512) }
           default: return { code: item.code, path: item.path.slice(0, 128) }

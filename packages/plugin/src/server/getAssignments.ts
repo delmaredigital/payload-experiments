@@ -4,7 +4,7 @@ import { cache } from 'react'
 import { headers } from 'next/headers.js'
 import { XP_HEADER } from '../constants.js'
 import { assign, fillFlagPoints, type AssignmentResult } from '../runtime/assign.js'
-import { isEntryActive } from '../runtime/eligibility.js'
+import { cohortKeysToResolve, isEntryActive } from '../runtime/eligibility.js'
 import { readSignedUnit } from '../runtime/cookie.js'
 import { decodeAssignmentsHeader } from '../runtime/header.js'
 import { verifyPreviewToken } from '../runtime/previewToken.js'
@@ -17,6 +17,7 @@ import { emptyManifest, rememberManifest, serverManifest, suppressExposure } fro
 import { serverRequest } from './request.js'
 import { previewDraft } from './previewDraft.js'
 import { verifiedHeaderRevision } from './headerRevision.js'
+import { resolveServerCohorts } from './cohortLookup.js'
 import type { Payload } from 'payload'
 
 // The mutable cell lives in React's request cache, never a process-wide user cache.
@@ -31,7 +32,8 @@ export async function getAssignments<TUser extends { id: string | number } = { i
 async function readAssignments<TUser extends { id: string | number }>(runtime: ExperimentsServerRuntime<TUser>, suppliedUser: TUser | null | undefined): Promise<Assignments> {
   const requestHeaders = new Headers(await headers())
   const proxy = runtime.proxyRuntime
-  const now = proxy.now?.() ?? new Date()
+  const clock = proxy.now ?? (() => new Date())
+  let now = clock()
   const { request, hasContext, consent } = serverRequest(requestHeaders, proxy.secrets)
   const visitorId = consent === false ? undefined : readSignedUnit(requestHeaders, proxy, now.getTime())?.unitId
   let payload: Payload | undefined
@@ -104,6 +106,15 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
     return result
   }
   const lastResort = () => rememberManifest(fillHostDefaults(emptyAssignments(context)), emptyManifest())
+  const recompute = async (subset: typeof manifest) => {
+    const unit = { visitorId, userId, sessionUnknown: context.sessionUnknown }
+    const opts = { ...context, now }
+    const keys = cohortKeysToResolve(subset, unit, attributes, opts)
+    const pending = resolveServerCohorts(payload, { keys, visitorId, userId })
+    const cohorts = pending && await pending
+    if (pending) now = clock()
+    return assign(subset, unit, attributes, { ...opts, now, cohorts })
+  }
   let result: AssignmentResult
   if (payloadFailed) {
     try { result = controlAssignments(manifest, context, now) } catch { return lastResort() }
@@ -119,11 +130,13 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
     result = { ...decoded, ...context, archivedWinners: { ...manifest.archivedWinners } }
     const slugs = new Set(hasContext ? decoded.deferred : [])
     if (canAssignUser && user !== undefined && userId !== headerUserId) {
-      for (const e of manifest.experiments) if (e.unitType === 'user') slugs.add(e.slug)
+      // Visitor cohort membership can also depend on the user resolved by the server.
+      // A signed page assignment already selected the path served by the proxy.
+      for (const e of manifest.experiments) if (e.unitType === 'user' || (e.kind !== 'page' && e.cohorts?.length)) slugs.add(e.slug)
     }
     if (slugs.size && canResolveUser && !userFailed) {
       try {
-        const resolved = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now })
+        const resolved = await recompute({ ...manifest, experiments: manifest.experiments.filter(e => slugs.has(e.slug)) })
         for (const slug of slugs) {
           result.bySlug[slug] = resolved.bySlug[slug] ?? controlAssignments(manifest, context, now).bySlug[slug]!
         }
@@ -131,7 +144,7 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
     }
   } else if ((!visitorId && !userId) || !hasContext) result = controlAssignments(manifest, context, now)
   else {
-    try { result = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now }) } catch {
+    try { result = await recompute(manifest) } catch {
       console.error('[payload-experiments] assign failed; serving non-exposable control')
       result = controlAssignments(manifest, context, now)
     }
