@@ -67,7 +67,7 @@ test.each([false, true])('one click creates populated versions, binds and opens 
   expect(payload.arms.map((arm: { key: string; weight: number }) => [arm.key, arm.weight])).toEqual([['control', 50], ['variantB', 50]])
   expect(read().getItemById('setup-block')?.props.experiment).toEqual({ id: 'created', slug: 'landing-test' })
   expect(openConfigureTestDrawer).toHaveBeenCalledWith(expect.any(HTMLElement), { api: '/host-api', admin: '/manage' }, 'created',
-    { control: 'filled', variantA: 'empty', variantB: 'filled', variantC: 'empty' })
+    { control: 'filled', variantA: 'empty', variantB: 'filled', variantC: 'empty' }, expect.any(Function))
 })
 
 test('mount and insertion never create, and the sidebar offers existing-test selection', async () => {

@@ -23,7 +23,7 @@ function VersionContent({ test, surface, armIndex, summary }: SectionProps & { a
   const arm = test.doc?.arms[armIndex]
   if (!arm) return null
   if (arm.kind === 'holdout') return <span className="xp-content-chip">{holdoutContent(actionGroupLabel('control', test.doc?.arms.find(arm => arm.key === 'control')?.label))}</span>
-  const live = summary && arm.key !== 'holdout' ? surface.editorVersionContent?.[arm.key] : undefined
+  const live = summary && arm.key !== 'holdout' ? surface.editorPage?.versionContent?.[arm.key] : undefined
   if (summary && !live) return null
   const placements = summary ? [] : test.preflight?.placements ?? []
   const pages = placementPages(placements)

@@ -448,7 +448,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       if (bind(created)) {
         const content = readVersionContent(versionContentKey(getPuck(), created.id, props.id))
         configuration.current?.drawer.close()
-        configuration.current = { id: created.id, drawer: openConfigureTestDrawer(source, { admin, api, contentLocale }, created.id, content) }
+        const drawer = openConfigureTestDrawer(source, { admin, api, contentLocale }, created.id, content, () => { configuration.current = undefined })
+        configuration.current = { id: created.id, drawer }
       } else creation.current = openCreateExperimentDrawer(source, { admin, api }, { created, onCreate: () => false })
     } catch (cause) {
       if (isCurrentBinding()) setSetupError(cause instanceof CreateRefused ? cause.message : editorCopy.createError)

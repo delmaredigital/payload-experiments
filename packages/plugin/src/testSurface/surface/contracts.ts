@@ -21,8 +21,7 @@ export type BlockVersionContent = Partial<Record<ArmSlot, 'filled' | 'partial' |
 export interface SurfaceProps {
   /** Present only when configuring a block from its page editor. */
   editorPage?: { collection: string; id: string; versionContent?: BlockVersionContent }
-  /** Live canvas content for drawer chips, even when the page has no saved placement. */
-  editorVersionContent?: BlockVersionContent
+    | { collection?: never; id?: never; versionContent: BlockVersionContent }
   editorPlacementMessage?: string
   adminRoute: string
   apiRoute: string

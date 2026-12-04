@@ -297,6 +297,38 @@ test('Set up test shows live version content before and after a page save', asyn
   } finally { window.history.replaceState({}, '', '/') }
 })
 
+test('Configure test agrees with the canvas when a saved empty version has unsaved content', async () => {
+  window.history.replaceState({}, '', '/manage/puck/pages/7')
+  try {
+    const fetcher = setup()
+    const original = fetcher.getMockImplementation()!
+    const published = { collection: 'pages', id: 7, title: 'Page', ok: false, detail: 'Published',
+      slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+    fetcher.mockImplementation(async (url, init) => url.endsWith('/preflight')
+      ? response({ ...preflight([{ code: 'empty-slot', ok: false, detail: [{ ...published, missing: ['variantA'] }] }]), placements: [published] })
+      : original(url, init))
+    act(() => {
+      const state = read()
+      const item = state.getItemById('test-block')!
+      state.dispatch({ type: 'replace', destinationIndex: 0, destinationZone: 'root:default-zone',
+        data: { ...item, props: { ...item.props, control: [{ type: 'Text', props: { id: 'original-text' } }],
+          variantA: [{ type: 'Text', props: { id: 'variant-text' } }] } },
+      })
+    })
+
+    const { drawer } = await open('sidebar')
+    const versions = within(await within(drawer).findByRole('region', { name: 'Versions' }))
+    const variant = within(versions.getByRole('article', { name: 'Short headline' }))
+    const readiness = within(within(drawer).getByRole('region', { name: 'Readiness' }))
+    const guidance = 'Short headline has unsaved content. Save and publish the page.'
+    expect(await versions.findByText(guidance)).toBeTruthy()
+    expect(variant.getByText('Content ready')).toBeTruthy()
+    expect(readiness.getByRole('link', { name: guidance })).toBeTruthy()
+    expect(within(drawer).queryAllByText(/Add content for/)).toHaveLength(0)
+    expect((readiness.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
+  } finally { window.history.replaceState({}, '', '/') }
+})
+
 test.each([401, 403, 500])('surface failure %s explains access or offers setup recovery and Retry', async status => {
   const fetcher = setup()
   const original = fetcher.getMockImplementation()!
