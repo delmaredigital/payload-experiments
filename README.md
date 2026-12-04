@@ -1,5 +1,7 @@
 # payload-experiments
 
+> ⚠️ Upgrading to 0.5? Run `payload migrate:create` and apply the migration. [Upgrade instructions](https://plugins.delmaredigital.com/docs/experiments/upgrading)
+
 No-code A/B testing for [Payload CMS](https://payloadcms.com) and Next.js, with statistics inside the admin and no vendor.
 
 **Documentation:** [plugins.delmaredigital.com/docs/experiments](https://plugins.delmaredigital.com/docs/experiments) · [Quick start](https://plugins.delmaredigital.com/docs/experiments/quick-start) · [Installation](https://plugins.delmaredigital.com/docs/experiments/installation)

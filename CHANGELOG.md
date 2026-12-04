@@ -5,7 +5,7 @@ All notable changes to this workspace are documented here, per package.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-04
 
 ### stats
 
@@ -15,9 +15,41 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+#### BREAKING
+
+1. Run `payload migrate:create` in the host app and apply the migration with `payload migrate`. The migration makes these schema changes.
+
+   - Adds `paused` to the experiment and experiment-version status enums. Adds pause fields (`pausedAt`, `pausedBy`, `pauseReason`), schedule fields (`schedule.startAt`, `schedule.endAt`, `schedule.timeZone`), and claim bounds (`claimFrom`, `claimTo`) to experiments and their versions.
+   - Adds schedule-window tables (`xp_experiments_schedule_windows`, `_xp_experiments_v_version_schedule_windows`) and round JSON columns (`pauses`, `schedule`, `schedule_changes` on `xp_phases`).
+   - Adds `kind`, `sourceExperiment`, `sourcePhase`, `goalMetric`, `goalCompleted`, and `include` to targeting rows and their versions, plus the `xp_experiments_targeting_arms` and `_xp_experiments_v_version_targeting_arms` tables for selected versions. Adds the targeting enums, defaults existing rules to `attribute`, and makes `attribute`, `op`, and `value` nullable for cohort rows.
+   - Adds `xp_cohorts` for audience build state and `xp_cohort_members` for membership and entry/exit timestamps, with the cohort state enum, indexes, and Payload's locked-document relationships for both collections.
+
+   Migration impact: required for every host.
+
+2. Set `timeZone` to an IANA time zone such as `America/New_York` in `createExperimentsPlugin` if you use schedules. Migration impact: plugin configuration for hosts using schedules.
+3. Set `cohorts: { proxyLookup: true }` in `createExperimentsPlugin` and `lookupCohorts: createPostgresCohortLookup({ pool })` in `defineExperimentsProxyRuntime` if you use audiences from earlier tests. Migration impact: plugin and proxy configuration for hosts using earlier-test audiences.
+
+[Full upgrade instructions](https://plugins.delmaredigital.com/docs/experiments/upgrading)
+
 #### Added
 
-- Tests can share a page, setting, or traffic group when their run dates do not overlap. Migration impact: run `payload migrate:create` for the new claim dates on experiments and their versions. Existing claims use the round's start date and have no scheduled end.
+- **Pause** a live test with an optional reason. Everyone sees the Original while the test is paused, and the test records no exposures. **Resume** continues the same round with the same assignments and results. Paused tests keep their claim on the place they run. Migration impact: the pause status and fields in the upgrade above.
+
+- **Schedule** a test to start at a future date and time, and optionally set an end date. The test starts and stops serving versions at the configured times. After the end date, the next results run marks a running test stopped and records the scheduled end time. A paused test that reaches its end date is stopped when you choose **Resume**. Use **Change end date** to adjust or remove the end date, or **Cancel schedule** before the test goes live to put it back exactly as it was: Draft if it had never run, otherwise Stopped with its previous round. Migration impact: the schedule and round history fields in the upgrade above.
+
+- **Recurring hours** let a test run on selected days and times in its time zone, including overnight. The windows are strict. Outside them, everyone sees the Original and the test records no exposures. Migration impact: the schedule-window tables in the upgrade above.
+
+- Tests can share a page path, flag point, or traffic group when their overall date ranges do not overlap. Conflict checks use the overall start and end dates even when recurring hours differ. Existing claims use the round's start date and have no scheduled end. Migration impact: the claim bounds in the upgrade above.
+
+- Planned duration, results progress, and time-to-answer estimates count active days. Results exclude exposures from inactive time. A conversion during inactive time can still count if it follows a prior exposure, falls within its attribution window, and occurs before the round ends. Results show `paused-share` when manual pauses exceed 25% of elapsed round time and `schedule-population` to describe visitors covered by recurring hours. Existing snapshots remain readable. Migration impact: the round timing fields in the upgrade above.
+
+- Under **Who takes part**, use **Add people from an earlier test** to include or exclude people who saw selected versions in a specific round, optionally filtering by whether they completed a goal. Eligible rules can use a live source and refresh through the results cron. Rules for people who didn't complete a goal wait until 24 hours after the earlier round ends. Setup shows an estimated audience size when available. Round dates read in the site's time zone; people who can't read the earlier test's results see only **Latest round**. If Start needs more time, choose **Build the audience** and then start the test. Results report people who left the audience after exposure (`snapshot.exposures.cohortExits`). They see the Original afterward and stay in the results. Migration impact: the audience schema and opt-in configuration in the upgrade above.
+
+- The proxy batches earlier-test audience checks into one Postgres lookup when needed, including linked identities across devices. A missing, failed, or timed-out lookup serves the Original without recording exposures for the affected tests. The signed `xp_c` cookie caches membership answers for closed source rounds for up to 24 hours, is limited to 1 KB, and is bound to the visitor and user IDs. Migration impact: wire `lookupCohorts` as described above when using earlier-test audiences.
+
+- The management API adds `POST <apiRoute>/xp/experiments/:id/{pause,resume,reschedule,cancel-schedule,build-cohorts}` and `GET <apiRoute>/xp/cohort-sources`. The package root exports `isValidTimeZone`, `CohortRule`, and `FrozenCohortRule`. `/runtime/proxy` exports `createPostgresCohortLookup` and `CohortLookup`. Migration impact: update API allowlists or rate-limit rules if your host applies them. Update exhaustive handling of `Status`, `RefusalCode`, and `SnapshotHealth` if you use these types.
+
+- The `cohort-no-exposures` health item flags a running audience-targeted test that has zero exposures after an hour of active time and points to the proxy wiring. Migration impact: none beyond the audience setup above.
 
 #### Changed
 
