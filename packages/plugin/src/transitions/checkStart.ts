@@ -1,3 +1,5 @@
+import { checkCohorts, type CohortFacts, type CohortReadinessCode } from '../cohorts/readiness.js'
+import type { CohortRule } from '../cohorts/rule.js'
 import { placementLanguageSuffix } from '../testSurface/copy/languages.js'
 import { asymmetricGoal, type GoalContent } from '../goals/fairness.js'
 import { withSlotsFor } from '../arms/model.js'
@@ -8,7 +10,7 @@ import type { Arm, DocId, ExperimentKind, ExposurePolicy, FlagPoint, MetricSourc
 import type { ArmIssueCode, PreflightResult } from '../types/endpoints.js'
 import type { BlockPlacement, FlagPlacement } from './placements.js'
 
-export type ReadinessCode = ArmIssueCode
+export type ReadinessCode = ArmIssueCode | CohortReadinessCode
   | 'nested-tests'
   | 'goal-in-some-versions'
   | 'placement-unchecked'
@@ -42,6 +44,7 @@ export type ReadinessCode = ArmIssueCode
   | 'unknown-metric-source'
   | 'unit-source-mismatch'
   | 'block-path-rule'
+  | 'cohort-build-timeout'
   | 'undeclared-targeting-key'
   | 'invalid-targeting-rule'
 
@@ -49,7 +52,7 @@ export interface StartExperiment {
   id: DocId; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType; phase?: number; updatedAt?: string
   pageCollection?: string | null
   arms: Arm[]; allocation: number; exposurePolicy: ExposurePolicy; flagPoint?: string | null
-  layer?: DocId | { id: DocId } | null; targeting?: TargetingRule[] | null
+  layer?: DocId | { id: DocId } | null; targeting?: Array<TargetingRule | CohortRule> | null
   metrics?: { primary?: DocId | { id: DocId } | null; secondary?: Array<DocId | { id: DocId }> | null; guardrails?: Array<DocId | { id: DocId }> | null } | null
   analysis?: { plannedDurationDays?: number | null; reachPerDay?: number | null; sequentialTuningParameter?: number | null; method?: string | null } | null
 }
@@ -69,6 +72,7 @@ export interface CheckStartInput {
   pageTestsInUse?: Pick<StartExperiment, 'id' | 'arms'>[]
   layer?: { unitType: UnitType; usedSlices: number[] } | null
   attributeKeys?: ResolvedOptions['attributeKeys']
+  cohortFacts?: CohortFacts
 }
 export const ARM_CHECK_ORDER: readonly ArmIssueCode[] = [
   'weights-total', 'control-count', 'control-first', 'holdout-count', 'holdout-last', 'variant-count',
@@ -222,11 +226,12 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   add('unknown-metric-source', unknown.length === 0, unknown.map(({ id, source }) => ({ id, source })))
   const mismatches = input.metrics.filter(metric => !metric.source.startsWith('events:') && !metric.source.startsWith('click:') && e.unitType === 'user' && input.metricSources?.some(source => source.id === metric.source && source.keyedBy === 'visitor'))
   add('unit-source-mismatch', mismatches.length === 0, mismatches.map(({ id, source }) => ({ id, source })))
-  const pathRules = (e.targeting ?? []).flatMap((rule, index) => rule.attribute === 'path' ? [index] : [])
+  const pathRules = (e.targeting ?? []).flatMap((rule, index) => rule.kind !== 'cohort' && rule.attribute === 'path' ? [index] : [])
   add('block-path-rule', e.kind !== 'block' || pathRules.length === 0, { rules: pathRules })
-  const undeclared = (e.targeting ?? []).filter(rule => !Object.hasOwn(input.attributeKeys ?? {}, rule.attribute))
+  const attributeRules = (e.targeting ?? []).filter(rule => rule.kind !== 'cohort')
+  const undeclared = attributeRules.filter(rule => !Object.hasOwn(input.attributeKeys ?? {}, rule.attribute))
   add('undeclared-targeting-key', undeclared.length === 0, { message: 'Targeting uses an undeclared attribute.', attributes: undeclared.map(rule => rule.attribute) })
-  const invalidRules = (e.targeting ?? []).filter(rule => {
+  const invalidRules = attributeRules.filter(rule => {
     const type = Object.hasOwn(input.attributeKeys ?? {}, rule.attribute) ? input.attributeKeys![rule.attribute]!.type : undefined
     if (!type) return false // Report undeclared keys through their own refusal.
     const validValue = type === 'string' && ['in', 'nin'].includes(rule.op)
@@ -235,5 +240,5 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
     return !isOpValid(type, rule.op) || !validValue
   })
   add('invalid-targeting-rule', invalidRules.length === 0, { attributes: invalidRules.map(rule => rule.attribute) })
-  return checks
+  return [...checks, ...checkCohorts(e, input.cohortFacts)]
 }

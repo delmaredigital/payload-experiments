@@ -2,10 +2,11 @@ import type { Executor } from './executor.js'
 import type { DocId } from '../types/contracts.js'
 
 export const LOCK_NAMESPACES = {
-  layer: 'xp:layer', flagPoint: 'xp:flagpoint', experiment: 'xp:experiment', pagePath: 'xp:pagepath', slug: 'xp:slug',
+  layer: 'xp:layer', flagPoint: 'xp:flagpoint', experiment: 'xp:experiment', pagePath: 'xp:pagepath', slug: 'xp:slug', cohort: 'xp:cohort', cohortErasure: 'xp:cohort-erasure',
 } as const
 
 const LOCK_STATEMENTS = {
+  cohort: `SELECT pg_advisory_xact_lock(hashtext('${LOCK_NAMESPACES.cohort}'), hashtext($1))`,
   layer: `SELECT pg_advisory_xact_lock(hashtext('${LOCK_NAMESPACES.layer}'), hashtext($1))`,
   flagPoint: `SELECT pg_advisory_xact_lock(hashtext('${LOCK_NAMESPACES.flagPoint}'), hashtext($1))`,
   slug: `SELECT pg_advisory_xact_lock(hashtext('${LOCK_NAMESPACES.slug}'), hashtext($1))`,
@@ -48,4 +49,17 @@ export async function lockPlacementScope(exec: Executor, experiments: readonly s
   for (const id of sortLockKeys(experiments)) await lockTransitionScope(exec, { experimentId: id })
   await lockPagePaths(exec, paths)
   await exec.query("SELECT set_config('lock_timeout', $1, true)", [rows[0]!.timeout])
+}
+
+/** Shared across cohort writes, exclusive while erasing a person's source rows.
+ * Acquire before any cohort key lock to keep erasure and materialization ordered. */
+export async function lockCohortErasure(exec: Executor, exclusive = false): Promise<void> {
+  await exec.query(exclusive
+    ? `SELECT pg_advisory_xact_lock(hashtext('${LOCK_NAMESPACES.cohortErasure}'), 0)`
+    : `SELECT pg_advisory_xact_lock_shared(hashtext('${LOCK_NAMESPACES.cohortErasure}'), 0)`)
+}
+
+/** Take these after experiment, page-path and slug locks, before state. */
+export async function lockCohorts(exec: Executor, keys: readonly string[]): Promise<void> {
+  for (const key of sortLockKeys(keys)) await exec.query(LOCK_STATEMENTS.cohort, [key])
 }

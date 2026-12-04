@@ -11,6 +11,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 const routes = [
   ['get', '/xp/manifest', 'manifestKey'],
   ['post', '/xp/events', 'browserEvents'],
+  ['post', '/xp/experiments/:id/build-cohorts', 'manage'],
   ['post', '/xp/experiments/:id/start', 'manage'],
   ['post', '/xp/experiments/:id/allocate', 'manage'],
   ['post', '/xp/experiments/:id/add-metric', 'manage'],

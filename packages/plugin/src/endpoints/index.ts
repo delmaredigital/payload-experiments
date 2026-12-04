@@ -9,7 +9,7 @@ import type { ExperimentsAccess, ResolvedOptions } from '../types/contracts.js'
 import type { AccessKind, EndpointContext, ErrorEnvelope, RefusalCode } from '../types/endpoints.js'
 import { handleManifest } from './manifest.js'
 import { handleEvents } from './events.js'
-import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry, handleArchive } from './transitions.js'
+import { handleBuildCohorts, handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry, handleArchive } from './transitions.js'
 import { handlePreflight } from './preflight.js'
 import { handleTestVersion } from './testVersion.js'
 import { handlePreviewToken } from './previewToken.js'
@@ -24,6 +24,7 @@ import { handleSummary } from './summary.js'
 export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: AccessKind; handler: <TUser extends { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>) => Promise<Response> }> = [
   { method: 'get', path: '/xp/manifest', access: 'manifestKey', handler: handleManifest },
   { method: 'post', path: '/xp/events', access: 'browserEvents', handler: handleEvents },
+  { method: 'post', path: '/xp/experiments/:id/build-cohorts', access: 'manage', handler: handleBuildCohorts },
   { method: 'post', path: '/xp/experiments/:id/start', access: 'manage', handler: handleStart },
   { method: 'post', path: '/xp/experiments/:id/allocate', access: 'manage', handler: handleAllocate },
   { method: 'post', path: '/xp/experiments/:id/add-metric', access: 'manage', handler: handleAddMetric },

@@ -3,6 +3,9 @@ import { Button } from '../../../ui/Button.js'
 import { useId, useState } from 'react'
 import { ChipsInput } from '../../../ui/ChipsInput.js'
 import { AUDIENCE_COPY } from '../../copy/audience.js'
+import { readCohortRule, type CohortRule } from '../../../cohorts/rule.js'
+import { COHORT_COPY, cohortRuleSummary } from '../../copy/cohorts.js'
+import { sameTestValue } from '../testDocument.model.js'
 import type { SectionProps } from '../contracts.js'
 import type { TargetingRule } from '../../../types/contracts.js'
 import type { TargetingOp } from '../../../targeting/ops.js'
@@ -18,24 +21,29 @@ export function TargetingSection({ test, surface }: SectionProps) {
   // Removing a row invalidates index-based drafts, including unfinished chip text.
   const [rowsRevision, setRowsRevision] = useState(0)
   const reason = reasonFor(test, 'targeting')
-  const update = (transform: (current: TargetingRule[]) => TargetingRule[]) => save(test, 'targeting', () => ({ targeting: transform(readTargetingRules(test.doc!.targeting ?? [])) }))
+  const update = (transform: (current: Array<TargetingRule | CohortRule>) => Array<TargetingRule | CohortRule>) => save(test, 'targeting', () => ({ targeting: transform(readTargetingRules(test.doc!.targeting ?? [])) }))
   // Page block tests are scoped by their page; path rules belong to setting and flag tests (ruling Nov 3).
   const blockPath = (key: string) => test.doc!.kind === 'block' && key === 'path'
   const keys = Object.keys(surface.attributeKeys).filter(key => !blockPath(key))
   return <Section surface={surface} test={test} sectionId="who"><p>{rules.length ? C.rulesSummary : C.everyone}</p>
     {rules.map((rule, index) => {
-      const remove = () => { setRowsRevision(revision => revision + 1); update(current => current.filter((_, i) => i !== index)) }
+      if (rule.kind === 'cohort') {
+        const cohort = readCohortRule(rule)
+        const summary = test.preflight?.cohortSummaries?.find(item => sameTestValue(item.rule, cohort))?.summary
+        return <p key={`${rowsRevision}-${index}`}>{summary ?? (cohort ? cohortRuleSummary(cohort) : COHORT_COPY.unavailable)}</p>
+      }
+      const remove = () => { setRowsRevision(revision => revision + 1); update(current => current.filter((row, i) => i !== index || row.kind === 'cohort')) }
       if (blockPath(rule.attribute)) return <div className="xp-targeting-row" key={`${rowsRevision}-${index}`}><p className="xp-ui-help">{C.blockPathRule}</p>
         {!reason ? <div className="xp-ui-button-group"><Button variant="link" size="sm" onClick={remove}>{C.removeRule}</Button></div> : null}</div>
       const attribute = surface.attributeKeys[rule.attribute]
       const input = valueInput(attribute, rule.op)
-      const setRule = (partial: Partial<TargetingRule>) => update(current => current.map((row, i) => i === index ? { ...row, ...partial } : row))
+      const setRule = (partial: Partial<TargetingRule>) => update(current => current.map((row, i) => i === index && row.kind !== 'cohort' ? { ...row, ...partial } : row))
       const hint = emptyListHint(rule.op, rule.value)
       const draftKey = JSON.stringify(['targeting', rowsRevision, index, rule.attribute, rule.op, rules.length])
       const changeValue = (raw: unknown) => {
         const current = test.doc!.targeting?.[index]
-        const schema = current && surface.attributeKeys[current.attribute]
-        if (!current || !schema) return false
+        const schema = current && current.kind !== 'cohort' && surface.attributeKeys[current.attribute]
+        if (!current || current.kind === 'cohort' || !schema) return false
         const value = coerceValue(schema.type, current.op, raw)
         return value !== null && setRule({ value })
       }
@@ -44,10 +52,11 @@ export function TargetingSection({ test, surface }: SectionProps) {
           options={[...keys, ...(!attribute ? [rule.attribute] : [])].map(key => ({ value: key, label: humaniseAttribute(key) }))}
           onCommit={value => { const key = String(value); const type = surface.attributeKeys[key]!.type; setRule({ attribute: key, op: 'eq', value: type === 'boolean' ? false : type === 'number' ? 0 : '' }) }} />
         <SelectEdit label={C.comparison} reason={reason} value={rule.op} options={opsFor(attribute?.type).map(op => ({ value: op, label: attribute?.type === 'number' ? NUMBER_COMPARISONS[op as keyof typeof NUMBER_COMPARISONS] : opLabel(attribute!.type, op) }))}
-          onCommit={value => { const op = value as TargetingOp; const current = readTargetingRules(test.doc!.targeting ?? [])[index]; setRule({ op, value: coerceValue(attribute!.type, op, current?.value) ?? '' }) }} />
+          onCommit={value => { const op = value as TargetingOp; const current = readTargetingRules(test.doc!.targeting ?? [])[index]; setRule({ op, value: coerceValue(attribute!.type, op, (current?.kind === 'cohort' ? undefined : current?.value)) ?? '' }) }} />
         {input.kind === 'multiselect' ? <CheckboxList label={C.value} reason={reason} value={readListValue(rule.value)}
           options={input.options ?? []} onToggle={(value, checked) => {
-            const values = readListValue(test.doc!.targeting?.[index]?.value)
+            const latest = test.doc!.targeting?.[index]
+            const values = readListValue(latest?.kind === 'cohort' ? undefined : latest?.value)
             changeValue(checked ? [...new Set([...values, value])] : values.filter(saved => saved !== value))
           }} />
           : input.kind === 'chips' ? <TargetingChips key={draftKey} draftKey={draftKey} test={test} id={`${id}-${index}-value`}

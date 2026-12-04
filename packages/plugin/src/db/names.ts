@@ -1,8 +1,14 @@
-/** SQL identifiers from the Payload 3.90.2 generated-schema fixture (2026-10-30).
+/** SQL identifiers from the Payload 3.90.2 generated-schema fixture (2026-12-04).
  * All main, array, relationship and version tables are included. Access through
  * these literal keys is checked by TypeScript; names.test.ts checks fixture parity.
  */
 export const TABLES = {
+  experimentsTargetingArms: 'xp_experiments_targeting_arms',
+  experimentsVersionsVersionTargetingArms: '_xp_experiments_v_version_targeting_arms',
+  experimentsScheduleWindows: 'xp_experiments_schedule_windows',
+  experimentsVersionsVersionScheduleWindows: '_xp_experiments_v_version_schedule_windows',
+  cohortMembers: 'xp_cohort_members',
+  cohorts: 'xp_cohorts',
   experimentsTargeting: 'xp_experiments_targeting',
   experimentsArms: 'xp_experiments_arms',
   experiments: 'xp_experiments',
@@ -21,6 +27,56 @@ export const TABLES = {
 } as const
 
 export const COLUMNS = {
+  cohorts: {
+    id: 'id',
+    cohortKey: 'cohort_key',
+    rule: 'rule',
+    state: 'state',
+    closed: 'closed',
+    members: 'members',
+    builtAt: 'built_at',
+    updatedAt: 'updated_at',
+    createdAt: 'created_at',
+  },
+  cohortMembers: {
+    id: 'id',
+    cohortKey: 'cohort_key',
+    unitId: 'unit_id',
+    builtAt: 'built_at',
+    enteredAt: 'entered_at',
+    exitedAt: 'exited_at',
+    updatedAt: 'updated_at',
+    createdAt: 'created_at',
+  },
+  experimentsVersionsVersionScheduleWindows: {
+    _order: '_order',
+    _parentId: '_parent_id',
+    id: 'id',
+    days: 'days',
+    from: 'from',
+    to: 'to',
+    _uuid: '_uuid',
+  },
+  experimentsScheduleWindows: {
+    _order: '_order',
+    _parentId: '_parent_id',
+    id: 'id',
+    days: 'days',
+    from: 'from',
+    to: 'to',
+  },
+  experimentsVersionsVersionTargetingArms: {
+    order: 'order',
+    parentId: 'parent_id',
+    value: 'value',
+    id: 'id',
+  },
+  experimentsTargetingArms: {
+    order: 'order',
+    parentId: 'parent_id',
+    value: 'value',
+    id: 'id',
+  },
   state: {
     id: 'id',
     revision: 'revision',
@@ -31,6 +87,12 @@ export const COLUMNS = {
     createdAt: 'created_at',
   },
   experimentsTargeting: {
+    kind: 'kind',
+    sourceExperimentId: 'source_experiment_id',
+    sourcePhase: 'source_phase',
+    goalMetricId: 'goal_metric_id',
+    goalCompleted: 'goal_completed',
+    include: 'include',
     _order: '_order',
     _parentId: '_parent_id',
     id: 'id',
@@ -51,6 +113,12 @@ export const COLUMNS = {
     pageTarget: 'page_target',
   },
   experiments: {
+    scheduleStartAt: 'schedule_start_at',
+    scheduleEndAt: 'schedule_end_at',
+    scheduleTimeZone: 'schedule_time_zone',
+    pausedAt: 'paused_at',
+    pausedBy: 'paused_by',
+    pauseReason: 'pause_reason',
     id: 'id',
     status: 'status',
     name: 'name',
@@ -99,6 +167,12 @@ export const COLUMNS = {
     xpMetricsId: 'xp_metrics_id',
   },
   experimentsVersionsVersionTargeting: {
+    kind: 'kind',
+    sourceExperimentId: 'source_experiment_id',
+    sourcePhase: 'source_phase',
+    goalMetricId: 'goal_metric_id',
+    goalCompleted: 'goal_completed',
+    include: 'include',
     _order: '_order',
     _parentId: '_parent_id',
     id: 'id',
@@ -121,6 +195,12 @@ export const COLUMNS = {
     _uuid: '_uuid',
   },
   experimentsVersions: {
+    versionScheduleStartAt: 'version_schedule_start_at',
+    versionScheduleEndAt: 'version_schedule_end_at',
+    versionScheduleTimeZone: 'version_schedule_time_zone',
+    versionPausedAt: 'version_paused_at',
+    versionPausedBy: 'version_paused_by',
+    versionPauseReason: 'version_pause_reason',
     id: 'id',
     parentId: 'parent_id',
     versionStatus: 'version_status',
@@ -172,6 +252,9 @@ export const COLUMNS = {
     xpMetricsId: 'xp_metrics_id',
   },
   phases: {
+    pauses: 'pauses',
+    schedule: 'schedule',
+    scheduleChanges: 'schedule_changes',
     id: 'id',
     experimentId: 'experiment_id',
     phase: 'phase',
@@ -253,6 +336,13 @@ export const COLUMNS = {
 } as const satisfies { readonly [K in keyof typeof TABLES]: Readonly<Record<string, string>> }
 
 export const ENUMS = {
+  cohortsState: 'enum_xp_cohorts_state',
+  experimentsTargetingArms: 'enum_xp_experiments_targeting_arms',
+  experimentsTargetingKind: 'enum_xp_experiments_targeting_kind',
+  experimentsTargetingGoalCompleted: 'enum_xp_experiments_targeting_goal_completed',
+  experimentsVersionsVersionTargetingArms: 'enum__xp_experiments_v_version_targeting_arms',
+  experimentsVersionsVersionTargetingKind: 'enum__xp_experiments_v_version_targeting_kind',
+  experimentsVersionsVersionTargetingGoalCompleted: 'enum__xp_experiments_v_version_targeting_goal_completed',
   experimentsTargetingOp: 'enum_xp_experiments_targeting_op',
   experimentsArmsKey: 'enum_xp_experiments_arms_key',
   experimentsArmsKind: 'enum_xp_experiments_arms_kind',

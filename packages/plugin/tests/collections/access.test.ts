@@ -32,7 +32,7 @@ test('readResults and readIdentities are independent of manage', async () => {
   const options = sampleOptions()
   options.access = { manage: () => false, readResults: async () => true, readIdentities: () => true }
   const { collections } = buildCollections(options)
-  for (const collection of collections) expect(await invoke(collection.access?.read, { req })).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots'].includes(collection.slug))
+  for (const collection of collections) expect(await invoke(collection.access?.read, { req })).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'].includes(collection.slug))
 })
 test('readIdentities defaults to admin before manage', async () => {
   const options = sampleOptions()

@@ -1,5 +1,7 @@
+import { COHORT_ARMS, cohortRelationshipId } from '../../cohorts/rule.js'
+import { COHORT_COPY } from '../../testSurface/copy/cohorts.js'
 import type { CollectionConfig, Field, FieldAccess } from 'payload'
-import { date } from 'payload/shared'
+import { date, relationship } from 'payload/shared'
 import type { Arm, ExperimentKind, ResolvedOptions } from '../../types/contracts.js'
 import { SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { SCHEDULE_VALIDATION } from '../../testSurface/copy/testPage.js'
@@ -18,8 +20,8 @@ import { deleteGuard, deleteGuardAfter, deleteGuardBeforeOperation } from './del
 import { checkArms } from './armInvariants.js'
 import { XpNotImplemented, XpRefusal } from '../../errors.js'
 
-type TargetingRow = { id?: string | number; attribute?: string; op?: string; value?: unknown }
-type ValidationContext = { data?: { kind?: unknown; status?: unknown; exposurePolicy?: unknown }; siblingData?: TargetingRow }
+type TargetingRow = { id?: string | number; kind?: string | null; attribute?: string; op?: string; value?: unknown; goalMetric?: unknown }
+type ValidationContext = { id?: string | number; data?: { id?: unknown; kind?: unknown; status?: unknown; exposurePolicy?: unknown }; siblingData?: TargetingRow }
 const targetingValue = (rule: TargetingRow) => rule.op === 'in' || rule.op === 'nin' ? readListValue(rule.value) : rule.value
 const positiveInteger = (value: number | null | undefined) => (value != null && Number.isInteger(value) && value > 0) || 'Enter a positive whole number.'
 const weekdays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -88,7 +90,7 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
             const status = data?.status ?? 'draft'
             if (data?.kind === 'block' && (status === 'draft' || status === 'stopped')) {
               for (const rule of (value ?? []) as TargetingRow[]) {
-                if (rule.attribute !== 'path') continue
+                if (rule.kind === 'cohort' || rule.attribute !== 'path') continue
                 const previous = rule.id == null ? undefined
                   : (previousValue as TargetingRow[] | null | undefined)?.find(stored => stored.id != null && String(stored.id) === String(rule.id))
                 if (!previous || previous.attribute !== rule.attribute || previous.op !== rule.op
@@ -99,12 +101,14 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
             }
             return true
           }, fields: [
-            { name: 'attribute', type: 'text', required: true,
-              validate: (value: unknown) => (typeof value === 'string' && Object.hasOwn(attributeKeys, value)) || 'Choose a registered attribute.' },
-            { name: 'op', type: 'select', required: true, options: [...new Set(Object.values(TARGETING_OPS).flat())],
-              validate: (value: unknown, { siblingData }: ValidationContext) => isOpValid(attributeKeys[siblingData?.attribute ?? '']?.type ?? '', value as string) || 'Choose an operator supported by this attribute.' },
-            { name: 'value', type: 'json', required: true,
+            { name: 'kind', type: 'select', required: true, defaultValue: 'attribute', options: ['attribute', 'cohort'] },
+            { name: 'attribute', type: 'text',
+              validate: (value: unknown, { siblingData }: ValidationContext) => siblingData?.kind === 'cohort' || (typeof value === 'string' && Object.hasOwn(attributeKeys, value)) || 'Choose a registered attribute.' },
+            { name: 'op', type: 'select', options: [...new Set(Object.values(TARGETING_OPS).flat())],
+              validate: (value: unknown, { siblingData }: ValidationContext) => siblingData?.kind === 'cohort' || isOpValid(attributeKeys[siblingData?.attribute ?? '']?.type ?? '', value as string) || 'Choose an operator supported by this attribute.' },
+            { name: 'value', type: 'json',
               validate: (value: unknown, { siblingData }: ValidationContext) => {
+                if (siblingData?.kind === 'cohort') return true
                 const type = attributeKeys[siblingData?.attribute ?? '']?.type
                 const op = siblingData?.op ?? ''
                 if (!type || !isOpValid(type, op)) return 'Choose a registered attribute and supported operator.'
@@ -114,6 +118,22 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
                 if (!valid && type === 'string' && (op === 'in' || op === 'nin') && Array.isArray(value) && value.length === 0) return 'Add at least one value; an empty list matches nobody.'
                 return valid || 'Enter a value of the type required by this attribute and operator.'
               } },
+            { name: 'sourceExperiment', type: 'relationship', relationTo: 'xp-experiments', validate: (value: Parameters<typeof relationship>[0], context: Parameters<typeof relationship>[1]) => {
+              const { id, data, siblingData } = context as ValidationContext
+              if (siblingData?.kind !== 'cohort') return true
+              const source = cohortRelationshipId(value)
+              if (source === undefined) return COHORT_COPY.source
+              if (String(source) === String(id ?? data?.id)) return COHORT_COPY.self
+              return relationship(value, context)
+            } },
+            { name: 'sourcePhase', type: 'number', validate: (value: number | null | undefined, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || value == null || positiveInteger(value) === true || COHORT_COPY.round },
+            { name: 'arms', type: 'select', hasMany: true, options: [...COHORT_ARMS], validate: (value: unknown, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || (Array.isArray(value) && value.length > 0 && value.every(arm => COHORT_ARMS.includes(arm))) || COHORT_COPY.arms },
+            metric('goalMetric'),
+            { name: 'goalCompleted', type: 'select', options: ['completed', 'notCompleted'], validate: (value: unknown, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || siblingData.goalMetric == null || value === 'completed' || value === 'notCompleted' || COHORT_COPY.goal },
+            { name: 'include', type: 'checkbox', defaultValue: true },
           ] },
         ] },
         { label: 'Groups', fields: [

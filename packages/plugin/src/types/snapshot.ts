@@ -12,7 +12,7 @@ export interface Snapshot {
     caps: Record<DocId, { type: 'percentile' | 'absolute'; value: number; resolvedCap: number | null; historyUnits?: number }>
     attributionWindows: Record<DocId, number>; guardrailThresholds: Record<DocId, number>; minSampleSizes: Record<DocId, number>; bayesian: { ctw: number; risk: number }
   }
-  exposures: { total: number; perArm: Record<string, number>; excludedMultiArm: number; multiArmShare: number; armMismatch: number; identityConflictShare: number; capped: Record<DocId, number> }
+  exposures: { total: number; perArm: Record<string, number>; excludedMultiArm: number; cohortExits: number; multiArmShare: number; armMismatch: number; identityConflictShare: number; capped: Record<DocId, number> }
   srm: { p: number; flagged: boolean; expected: Record<string, number> }
   metrics: Array<{
     metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; cupedApplied: boolean; unavailable?: MetricUnavailableReason | string

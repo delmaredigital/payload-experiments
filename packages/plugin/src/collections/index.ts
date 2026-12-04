@@ -1,3 +1,4 @@
+import { cohortMembersCollection, cohortsCollection } from './cohortMembers.js'
 import type { CollectionConfig, GlobalConfig } from 'payload'
 import type { ResolvedOptions } from '../types/contracts.js'
 import { experimentsCollection } from './experiments/config.js'
@@ -11,7 +12,7 @@ import { stateGlobal } from '../globals/state.js'
 
 export function buildCollections(options: ResolvedOptions): { collections: CollectionConfig[]; globals: GlobalConfig[] } {
   return {
-    collections: [experimentsCollection(options), phasesCollection(options), layersCollection(options), metricsCollection(options), eventsCollection(options), identitiesCollection(options), snapshotsCollection(options)],
+    collections: [experimentsCollection(options), phasesCollection(options), layersCollection(options), metricsCollection(options), eventsCollection(options), identitiesCollection(options), snapshotsCollection(options), cohortMembersCollection(options), cohortsCollection(options)],
     globals: [stateGlobal(options)],
   }
 }

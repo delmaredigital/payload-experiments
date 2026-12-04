@@ -125,7 +125,7 @@ describe('pure manifest compiler', () => {
     const keys = { age: { type: 'number' }, source: { type: 'string' }, loggedIn: { type: 'boolean' } } as const
     const targeting = compileManifest(inputs([e]), 1, { attributeKeys: keys }).experiments[0]!.targeting
     expect(targeting.map(rule => rule.type)).toEqual(['number', 'string', 'boolean'])
-    expect(e.currentPhase!.targeting.every(rule => rule.type === undefined)).toBe(true)
+    expect(e.currentPhase!.targeting.every(rule => rule.kind !== 'cohort' && rule.type === undefined)).toBe(true)
     e.currentPhase!.targeting = targeting
     const retyped = { age: { type: 'string' } } as const
     for (const attributeKeys of [undefined, keys, retyped, {}]) {
@@ -219,4 +219,14 @@ test('excluding deleted experiment routing keeps its shipped flag default unless
   const source = inputs([experiment({ status: 'archived', decision: { winnerArm: 'variantA' } })], { excludeIds: [1], flagDefaults: defaults })
   expect(compileManifest(source, 1)).toMatchObject({ experiments: [], archivedWinners: {}, archivedPages: {}, flagDefaults: defaults })
   expect(compileManifest({ ...source, pruneFlagDefaultIds: [1] }, 1).flagDefaults).toEqual({})
+})
+
+
+test('cohort targeting omits the test and reports a fail-closed compilation reason', () => {
+  const onInvalid = vi.fn()
+  const doc = experiment({ currentPhase: phase({ targeting: [
+    { kind: 'cohort', key: 'key', experiment: '7', phase: 1, arms: ['variantA'], include: false },
+  ] }) })
+  expect(compileManifest(inputs([doc]), 1, { onInvalid }).experiments).toEqual([])
+  expect(onInvalid).toHaveBeenCalledExactlyOnceWith(doc.slug, 'cohort-rule')
 })

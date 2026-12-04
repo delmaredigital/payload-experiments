@@ -37,7 +37,7 @@ const shape = object({
     bayesian: object({ ctw: probability, risk: number }),
   }),
   exposures: object({ total: count, perArm: record(count), excludedMultiArm: count, multiArmShare: probability,
-    armMismatch: count, identityConflictShare: probability, capped: record(count) }),
+    armMismatch: count, identityConflictShare: probability, capped: record(count) }, { cohortExits: count }),
   srm: object({ p: probability, flagged: boolean, expected: record(probability) }),
   metrics: list(object({
     metricId: id, name: string, kind: oneOf('binomial', 'count', 'revenue'), role: oneOf('primary', 'secondary', 'guardrail'), cupedApplied: boolean,
@@ -73,7 +73,16 @@ export function validateSnapshot(value: unknown): asserts value is Snapshot {
 }
 
 /** Assemble the already-computed snapshot at the pure/I/O boundary. */
-export function assembleSnapshot(snapshot: Snapshot): Snapshot {
-  validateSnapshot(snapshot)
-  return snapshot
+type SnapshotWithLegacyExposures = Omit<Snapshot, 'exposures'> & {
+  exposures: Omit<Snapshot['exposures'], 'cohortExits'> & { cohortExits?: number }
+}
+
+export function withCohortExitDefault(snapshot: SnapshotWithLegacyExposures): Snapshot {
+  return { ...snapshot, exposures: { ...snapshot.exposures, cohortExits: snapshot.exposures.cohortExits ?? 0 } }
+}
+
+export function assembleSnapshot(snapshot: SnapshotWithLegacyExposures): Snapshot {
+  const assembled = withCohortExitDefault(snapshot)
+  validateSnapshot(assembled)
+  return assembled
 }

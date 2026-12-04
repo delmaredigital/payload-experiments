@@ -13,9 +13,9 @@ test('adds collections, global, endpoints and resolved custom options without mu
   const endpoint = { path: '/host', method: 'get' as const, handler: () => Response.json({}) }
   const config: Config = { secret: 'test', db: {} as Config['db'], collections: [collection], globals: [global], endpoints: [endpoint], custom: { host: true } }
   const result = await createExperimentsPlugin(sampleOptions())(config)
-  expect(result.collections?.map(c => c.slug)).toEqual(['xp-experiments', 'xp-metrics', 'pages', 'xp-phases', 'xp-layers', 'xp-events', 'xp-identities', 'xp-results-snapshots'])
+  expect(result.collections?.map(c => c.slug)).toEqual(['xp-experiments', 'xp-metrics', 'pages', 'xp-phases', 'xp-layers', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'])
   expect(result.globals?.map(g => g.slug)).toEqual(['settings', 'xp-state'])
-  expect(result.endpoints).toHaveLength(28)
+  expect(result.endpoints).toHaveLength(29)
   expect(result.endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/editor-surface' }))
   expect(result.endpoints?.[0]).toBe(endpoint)
   expect(result.custom).toMatchObject({ host: true, xp: { events: { retentionDays: 180 }, puck: { collections: [] } } })

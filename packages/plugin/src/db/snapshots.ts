@@ -1,3 +1,6 @@
+import type { FrozenCohortRule } from '../cohorts/rule.js'
+import type { ExperimentSchedule, PauseInterval } from '../schedule/types.js'
+import type { TargetingRule } from '../types/contracts.js'
 import type { Payload } from 'payload'
 import type { Pool } from 'pg'
 import type { Arm, DocId, ExperimentKind, Status, UnitType } from '../types/contracts.js'
@@ -10,6 +13,9 @@ import { qualifiedTable, quoteIdentifier as q } from './sql.js'
 
 export interface ResultsPhase extends AnalysisPhase {
   arms: Array<AnalysisPhase['arms'][number] & Pick<Arm, 'pageTarget'>>
+  targeting?: Array<TargetingRule | FrozenCohortRule>
+  schedule?: ExperimentSchedule | null
+  pauses?: PauseInterval[] | null
   seed: string
   allocation: number
   metricDefinitions: Array<FrozenMetric & { source: string; addedAt?: string; keyedBy?: UnitType; capNotice?: 'no-history'; browserWritable?: boolean }>
@@ -47,7 +53,7 @@ export function resultsExecutor(payload: Payload, timeoutMs: () => number): Exec
 
 // CORE-16 README: allow late beacons for 24 hours after a phase ends, then keep
 // its final snapshot frozen. This is internal scheduling policy, not public API.
-const LATE_BEACON_GRACE_MS = 24 * 60 * 60 * 1000
+export const LATE_BEACON_GRACE_MS = 24 * 60 * 60 * 1000
 
 /** Scheduling and immutable assignment metadata only; metric/config data comes
  * from the phase JSON, never from live metric or experiment analysis fields. */
@@ -60,7 +66,7 @@ export async function resultsCandidates(exec: Executor, { cutoff, experimentId }
     jsonb_build_object('experiment', p.${q(p.experimentId)}, 'phase', p.${q(p.phase)}, 'phaseKind', p.${q(p.phaseKind)},
       'startedAt', p.${q(p.startedAt)}, 'endedAt', p.${q(p.endedAt)}, 'seed', p.${q(p.seed)},
       'arms', p.${q(p.arms)}, 'allocation', p.${q(p.allocation)}, 'metricDefinitions', p.${q(p.metricDefinitions)},
-      'analysis', p.${q(p.analysis)}, 'contentChanges', p.${q(p.contentChanges)}) AS "phase",
+      'analysis', p.${q(p.analysis)}, 'targeting', p.${q(p.targeting)}, 'contentChanges', p.${q(p.contentChanges)}) AS "phase",
     e.${q(e.slug)} AS "slug",
     (SELECT t.${q(p.placementDocs)} FROM ${phases} t WHERE t.${q(p.experimentId)} = p.${q(p.experimentId)} AND t.${q(p.phaseKind)} = 'test' AND t.${q(p.phase)} <= p.${q(p.phase)} ORDER BY t.${q(p.phase)} DESC LIMIT 1) AS "testPlacementDocs",
     e.${q(e.pageCollection)} AS "pageCollection", e.${q(e.kind)} AS "kind", e.${q(e.phase)} AS "currentPhase", e.${q(e.unitType)} AS "unitType", e.${q(e.status)} AS "status", e.${q(e.decisionWinnerArm)} AS "winnerArm",

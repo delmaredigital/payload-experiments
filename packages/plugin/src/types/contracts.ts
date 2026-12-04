@@ -17,7 +17,7 @@ export type UnitType = 'visitor' | 'user'
 import type { ArmKey } from './armKey.js'
 export type { ArmKey }
 export type ArmKind = 'control' | 'variant' | 'holdout'
-export interface TargetingRule { attribute: string; op: TargetingOp; value: string | number | boolean | string[] }
+export interface TargetingRule { kind?: 'attribute'; attribute: string; op: TargetingOp; value: string | number | boolean | string[] }
 export interface Arm { key: ArmKey; label: string; weight: number; kind: ArmKind; slot?: ArmSlot; params?: Record<string, unknown>; pageTarget?: string }
 export interface ParamField {
   type: 'text' | 'textarea' | 'number' | 'checkbox' | 'select'
@@ -62,6 +62,7 @@ export interface ExperimentsPluginOptions<TUser extends { id: string | number } 
   access: { manage: ExperimentsAccess; admin?: ExperimentsAccess; readResults?: ExperimentsAccess; readIdentities?: ExperimentsAccess }
   /** Default IANA time zone for experiment schedules. */
   timeZone?: string
+  cohorts?: { proxyLookup: boolean }
   theme?: { accent?: string }
   admin?: {
     editorUrl?: (args: { collection: string; id: DocId; draft?: boolean; editor: 'puck' | 'blocks' | 'page'; doc?: Record<string, unknown> }) => string

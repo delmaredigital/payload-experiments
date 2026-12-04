@@ -302,3 +302,8 @@ test.each(statuses)('REST updates cannot dismiss a content report entry in %s', 
   await expect(run({ decision: { contentReport: { docs: [{ ...entry, dismissedAt: '2026-11-03T10:00:00.000Z', dismissedBy: '42' }] } } }, original))
     .rejects.toMatchObject({ field: 'decision.contentReport' })
 })
+
+test('a running test cannot gain a cohort rule', async () => {
+  await expect(run({ targeting: [{ kind: 'cohort', sourceExperiment: 7, arms: ['variantA'] }] }, fixture('running')))
+    .rejects.toBeInstanceOf(XpLockedFieldError)
+})

@@ -1,4 +1,4 @@
-import type { Executor } from './executor.js'
+import type { Executor } from './pgExecutor.js'
 
 /** Quote schema/table/column identifiers; data values still use parameters. */
 export const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`

@@ -26,12 +26,12 @@ const flagPoints = [{ id: 'cta', label: 'CTA', params: { title: { type: 'text', 
 const attributeKeys = { country: { type: 'string', values: ['US', 'CA'] }, age: { type: 'number' } }
 
 test('all collection identities, storage flags and version settings', () => {
-  expect(collections.map(c => c.slug)).toEqual(['xp-experiments', 'xp-phases', 'xp-layers', 'xp-metrics', 'xp-events', 'xp-identities', 'xp-results-snapshots'])
+  expect(collections.map(c => c.slug)).toEqual(['xp-experiments', 'xp-phases', 'xp-layers', 'xp-metrics', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'])
   for (const collection of collections) {
     expect(collection.graphQL).toBe(false)
     expect(collection.disableDuplicate).toBe(true)
     expect(collection.versions).toEqual(collection === experiments ? { drafts: false, maxPerDoc: 50 } : false)
-    expect(collection.admin?.hidden).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots'].includes(collection.slug) ? true : undefined)
+    expect(collection.admin?.hidden).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'].includes(collection.slug) ? true : undefined)
   }
   expect(globals[0]).toMatchObject({ slug: 'xp-state', dbName: 'xp_state', graphQL: false, admin: { hidden: true } })
   expect(field(globals[0]!.fields, 'revision', 'number').defaultValue).toBe(0)
@@ -309,7 +309,7 @@ test('Tests collections form a regular group and render their surface in place',
     expect(bySlug(slug).admin).not.toHaveProperty('hidden')
   }
   expect(bySlug('xp-layers').admin?.group).toBe(false)
-  for (const slug of ['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots']) {
+  for (const slug of ['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts']) {
     expect(bySlug(slug).admin?.hidden).toBe(true)
   }
   expect(experiments.labels).toEqual({ singular: 'Test', plural: 'All tests' })

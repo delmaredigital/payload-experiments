@@ -38,7 +38,7 @@ test('readResults defaults to manage; readIdentities defaults to admin', async (
   options.access.admin = () => false
   const config = await built(options)
   for (const collection of config.collections ?? []) {
-    expect(await invoke(collection.access?.read, { req }), collection.slug).toBe(!['xp-events', 'xp-identities'].includes(collection.slug))
+    expect(await invoke(collection.access?.read, { req }), collection.slug).toBe(!['xp-events', 'xp-identities', 'xp-cohort-members', 'xp-cohorts'].includes(collection.slug))
   }
 })
 
@@ -47,7 +47,7 @@ test.each([true, false, 'yes', {}])('explicit results and identities callbacks h
   options.access = { manage: () => false, admin: () => false, readResults: callback(value), readIdentities: callback(value) }
   const config = await built(options)
   for (const collection of config.collections ?? []) {
-    expect(await invoke(collection.access?.read, { req }), collection.slug).toBe(value === true && ['xp-phases', 'xp-results-snapshots', 'xp-events', 'xp-identities'].includes(collection.slug))
+    expect(await invoke(collection.access?.read, { req }), collection.slug).toBe(value === true && ['xp-phases', 'xp-results-snapshots', 'xp-events', 'xp-identities', 'xp-cohort-members', 'xp-cohorts'].includes(collection.slug))
   }
 })
 

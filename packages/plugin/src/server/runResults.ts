@@ -1,3 +1,8 @@
+import { refreshCohorts, sweepCohorts } from '../cohorts/maintenance.js'
+import { isCohortRule } from '../cohorts/rule.js'
+import { cohortExitedUnits } from '../db/cohorts.js'
+import { withCohortExitDefault } from '../results/snapshot.js'
+import { metricUnitValues, readUnitMetricEvents, unitValueContext } from '../results/unitValues.js'
 import { asymmetricGoal, goalContent, goalPlacementDetail, LEGACY_FAIRNESS } from '../goals/fairness.js'
 import type { Arm } from '../types/contracts.js'
 import { XpAnalysisError } from '../errors.js'
@@ -10,13 +15,13 @@ import type { DocId } from '../types/contracts.js'
 import type { ResolvedOptions } from '../types/contracts.js'
 import { resultsCandidates, resultsExecutor, writeSnapshots, type ResultsCandidate } from '../db/snapshots.js'
 import { sweepEvents } from '../db/sweep.js'
-import { armMismatchCount, identityRows, metricEventRows, phaseExposureRows, rolloutExposureRows } from '../db/results.js'
+import { armMismatchCount, phaseExposureRows, rolloutExposureRows } from '../db/results.js'
 import type { Executor } from '../db/executor.js'
 import { raceDeadline, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS } from '../db/executor.js'
 import { analysePhase, type MetricUnitData } from '../results/analyse.js'
-import { firstExposures, perUnitValues, timestampMs, type ExposedUnit, type MetricEvent } from '../results/aggregate.js'
+import { firstExposures, perUnitValues, timestampMs, type ExposedUnit } from '../results/aggregate.js'
 import { rolloutAnalysisUnits } from '../results/rolloutUnits.js'
-import { creditUserEvents, eligibleIdentityLinks } from '../results/identityCredit.js'
+import { eligibleIdentityLinks } from '../results/identityCredit.js'
 
 type UnavailableMetric = { experimentId: DocId; phase: number; metricId: DocId; reason: MetricUnavailableReason }
 
@@ -50,80 +55,25 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
   // An age on an exposure is only written by browser ingestion, including
   // browser-side manual exposures. Server-recorded exposures have unknown age.
   let rapidActivity = rapidBrowserEvents(comparedArms, units.values())
-  const ids = [...units.keys()]
-  const identities = candidate.unitType === 'visitor' ? await identityRows(exec, { anonymousIds: ids }) : []
-  const userIds = [...new Set(identities.map(identity => identity.userId))]
-  const linked = new Set(userIds)
-  const identityConflicts = new Set<string>()
-  const userByVisitor = new Map(identities.map(identity => [identity.anonymousId, identity.userId]))
-  const linksByUser = new Map<string, typeof identities>()
-  for (const identity of identities) {
-    const links = linksByUser.get(identity.userId) ?? []
-    links.push(identity)
-    linksByUser.set(identity.userId, links)
-  }
-  // Last arm credited per user: enough to detect that a user's credited events span arms (a conflict).
-  const creditedArms = new Map<string, string>()
-  const noteCredit = (userId: string, unitId: string) => {
-    const arm = units.get(unitId)?.arm
-    if (arm === undefined) return
-    const previous = creditedArms.get(userId)
-    if (previous !== undefined && previous !== arm) identityConflicts.add(userId)
-    creditedArms.set(userId, arm)
-  }
-  const credit = (events: Array<MetricEvent & { userId?: string | null }>, userKeyed: boolean): MetricEvent[] => {
-    if (candidate.unitType === 'user') return events.map(event => ({ ...event, unitId: event.userId ?? event.unitId }))
-    // §8.3's earliest exposed linked visitor applies only when the event has no
-    // exposed unit of its own. A visitor-keyed event stays on its own exposed
-    // browser even if an earlier linked browser saw another arm or is ineligible.
-    const direct = userKeyed ? [] : events.filter(event => units.has(event.unitId) || event.userId == null || !linked.has(event.userId))
-    const userEvents = events.filter(event => userKeyed || !units.has(event.unitId) && event.userId != null && linked.has(event.userId))
-      .map(event => ({ ...event, userId: String(event.userId ?? event.unitId) }))
-    const credited = creditUserEvents(units, identities, userEvents, userId => identityConflicts.add(userId)).events
-    for (const event of direct) if (event.userId != null && linked.has(event.userId)) {
-      noteCredit(event.userId, event.unitId)
-      // Keep the eligible-link diagnostic when direct credit bypasses the helper.
-      const arms = new Set(eligibleIdentityLinks(linksByUser.get(event.userId)!, event.ts).map(link => units.get(link.anonymousId)!.arm))
-      arms.add(units.get(event.unitId)!.arm)
-      if (arms.size > 1) identityConflicts.add(event.userId)
-    }
-    for (const event of credited) noteCredit(userByVisitor.get(event.unitId)!, event.unitId)
-    return [...direct, ...credited]
-  }
+  const context = await unitValueContext(exec, candidate.unitType, units)
+  const { identities, userIds, identityConflicts } = context
   const metricData: MetricUnitData[] = []
   for (const definition of phase.metricDefinitions) {
     try {
       if (Date.now() >= deadline) throw new ResultsBudgetError()
-      const kind = definition.kind
-      const windowHours = phase.analysis.attributionWindowHours ?? definition.attributionWindowHours ?? 168
-      const from = new Date([...units.values()].reduce((earliest, unit) => Math.min(earliest, +unit.firstTs), timestampMs(phase.startedAt)))
-      const preFrom = new Date(+from - 14 * 86_400_000)
       const storedEvents = definition.source.startsWith('events:') || definition.source.startsWith('click:')
       const readAge = storedEvents && definition.role === 'primary' && !rapidActivity
-      let events: MetricEvent[], covariates: Map<string, number> | undefined
+      const input = await readUnitMetricEvents(exec, { phase, unitType: candidate.unitType, units, context, definition, options,
+        to, deadline, readAge, includePrePeriod: phase.analysis.cuped === 'auto' })
+      const { events, source, userKeyed, kind } = input
+      let covariates: Map<string, number> | undefined
       if (storedEvents) {
-        const eventName = definition.source.startsWith('click:') ? definition.source : definition.source.slice(7)
-        if (!definition.source.startsWith('click:') && !options.eventSources?.some(source => source.name === eventName)) throw new XpAnalysisError('source-unavailable')
-        const read = async (start: Date) => {
-          if (candidate.unitType === 'user') return metricEventRows(exec, { eventName, userIds: ids, from: start, to, readAge })
-          const direct = await metricEventRows(exec, { eventName, unitIds: ids, from: start, to, readAge, forVisitors: true })
-          const signedIn = await metricEventRows(exec, { eventName, userIds, from: start, to, readAge, forVisitors: true })
-          // The two lookups overlap when a linked user's own browser was exposed.
-          return [...direct, ...signedIn.filter(event => !units.has(event.unitId))]
-        }
-        events = credit(await read(phase.analysis.cuped === 'auto' ? preFrom : from), false)
         if (phase.analysis.cuped === 'auto') {
           const preUnits = new Map([...units].map(([id, unit]) => [id, { arm: unit.arm, firstTs: new Date(+unit.firstTs - 14 * 86_400_000) }]))
           covariates = perUnitValues(preUnits, events, { kind, windowHours: 14 * 24 })
         }
       } else {
-        const source = options.metricSources?.find(source => source.id === definition.source)
-        if (!source || source.kind !== kind || definition.keyedBy && source.keyedBy !== definition.keyedBy) throw new XpAnalysisError('source-unavailable')
-        const userKeyed = source.keyedBy === 'user' && candidate.unitType === 'visitor'
-        if (candidate.unitType === 'user' && source.keyedBy !== 'user') throw new XpAnalysisError('unit-type-unavailable')
-        const sourceIds = userKeyed ? userIds : ids
-        events = credit(await raceDeadline(deadline, () => source.query({ from, to, unitIds: sourceIds })), userKeyed)
-        if (phase.analysis.cuped === 'auto' && source.covariate) {
+        if (phase.analysis.cuped === 'auto' && source?.covariate) {
           const userUnits = new Map<string, { unitId: string; firstExposureTs: Date }>()
           if (userKeyed) for (const link of identities) {
             const unit = units.get(link.anonymousId)
@@ -148,22 +98,7 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
           }))
         }
       }
-      if (events.some(event => !Number.isFinite(event.value))) throw new XpAnalysisError('non-finite-values')
-      // The click-goal delta supersedes whole-phase attribution for mid-test adds.
-      // Retain pre-period events for CUPED above; exclude them from the outcome.
-      const outcomeEvents = definition.source.startsWith('click:') && definition.addedAt
-        ? events.filter(event => timestampMs(event.ts) >= timestampMs(definition.addedAt!)) : events
-      const ages = new Map<string, { ts: number; unitAgeMs: number }>()
-      const values = perUnitValues(units, outcomeEvents, {
-        kind, windowHours, endedAt: to,
-        onAttributed: readAge ? (event, ts) => {
-          if (event.unitAgeMs === undefined) return
-          const previous = ages.get(event.unitId)
-          if (!previous || ts < previous.ts || (ts === previous.ts && event.unitAgeMs > previous.unitAgeMs)) {
-            ages.set(event.unitId, { ts, unitAgeMs: event.unitAgeMs })
-          }
-        } : undefined,
-      })
+      const { values, ages } = metricUnitValues(units, definition, input, to, readAge)
       if (ages.size) rapidActivity = rapidBrowserEvents(comparedArms, convertingUnits(units, values, ages))
       metricData.push({ metricId: definition.metricId, values, ...(covariates ? { covariates } : {}) })
     } catch (error) {
@@ -184,9 +119,14 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
   }
   const currentStatus = candidate.status === 'paused' ? 'running' : candidate.status // 0.5 T3/T8 refines
   const status = phase.endedAt != null || currentStatus === 'archived' ? 'stopped' : currentStatus
+  const exits = new Set<string>()
+  if (phase.phaseKind === 'test') for (const rule of phase.targeting ?? []) {
+    if (!isCohortRule(rule) || !('key' in rule)) continue
+    for (const id of await cohortExitedUnits(exec, rule, candidate.unitType, units)) exits.add(id)
+  }
   const snapshot = analysePhase({ phase: analysisPhase, now, units, metricData, status,
     onMetricError: (error, metricId) => logger.error({ err: safeError(error), experimentId: phase.experiment, metricId }, 'Experiment metric analysis failed'),
-    excludedMultiArm: exposed.excludedMultiArm, armMismatch: await armMismatchCount(exec, query),
+    excludedMultiArm: exposed.excludedMultiArm, cohortExits: exits.size, armMismatch: await armMismatchCount(exec, query),
     identityConflictShare: userIds.length ? identityConflicts.size / userIds.length : 0,
     ...(phase.phaseKind === 'rollout' ? {
       winnerArm: phase.arms.find(arm => arm.kind !== 'holdout')!.key,
@@ -209,6 +149,8 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   // Reserve up to one second (25% of short runs) for retention, even when host
   // code never settles. The safety margin also leaves time to return the summary.
   const analysisDeadline = deadline - (sweep ? Math.min(1000, budgetMs / 4) : 0) - RESULTS_TIMEOUT_MARGIN_MS
+  if (experimentId === undefined) await refreshCohorts(payload, { now,
+    budgetMs: Math.max(0, Math.min(budgetMs / 4, analysisDeadline - Date.now())) })
   const exec = resultsExecutor(payload, () => analysisDeadline - Date.now())
   let candidates: ResultsCandidate[] = []
   try {
@@ -233,7 +175,7 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
       for (const phase of phases) {
         if (Date.now() >= analysisDeadline) throw new ResultsBudgetError()
         // Health refreshes must not reopen inference after the late-beacon grace.
-        snapshots.push(phase.frozenSnapshot ? { ...phase.frozenSnapshot, computedAt: now.toISOString() }
+        snapshots.push(phase.frozenSnapshot ? withCohortExitDefault({ ...phase.frozenSnapshot, computedAt: now.toISOString() })
           : await analyseCandidate(exec, phase, options, now, analysisDeadline, summary.unavailableMetrics, payload.logger))
       }
       if (Date.now() >= analysisDeadline) throw new ResultsBudgetError()
@@ -308,6 +250,7 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
     const sweepDeadline = deadline - RESULTS_TIMEOUT_MARGIN_MS
     try {
       const sweepExec = resultsExecutor(payload, () => sweepDeadline - Date.now())
+      await sweepCohorts(payload, { now, retentionDays, deadline: Date.now() + Math.max(0, (sweepDeadline - Date.now()) / 2) })
       summary.swept = await sweepEvents(sweepExec, { now, retentionDays, shouldContinue: () => Date.now() < sweepDeadline, logger: payload.logger })
     } catch (error) {
       if (!(error instanceof ResultsBudgetError)) summary.failed++

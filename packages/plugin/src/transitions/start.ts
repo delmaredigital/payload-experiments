@@ -1,3 +1,10 @@
+import { isCohortTimeout, withCohortTimeout } from '../db/cohorts.js'
+import { isCohortRule } from '../cohorts/rule.js'
+import { checkCohorts, isCohortReadiness } from '../cohorts/readiness.js'
+import { freezeCohortTargeting, loadCohortFacts } from '../cohorts/readinessData.js'
+import { buildStartCohorts, cohortBuildTimeout } from '../cohorts/build.js'
+import { resultsExecutor } from '../db/snapshots.js'
+import { COHORT_COPY } from '../testSurface/copy/cohorts.js'
 import { withSlotsFor } from '../arms/model.js'
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { nestedTestCopy } from '../puck/nestedTestCopy.js'
@@ -8,7 +15,7 @@ import type { PayloadRequest } from 'payload'
 import { lockAndRescanPlacements, placementInteractions } from './placementInteractions.js'
 import { lockPagePaths } from '../db/locks.js'
 import { lockMetricsForFreeze } from '../db/metricUsage.js'
-import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
+import { COHORT_START_BUDGET_MS, DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import { claimSlices } from '../db/slices.js'
 import { READINESS_COPY, asymmetricGoalsCopy, firstStartOnlyCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
 import { GROUP_LABELS } from '../testSurface/copy/arms.js'
@@ -38,6 +45,11 @@ export async function readExperiment(req: PayloadRequest, id: DocId): Promise<Tr
 export function refuse(code: RefusalCode, detail?: unknown, controlLabel?: string): never {
   const groupLabel = (key: keyof typeof GROUP_LABELS) => key === 'control' ? controlVersionLabel(controlLabel) : GROUP_LABELS[key]
   const messages: Partial<Record<RefusalCode, string>> = {
+    'cohort-source-invalid': COHORT_COPY.invalid,
+    'cohort-cycle': COHORT_COPY.cycle,
+    'cohort-source-open': COHORT_COPY.open,
+    'cohort-lookup-missing': COHORT_COPY.lookup,
+    'cohort-build-timeout': COHORT_COPY.timeout,
     'nested-tests': nestedTestCopy.readiness(detail),
     'goal-in-some-versions': asymmetricGoalsCopy(detail),
     'placements-changed': "This test's pages changed while it was starting. Try again.",
@@ -60,7 +72,7 @@ export function refuse(code: RefusalCode, detail?: unknown, controlLabel?: strin
     'entry-dismissed': 'That page was already dismissed.',
     'entry-not-dismissed': 'That page is not dismissed.',
   }
-  const conflict = ['page-busy', 'placements-changed', 'interacting-tests', 'invalid-status', 'stale-draft', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed'].includes(code)
+  const conflict = ['cohort-build-timeout', 'page-busy', 'placements-changed', 'interacting-tests', 'invalid-status', 'stale-draft', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed'].includes(code)
   throw new XpRefusal(code, messages[code] ?? 'The experiment is not ready to start.', detail, code === 'entry-not-found' ? 404 : conflict ? 409 : 422)
 }
 export async function updateExperiment(req: PayloadRequest, id: DocId, data: Record<string, unknown>, system = false) {
@@ -75,7 +87,7 @@ export async function updateExperiment(req: PayloadRequest, id: DocId, data: Rec
 async function prepareStart<TUser extends { id: DocId }>(
   req: PayloadRequest, options: ResolvedOptions<TUser>, before: TransitionExperiment, system: boolean,
 ) {
-  const input = (await loadStartInputsBatch(req, options, [before], false, system)).get(String(before.id))
+  const input = (await loadStartInputsBatch(req, options, [before], false, system, undefined, false)).get(String(before.id))
   if (!input) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   const full = await readExperiment(req, before.id)
   if (full.updatedAt !== before.updatedAt) refuse('stale-draft')
@@ -83,7 +95,7 @@ async function prepareStart<TUser extends { id: DocId }>(
   input.experiment = { ...before, kind: full.kind, analysis: full.analysis }
   // Warning-only codes always have ok: true. These exclusions narrow
   // ReadinessCode to RefusalCode, which intentionally excludes warnings.
-  const failed = checkStart(input).find(check => !check.ok)
+  const failed = checkStart(input).find(check => !check.ok && !isCohortReadiness(check.code))
   if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail, before.arms.find(arm => arm.kind === 'control')?.label)
   const at = new Date()
   const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], at)
@@ -121,7 +133,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     if (current.kind === 'block') {
       const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], system)
       placementDocs = rescan.docs
-      const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements, system)) }).find(check => !check.ok)
+      const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements, system)) }).find(check => !check.ok && !isCohortReadiness(check.code))
       if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail, controlLabel)
     }
     if (current.kind === 'page') {
@@ -156,7 +168,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       const state = await readStartState(req, system)
       const defaults = state.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
       current.arms = current.arms.map(arm => arm.kind === 'control' ? { ...arm, params: defaults?.[point.id]?.params ?? point.defaultParams } : arm)
-      const recheck = checkStart({ ...input, experiment: current }).find(check => !check.ok)
+      const recheck = checkStart({ ...input, experiment: current }).find(check => !check.ok && !isCohortReadiness(check.code))
       if (recheck && recheck.code !== 'page-targets-unchecked' && recheck.code !== 'make-content-unsupported') refuse(recheck.code, recheck.detail, controlLabel)
     }
     if (input.metrics.some(metric => metric.source.startsWith('click:'))) {
@@ -173,7 +185,21 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       const locked = lockedMetrics.find(row => String(row.id) === String(metric.id))!
       return locked.slug !== metric.slug || locked.source !== metric.source
     })) throw new XpRefusal('stale-draft', 'A goal changed. Review it again before starting.', undefined, 409)
-    const targeting = (current.targeting ?? []).map(rule => {
+    const cohortNow = new Date()
+    if (current.targeting?.some(isCohortRule) && options.cohorts?.proxyLookup !== true) refuse('cohort-lookup-missing')
+    const deadline = +cohortNow + COHORT_START_BUDGET_MS
+    const frozen = !current.targeting?.some(isCohortRule) ? undefined
+      : await withCohortTimeout(exec, deadline, async timed => {
+        const facts = await loadCohortFacts(req, timed, current, options, system, cohortNow, deadline)
+        const failure = checkCohorts(current, facts)[0]
+        if (failure) refuse(failure.code, failure.detail)
+        return freezeCohortTargeting(current, facts)
+      }).catch(error => {
+        if (isCohortTimeout(error)) throw cohortBuildTimeout([])
+        throw error
+      })
+    const targeting = (frozen?.targeting ?? (current.targeting ?? []).filter(rule => !isCohortRule(rule))).map(rule => {
+      if (isCohortRule(rule)) return rule
       const type = Object.hasOwn(options.attributeKeys ?? {}, rule.attribute) ? options.attributeKeys![rule.attribute]!.type : undefined
       const validValue = type === 'string' && ['in', 'nin'].includes(rule.op)
         ? Array.isArray(rule.value) && rule.value.length > 0 && rule.value.every(value => typeof value === 'string')
@@ -182,6 +208,10 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       if (!isOpValid(type, rule.op) || !validValue) refuse('invalid-targeting-rule', { attribute: rule.attribute })
       return { ...rule, type }
     })
+    if (frozen) {
+      await buildStartCohorts(exec, frozen.rules, frozen.sources, { options, now: cohortNow,
+        budgetMs: deadline - Date.now(), readExec: resultsExecutor(req.payload, () => deadline - Date.now()) })
+    }
     const layerId = relationshipId(current.layer)
     const layerSlices = layerId === undefined ? [] : await claimSlices(exec, { layerId, experimentId, count: current.allocation })
     const phase = (current.phase ?? 0) + 1

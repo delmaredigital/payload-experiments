@@ -1,3 +1,4 @@
+import { buildCohortsNow } from '../transitions/buildCohorts.js'
 import type { PayloadRequest } from 'payload'
 import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
 import { XpRefusal } from '../errors.js'
@@ -32,7 +33,7 @@ async function respond(req: PayloadRequest, action: (id: string | number) => Pro
   if (id === undefined) return Response.json({ errors: [{ code: 'not-found', message: 'Experiment not found' }] } satisfies ErrorEnvelope, { status: 404 })
   try { return Response.json(await action(id), { headers: { 'Cache-Control': 'no-store' } }) }
   catch (cause) {
-    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 && cause.code !== 'round-changed' ? 422 : cause.status })
+    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 && cause.code !== 'round-changed' && cause.code !== 'cohort-build-timeout' ? 422 : cause.status })
     throw cause
   }
 }
@@ -40,6 +41,11 @@ export async function handleStart<TUser extends { id: string | number } = { id: 
   const value = await body(req)
   if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
   return respond(req, id => start(req, { ...value as RoundBody, experimentId: id, options: ctx.options }))
+}
+export async function handleBuildCohorts<TUser extends { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, [])) return invalidBody()
+  return respond(req, id => buildCohortsNow(req, id, ctx.options))
 }
 export async function handleAllocate<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)

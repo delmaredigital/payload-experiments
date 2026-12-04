@@ -83,6 +83,7 @@ export type AnalysePhaseInput = {
   units: ReadonlyMap<string, ExposedUnit>
   metricData: readonly MetricUnitData[]
   excludedMultiArm?: number
+  cohortExits?: number
   armMismatch?: number
   /** Diagnostic from identity credit, supplied by the caller with its denominator. */
   identityConflictShare?: number
@@ -137,7 +138,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
   const perArm = Object.fromEntries([...byArm].map(([arm, ids]) => [arm, ids.length]))
   const excludedMultiArm = input.excludedMultiArm ?? 0
   const exposures: Snapshot['exposures'] = {
-    total: units.size, perArm, excludedMultiArm,
+    total: units.size, perArm, excludedMultiArm, cohortExits: input.cohortExits ?? 0,
     multiArmShare: units.size + excludedMultiArm === 0 ? 0 : excludedMultiArm / (units.size + excludedMultiArm),
     armMismatch: input.armMismatch ?? 0, identityConflictShare: input.identityConflictShare ?? 0, capped: {},
   }
