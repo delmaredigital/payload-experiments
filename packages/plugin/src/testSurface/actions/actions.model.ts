@@ -2,19 +2,21 @@ import type { ExperimentKind, Status } from '../../types/contracts.js'
 import type { ArchiveBody, ContentReport } from '../../types/endpoints.js'
 import { contentDone } from '../../contentDone.js'
 import { armLabel } from '../labels.js'
-import { ACTIONS_COPY as C, actionTitle, archiveCopy, discardCopy, hardCodedLabel, makeContentCopy, releaseCopy, stopCopy } from '../copy/actions.js'
+import { ACTIONS_COPY as C, actionTitle, archiveCopy, discardCopy, hardCodedLabel, makeContentCopy, releaseCopy, scheduleStartCopy, stopCopy } from '../copy/actions.js'
 import { REVIEW_COPY } from '../copy/review.js'
 import { READINESS_COPY } from '../copy/readiness.js'
 import { DELETE_TEST } from '../copy/testPage.js'
 import { RESULTS_COPY } from '../copy/results.js'
 import { canReleasePages, type PageReleaseDecision } from '../results/releasePages.model.js'
+import { isValidTimeZone } from '../../schedule/activeTime.js'
+import type { ScheduleWindow } from '../../schedule/types.js'
 
 export type ActionGroup = { key: string; label?: string; kind?: string }
 export type { ContentReport } from '../../types/endpoints.js'
 export type ActionDecision = PageReleaseDecision & { holdoutReleasedAt?: string | null; contentReport?: ContentReport | null }
-export type ActionId = 'start' | 'stop' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
+export type ActionId = 'start' | 'stop' | 'pause' | 'resume' | 'reschedule' | 'cancel-schedule' | 'decide' | 'release-holdout' | 'make-content' | 'after-content' | 'archive' | 'discard' | 'hard-coded' | 'allocate' | 'add-metric' | 'delete' | 'release-pages'
 const destructiveActions = new Set<ActionId>([
-  'stop', 'decide', 'release-holdout', 'make-content', 'after-content', 'archive', 'discard', 'hard-coded', 'delete', 'release-pages',
+  'stop', 'cancel-schedule', 'decide', 'release-holdout', 'make-content', 'after-content', 'archive', 'discard', 'hard-coded', 'delete', 'release-pages',
 ])
 
 // Use destructive confirmation styling when an action permanently ends a round, ships or releases content, archives, or deletes.
@@ -38,33 +40,42 @@ export function canDeleteTest(status: string) {
   return status === 'draft' || status === 'archived'
 }
 
-export function availableActions({ name, status, kind, arms = [], allocation, decision, canManage, canReadResults = canManage }: {
+export function availableActions({ name, status, kind, arms = [], allocation, decision, startedAt, schedule, now = Date.now(), canManage, canReadResults = canManage }: {
   name?: string; status: Status; kind: ExperimentKind; arms?: readonly ActionGroup[] | null; allocation?: number; decision?: ActionDecision | null
+  startedAt?: string | null; schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: ScheduleWindow[] | null } | null; now?: number
   canManage: boolean; canReadResults?: boolean
 }): ExperimentAction[] {
   if (!canManage) return []
   const action = (id: ActionId, label: string, body: string, tone: ExperimentAction['tone'] = 'secondary', archive?: ArchiveBody,
     phrase?: 'discard' | 'hard-coded'): ExperimentAction => {
     const confirmLabel = id === 'hard-coded' ? C.confirmPermanentWinner : label
-    const titleKey = id === 'start' && status === 'stopped' ? 'restart' : id
+    const titleKey = id === 'start' && label === C.restart ? 'restart' : id
     const titleLead = Object.hasOwn(C.titleLead, titleKey) ? C.titleLead[titleKey as keyof typeof C.titleLead] : confirmLabel
     return { id, label, tone,
       confirm: { title: name ? actionTitle(titleLead, name) : confirmLabel, label: confirmLabel, body, ...(phrase ? { phrase: { action: phrase } } : {}) },
       ...(archive ? { archive } : {}),
     }
   }
-  const start = action('start', status === 'stopped' ? C.restart : C.start, status === 'stopped' ? C.restartBody : C.startBody, 'primary')
+  const scheduledStart = Date.parse(schedule?.startAt ?? '')
+  const start = scheduledStart > now ? action('start', C.schedule, scheduleStartCopy(new Intl.DateTimeFormat('en-US', {
+    timeZone: schedule?.timeZone && isValidTimeZone(schedule.timeZone) ? schedule.timeZone : 'UTC', dateStyle: 'medium', timeStyle: 'long',
+  }).format(scheduledStart)), 'primary') : action('start', status === 'stopped' ? C.restart : C.start,
+    status === 'stopped' ? C.restartBody : C.startBody, 'primary')
   const control = actionGroupLabel('control', arms?.find(group => group.kind === 'control' || group.key === 'control')?.label)
   const decide = canReadResults ? [action('decide', C.decide, C.decideBody, 'primary')] : []
   const remove = action('delete', DELETE_TEST.action, DELETE_TEST.consequences, 'danger')
   if (canDeleteTest(status)) return status === 'draft' ? [start, remove] : [
     ...(canReleasePages({ status, kind, decision }) ? [action('release-pages', RESULTS_COPY.releasePages, RESULTS_COPY.releasePagesBody)] : []), remove,
   ]
-  if (status === 'running') return [...decide,
+  if (status === 'running' && Date.parse(startedAt ?? '') > now) return [action('cancel-schedule', C.cancelSchedule, C.cancelScheduleBody, 'danger')]
+  const reschedule = schedule?.startAt || schedule?.endAt || schedule?.windows?.length ? [action('reschedule', C.reschedule, C.rescheduleBody)] : []
+  if (status === 'paused') return [action('resume', C.resume, C.resumeBody, 'primary'), ...decide,
+    action('add-metric', READINESS_COPY.addGoal, ''), ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
+  if (status === 'running') return [...decide, action('pause', C.pause, C.pauseBody),
     action('add-metric', READINESS_COPY.addGoal, ''), {
       ...action('allocate', READINESS_COPY.allocate, REVIEW_COPY.allocationBody),
       unavailable: allocation !== undefined && allocation >= 100 ? READINESS_COPY.everyone : undefined,
-    }, action('stop', C.stop, stopCopy(control), 'danger')]
+    }, ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
   if (status === 'stopped') return [start, ...decide, {
     ...action('archive', C.archive, archiveCopy(control), 'secondary', { mode: 'stopped' }), hint: DELETE_TEST.archiveFirst,
   }]

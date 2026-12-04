@@ -38,6 +38,11 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
   const [openedStatus] = useState(test.doc?.status)
   const confirmationId = useId()
   const [typed, setTyped] = useState('')
+  const [pauseReason, setPauseReason] = useState('')
+  const [endAt, setEndAt] = useState(() => {
+    const timestamp = Date.parse(test.doc?.schedule?.endAt ?? '')
+    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, -1) : ''
+  })
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
   const transition = useTransition(test, () => { onClose(); onSuccess?.() }, surface, true)
@@ -59,6 +64,10 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       if (action.archive) return api.archive(id, { ...action.archive, phase, ...(phrase ? { confirmation: typed.trim() } : {}) })
       if (action.id === 'start') return api.start(id, openedPhase)
       if (action.id === 'stop') return api.stop(id, openedPhase)
+      if (action.id === 'pause') return api.pause(id, { phase, reason: pauseReason.trim() || undefined })
+      if (action.id === 'resume') return api.resume(id, phase)
+      if (action.id === 'cancel-schedule') return api.cancelSchedule(id, phase)
+      if (action.id === 'reschedule') return api.reschedule(id, { phase, endAt: endAt ? `${endAt}Z` : null })
       if (action.id === 'release-holdout') return api.releaseHoldout(id, phase)
       const result = await api.makeContent(id, phase)
       if (result.ok && result.data) {
@@ -95,6 +104,12 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       {phrase ? <><p>{A.typePhrase} <strong>{phrase}</strong></p>
         <TextInput id={confirmationId} label={A.confirmation} value={typed} readOnly={transition.busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)} />
       </> : null}
+      {action.id === 'pause' ? <label>{A.pauseReason}
+        <textarea value={pauseReason} maxLength={500} readOnly={transition.busy} onChange={event => setPauseReason(event.target.value)} />
+      </label> : null}
+      {action.id === 'reschedule' ? <label>{A.endAtUtc}
+        <input type="datetime-local" step="0.001" value={endAt} readOnly={transition.busy} onChange={event => setEndAt(event.target.value)} />
+      </label> : null}
     </>}
     {!content && startMessage && startMessage !== transition.error ? <p>{startMessage}</p> : null}
   </ConfirmDialog>
@@ -150,7 +165,7 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
   const available = metrics.filter(item => !attached.has(String(item.id)))
   const empty = !loading && !loadError && !available.length
   const selected = available.find(item => String(item.id) === metric)
-  const changed = test.doc?.status !== 'running' || test.doc?.phase !== openedPhase
+  const changed = (test.doc?.status !== 'running' && test.doc?.status !== 'paused') || test.doc?.phase !== openedPhase
   const disabled = transition.busy || test.statusReadPending || changed ||
     transition.reloadRequired && transition.error !== API_MESSAGES.goalNotFound
   function close() {

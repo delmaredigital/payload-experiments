@@ -34,7 +34,7 @@ function setup(hang: 'query' | 'covariate' | 'connect' | 'all-connections') {
   let acquisitions = 0
   const pool = { connect: vi.fn(async () => {
     acquisitions++
-    if (hang === 'all-connections' || hang === 'connect' && acquisitions === 2) return new Promise<typeof client>(resolve => { lateResolve = resolve })
+    if (hang === 'all-connections' || hang === 'connect' && acquisitions === 3) return new Promise<typeof client>(resolve => { lateResolve = resolve })
     return client
   }) }
   const payload = fakePayload({ config: { custom: { xp: options } }, overrides: { db: { pool } } })

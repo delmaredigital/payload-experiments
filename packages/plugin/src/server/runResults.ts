@@ -8,7 +8,7 @@ import type { MetricUnavailableReason } from '../types/reasons.js'
 import type { Snapshot } from '../types/snapshot.js'
 import type { DocId } from '../types/contracts.js'
 import type { ResolvedOptions } from '../types/contracts.js'
-import { resultsCandidates, resultsExecutor, writeSnapshots, type ResultsCandidate } from '../db/snapshots.js'
+import { dueScheduledStops, resultsCandidates, resultsExecutor, writeSnapshots, type ResultsCandidate } from '../db/snapshots.js'
 import { sweepEvents } from '../db/sweep.js'
 import { armMismatchCount, identityRows, metricEventRows, phaseExposureRows, rolloutExposureRows } from '../db/results.js'
 import type { Executor } from '../db/executor.js'
@@ -17,6 +17,7 @@ import { analysePhase, type MetricUnitData } from '../results/analyse.js'
 import { firstExposures, perUnitValues, timestampMs, type ExposedUnit, type MetricEvent } from '../results/aggregate.js'
 import { rolloutAnalysisUnits } from '../results/rolloutUnits.js'
 import { creditUserEvents, eligibleIdentityLinks } from '../results/identityCredit.js'
+import { stopScheduledExperiment } from '../transitions/stop.js'
 
 type UnavailableMetric = { experimentId: DocId; phase: number; metricId: DocId; reason: MetricUnavailableReason }
 
@@ -211,7 +212,23 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   const analysisDeadline = deadline - (sweep ? Math.min(1000, budgetMs / 4) : 0) - RESULTS_TIMEOUT_MARGIN_MS
   const exec = resultsExecutor(payload, () => analysisDeadline - Date.now())
   let candidates: ResultsCandidate[] = []
+  const failedStops = new Set<string>()
   try {
+    const due = await dueScheduledStops(exec, now.toISOString(), experimentId)
+    for (const { id, phase } of due) {
+      if (Date.now() >= analysisDeadline) throw new ResultsBudgetError()
+      try {
+        const req = await raceDeadline(analysisDeadline, () => createLocalReq({}, payload))
+        await stopScheduledExperiment(req, { experimentId: id, phase, dueBy: now, deadline: analysisDeadline })
+      } catch (error) {
+        if (error instanceof ResultsBudgetError) throw error
+        // Leave this round out until its exact cutoff can be committed.
+        failedStops.add(String(id))
+        summary.skipped++
+        summary.failed++
+        payload.logger.error({ err: safeError(error), experimentId: id }, 'Scheduled experiment stop failed')
+      }
+    }
     candidates = await resultsCandidates(exec, { cutoff: new Date(started - retentionDays * 86_400_000).toISOString(), experimentId })
   } catch (error) {
     summary.skipped++
@@ -224,10 +241,14 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   const experiments = new Map<DocId, ResultsCandidate[]>()
   for (const candidate of candidates) {
     const id = candidate.phase.experiment
+    // A scheduled round can still be canceled and must have no results before go-live.
+    if (failedStops.has(String(id)) || timestampMs(candidate.phase.startedAt) > started) continue
     experiments.set(id, [...(experiments.get(id) ?? []), candidate])
   }
+  let remaining = experiments.size
   for (const [id, phases] of experiments) {
-    if (Date.now() >= analysisDeadline) { summary.budgetExhausted = true; summary.skipped += experiments.size - summary.ran - summary.skipped; break }
+    if (Date.now() >= analysisDeadline) { summary.budgetExhausted = true; summary.skipped += remaining; break }
+    remaining--
     try {
       const snapshots: Snapshot[] = []
       for (const phase of phases) {

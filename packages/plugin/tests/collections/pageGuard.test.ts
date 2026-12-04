@@ -46,7 +46,7 @@ function setup(status = 'running', path = '/original', discarded = false, drafts
     const rows = text.includes('LEFT JOIN LATERAL') ? payload.documents['xp-experiments']!.map(test => {
       const phase = payload.documents['xp-phases']!.find(p => p.experiment === test.id)
       return { ...test, ...(test.decision as object ?? {}), pageCollection: null, arms: phase?.arms ?? [], phase: 1, placementDocs: null }
-    }) : text.includes('ANY($1::text[])') ? payload.documents['xp-experiments']!.filter(test => test.kind === 'block' && ['draft', 'stopped', 'running'].includes(String(test.status)) && (params[0] as string[]).includes(String(test.slug))) : text.includes('current_setting') ? [{ timeout: '0' }] : []
+    }) : text.includes('ANY($1::text[])') ? payload.documents['xp-experiments']!.filter(test => test.kind === 'block' && ['draft', 'stopped', 'running', 'paused'].includes(String(test.status)) && (params[0] as string[]).includes(String(test.slug))) : text.includes('current_setting') ? [{ timeout: '0' }] : []
     return { rows: rows as R[], rowCount: 1 }
   }
   const published = { id: 1, slug: path.slice(1), ...(drafts ? { _status: 'published' } : {}) }
@@ -86,12 +86,12 @@ test.each(['outer', 'inner', 'both'])('untangling preserves both placements when
   await expect(f.save(data)).resolves.toEqual(data)
 })
 
-for (const status of ['running', 'decided', 'archived']) {
+for (const status of ['running', 'paused', 'decided', 'archived'] as const) {
   for (const path of ['/original', '/winner']) {
     describe(`${status} ${path}`, () => {
       test('refuses delete of the published main row', async () => {
         const f = setup(status, path)
-        await expect(f.remove()).rejects.toMatchObject({ status: 409, isPublic: true, message: pageGuardCopy('Better page', status as 'running' | 'decided' | 'archived', status === 'archived' && path === '/original' ? 'original' : 'winner') })
+        await expect(f.remove()).rejects.toMatchObject({ status: 409, isPublic: true, message: pageGuardCopy('Better page', status, status === 'archived' && path === '/original' ? 'original' : 'winner') })
         expect(f.read).toHaveBeenCalledWith(expect.objectContaining({ collection: 'pages', req: f.req, where: { id: { equals: 1 } } }))
         expect(f.payload.calls).toEqual([]) // guard uses raw reads, no Local API in hooks
         expect(f.findByPath).not.toHaveBeenCalled()
@@ -519,14 +519,14 @@ test('negative control: the same IO counter sees the running block removal searc
   expect(f.payload.find).toHaveBeenCalledOnce()
 })
 
-test.each(['draft', 'stopped', 'running'])('without transactions %s removal preserves its earlier refusals only', async status => {
+test.each(['draft', 'stopped', 'running', 'paused'])('without transactions %s removal preserves its earlier refusals only', async status => {
   for (const registered of [true, false]) for (const operation of ['publish', 'unpublish', 'trash', 'delete']) {
     const f = blockSetup(status)
     if (!registered) f.options.pages = undefined
     delete f.req.transactionID
     const work = operation === 'delete' ? f.remove() : f.save(operation === 'publish' ? { ...f.empty, _status: 'published' }
       : operation === 'unpublish' ? { _status: 'draft' } : { ...f.empty, deletedAt: '2026-11-12' })
-    if (status === 'running') await expect(work).rejects.toMatchObject({ name: 'XpNoTransactionError', message: 'Save this page with transactions on.' })
+    if (status === 'running' || status === 'paused') await expect(work).rejects.toMatchObject({ name: 'XpNoTransactionError', message: 'Save this page with transactions on.' })
     else if (operation === 'delete') await expect(work).resolves.toBeUndefined()
     else await expect(work).resolves.toBeDefined()
   }

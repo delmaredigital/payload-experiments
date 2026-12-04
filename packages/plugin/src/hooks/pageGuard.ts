@@ -149,7 +149,7 @@ function optionsOf(req: PayloadRequest): ResolvedOptions {
 function registration(req: PayloadRequest, slug: string) {
   return optionsOf(req).pages?.collections.find(entry => entry.slug === slug)
 }
-const active = (test: PlacementTest) => test.status === 'running' || test.status === 'decided'
+const active = (test: PlacementTest) => test.status === 'running' || test.status === 'paused' || test.status === 'decided'
 const documentPathsOf = (req: PayloadRequest, collection: string, rows: Array<Record<string, unknown> | undefined>): string[] => {
   const page = registration(req, collection)
   return page ? placementDocumentPaths(req, collection, rows, 'all-locales', doc => page.pathOf(doc)) : []
@@ -180,7 +180,7 @@ function protect(tests: readonly PlacementTest[], path: string): void {
     if (!test.arms.length) throw new XpRefusal('invalid-phase', READINESS_COPY.missingVersions, { experimentId: test.id }, 409)
     const arms = archived ? test.arms.filter(a => a.kind === 'control' || a.key === test.winnerArm) : test.arms
     const matched = arms.find(a => typeof a.pageTarget === 'string' && normalisePath(a.pageTarget) === path)
-    if (matched) throw new XpRefusal('locked-placement', pageGuardCopy(test.name, test.status as 'running' | 'decided' | 'archived', archived && matched.key !== test.winnerArm ? 'original' : 'winner'), { experimentId: test.id }, 409)
+    if (matched) throw new XpRefusal('locked-placement', pageGuardCopy(test.name, test.status as 'running' | 'paused' | 'decided' | 'archived', archived && matched.key !== test.winnerArm ? 'original' : 'winner'), { experimentId: test.id }, 409)
   }
 }
 function refuseInteraction(tests: readonly PlacementTest[], beforeSlugs: string[], afterSlugs: string[], beforePaths: string[], afterPaths: string[], collection: string): void {
