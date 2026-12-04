@@ -19,12 +19,14 @@ import { LifecycleButton, LifecycleDialog } from '../../../testSurface/actions/L
 import { DeleteTestAction } from '../../../testSurface/surface/test/DeleteTest.js'
 import { READINESS, daysRemaining, displayDate, blockingSteps, pageReadinessContext } from '../../../testSurface/surface/readiness/readiness.model.js'
 import { READINESS_COPY as R, runningCopy, stoppedCopy, decidedCopy } from '../../../testSurface/copy/readiness.js'
+import { useDateFormatter } from '../../../testSurface/format/useDateFormatter.js'
 import { RESULTS_COPY as C } from '../../../testSurface/copy/results.js'
 import { METRICS_COPY } from '../../../testSurface/copy/metrics.js'
 import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
 import type { ResultsPageParts } from '../../../testSurface/surface/results/ResultsBody.js'
 
 export function ResultsHeader({ test, surface, resultsVersion, children, roundActions, editOnPage, refresh, released }: SectionProps & ResultsPageParts) {
+  const formatDate = useDateFormatter()
   const doc = test.doc!
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
   const [audience, setAudience] = useState<{ phase?: number; people: number }>()
@@ -46,9 +48,9 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const blockers = blockingSteps(test.preflight, pageReadinessContext(doc, test.preflight, surface))
   const ready = readyToStart(test)
   const startReason = test.preflightError ?? blockers[0]?.sentence ?? (!ready ? R.checking : undefined)
-  const sentence = test.statusReadPending ? R.checking : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt), people, daysRemaining(doc, Date.now()))
-    : doc.status === 'stopped' ? stoppedCopy(displayDate(doc.stoppedAt))
-      : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt), winner) : doc.status === 'archived' ? R.archived : null
+  const sentence = test.statusReadPending ? R.checking : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt, formatDate), people, daysRemaining(doc, Date.now()))
+    : doc.status === 'stopped' ? stoppedCopy(displayDate(doc.stoppedAt, formatDate))
+      : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt, formatDate), winner) : doc.status === 'archived' ? R.archived : null
   const testURL = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}` })
   const pageEditors = [...new Set(test.preflight?.pagePlacements?.flatMap(page => page.editorUrl ? [page.editorUrl] : []) ?? [])]
   const pageEditor = pageEditors.length ? <Button size="sm" href={pageEditors.length === 1 ? pageEditors[0]! : `${testURL}#section-versions`}>{TEST_PAGE.editOnPage}</Button> : null

@@ -1,7 +1,7 @@
 import type { PhaseSummary } from '../../../types/endpoints.js'
 import type { Status } from '../../../types/contracts.js'
 import type { VerdictCode } from '../../../types/snapshot.js'
-import { formatDate } from '../../format/date.js'
+import type { DateFormatter } from '../../format/date.js'
 import { armLabel } from '../../labels.js'
 import { formatCount, formatPercent } from '../../results/format.js'
 import { RESULTS_COPY } from '../../copy/results.js'
@@ -30,7 +30,7 @@ const rolloutWinner = (ctx: RecommendationContext) => isLegacySnapshot(ctx.snaps
   : { key: ctx.snapshot.winnerArm, label: label(ctx, ctx.snapshot.winnerArm) }
 
 /** Select stored findings and format them; never run inference in the admin. */
-export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext) => string> = {
+export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext, formatDate: DateFormatter) => string> = {
   unavailable: () => C.unavailable,
   'data-problem': () => C.dataProblem,
   'guardrail-failing': ctx => {
@@ -51,7 +51,7 @@ export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext) =>
   'worse-none-better': ctx => worseRecommendation(label(ctx, worse(ctx)), label(ctx, 'control')),
   winner: ctx => winnerRecommendation(label(ctx, ctx.snapshot.verdict.recommendedArm)),
   mixed: ctx => mixedRecommendation(label(ctx, ctx.snapshot.verdict.recommendedArm), label(ctx, worse(ctx))),
-  'keep-running': ctx => {
+  'keep-running': (ctx, formatDate) => {
     // Same condition as the server's long-duration branch (src/results/verdict.ts).
     const power = ctx.snapshot.power
     if (!power.feasible || (power.daysRemaining !== null && power.daysRemaining > 90)) return C.longDuration
@@ -65,8 +65,8 @@ export const RECOMMENDATION: Record<VerdictCode, (ctx: RecommendationContext) =>
   'rollout-readout': ctx => rolloutReadoutRecommendation(rolloutWinner(ctx).label, formatPercent(
     primary(ctx)?.comparisons.find(comparison => comparison.arm === rolloutWinner(ctx).key)?.lift, true)),
 }
-export const recommendation = (ctx: RecommendationContext): string => {
+export const recommendation = (ctx: RecommendationContext, formatDate: DateFormatter): string => {
   if (!isLegacySnapshot(ctx.snapshot) && ctx.snapshot.phaseKind === 'rollout' && ctx.snapshot.winnerArm === null) return RESULTS_COPY.missingWinner
   const sentence = RECOMMENDATION[ctx.snapshot.verdict.code]
-  return sentence(ctx)
+  return sentence(ctx, formatDate)
 }

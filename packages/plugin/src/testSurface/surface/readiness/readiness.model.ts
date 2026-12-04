@@ -3,7 +3,7 @@ import { SURFACE_COPY } from '../../copy/surface.js'
 import type { ReadinessCode, PreflightResult } from '../../../types/endpoints.js'
 import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
-import { formatDate } from '../../format/date.js'
+import type { DateFormatter } from '../../format/date.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
@@ -248,7 +248,7 @@ export function sectionDone(test: { preflight: PreflightResult | null; doc?: Pic
   ])) as Record<SectionId, boolean>
 }
 
-export function displayDate(value: unknown): string | null {
+export function displayDate(value: unknown, formatDate: DateFormatter): string | null {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null
   return formatDate(value)
 }

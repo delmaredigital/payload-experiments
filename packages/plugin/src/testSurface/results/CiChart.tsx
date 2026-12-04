@@ -6,7 +6,7 @@ import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
 import { RESULTS_COPY as C, chartSummary, contentChangeTitle } from '../copy/results.js'
 import { chartModel } from './chart.model.js'
-import { formatDate } from '../format/date.js'
+import { useDateFormatter } from '../format/useDateFormatter.js'
 import { formatPercent } from './format.js'
 
 import { seriesColor } from './DataTable.js'
@@ -15,6 +15,7 @@ export function CiChart({ series, metricId, metricName, phase, contentChanges }:
   series?: ResultsResponse['series']; metricId: DocId; metricName: string; phase: PhaseSummary
   contentChanges?: Snapshot['contentChanges']
 }) {
+  const formatDate = useDateFormatter()
   const model = chartModel({ series, metricId, phase, contentChanges })
   if (model.empty) return <p>{C.noHistory}</p>
   const [from, to] = model.xDomain, [low, high] = model.yDomain

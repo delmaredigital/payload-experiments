@@ -4,10 +4,11 @@ import type { SectionProps } from '../contracts.js'
 import { TEST_PAGE as C, suggestedWeeks, weeksHint } from '../../copy/testPage.js'
 import { durationSuggestion } from './testPage.model.js'
 import { FieldErrors, positiveInteger, ReadOnly, reasonFor, save, TextEdit } from './fields.js'
-import { formatDate } from '../../format/date.js'
+import { useDateFormatter } from '../../format/useDateFormatter.js'
 import { Section } from './Section.js'
 
 export function LengthSection({ test, surface }: SectionProps) {
+  const formatDate = useDateFormatter()
   const doc = test.doc!
   const reason = reasonFor(test, 'analysis')
   const days = doc.analysis?.plannedDurationDays ?? 28

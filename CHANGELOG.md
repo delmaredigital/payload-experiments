@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Fixed: Admin dates read in American order (Dec 3, 2026) and in your own time zone; a test started in the evening no longer shows the next day.
+
 ## [0.4.0-rc.11] - 2026-12-03
 
 ### plugin

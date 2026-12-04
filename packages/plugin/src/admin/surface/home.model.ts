@@ -1,7 +1,7 @@
 import type { Arm, DocId, ExperimentKind, Status, UnitType } from '../../types/contracts.js'
 import { formatAdminURL } from 'payload/shared'
 import type { SummaryResponse } from '../../types/endpoints.js'
-import { formatDate } from '../../testSurface/format/date.js'
+import type { DateFormatter } from '../../testSurface/format/date.js'
 import { armLabel } from '../../testSurface/labels.js'
 import { statusPill } from '../status.model.js'
 import { decidedLine, runningLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
@@ -47,7 +47,12 @@ export function groupTests(tests: readonly HomeTest[], summaries: SummaryRespons
 }
 const number = (value: number | null | undefined) => value != null && Number.isFinite(value)
   ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value) : '—'
-export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, flagPoints?: ReadinessContext['flagPoints'], goalNames: Readonly<Record<string, string>> = {}, canReadResults = true) {
+export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
+  formatDate, now, flagPoints, goalNames = {}, canReadResults = true,
+}: {
+  formatDate: DateFormatter; now: number; flagPoints?: ReadinessContext['flagPoints']
+  goalNames?: Readonly<Record<string, string>>; canReadResults?: boolean
+}) {
   const results = canReadResults && test.status !== 'draft'
   const href = formatAdminURL({ adminRoute, path: `/experiments/${encodeURIComponent(test.id)}${results ? '/results' : ''}` })
   let line: string = summary?.ready === true ? test.status === 'stopped' ? SURFACE_COPY.readyAgain : SURFACE_COPY.ready : nextCopy(SURFACE_COPY.next)
@@ -63,7 +68,7 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, f
   }
   if (test.status === 'running') {
     const start = Date.parse(test.startedAt ?? '')
-    const elapsed = Number.isFinite(start) ? (Date.now() - start) / 86_400_000 : summary?.days ?? 0
+    const elapsed = Number.isFinite(start) ? (now - start) / 86_400_000 : summary?.days ?? 0
     line = runningLine(number(Math.max(1, Math.floor(elapsed) + 1)), number(test.analysis?.plannedDurationDays), number(summary?.exposures))
   }
   if (test.status === 'decided') {
