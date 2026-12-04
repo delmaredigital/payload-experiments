@@ -17,7 +17,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Includes [plugin 0.5.1](#051---2026-12-04) for Payload 4. Editors can pause and resume tests, schedule when they run, build audiences from earlier tests, and publish content independently in each language.
+- Includes [plugin 0.5.2](#052---2026-12-04) and [0.5.1](#051---2026-12-04) for Payload 4. Editors can pause and resume tests, schedule when they run, build audiences from earlier tests, and publish content independently in each language.
 - Migration impact is the same as [0.5.0](#050---2026-12-04). Hosts upgrading from `0.20.0-next.1` also apply the intervening upgrade steps for [0.4.0](#040---2026-12-03).
 
 ## [0.20.0-next.1] - 2026-11-04
@@ -46,6 +46,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
+
+## [0.5.2] - 2026-12-04
+
+### plugin
+
+#### Fixed
+
+- Placement status shows the latest draft path for a language that has never been published and keeps the stored path for a language that is or was published. Migration impact: none.
 
 ## [0.5.1] - 2026-12-04
 

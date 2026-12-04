@@ -1,4 +1,5 @@
-import { placementReader } from '../blocks/placementLocale.js'
+import { localeRequest, placementReader } from '../blocks/placementLocale.js'
+import { isPublicationStatus, publicationLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
 import { readBody } from './readBody.js'
 import type { PayloadRequest } from 'payload'
 import type { Arm, DocId, ExperimentKind, Status } from '../types/contracts.js'
@@ -18,6 +19,7 @@ type Test = { id: DocId; slug: string; name: string; kind: ExperimentKind; statu
   decision?: { winnerArm?: string; discardedAt?: string; pagesReleasedAt?: string; holdoutReleasedAt?: string } }
 
 export async function handlePlacementStatus<TUser extends { id: DocId }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
+  const fallbackLocale = req.fallbackLocale
   let value: unknown
   try { value = await readBody(req) } catch (cause) { return error(cause instanceof RangeError ? 413 : 422, cause instanceof RangeError ? 'body-too-large' : 'invalid-body', 'Enter a valid request body.') }
   if (!object(value) || Object.keys(value).some(key => key !== 'docs' && key !== 'slugs')
@@ -66,21 +68,38 @@ export async function handlePlacementStatus<TUser extends { id: DocId }>(req: Pa
   const winnerTitles = new Map<string, string | undefined>()
   for (const { collection, id } of body.docs ?? []) {
     // Check document access before the raw path read. A refused read propagates.
-    await req.payload.findByID({ collection, id, req, overrideAccess: false, depth: 0, draft: false })
+    await req.payload.findByID({ collection, id, req, fallbackLocale, overrideAccess: false, depth: 0, draft: false })
     const registration = options.pages?.collections.find(entry => entry.slug === collection)
-    const raw = registration ? await statusPageContent(req, collection, id) : null
-    const doc = placementReader(req, collection, options).read(raw, 'all-locales').doc
-    const rawPath = doc && registration ? registration.pathOf(doc) : null
-    const path = rawPath
-    const pathKey = path === null ? null : normalisePath(path)
-    const status: PlacementStatusResult['docs'][string] = { path, tests: [] }
+    const reader = placementReader(req, collection, options)
+    const localizedStatus = usesLocalizedPublication(req, collection)
+    const readPath = async (viewReq: PayloadRequest) => {
+      if (!registration) return null
+      const raw = await statusPageContent(viewReq, collection, id)
+      const input = localizedStatus && isPublicationStatus(raw?._status) ? 'localized' : 'all-locales'
+      const view = { locale: viewReq.locale ?? '', fallbackLocale: viewReq.fallbackLocale ?? false }
+      const doc = reader.read(raw, input, view).doc
+      return doc ? registration.pathOf(doc) : null
+    }
+    let pathsByLocale: Record<string, string | null> | undefined
+    if (registration && localizedStatus && req.locale === 'all') {
+      const paths = await Promise.all(reader.documentViews.map(async view => {
+        const viewReq = localeRequest(req, { ...view, fallbackLocale: fallbackLocale ?? view.fallbackLocale })
+        const readable = await req.payload.findByID({ collection, id, req: viewReq, fallbackLocale: viewReq.fallbackLocale,
+          overrideAccess: false, depth: 0, draft: false, disableErrors: true })
+        return [view.locale, readable ? await readPath(viewReq) : null] as const
+      }))
+      pathsByLocale = Object.fromEntries(paths)
+    }
+    const path = pathsByLocale ? pathsByLocale[publicationLocale(req) ?? ''] ?? null : await readPath(req)
+    const pathKeys = new Set((pathsByLocale ? Object.values(pathsByLocale) : [path]).flatMap(path => path === null ? [] : [normalisePath(path)]))
+    const status: PlacementStatusResult['docs'][string] = { path, ...(pathsByLocale ? { pathsByLocale } : {}), tests: [] }
     for (const test of tests) {
-      if (test.kind !== 'page' || path === null || test.decision?.pagesReleasedAt || test.decision?.discardedAt || test.status === 'archived' && !test.decision?.winnerArm) continue
+      if (test.kind !== 'page' || !pathKeys.size || test.decision?.pagesReleasedAt || test.decision?.discardedAt || test.status === 'archived' && !test.decision?.winnerArm) continue
       const round = rounds.get(test.slug)!
       if (!collections.has(test.slug)) collections.set(test.slug, await resolvePageCollection(req, options, { ...test, arms: round.arms }))
       const testCollection = collections.get(test.slug)
       if (testCollection?.slug !== collection) continue
-      const arm = round.arms.find(arm => arm.kind !== 'holdout' && arm.pageTarget && normalisePath(arm.pageTarget) === pathKey)
+      const arm = round.arms.find(arm => arm.kind !== 'holdout' && arm.pageTarget && pathKeys.has(normalisePath(arm.pageTarget)))
       if (!arm) continue
       const winner = round.arms.find(arm => arm.key === test.decision?.winnerArm)
       const original = round.arms.find(arm => arm.kind === 'control')

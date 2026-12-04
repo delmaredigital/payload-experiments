@@ -10,6 +10,54 @@ import { fakeReq } from '../_fakes/req.js'
 
 const page = { slug: 'pages', pathOf: (doc: Record<string, unknown>) => String(doc.path), findByPath: vi.fn(async (path: string) => ({ id: path === '/' ? 1 : 2, published: true })) }
 const arms = defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/version' : '/' }))
+
+test.each([
+  ['published', false, '/stored', 0],
+  ['draft', false, '/renamed', 2],
+  ['draft', true, '/stored', 1],
+] as const)('scalar %s status with publication history=%s returns %s', async (_status, wasPublished, path, versionReads) => {
+  const payload = fakePayload({ collections: { pages: [{ id: 1, path: '/stored', _status }] } })
+  const findVersions = vi.fn(async ({ sort }) => ({
+    docs: sort ? [{ version: { path: '/renamed', _status: 'draft' } }] : wasPublished ? [{ id: 1 }] : [],
+  }))
+  Object.assign(payload.db, { findOne: async () => payload.documents.pages![0], findVersions })
+  const req = fakeReq({ payload, body: JSON.stringify({ docs: [{ collection: 'pages', id: 1 }] }) })
+  const response = await handlePlacementStatus(req, { options: { ...sampleOptions(), pages: { collections: [page] } } })
+  expect((await response.json()).docs['pages:1']).toEqual({ path, tests: [] })
+  expect(findVersions).toHaveBeenCalledTimes(versionReads)
+})
+
+test.each([false, true])('localized status resolves each language independently (projected adapter=%s)', async projected => {
+  const paths = { en: '/stored-en', fr: '/live-fr', de: '/unpublished-de' }
+  const renamed = { en: '/draft-en', fr: '/draft-fr', de: '/draft-de' }
+  const statuses = { en: 'draft', fr: 'published', de: 'draft' }
+  type Locale = keyof typeof paths
+  const row = (path: typeof paths, locale: Locale) => ({ id: 1,
+    path: projected ? path[locale] : path, _status: projected ? statuses[locale] : statuses })
+  const payload = fakePayload({ config: {
+    localization: { defaultLocale: 'en', locales: ['en', 'fr', 'de'], localeCodes: ['en', 'fr', 'de'] },
+    collections: [{ slug: 'pages', fields: [{ name: 'path', type: 'text', localized: true }], versions: { drafts: { localizeStatus: true } } }],
+  }, collections: { pages: [{ id: 1 }] } })
+  const findVersions = vi.fn(async ({ locale, sort }: { locale: Locale; sort?: unknown }) => ({
+    docs: sort ? [{ version: row(renamed, locale) }] : locale === 'de' ? [{ id: 2 }] : [],
+  }))
+  Object.assign(payload.db, { findOne: async ({ locale }: { locale: Locale }) => row(paths, locale), findVersions })
+  const expected = { en: '/draft-en', fr: '/live-fr', de: '/unpublished-de' }
+  for (const locale of ['en', 'fr', 'de', 'all'] as const) {
+    findVersions.mockClear()
+    const req = fakeReq({ payload, body: JSON.stringify({ docs: [{ collection: 'pages', id: 1 }] }) })
+    req.locale = locale
+    const response = await handlePlacementStatus(req, { options: { ...sampleOptions(), pages: { collections: [page] } } })
+    expect((await response.json()).docs['pages:1']).toEqual(locale === 'all'
+      ? { path: expected.en, pathsByLocale: expected, tests: [] }
+      : { path: expected[locale], tests: [] })
+    if (locale === 'en' || locale === 'all') expect(findVersions).toHaveBeenCalledWith(expect.objectContaining({
+      locale: 'en', where: { and: [{ parent: { equals: 1 } }, { 'version._status': { equals: 'published' } }] },
+    }))
+    expect(findVersions.mock.calls.some(([query]) => query.locale === 'fr' || query.locale === 'de' && query.sort)).toBe(false)
+  }
+})
+
 test.each(['draft', 'stopped', 'running', 'decided', 'archived'] as const)('doc status includes %s tests with role, Original and winner addresses', async status => {
   const options = { ...sampleOptions(), pages: { collections: [page] } }
   const documentArms = arms.map(arm => arm.kind === 'control' ? { ...arm, label: 'Control' } : arm)

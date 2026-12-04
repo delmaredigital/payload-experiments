@@ -78,7 +78,8 @@ export function createApi(apiBase: string, contentLocale?: string) {
       () => `${route(id, 'duplicate-original')}?arm=${encodeURIComponent(arm)}`, 'GET', undefined, undefined, signal),
     makePageCopy: (id: DocId, arm: string, plan: CopyPagePlan) => request<CopyPageResult>(
       () => route(id, 'duplicate-original'), 'POST', { ...plan, arm }, undefined, undefined, plan.updatedAt),
-    placementStatus: (body: PlacementStatusBody) => request<PlacementStatusResult>(() => `${apiBase.replace(/\/$/, '')}/xp/placements/status`, 'POST', body),
+    placementStatus: (body: PlacementStatusBody) => request<PlacementStatusResult>(
+      () => contentLocaleURL(`${apiBase.replace(/\/$/, '')}/xp/placements/status`, contentLocale), 'POST', body),
     start: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'start', phase === undefined ? undefined : { phase }, { codes: COHORT_REFUSALS }),
     allocate: (id: DocId, body: AllocateBody, options?: RequestOptions) => post<TransitionSuccess>(id, 'allocate', body, options),
     addMetric: (id: DocId, body: AddMetricBody, options?: RequestOptions) => post<AddMetricResult>(id, 'add-metric', body, options),

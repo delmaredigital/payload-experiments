@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createIntegrationHarness } from './harness.js'
 import { scanBlockPlacements } from '../src/transitions/placements.js'
 import { createExperimentBlock } from '../src/blocks/createExperimentBlock.js'
+import { handlePlacementStatus } from '../src/endpoints/placementStatus.js'
+import { fakeReq } from '../tests/_fakes/req.js'
 import { stop } from '../src/transitions/stop.js'
 import { decide } from '../src/transitions/decide.js'
 import { start } from '../src/transitions/start.js'
@@ -46,6 +48,32 @@ beforeAll(async () => {
 afterAll(async () => { await harness?.teardown() }, 60_000)
 const request = (locale: string) => createLocalReq({ locale, fallbackLocale: 'null' }, harness.payload)
 const options = () => harness.payload.config.custom!.xp as ResolvedOptions
+
+test('placement status uses the localized draft path until that language has published', async () => {
+  const { payload } = harness
+  const collection = 'locale-pages'
+  const write = async (locale: string, slug: string, draft: boolean, id?: number | string) => {
+    const args = { collection, locale, req: await request(locale), overrideAccess: false, draft,
+      data: { slug, _status: draft ? 'draft' : 'published' } }
+    return id == null ? payload.create(args) : payload.update({ ...args, id })
+  }
+  const { id } = await write('en', 'first-english', true)
+  await write('fr', 'published-french', false, id)
+  await write('en', 'renamed-english', true, id)
+  const status = async (locale: string) => {
+    const req = fakeReq({ payload, body: JSON.stringify({ docs: [{ collection, id }] }) })
+    req.locale = locale
+    req.fallbackLocale = false
+    const response = await handlePlacementStatus(req, { options: options() })
+    expect(response.status).toBe(200)
+    return (await response.json()).docs[`${collection}:${id}`]
+  }
+  expect(await status('all')).toEqual({ path: '/renamed-english',
+    pathsByLocale: { en: '/renamed-english', fr: '/published-french' }, tests: [] })
+  await payload.update({ collection, id, locale: 'fr', req: await request('fr'), overrideAccess: false, data: { _status: 'draft' } })
+  await write('fr', 'renamed-french', true, id)
+  expect(await status('fr')).toEqual({ path: '/published-french', tests: [] })
+}, 15_000)
 
 test.each(['puck', 'blocks'] as const)('localized %s Start, Decide and guards share placements across every language', async editor => {
   const suffix = ++sequence, { payload } = harness, collection = `locale-${editor}`

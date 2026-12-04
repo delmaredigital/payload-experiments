@@ -195,6 +195,8 @@ test('page picker and placement status use the configured API base', async () =>
   expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/pages?collection=pages&q=new+copy&page=2', expect.objectContaining({ method: 'GET' }))
   await api.placementStatus({ docs: [{ collection: 'pages', id: 1 }] })
   expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/placements/status', expect.objectContaining({ method: 'POST', body: JSON.stringify({ docs: [{ collection: 'pages', id: 1 }] }) }))
+  await createApi('/custom-api', 'fr').placementStatus({ docs: [{ collection: 'pages', id: 1 }] })
+  expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/placements/status?locale=fr', expect.objectContaining({ method: 'POST' }))
 })
 
 

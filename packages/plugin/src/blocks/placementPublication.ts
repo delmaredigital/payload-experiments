@@ -31,5 +31,17 @@ export function publishedInLocale(doc: Record<string, unknown> | null | undefine
 }
 
 export function hasPublishedLocale(doc: Record<string, unknown>): boolean {
-  return isObject(doc._status) && Object.values(doc._status).includes('published')
+  return isObject(doc._status) && Object.keys(doc._status).some(locale => publishedInLocale(doc, locale))
+}
+
+/** The locale of a single-document read. All-locale callers can choose an explicit view. */
+export function publicationLocale(req: PayloadRequest): string | undefined {
+  return req.locale && req.locale !== 'all' ? req.locale
+    : req.payload.config.localization ? req.payload.config.localization.defaultLocale : undefined
+}
+
+/** Local API reads can already have projected the status to the selected locale. */
+export function pagePublicationStatus(doc: Record<string, unknown> | null | undefined, locale?: string): PublicationStatus | undefined {
+  const status = doc?._status
+  return isPublicationStatus(status) ? status : locale ? publicationStatusInLocale(doc, locale) : undefined
 }
