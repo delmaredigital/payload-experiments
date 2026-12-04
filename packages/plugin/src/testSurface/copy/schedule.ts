@@ -39,7 +39,8 @@ export const SCHEDULE_COPY = {
   offNow: 'Off now',
   ended: (date: string) => `Off now · ended ${date}`,
   paused: (progress: string, date?: string, reason?: string, name?: string) => {
-    const details = name || date ? `Paused${name ? ` by ${name}` : ''}${date ? ` on ${date}` : ''}` : ''
+    // One sentence (design §4.1): after a leading "Paused · Day N of M", the detail continues in lowercase.
+    const details = name || date ? `${progress ? 'paused' : 'Paused'}${name ? ` by ${name}` : ''}${date ? ` on ${date}` : ''}` : ''
     const note = details ? `${details}${reason ? `: ${reason}` : ''}` : reason
     return [progress || !details ? 'Paused' : '', progress, note].filter(Boolean).join(' · ')
   },

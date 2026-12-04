@@ -39,12 +39,12 @@ test('paused progress excludes earlier pauses and pause details disappear after 
     schedule: { timeZone, windows: [] } }
   const now = Date.parse('2026-12-15T17:00:00Z')
   const attribution = { name: 'Morgan Lee', pausedAt: doc.pausedAt! }
-  expect(scheduleStatus(doc, now, timing, timeZone, attribution).line).toBe('Paused · Day 9 of 28 · Paused by Morgan Lee on Dec 12: Awaiting approval')
-  expect(scheduleStatus(doc, now, timing).line).toBe('Paused · Day 9 of 28 · Paused on Dec 12: Awaiting approval')
-  expect(scheduleStatus({ ...doc, pauseReason: null }, now, timing, timeZone, attribution).line).toBe('Paused · Day 9 of 28 · Paused by Morgan Lee on Dec 12')
-  expect(scheduleStatus({ ...doc, pauseReason: null }, now, timing).line).toBe('Paused · Day 9 of 28 · Paused on Dec 12')
+  expect(scheduleStatus(doc, now, timing, timeZone, attribution).line).toBe('Paused · Day 9 of 28 · paused by Morgan Lee on Dec 12: Awaiting approval')
+  expect(scheduleStatus(doc, now, timing).line).toBe('Paused · Day 9 of 28 · paused on Dec 12: Awaiting approval')
+  expect(scheduleStatus({ ...doc, pauseReason: null }, now, timing, timeZone, attribution).line).toBe('Paused · Day 9 of 28 · paused by Morgan Lee on Dec 12')
+  expect(scheduleStatus({ ...doc, pauseReason: null }, now, timing).line).toBe('Paused · Day 9 of 28 · paused on Dec 12')
   expect(scheduleStatus(doc, now, timing, timeZone, { ...attribution, pausedAt: '2026-12-03T05:00:00Z' }).line)
-    .toBe('Paused · Day 9 of 28 · Paused on Dec 12: Awaiting approval')
+    .toBe('Paused · Day 9 of 28 · paused on Dec 12: Awaiting approval')
   expect(groupTests([doc], {}, '', now).find(group => group.key === 'paused')?.tests).toEqual([doc])
   for (const status of ['stopped', 'decided'] as const) expect(scheduleStatus({ ...doc, status }, now, timing, timeZone, attribution).line).toBeUndefined()
 })
