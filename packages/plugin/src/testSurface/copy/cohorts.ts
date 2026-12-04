@@ -31,7 +31,6 @@ export function cohortRuleSummary(rule: CohortRule, names: {
 
 const audienceCount = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 })
 const exitCount = new Intl.NumberFormat('en-US')
-const roundDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
 export const COHORT_EDITOR = {
   add: 'Add people from an earlier test',
@@ -64,7 +63,9 @@ export const COHORT_EDITOR = {
 
 export const cohortRoundCount = (count: number) => count === 1 ? '1 round' : `${count} rounds`
 export const latestCohortRound = (round: number) => `Latest round (round ${round})`
-export function cohortRoundLabel({ phase, startedAt, endedAt }: { phase: number; startedAt: string; endedAt: string | null }) {
+/** Dates read in the site's time zone (the schedule default), else the browser's. */
+export function cohortRoundLabel({ phase, startedAt, endedAt }: { phase: number; startedAt: string; endedAt: string | null }, timeZone?: string) {
+  const roundDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) })
   const from = roundDate.format(new Date(startedAt))
   return `Round ${phase} · ${from}${endedAt ? `–${roundDate.format(new Date(endedAt))}` : ''}`
 }

@@ -108,7 +108,7 @@ const samples: Record<string, unknown[][]> = {
   ],
   decideCopy: [['Example', false, false], ['Example', true, false], ['Example', false, true]],
   cohortRoundCount: [[1], [2]],
-  cohortRoundLabel: [[{ phase: 2, startedAt: '2026-10-03', endedAt: '2026-10-24' }], [{ phase: 3, startedAt: '2026-10-25', endedAt: null }]],
+  cohortRoundLabel: [[{ phase: 2, startedAt: '2026-10-03T12:00:00Z', endedAt: '2026-10-24T12:00:00Z' }, 'America/New_York'], [{ phase: 3, startedAt: '2026-10-25T12:00:00Z', endedAt: null }, 'America/New_York']],
   cohortSizeLabel: [[1240, true], [1240, false]],
   latestCohortRound: [[2]], cohortReviewLabel: [[1240]], cohortExitsLabel: [[1], [12]],
   cohortRuleSummary: [
