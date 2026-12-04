@@ -100,7 +100,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const newestRound = defaultRound({ phases, status: 'running' })
   const latestPhase = phases.find(phase => phase.phase === newestRound)
   const decision = data?.decision ?? doc?.decision
-  const status = managerDoc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
+  const status = managerDoc?.status ?? data?.experiment?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
   // ADM-06b: an older round never inherits the live test's running status.
   const lineStatus = !statusReadPending && status === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
@@ -111,7 +111,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ?? phases.find(item => item.phase === decision?.phase)?.arms.find(arm => arm.kind === 'control')
   const planned = phase?.plannedDurationDays ?? (phase?.phaseKind === 'test' && lineStatus === 'running' ? managerDoc?.analysis?.plannedDurationDays : undefined)
   const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
-    lineStatus === 'running' ? Date.now() : Date.parse(shown?.window.to ?? ''))
+    lineStatus === 'running' || status === 'paused' && round === newestRound ? Date.now() : Date.parse(shown?.window.to ?? ''), undefined, phase)
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
@@ -123,10 +123,10 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   })
   const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
   // A late browser-activity warning can reach the same round after a decision.
-  const latestActivity = showingDecision && snapshot && shown && snapshot.phase === shown.phase
-    ? snapshot.health?.find(item => item.code === 'rapid-browser-events') : undefined
-  const qualitySnapshot = shown && latestActivity && !shown.health?.some(item => item.code === latestActivity.code)
-    ? { ...shown, health: [...(shown.health ?? []), latestActivity] } : shown
+  const lateHealth = showingDecision && snapshot && shown && snapshot.phase === shown.phase
+    ? snapshot.health?.filter(item => (item.code === 'rapid-browser-events' || item.code === 'paused-share' || item.code === 'schedule-population')
+      && !shown.health?.some(existing => item.code === existing.code)) ?? [] : []
+  const qualitySnapshot = shown && lateHealth.length ? { ...shown, health: [...(shown.health ?? []), ...lateHealth] } : shown
   const qualityItems = phase && qualitySnapshot ? dataQuality(qualitySnapshot, context) : []
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.

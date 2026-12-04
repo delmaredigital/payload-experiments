@@ -254,8 +254,14 @@ export function displayDate(value: unknown, formatDate: DateFormatter): string |
   return formatDate(value)
 }
 
-export function daysRemaining(doc: TestDocument, now: number): number | null {
-  return roundProgress(doc.startedAt, doc.analysis?.plannedDurationDays, now).daysToGo
+export function testProgress(doc: TestDocument, now: number, timing?: import('../../../types/endpoints.js').SummaryResponse[string]['timing']) {
+  const saved = doc.schedule
+  const schedule = saved?.timeZone && (saved.startAt || saved.endAt || saved.windows?.length) ? {
+    startAt: saved.startAt ?? undefined, endAt: saved.endAt ?? undefined, timeZone: saved.timeZone, windows: saved.windows ?? [],
+  } : undefined
+  const pauses = typeof doc.pausedAt === 'string' ? [{ from: doc.pausedAt }] : []
+  return roundProgress(doc.startedAt, doc.analysis?.plannedDurationDays, now, undefined,
+    timing && timing.phase === doc.phase ? timing : { schedule, pauses })
 }
 
 function pageArm(path: string, ctx: ReadinessContext) {

@@ -249,6 +249,38 @@ test('ended historical test rounds keep stopped wording after the experiment res
   expect(snapshot.verdict.finding).toBe('Stopped before enough data was collected.')
 })
 
+test('running a round excludes stale exposures in pauses and off windows before counting units', async () => {
+  const at = (value: string) => `2026-10-${value}Z`
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(at('05T20:00:00')))
+  const phase = await seed('visitor', {
+    startedAt: at('02T00:00:00'),
+    schedule: { timeZone: 'UTC', endAt: at('05T17:00:00'), windows: [{ days: ['sat', 'sun', 'mon'], from: '09:00', to: '17:00' }] },
+    pauses: [{ from: at('03T10:00:00'), to: at('04T15:00:00') }],
+  })
+  const open = { unitId: 'open', arm: 'control' }, resumed = { unitId: 'resumed', arm: 'variantA' }
+  await events(phase, [
+    { ...open, ts: at('03T09:00:00') },
+    { ...open, arm: 'variantA', ts: at('03T10:00:20') },
+    { ...resumed, ts: at('04T15:00:00') },
+    { unitId: 'paused', ts: at('03T10:00:00') },
+    { unitId: 'off-window', ts: at('04T17:00:00') },
+    { unitId: 'after-end', ts: at('05T17:00:20') },
+    { type: 'conversion', experimentId: undefined, unitId: open.unitId, eventName: 'signup', value: 1, ts: at('03T10:01:00') },
+    { type: 'conversion', experimentId: undefined, unitId: resumed.unitId, eventName: 'signup', value: 1, ts: at('05T18:00:00') },
+  ])
+  expect(await runResults(payload().payload, { experimentId: phase.experiment, sweep: false })).toMatchObject({ ran: 1, failed: 0 })
+  const snapshot = (await snapshots())[0]!.snapshot as Snapshot
+  expect(snapshot).toMatchObject({ activeDays: 3, window: { to: at('05T17:00:00.000') },
+    exposures: { total: 2, excludedMultiArm: 0, perArm: { control: 1, variantA: 1 } },
+    health: [{ code: 'paused-share', pausedDays: 29 / 24 }, { code: 'schedule-population', summary: 'Mon, Sat–Sun, 9 AM–5 PM UTC' }],
+  })
+  expect(snapshot.metrics[0]!.perArm.map(arm => arm.converters)).toEqual([1, 0])
+  const historical = await resultsDb.rolloutExposureRows(pooledExecutor(payload().payload), {
+    experimentId: phase.experiment, respectPhaseEnds: true, now: new Date(at('05T20:00:00')),
+  })
+  expect(historical.map(row => row.unitId)).toEqual(['open', 'resumed'])
+})
+
 test('user-unit conversion carrying a visitor cookie is matched by user_id', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(now)
   const phase = await seed('user')

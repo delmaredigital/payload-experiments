@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { newestSnapshotIds } from '../../src/db/snapshots.js'
+import { currentRoundTiming, newestSnapshotIds } from '../../src/db/snapshots.js'
 import { defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import { buildEndpoints } from '../../src/endpoints/index.js'
 import { handleSummary } from '../../src/endpoints/summary.js'
@@ -13,7 +13,7 @@ import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
 import fixture from '../_fixtures/snapshots/T7.json'
 const options = sampleOptions()
-vi.mock('../../src/db/snapshots.js', async original => ({ ...await original<object>(), newestSnapshotIds: vi.fn() }))
+vi.mock('../../src/db/snapshots.js', async original => ({ ...await original<object>(), newestSnapshotIds: vi.fn(), currentRoundTiming: vi.fn(async () => []) }))
 afterEach(() => vi.resetAllMocks())
 
 test('latest snapshot summaries preserve opaque encoded ids and return null verdict before first run', async () => {
@@ -34,6 +34,22 @@ test('latest snapshot summaries preserve opaque encoded ids and return null verd
   expect(payload.calls[0]!.args).toMatchObject({ req, overrideAccess: false, depth: 0 })
   expect(payload.calls[0]!.args).toMatchObject({ limit: 1, where: { id: { in: [2] } } })
   expect(newestSnapshotIds).toHaveBeenCalledWith(expect.anything(), [id, 'draft', '__proto__'], 'experiment')
+})
+
+test('current round timing is available before the first snapshot without pause audit details', async () => {
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const actual = await vi.importActual<typeof import('../../src/db/snapshots.js')>('../../src/db/snapshots.js')
+  vi.mocked(currentRoundTiming).mockImplementationOnce(actual.currentRoundTiming)
+  const from = '2026-12-19T14:00:00Z'
+  const schedule = { timeZone: 'America/New_York', windows: [{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }] }
+  const executor = createFakeExecutor({ results: [{ rows: [{ experiment: 'test', phase: '2', schedule,
+    pauses: [{ from, by: 'manager', reason: 'Private reason' }] }] }] })
+  const payload = fakePayload({ executor })
+  const req = fakeReq({ payload, url: 'http://localhost/summary?ids=test' })
+  expect(await (await handleSummary(req, { options })).json()).toEqual({ test: {
+    exposures: 0, days: 0, verdict: null, timing: { phase: 2, schedule, pauses: [{ from }] },
+  } })
+  expect(executor.calls.map(call => call.params)).toEqual([['test']])
 })
 
 test.each([

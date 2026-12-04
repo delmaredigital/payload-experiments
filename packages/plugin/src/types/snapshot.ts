@@ -1,4 +1,5 @@
 export type SnapshotHealth = { code: 'version-page-unavailable' | 'version-page-unchecked'; path: string } | { code: 'goal-in-some-versions'; metricId: string | number; name: string } | { code: 'placement-unchecked'; detail: { collection?: string; id?: string | number; path?: string } } | { code: 'rapid-browser-events' }
+  | { code: 'paused-share'; pausedDays: number } | { code: 'schedule-population'; summary: string }
 import type { GaussianPrior } from '@delmaredigital/experiments-stats'
 import type { DocId, MetricSource } from './contracts.js'
 import type { MetricUnavailableReason } from './reasons.js'
@@ -7,6 +8,7 @@ export interface Snapshot {
   experiment: DocId; phase: number; phaseKind: 'test' | 'rollout'; computedAt: string
   winnerArm: string | null; minExposuresPerArm: number
   window: { from: string; to: string }; method: 'sequential' | 'bayesian'; alpha: number; alphaAdjusted: number; k: number
+  activeDays?: number
   params: {
     sequentialTuningParameter: number; prior: GaussianPrior; cupedLookbackDays: number
     caps: Record<DocId, { type: 'percentile' | 'absolute'; value: number; resolvedCap: number | null; historyUnits?: number }>

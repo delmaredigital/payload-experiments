@@ -4,7 +4,7 @@ import { createDateFormatter } from '../../../../src/testSurface/format/date.js'
 import type { ReadinessCode } from '../../../../src/transitions/checkStart.js'
 import { ARM_CHECK_ORDER } from '../../../../src/transitions/checkStart.js'
 import { SECTION_ORDER } from '../../../../src/testSurface/surface/contracts.js'
-import { READINESS, daysRemaining, displayDate, nextStep, pageReadinessContext, sectionDone } from '../../../../src/testSurface/surface/readiness/readiness.model.js'
+import { READINESS, displayDate, nextStep, pageReadinessContext, sectionDone, testProgress } from '../../../../src/testSurface/surface/readiness/readiness.model.js'
 import { doc, preflight, props } from './fixtures.js'
 import { sanitizeReadinessDetail } from '../../../../src/sanitizeReadinessDetail.js'
 
@@ -170,8 +170,8 @@ test('status helpers omit unknown dates and duration, clamp a finished duration'
   const formatDate = createDateFormatter('America/New_York')
   expect(displayDate('2026-11-01T10:00:00Z', formatDate)).toBe('Nov 1, 2026')
   expect(displayDate('bad', formatDate)).toBeNull()
-  expect(daysRemaining(doc, Date.now())).toBeNull()
-  expect(daysRemaining({ ...doc, startedAt: '2026-10-01T00:00:00Z' }, Date.parse('2026-11-02'))).toBe(0)
+  expect(testProgress(doc, Date.now()).daysToGo).toBeNull()
+  expect(testProgress({ ...doc, startedAt: '2026-10-01T00:00:00Z' }, Date.parse('2026-11-02')).daysToGo).toBe(0)
 })
 
 

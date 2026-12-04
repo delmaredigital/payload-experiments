@@ -29,7 +29,7 @@ export type Health = 'red' | 'amber' | 'green'
 export function healthDot(test: HomeTest, summary: Summary): Health | undefined {
   const code = summary?.verdict?.code
   if (summary?.health?.some(item => item.code === 'version-page-unavailable') || code === 'data-problem' || code === 'guardrail-failing') return 'red'
-  if (summary?.health?.length || code === 'unavailable' || code === 'collecting' && test.analysis?.plannedDurationDays != null
+  if (summary?.health?.some(item => item.code !== 'schedule-population') || code === 'unavailable' || code === 'collecting' && test.analysis?.plannedDurationDays != null
     && summary!.days > test.analysis.plannedDurationDays) return 'amber'
   return code ? 'green' : undefined
 }
@@ -69,7 +69,8 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
     if (sentence) line = nextCopy(next.code === 'page-no-targets' ? READINESS_COPY.choosePages : sentence)
   }
   if (test.status === 'running') {
-    const progress = roundProgress(test.startedAt, test.analysis?.plannedDurationDays, now, summary?.days ?? 0)
+    const progress = roundProgress(test.startedAt, test.analysis?.plannedDurationDays, now, summary?.days ?? 0,
+      summary?.timing?.phase === test.phase ? summary?.timing : undefined)
     line = runningLine(number(progress.day), number(progress.plannedDays), number(summary?.exposures))
   }
   if (test.status === 'decided') {

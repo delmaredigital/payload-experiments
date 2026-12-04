@@ -4,6 +4,9 @@ import type { Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
 import { USER_BROWSER_CONVERSION_PREFIX } from '../constants.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
+import type { RoundTiming } from '../schedule/types.js'
+import { roundActiveSpec } from '../schedule/roundTime.js'
+import { inactiveTimeFilter } from './cohorts.js'
 
 const c = COLUMNS.events
 const batchSize = 10_000
@@ -16,7 +19,7 @@ export interface PhaseExposureRow { unitId: string; arm: string; ts: number; uni
 export interface RolloutExposureRow { unitId: string; phase: number; ts: number }
 export interface MetricEventRow { unitId: string; userId: string | null; value: number; ts: number; unitAgeMs?: number }
 export interface IdentityRow { anonymousId: string; userId: string; verifiedAt: number | null; ownedAt: number | null }
-type PhaseQuery = { experimentId: DocId; phase: number; endedAt?: Timestamp }
+type PhaseQuery = { experimentId: DocId; phase: number; endedAt?: Timestamp; startedAt?: Timestamp } & RoundTiming
 
 function knownAge(unitAgeMs: unknown): { unitAgeMs?: number } {
   // A reissued legacy ID counts as known and older than the rapid activity window.
@@ -24,12 +27,18 @@ function knownAge(unitAgeMs: unknown): { unitAgeMs?: number } {
   return typeof unitAgeMs === 'number' && Number.isSafeInteger(unitAgeMs) && unitAgeMs >= 0 ? { unitAgeMs } : {}
 }
 
-function phaseFilter({ experimentId, phase, endedAt }: PhaseQuery, type: 'exposure' | 'arm-mismatch') {
+function phaseFilter({ experimentId, phase, endedAt, startedAt, schedule, pauses }: PhaseQuery, type: 'exposure' | 'arm-mismatch') {
   const params: unknown[] = [experimentId, phase, type]
   let text = `${q(c.experimentId)} = $1 AND ${q(c.phase)} = $2 AND ${q(c.type)} = $3`
   if (endedAt !== undefined) {
     params.push(iso(endedAt))
     text += ` AND ${q(c.ts)} < $4`
+  }
+  if (startedAt !== undefined) text += ` AND ${q(c.ts)} >= $${params.push(iso(startedAt))}`
+  if ((schedule || pauses?.length) && startedAt !== undefined && endedAt !== undefined) {
+    text += ` AND ${inactiveTimeFilter(roundActiveSpec({ schedule }), pauses ?? [], {
+      from: new Date(timestampMs(startedAt)), to: new Date(timestampMs(endedAt)),
+    }, params)}`
   }
   return { text, params }
 }
@@ -49,10 +58,23 @@ export async function armMismatchCount(exec: Executor, opts: PhaseQuery): Promis
 }
 
 /** All phases are required to identify first-ever exposure for rollout X1. */
-export async function rolloutExposureRows(exec: Executor, { experimentId, respectPhaseEnds = false }: { experimentId: DocId; respectPhaseEnds?: boolean }): Promise<RolloutExposureRow[]> {
+export async function rolloutExposureRows(exec: Executor, { experimentId, respectPhaseEnds = false, now }: { experimentId: DocId; respectPhaseEnds?: boolean; now?: Date }): Promise<RolloutExposureRow[]> {
   const p = COLUMNS.phases
-  const cutoff = respectPhaseEnds ? ` AND NOT EXISTS (SELECT 1 FROM ${qualifiedTable(exec, TABLES.phases)} p WHERE p.${q(p.experimentId)} = ${qualifiedTable(exec, TABLES.events)}.${q(c.experimentId)} AND p.${q(p.phase)} = ${qualifiedTable(exec, TABLES.events)}.${q(c.phase)} AND p.${q(p.endedAt)} <= ${qualifiedTable(exec, TABLES.events)}.${q(c.ts)})` : ''
-  const { rows } = await exec.query<RolloutExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.phase)} AS "phase", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)} WHERE ${q(c.experimentId)} = $1 AND ${q(c.type)} = $2${cutoff} ORDER BY ${q(c.ts)}, ${q(c.unitId)}, ${q(c.phase)}`, [experimentId, 'exposure'])
+  const phases = qualifiedTable(exec, TABLES.phases)
+  const params: unknown[] = [experimentId, 'exposure']
+  let cutoff = respectPhaseEnds ? ` AND NOT EXISTS (SELECT 1 FROM ${phases} p WHERE p.${q(p.experimentId)} = event.${q(c.experimentId)} AND p.${q(p.phase)} = event.${q(c.phase)} AND (p.${q(p.endedAt)} <= event.${q(c.ts)} OR p.${q(p.startedAt)} > event.${q(c.ts)}))` : ''
+  if (now) {
+    cutoff += ` AND ${q(c.ts)} < $${params.push(iso(now))}`
+    const timed = await exec.query<RoundTiming & { phase: number; startedAt: Timestamp; endedAt: Timestamp | null }>(`SELECT ${q(p.phase)} AS "phase", ${q(p.startedAt)} AS "startedAt", ${q(p.endedAt)} AS "endedAt", ${q(p.schedule)} AS "schedule", ${q(p.pauses)} AS "pauses" FROM ${phases} WHERE ${q(p.experimentId)} = $1 AND (${q(p.schedule)} IS NOT NULL OR ${q(p.pauses)} <> '[]'::jsonb)`, [experimentId])
+    for (const record of timed.rows) {
+      const phaseParam = params.push(record.phase)
+      const filter = inactiveTimeFilter(roundActiveSpec(record), record.pauses ?? [], {
+        from: new Date(timestampMs(record.startedAt)), to: new Date(Math.min(+now, record.endedAt == null ? Infinity : timestampMs(record.endedAt))),
+      }, params, 'event')
+      cutoff += ` AND (event.${q(c.phase)} <> $${phaseParam} OR ${filter})`
+    }
+  }
+  const { rows } = await exec.query<RolloutExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.phase)} AS "phase", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)} event WHERE ${q(c.experimentId)} = $1 AND ${q(c.type)} = $2${cutoff} ORDER BY ${q(c.ts)}, ${q(c.unitId)}, ${q(c.phase)}`, params)
   return rows.map(row => ({ unitId: row.unitId, phase: Number(row.phase), ts: Number(row.ts) }))
 }
 

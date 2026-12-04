@@ -3,7 +3,7 @@ import type { GaussianPrior, TestStatistic } from '@delmaredigital/experiments-s
 import type { Snapshot } from '../types/snapshot.js'
 
 /** Present the stats engine's pairwise sample estimate at observed exposed-unit
- * traffic. v1 planning uses 10% relative lift and 80% power (as Review does).
+ * traffic per active day. Planning uses 10% relative lift and 80% power (as Review does).
  * Called for running test verdict rows 4 and 9; rollout and concluded tests omit estimates.
  */
 export function remainingPower(input: {

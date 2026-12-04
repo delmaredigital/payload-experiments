@@ -11,7 +11,8 @@ import { createApi } from '../../api.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { READINESS_COPY as C, decidedCopy, fixFieldsNext, runningCopy, stoppedCopy } from '../../copy/readiness.js'
 import { useDateFormatter } from '../../format/useDateFormatter.js'
-import { daysRemaining, displayDate, blockingSteps, pageReadinessContext, errorSection, readinessCaveats } from './readiness.model.js'
+import { testProgress, displayDate, blockingSteps, pageReadinessContext, errorSection, readinessCaveats } from './readiness.model.js'
+import type { SummaryResponse } from '../../../types/endpoints.js'
 import { LifecycleButton, LifecycleDialog } from '../../actions/LifecycleAction.js'
 import { preflightPlacementLabel } from '../../placements/placementLabels.js'
 
@@ -20,17 +21,18 @@ import { BlockerList } from './BlockerList.js'
 export function ReadinessContent({ test, surface, resultsVersion, embedded = false, barRef }: SectionProps & { embedded?: boolean; barRef?: Ref<HTMLDivElement> }) {
   const formatDate = useDateFormatter()
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
-  const [audience, setAudience] = useState<{ phase?: number; people: number }>()
+  const [audience, setAudience] = useState<{ phase?: number; summary: SummaryResponse[string] }>()
   const doc = test.doc!
-  const people = audience?.phase === doc.phase ? audience?.people ?? null : null
+  const summary = audience?.phase === doc.phase ? audience?.summary : undefined
+  const progress = doc.status === 'running' ? testProgress(doc, Date.now(), summary?.timing) : null
   useEffect(() => {
     let active = true
     // Refreshes retain the last count for this round while loading.
     if (surface.canReadResults && doc.status === 'running') {
       void Promise.resolve().then(() => active ? createApi(surface.apiRoute).summary([doc.id]) : undefined).then(result => {
         if (!result?.ok) return
-        const count = result.data?.[doc.id]?.exposures
-        if (active && typeof count === 'number' && Number.isFinite(count)) setAudience({ phase: doc.phase, people: count })
+        const next = result.data?.[doc.id]
+        if (active && next && Number.isFinite(next.exposures)) setAudience({ phase: doc.phase, summary: next })
       }).catch(() => { /* Keep the last successful count when a refresh fails. */ })
     }
     return () => { active = false }
@@ -53,7 +55,7 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
   const actions = availableActions({ ...doc, decision, canManage: surface.canManage, canReadResults: surface.canReadResults })
     .filter(action => action.id !== 'delete' && (!embedded || !['decide', 'release-pages'].includes(action.id)))
   const sentence = test.statusReadPending ? C.checking : setup ? ready && !blockers.length ? C.ready : null
-    : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt, formatDate), people, daysRemaining(doc, Date.now()))
+    : progress ? runningCopy(displayDate(doc.startedAt, formatDate), summary?.exposures ?? null, progress.daysToGo, progress.weekendsToGo)
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt, formatDate), winner) : C.archived
   return <>
     <div ref={barRef} className="xp-test-readiness-bar" role="region" aria-label={C.label} data-dialog-background><div className={`xp-readiness xp-readiness--${setup && ready && !blockers.length ? 'ready' : 'neutral'} xp-readiness--bar xp-tests-container`}>

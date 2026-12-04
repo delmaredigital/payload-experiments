@@ -15,6 +15,7 @@ import { powerMetricWeeks } from '@delmaredigital/experiments-stats'
 import type { PowerMetricParams, PowerWeeksInput, PowerWeeksResult } from '@delmaredigital/experiments-stats'
 import type { DocId, MetricSource, ResolvedOptions, UnitType } from '../types/contracts.js'
 import type { PreflightResult } from '../types/endpoints.js'
+import { activeWeek } from '../schedule/activeTime.js'
 import { checkStart, relationshipId } from './checkStart.js'
 import type { CheckStartInput, PlacementFailure, StartExperiment, StartMetric } from './checkStart.js'
 import { flagPlacements, scanBlockPlacements, type BlockPlacement } from './placements.js'
@@ -276,16 +277,18 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
   const baseline: PreflightResult['baseline'] = primaryId === undefined || value === null || source?.kind === 'binomial' && value >= 1 ? null : { metricId: primaryId, value, days: 28 }
   let power: PreflightResult['estimate'] = null
   if (trafficPerDay !== null && baseline && source && history) {
+    const week = activeWeek(e.schedule?.windows ?? [])
     const compared = e.arms.filter(arm => arm.kind !== 'holdout')
     const control = compared.find(arm => arm.kind === 'control')
     const variant = compared.find(arm => arm.kind === 'variant')
     const planned = 14
-    const enrolled = trafficPerDay * e.allocation / 100
+    const enrolledPerWeek = trafficPerDay / 24 * week.hours * e.allocation / 100
+    const enrolledPerActiveDay = enrolledPerWeek / week.days
     const pairShare = ((control?.weight ?? 0) + (variant?.weight ?? 0)) / 100
-    const tuning = enrolled * planned * pairShare
+    const tuning = enrolledPerActiveDay * planned * pairShare
     // Power's equal-arm model uses the smallest compared arm, so unequal weights
     // and holdout traffic never overstate the information in a comparison.
-    const usersPerWeek = enrolled * 7 * Math.min(...compared.map(arm => arm.weight / 100)) * compared.length
+    const usersPerWeek = enrolledPerWeek * Math.min(...compared.map(arm => arm.weight / 100)) * compared.length
     const n = Math.max(trafficPerDay * 28, history.length)
     const mean = history.reduce((sum, value) => sum + value, 0) / n
     const variance = history.reduce((sum, value) => sum + value * value, 0) / n - mean * mean
@@ -297,18 +300,19 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     if (control && variant && usersPerWeek > 0 && tuning > 0 && (source.kind !== 'binomial' || conversionRate > 0 && conversionRate < 1) && (source.kind === 'binomial' || mean > 0)) {
       try {
         const alpha = e.analysis?.method === 'bayesian' ? 0.05 : 0.05 / Math.max(1, compared.filter(arm => arm.kind === 'variant').length)
-        const estimateAt = (sequentialTuningParameter: number) => estimate({ metrics: { primary: params }, nVariations: compared.length, nWeeks: 13, alpha, usersPerWeek, targetPower: 0.8,
+        const nWeeks = Math.ceil(90 / week.days)
+        const estimateAt = (sequentialTuningParameter: number) => estimate({ metrics: { primary: params }, nVariations: compared.length, nWeeks, alpha, usersPerWeek, targetPower: 0.8,
           method: e.analysis?.method === 'bayesian' ? { type: 'bayesian' } : { type: 'frequentist', sequentialTesting: sequentialTuningParameter },
         })
         let result = await estimateAt(tuning)
-        let weeks = result.sampleSizeAndRuntime.primary?.weeks ?? result.weekThreshold ?? 13
-        const plannedDurationDays = Math.ceil(weeks * 7)
-        const sequentialTuningParameter = enrolled * plannedDurationDays * pairShare
+        let weeks = result.sampleSizeAndRuntime.primary?.weeks ?? result.weekThreshold ?? nWeeks
+        const plannedDurationDays = Math.ceil(weeks * week.days)
+        const sequentialTuningParameter = enrolledPerActiveDay * plannedDurationDays * pairShare
         // Re-evaluate using exactly the power-derived duration and tuning Apply will save.
         result = await estimateAt(sequentialTuningParameter)
-        weeks = result.sampleSizeAndRuntime.primary?.weeks ?? result.weekThreshold ?? 13
+        weeks = result.sampleSizeAndRuntime.primary?.weeks ?? result.weekThreshold ?? nWeeks
         power = { weeks, plannedDurationDays, sequentialTuningParameter,
-          feasible: Number.isFinite(weeks) && weeks * 7 <= 90 && result.sampleSizeAndRuntime.primary !== undefined }
+          feasible: Number.isFinite(weeks) && weeks * week.days <= 90 && result.sampleSizeAndRuntime.primary !== undefined }
       } catch { /* An unavailable power estimate must not prevent Review. */ }
     }
   }
@@ -399,6 +403,8 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
   return {
     document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
     checks: checkStart(input),
+    ...(e.schedule?.windows?.length && (e.schedule.timeZone || options.timeZone)
+      ? { scheduleTimeZone: e.schedule.timeZone || options.timeZone } : {}),
     ...(metric && browserWritableMetric(metric.source, options) ? { browserWritablePrimaryId: metric.id } : {}),
     ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}),
     placements, ...(contentLocales ? { contentLocales } : {}), ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power,
