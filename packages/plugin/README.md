@@ -7,7 +7,7 @@ A/B testing for Payload CMS and Next.js, from the content you already manage. Te
 > Follow the steps for your installed version in the [upgrade guide](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-040) and see the [0.4.0 release notes](https://github.com/delmaredigital/payload-experiments/blob/main/CHANGELOG.md#040---2026-12-03).
 >
 > - **Coming from 0.2 or earlier** (including npm's previous `latest`, 0.1.0-rc.3), complete [To 0.2](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-02) and [To 0.3](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-03) first.
-> - **Database.** From 0.3, run `payload migrate:create` for the four plugin columns and any Experiment block or `xpGoal` fields you adopt. Apply it with `payload migrate` and run `payload generate:importmap`.
+> - **Database.** From 0.3, run `payload migrate:create` for the four plugin columns and any Test block or `xpGoal` fields you adopt. Apply it with `payload migrate` and run `payload generate:importmap`.
 > - **Startup checks.** Reserve `click:` for click goals and use a shared publication status on registered collections by disabling `localizeStatus`. Rewrite hand-built Puck `experiment` strings to `{ id, slug }`.
 > - **PostgreSQL.** Set `transactionOptions.isolationLevel` to `'read committed'` or remove the override if the default is supported, as the app refuses to start otherwise. Use `READ COMMITTED` or its equivalent `READ UNCOMMITTED` for guarded transactions.
 > - **Content and publishing.** Retry busy saves, finish interacting tests before saving, and handle `409 invalid-status` on ineligible single-test deletes by asking managers to archive first. Publish draft-only block placements before Start and publish the Original and winner before deciding a stopped whole-page test.
@@ -172,13 +172,13 @@ full prefetch of pages that count content on server render is unsupported.
 
 ## Running a test
 
-1. Start from the content: add an **Experiment block** (in Puck's **A/B tests** category),
+1. Start from the content: add a **Test block** (in Puck's **A/B tests** category),
    or open **Tests** in the admin to test whole pages or a registered setting.
 2. Keep the **Original**, use **Copy Original here** in Puck to make a version,
    and make your changes. For whole pages, use Payload's **Duplicate** action, give the
    copy its own address, publish it, then choose it as a version in the test.
 3. Pick a **goal**: a signup, purchase, or a named click goal on a button or
-   link. Add guardrail goals for outcomes you don't want to hurt.
+   link. Mark goals you don't want to hurt as **Must not get worse**.
 4. Save, follow the setup checks, preview each version ([wire preview links](#preview-and-editor-links)), and **Start**. The
    results explain whether to keep running or choose a winner.
 5. Use **Decide** to pick the winner, then **Make it the content** to make it permanent.
