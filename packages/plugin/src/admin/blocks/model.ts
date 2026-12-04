@@ -10,14 +10,15 @@ export function slotLabel(slot: string, status: BlockStatus | null): string {
 }
 export function statusSentence(status: BlockStatus): string {
   if (!liveStatus(status)) return BLOCK_COPY.deleted
+  const controlLabel = slotLabel('control', status)
   const winner = status.arms.find(arm => arm.key === status.winnerArm)
   const winnerLabel = winner?.label || BLOCK_COPY.slotLabels[status.winnerArm ?? 'control'] || status.winnerArm || BLOCK_COPY.slotLabels.control!
   switch (status.status) {
-    case 'draft': return blockDraftStatus(status.name)
+    case 'draft': return blockDraftStatus(status.name, controlLabel)
     case 'running': return BLOCK_COPY.running
-    case 'stopped': return BLOCK_COPY.stopped
-    case 'decided': return blockDecidedStatus(winnerLabel, status.rollout)
-    case 'archived': return status.discarded ? BLOCK_COPY.discarded : status.winnerArm ? blockFinishedStatus(winnerLabel, status.winnerArm === 'control') : BLOCK_COPY.neverDecided
+    case 'stopped': return BLOCK_COPY.stopped(controlLabel)
+    case 'decided': return blockDecidedStatus(winnerLabel, status.rollout, controlLabel)
+    case 'archived': return status.discarded ? BLOCK_COPY.discarded(controlLabel) : status.winnerArm ? blockFinishedStatus(winnerLabel, status.winnerArm === 'control', controlLabel) : BLOCK_COPY.neverDecided(controlLabel)
   }
 }
 export function canUnwrapOriginal(status: BlockStatus, block?: HostBlock): boolean {

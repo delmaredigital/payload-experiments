@@ -553,7 +553,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
                 {arm.kind === 'variant' ? <Button size="sm" disabled={originalEmpty} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); requestCopy(arm.key as ArmSlot) } }}>{editorCopy.copy(originalLabel)}</Button> : null}
                 {editable ? <Button size="sm" aria-describedby={lockId} aria-disabled={writes.busy || undefined} onClick={event => { if (!writes.busy) { event.currentTarget.focus(); setRemoving({ key: bindingKey, arm }) } }}>{editorCopy.removeVersion}</Button> : null}
               </div> : null}
-              {arm.kind === 'holdout' ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.holdoutContent}</p> : null}
+              {arm.kind === 'holdout' ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.holdoutContent(originalLabel)}</p> : null}
               {editable && arm.kind === 'variant' && originalEmpty ? <p className="xp-ui-help xp-slot-version-help">{editorCopy.copyEmpty(originalLabel)}</p> : null}
             </VersionCard>} />
           </>}</VersionLock>

@@ -81,7 +81,7 @@ test('labels cover the type vocabulary', () => {
   expect(labels.armLabel('toString')).toBe('toString')
 })
 test('status tooltips are verbatim', () => {
-  expect(STATUS_TOOLTIPS).toEqual({ draft: 'Draft', running: 'Running', stopped: 'Stopped — everyone sees the Original',
+  expect({ ...STATUS_TOOLTIPS, stopped: STATUS_TOOLTIPS.stopped() }).toEqual({ draft: 'Draft', running: 'Running', stopped: 'Stopped — everyone sees the Original',
     decided: 'Decided — everyone sees the winner', decidedWithHoldout: 'Decided — everyone sees the winner, except the holdout', archived: 'Archived' })
 })
 

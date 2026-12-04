@@ -96,7 +96,7 @@ export async function handlePlacementStatus<TUser extends { id: DocId }>(req: Pa
       }
       const winnerTitle = winnerTitles.get(test.slug)
       status.tests.push({ slug: test.slug, name: test.name, status: test.status, role: arm.kind === 'control' ? 'original' : 'version',
-        armLabel: arm.label, winner: ['decided', 'archived'].includes(test.status) && winner?.key === arm.key,
+        armLabel: arm.label, controlLabel: original?.label, winner: ['decided', 'archived'].includes(test.status) && winner?.key === arm.key,
         ...(winner ? { winnerLabel: winner.label, winnerPath: winner.pageTarget } : {}), ...(winnerTitle ? { winnerTitle } : {}),
         ...(original?.pageTarget ? { originalPath: normalisePath(original.pageTarget) } : {}), rollout: round.rollout, pagesReleased: false })
     }

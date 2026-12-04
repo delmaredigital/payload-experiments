@@ -226,6 +226,19 @@ test('page conflicts normalize raw targets and distinguish versions from the Ori
   expect(READINESS['page-in-use'].next({ paths: ['/original'] }, context)).toBe('Another running or decided test already uses /original. Choose a different page, or finish that test first.')
   expect(READINESS['version-same-address'].next({ arm: 'variantA', otherArm: 'control', path: '/original' }, context)).toBe('Short headline has the same address (/original) as Original. Choose a different page.')
 })
+test('whole-page readiness and same-address refusals use the saved control name', async () => {
+  const context = { ...ctx, collectionLabel: 'Pages',
+    arms: ctx.arms.map(arm => arm.kind === 'control' ? { ...arm, label: 'Control', pageTarget: '/control' } : { ...arm, pageTarget: '/copy' }),
+    pagePlacements: [{ arm: 'control', path: '/control', id: 1, published: false }] }
+  const conflict = READINESS['page-in-use'].next({ paths: ['/copy'] }, context)
+  const unpublished = READINESS['page-target-unpublished'].next('/control', context)
+  expect(conflict).toBe('/copy is already in another running or decided test. Make a new copy of Control for this version, or finish that test first.')
+  expect(unpublished).toBe("/control isn't published, so it can't be Control. Publish it, or choose another page.")
+  expect([conflict, unpublished].join(' ')).not.toContain('Original')
+  const { refuse } = await import('../../../../src/transitions/start.js')
+  const sameAddress = { arm: 'variantA', otherArm: 'control', path: '/control' }
+  expect(() => refuse('version-same-address', sameAddress, 'Control')).toThrow('Variant A has the same address (/control) as Control.')
+})
 test('unpublished readiness without a known collection uses the server sentence', () => {
   expect(READINESS['page-target-unpublished'].next('/copy', { ...ctx, pagePlacements: [{ arm: 'variantA', path: '/copy', id: 1, published: false }] })).toBe("/copy isn't a published page yet. Publish it, or choose another page.")
 })

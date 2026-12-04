@@ -1,3 +1,5 @@
+import { controlVersionName } from '../../labels/arms.js'
+
 export const PLACEMENT_FAILURE_COPY = {
   'placements-failed': "Couldn't check where this test is used. Try again.",
   forbidden: "You don't have permission to check where this test is used.",
@@ -50,12 +52,12 @@ export const READINESS_COPY = {
 } as const
 
 export const unsupportedContentCopy = (page: string) => `${page} has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.`
-export const pageInUseCopy = (path: string, version = false) => version
-  ? `${path} is already in another running or decided test. Make a new copy of the Original for this version, or finish that test first.`
+export const pageInUseCopy = (path: string, version = false, label?: string) => version
+  ? `${path} is already in another running or decided test. Make a new copy of ${controlVersionName(label)} for this version, or finish that test first.`
   : `Another running or decided test already uses ${path}. Choose a different page, or finish that test first.`
-export const unpublishedPageCopy = (path: string, context?: { original: boolean; found: boolean; collection: string }) => !context
+export const unpublishedPageCopy = (path: string, context?: { original: boolean; found: boolean; collection: string }, label?: string) => !context
   ? `${path} isn't a published page yet. Publish it, or choose another page.`
-  : context.original ? `${path} isn't published, so it can't be the Original. Publish it, or choose another page.`
+  : context.original ? `${path} isn't published, so it can't be ${controlVersionName(label)}. Publish it, or choose another page.`
     : context.found ? `${path} is still a draft. Publish it in ${context.collection} to get it ready for the test.`
       : `${path} isn't published yet, or no page has that address. Publish it in ${context.collection}, or choose another page.`
 /** Old responses may include raw host errors; unknown strings use authored copy. */

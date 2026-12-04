@@ -148,7 +148,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'page-in-use': { ...row('versions', (detail, ctx) => {
     const paths = object(detail).paths
     const path = text(Array.isArray(paths) ? paths[0] : undefined, 'this page')
-    return pageInUseCopy(path, pageArm(path, ctx)?.kind === 'variant')
+    return pageInUseCopy(path, pageArm(path, ctx)?.kind === 'variant', ctx.arms.find(arm => arm.kind === 'control')?.label)
   }), nextStep: C.choosePages },
   'page-no-targets': { ...row('versions', () => C.noTargets), nextStep: 'Choose pages' },
   'unknown-collection': row('versions', () => "That page type isn't set up for tests."),
@@ -159,7 +159,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
     const arm = ctx.arms.find(item => item.key === object(detail).arm) ?? pageArm(path, ctx)
     const placement = (arm ? ctx.pagePlacements?.find(entry => entry.arm === arm.key) : undefined)
       ?? ctx.pagePlacements?.find(entry => normalisePath(entry.path) === normalisePath(path))
-    return unpublishedPageCopy(path, ctx.pagePlacements && ctx.collectionLabel ? { original: arm?.kind === 'control', found: placement?.id != null && placement.published === false, collection: ctx.collectionLabel } : undefined)
+    return unpublishedPageCopy(path, ctx.pagePlacements && ctx.collectionLabel ? { original: arm?.kind === 'control', found: placement?.id != null && placement.published === false, collection: ctx.collectionLabel } : undefined, arm?.label)
   }), nextStep: C.choosePages },
   'page-targets-unchecked': row('versions', () => C.uncheckedPages),
   'version-page-unavailable': row('versions', detail => versionPageUnavailableCopy(text(detail, 'This page'))),

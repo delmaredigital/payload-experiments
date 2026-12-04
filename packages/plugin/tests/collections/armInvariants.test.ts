@@ -23,6 +23,19 @@ test.each(failures)('%s has a failing input', (code, arms) => {
   expect(checkArms(arms, 'block').map(issue => issue.code)).toContain(code)
 })
 test('valid 45/45/10 block experiment', () => expect(checkArms(valid(), 'block')).toEqual([]))
+test('validation names the saved control in placement and holdout errors', () => {
+  const control = { ...arm('control', 45), slot: undefined, label: 'Control' }
+  const holdout = { ...arm('holdout', 10), slot: 'control' as const }
+  const messages = checkArms([arm('variantA', 45), control, holdout], 'block').map(issue => issue.message)
+  expect(messages).toEqual(['Control must be first.', 'Each Control and Variant needs its own content area.', 'The Holdout has no content of its own; it sees Control.'])
+  expect(messages.join(' ')).not.toContain('Original')
+})
+test('an invalid control label falls back to the default in the array validator', () => {
+  const control = { ...arm('control', 50), label: 42 as unknown as string }
+  expect(checkArms([arm('variantA', 50), control], 'block')).toEqual([
+    { code: 'control-first', message: 'The Original must be first.' },
+  ])
+})
 test.each([-1, 0.5, NaN, Infinity])('rejects invalid weight %s even if total could be 100', weight => {
   expect(checkArms([arm('control', weight), arm('variantA', 100 - weight)], 'flag').map(issue => issue.code)).toContain('weights-total')
 })

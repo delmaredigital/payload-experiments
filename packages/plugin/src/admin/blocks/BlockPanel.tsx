@@ -71,9 +71,10 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
     finally { setBusy(false) }
   }
   const sentence = statusSentence(status)
+  const controlLabel = slotLabel('control', status)
   const linkedCopy = liveStatus(status) ? status.status === 'running' ? blockRunningUnwrap
     : status.status === 'decided' ? blockDecidedUnwrap
-      : status.status === 'archived' && status.winnerArm && !status.discarded ? blockFinishedCopy(slotLabel(status.winnerArm, status), status.winnerArm === 'control', status.winnerArm !== 'control' && canUnwrapOriginal(status, block)) : undefined : undefined
+      : status.status === 'archived' && status.winnerArm && !status.discarded ? blockFinishedCopy(slotLabel(status.winnerArm, status), status.winnerArm === 'control', status.winnerArm !== 'control' && canUnwrapOriginal(status, block), controlLabel) : undefined : undefined
   const href = formatAdminURL({ adminRoute: config.routes.admin, path: `/experiments/by-slug/${encodeURIComponent(block?.experiment ?? '')}` })
   return <div>
     {liveStatus(status) && status.status === 'running' ? <Banner>{sentence}</Banner> : linkedCopy && liveStatus(status) && status.status === 'archived' ? null : <p>{sentence}</p>}
@@ -91,7 +92,7 @@ export function BlockStatusField({ path }: UIFieldClientProps) {
       } else void unwrap()
     }}>{draft ? BLOCK_COPY.removeAndUnwrap : BLOCK_COPY.unwrap}</Button> : null}
     {confirmation ? <ConfirmDialog title={actionTitle(confirmation.draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap, confirmation.name)}
-      description={confirmation.draft ? blockDeleteConfirmation(confirmation.name) : blockUnwrapConfirmation(confirmation.name)}
+      description={confirmation.draft ? blockDeleteConfirmation(confirmation.name, controlLabel) : blockUnwrapConfirmation(confirmation.name, controlLabel)}
       cancelLabel={BLOCK_COPY.cancel} onClose={() => setConfirmation(undefined)} busy={busy} busyLabel={READINESS_COPY.changing}
       error={error} confirm={{
         label: confirmation.draft ? BLOCK_COPY.deleteAndUnwrap : BLOCK_COPY.unwrap,
@@ -131,8 +132,9 @@ export function CopyOriginalField({ path }: UIFieldClientProps) {
     }
     else void copy()
   }
-  return <div><Button disabled={busy} onClick={requestCopy}>{BLOCK_COPY.copy}</Button>
-    <ConfirmDialog open={confirming} title={actionTitle(BLOCK_COPY.replaceVersion, status.name)} description={BLOCK_COPY.confirmCopy} cancelLabel={BLOCK_COPY.cancel}
+  const controlLabel = slotLabel('control', status)
+  return <div><Button disabled={busy} onClick={requestCopy}>{BLOCK_COPY.copy(controlLabel)}</Button>
+    <ConfirmDialog open={confirming} title={actionTitle(BLOCK_COPY.replaceVersion, status.name)} description={BLOCK_COPY.confirmCopy(controlLabel)} cancelLabel={BLOCK_COPY.cancel}
       onClose={() => setConfirming(false)} busy={busy} busyLabel={READINESS_COPY.changing} error={error}
       confirm={{ label: BLOCK_COPY.replace, destructive: true, onClick: copy }} />
     {error && !confirming ? <p role="alert">{error}</p> : null}</div>

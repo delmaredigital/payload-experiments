@@ -20,8 +20,9 @@ beforeAll(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function View({ enabled = true }: { enabled?: boolean }) {
-  const [doc, setDoc] = useState(starting.test.doc!)
+function View({ enabled = true, controlLabel = 'Original' }: { enabled?: boolean; controlLabel?: string }) {
+  const [doc, setDoc] = useState(() => ({ ...starting.test.doc!,
+    arms: starting.test.doc!.arms.map(arm => arm.kind === 'control' ? { ...arm, label: controlLabel } : arm) }))
   return <CopyRoute collection={{ ...collection, ...(enabled ? { copyEnabled: true } : {}) }} arm={doc.arms[1]!} test={{ ...starting.test, doc,
     acceptTransition: result => setDoc((result as { doc: TestDocument }).doc) }} surface={starting.surface}><input aria-label="Page picker" /></CopyRoute>
 }
@@ -42,6 +43,20 @@ test('a collection without copy enabled shows only the picker and numbered manua
   expect(screen.queryByRole('button', { name: 'Make Variant A from the Original' })).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Page picker' })).toBeTruthy()
   expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(7)
+})
+
+test('copy instructions and the confirmation use the saved control label', async () => {
+  server()
+  const view = render(<View enabled={false} controlLabel="Control" />)
+  expect(screen.getByText('Choose Duplicate for Control.')).toBeTruthy()
+  expect(screen.getByText("Keep Control's title unless you're testing a new title.")).toBeTruthy()
+  expect(view.container.textContent).not.toContain('Original')
+  view.rerender(<View controlLabel="Control" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Make Variant A from Control' }))
+  const dialog = screen.getByRole('dialog')
+  await within(dialog).findByText(plan.path)
+  expect(within(dialog).getByText(/Visitors at Control's address/)).toBeTruthy()
+  expect(dialog.textContent).not.toContain('Original')
 })
 
 async function open() {

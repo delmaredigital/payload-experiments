@@ -12,6 +12,7 @@ import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import { claimSlices } from '../db/slices.js'
 import { READINESS_COPY, asymmetricGoalsCopy, firstStartOnlyCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
 import { GROUP_LABELS } from '../testSurface/copy/arms.js'
+import { controlVersionLabel } from '../labels/arms.js'
 import { XpRefusal } from '../errors.js'
 import { isOpValid } from '../targeting/ops.js'
 import { newSeed } from '../runtime/seed.js'
@@ -34,7 +35,8 @@ export async function readExperiment(req: PayloadRequest, id: DocId): Promise<Tr
   if (!docs[0]) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   return docs[0] as unknown as TransitionExperiment
 }
-export function refuse(code: RefusalCode, detail?: unknown): never {
+export function refuse(code: RefusalCode, detail?: unknown, controlLabel?: string): never {
+  const groupLabel = (key: keyof typeof GROUP_LABELS) => key === 'control' ? controlVersionLabel(controlLabel) : GROUP_LABELS[key]
   const messages: Partial<Record<RefusalCode, string>> = {
     'nested-tests': nestedTestCopy.readiness(detail),
     'goal-in-some-versions': asymmetricGoalsCopy(detail),
@@ -44,7 +46,7 @@ export function refuse(code: RefusalCode, detail?: unknown): never {
     'unknown-collection': "That page type isn't set up for tests.",
     'placement-removed': READINESS_COPY.placementRemoved,
     'page-in-use': pageInUseCopy((detail as { paths?: string[] } | undefined)?.paths?.[0] ?? 'this page'),
-    'version-same-address': (() => { const d = detail as { arm: keyof typeof GROUP_LABELS; otherArm: keyof typeof GROUP_LABELS; path: string } | undefined; return sameAddressCopy(GROUP_LABELS[d?.arm ?? 'variantA'], GROUP_LABELS[d?.otherArm ?? 'control'], d?.path ?? 'this address') })(),
+    'version-same-address': (() => { const d = detail as { arm: keyof typeof GROUP_LABELS; otherArm: keyof typeof GROUP_LABELS; path: string } | undefined; return sameAddressCopy(groupLabel(d?.arm ?? 'variantA'), groupLabel(d?.otherArm ?? 'control'), d?.path ?? 'this address') })(),
     'page-target-unpublished': unpublishedPageCopy(typeof detail === 'string' ? detail : 'This page'),
     'invalid-status': 'This action is not available in the current status.',
     'stale-draft': 'The experiment changed. Review it again before starting.',
@@ -82,7 +84,7 @@ async function prepareStart<TUser extends { id: DocId }>(
   // Warning-only codes always have ok: true. These exclusions narrow
   // ReadinessCode to RefusalCode, which intentionally excludes warnings.
   const failed = checkStart(input).find(check => !check.ok)
-  if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail)
+  if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail, before.arms.find(arm => arm.kind === 'control')?.label)
   const at = new Date()
   const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], at)
   return { input, at, caps }

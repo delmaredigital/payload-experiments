@@ -4,7 +4,7 @@ import { comparableContent } from '../../../src/transitions/pageVersions.js'
 import type { ClientConfig } from 'payload'
 import { expect, test } from 'vitest'
 import { blockChoices, statusSentence, slotLabel, canUnwrapOriginal } from '../../../src/admin/blocks/model.js'
-import { BLOCK_COPY, blockTestName } from '../../../src/admin/copy/blocks.js'
+import { BLOCK_COPY, blockDeleteConfirmation, blockFinishedCopy, blockTestName, blockUnwrapConfirmation } from '../../../src/admin/copy/blocks.js'
 import { adaptClientBlocksField } from '../../../src/admin/blocks/formApi.js'
 import { copyOriginalIntoVersion, unwrapExperimentBlock, wrapExperimentBlock } from '../../../src/blocks/formState.js'
 import type { BlockStatus, LiveBlockStatus } from '../../../src/admin/blocks/model.js'
@@ -29,6 +29,30 @@ test.each([
   [{ missing: true }, "This block's test was deleted; the page shows the Original."],
   [{ deleted: true }, "This block's test was deleted; the page shows the Original."],
 ] as Array<[BlockStatus, string]>)('status %j uses authored sentence', (status, sentence) => expect(statusSentence(status)).toBe(sentence))
+test.each([
+  { status: 'draft' },
+  { status: 'stopped' },
+  { status: 'decided', winnerArm: 'variantA', rollout: true },
+  { status: 'archived', winnerArm: 'variantA' },
+  { status: 'archived', winnerArm: 'control' },
+  { status: 'archived', winnerArm: 'variantA', discarded: true },
+  { status: 'archived' },
+] satisfies Array<Partial<LiveBlockStatus>>)('status %j names the saved control', changes => {
+  const message = statusSentence({ ...live, ...changes, arms: [{ key: 'control', label: 'Control' }, live.arms[1]!] })
+  expect(message).toContain('Control')
+  expect(message).not.toContain('Original')
+})
+test('block confirmations and empty-winner fallback retain the default and accept a saved label', () => {
+  for (const [message, fallback] of [
+    [blockDeleteConfirmation('Hero test', 'Control'), blockDeleteConfirmation('Hero test')],
+    [blockUnwrapConfirmation('Hero test', 'Control'), blockUnwrapConfirmation('Hero test')],
+    [blockFinishedCopy('New hero', false, true, 'Control').before, blockFinishedCopy('New hero', false, true).before],
+  ] as const) {
+    expect(fallback).toContain('Original')
+    expect(message).toContain('Control')
+    expect(message).not.toContain('Original')
+  }
+})
 test('labels use test labels then slot vocabulary', () => {
   expect(slotLabel('variantA', live)).toBe('New hero')
   expect(slotLabel('variantB', live)).toBe('Variant B')

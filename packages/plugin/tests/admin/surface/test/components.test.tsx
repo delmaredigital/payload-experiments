@@ -94,6 +94,20 @@ test('page load states are clear and the ready view has stacked anchored section
   expect(view.container.querySelector('.xp-test-header')).toBeNull()
   await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
 })
+test('version fields use the saved control label and preserve an edit across a rename', () => {
+  const p = props()
+  p.test.mountDraft = () => undefined
+  vi.mocked(p.test.trackDraft).mockImplementation((key, draft) => {
+    if (draft) p.test.fieldDrafts = { ...p.test.fieldDrafts, [key]: draft }
+  })
+  const view = render(<VersionsSection {...p} parts={pageBlockParts} />)
+  changeField(screen.getByLabelText('Original: Version label'), { target: { value: 'My edit' } })
+  p.test.doc = { ...p.test.doc!, arms: p.test.doc!.arms.map(arm => arm.kind === 'control' ? { ...arm, label: 'Control' } : arm) }
+  view.rerender(<VersionsSection {...p} parts={pageBlockParts} />)
+  expect(screen.getByLabelText('Control: Version label')).toHaveProperty('value', 'My edit')
+  expect(screen.getByLabelText('Control: Share (%)')).toBeTruthy()
+  expect(screen.queryByLabelText(/^Original:/)).toBeNull()
+})
 test('header and hypothesis save on blur or Enter, never on typing', () => {
   const p = props()
   render(<><TestName {...p} /><Hypothesis {...p} /></>)

@@ -34,6 +34,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   const ordered = orderedVersions(live)
   const shares = trafficShares(ordered.map(row => row.arm))
   const issues = issuesByRow(doc.kind === 'block' ? withSlotsFor(live, 'block') : live, doc.kind)
+  const controlLabel = live.find(arm => arm.kind === 'control')?.label
   const update = (transform: (arms: Arm[]) => Arm[]) => save(test, 'arms', () => ({ arms: withSlotsFor(transform(test.doc!.arms), test.doc!.kind) }))
   const commitAllocation = (confirmed = false) => {
     if (!allocationEdit.dirty || allocationEdit.saving) return
@@ -47,9 +48,10 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
     <div className={`xp-version-rows${setting ? ' xp-version-rows--setting' : ''}`}>
       <div className="xp-version-grid-head" aria-hidden="true"><span>{C.label}</span>{setting ? <span>{C.valueColumn}</span> : <><span>{C.weight}</span><span /><span /></>}</div>
     {ordered.filter(({ arm }) => doc.kind !== 'page' || arm.kind !== 'holdout').map(({ arm, index }) => {
-      const name = contentOnCanvas ? <span>{arm.label}</span> : <TextEdit test={test} label={`${GROUP_LABELS[arm.key]}: ${C.label}`} value={arm.label} reason={reason} hideLabel
+      const fieldLabel = arm.kind === 'control' ? actionGroupLabel(arm.key, arm.label) : GROUP_LABELS[arm.key]
+      const name = contentOnCanvas ? <span>{arm.label}</span> : <TextEdit test={test} label={`${fieldLabel}: ${C.label}`} draftKey={`${GROUP_LABELS[arm.key]}: ${C.label}`} value={arm.label} reason={reason} hideLabel
         onCommit={label => update(arms => arms.map(current => current.key === arm.key ? { ...current, label } : current))} />
-      const weight = <TextEdit test={test} draftKey={`share:${arm.key}`} label={`${GROUP_LABELS[arm.key]}: ${C.weight}`} type="number" min={0} max={100} value={doc.arms[index]!.weight} preview={weightEdit?.key !== arm.key ? arm.weight : undefined} scope={split} reason={reason} hideLabel={!setting}
+      const weight = <TextEdit test={test} draftKey={`share:${arm.key}`} label={`${fieldLabel}: ${C.weight}`} type="number" min={0} max={100} value={doc.arms[index]!.weight} preview={weightEdit?.key !== arm.key ? arm.weight : undefined} scope={split} reason={reason} hideLabel={!setting}
         isValid={raw => raw.trim() !== '' && Number.isInteger(Number(raw)) && Number(raw) >= 0 && Number(raw) <= 100} invalidMessage={C.invalidShare}
         onDraft={value => setWeightEdit(value === null ? null : { split, key: arm.key, weight: Number(value) })}
         onCommit={value => update(arms => balanceWeight(arms, arm.key, Number(value)))} />
@@ -59,7 +61,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
       {setting ? <div className="xp-setting-version-name">{name}{!reason || test.fieldDrafts?.[`share:${arm.key}`] ? weight : null}{remove}</div> : <>{name}{weight}</>}
       <parts.VersionContent test={test} surface={surface} armIndex={index} summary={contentOnCanvas} />
       {!setting && !reason ? <div className="xp-ui-button-group xp-version-remove">{remove}</div> : null}
-      {issues.rows[index]?.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live))}</p>)}
+      {issues.rows[index]?.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live), controlLabel)}</p>)}
       <FieldErrors test={test} path={`arms.${index}`} />
     </article>
     })}</div>
@@ -67,7 +69,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
       {ordered.map(({ arm }, i) => <span key={arm.key} style={{ width: `${shares[i]}%`, background: COLOURS[arm.key] }} />)}</div>
     <div className="xp-split-legend">{ordered.map(({ arm }) => <span key={arm.key}><i style={{ background: COLOURS[arm.key] }} />{arm.label} {arm.weight}%</span>)}</div>
     {!reason ? <p className="xp-ui-help">{C.balanceHelp}</p> : null}
-    {issues.form.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live))}</p>)}
+    {issues.form.map((issue, i) => <p role="alert" key={i}>{issueMessage(issue, totalWeight(live), controlLabel)}</p>)}
     {test.errors.arms ? <p role="alert">{test.errors.arms}</p> : null}
     {!reason && !contentOnCanvas ? <div className="xp-section-actions xp-ui-button-group">
       <Button disabled={doc.arms.filter(arm => arm.kind === 'variant').length >= 3} onClick={() => update(arms => addVariant(arms, doc.kind))}>{C.addVersion}</Button>

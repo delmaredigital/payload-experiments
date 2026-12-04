@@ -8,10 +8,12 @@ const TONES: Record<Status, PillTone> = {
 }
 export function statusPill({ status, arms = [], decision }: {
   status: Status
-  arms?: readonly { key: string }[] | null
+  arms?: readonly { key: string; label?: string }[] | null
   decision?: { winnerArm?: string | null; holdoutReleasedAt?: string | null } | null
 }): { label: string; tone: PillTone; tooltip: string } {
   const holdout = status === 'decided' && arms?.some(group => group.key === 'holdout')
     && Boolean(decision?.winnerArm) && decision?.winnerArm !== 'control' && !decision?.holdoutReleasedAt
-  return { label: statusLabel(status), tone: TONES[status], tooltip: holdout ? STATUS_TOOLTIPS.decidedWithHoldout : STATUS_TOOLTIPS[status] }
+  const tooltip = status === 'stopped' ? STATUS_TOOLTIPS.stopped(arms?.find(group => group.key === 'control')?.label)
+    : holdout ? STATUS_TOOLTIPS.decidedWithHoldout : STATUS_TOOLTIPS[status]
+  return { label: statusLabel(status), tone: TONES[status], tooltip }
 }

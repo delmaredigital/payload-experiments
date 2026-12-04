@@ -12,16 +12,19 @@ const page = { slug: 'pages', pathOf: (doc: Record<string, unknown>) => String(d
 const arms = defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/version' : '/' }))
 test.each(['draft', 'stopped', 'running', 'decided', 'archived'] as const)('doc status includes %s tests with role, Original and winner addresses', async status => {
   const options = { ...sampleOptions(), pages: { collections: [page] } }
+  const documentArms = arms.map(arm => arm.kind === 'control' ? { ...arm, label: 'Control' } : arm)
+  const frozenArms = arms.map(arm => arm.kind === 'control' ? { ...arm, label: 'Frozen control' } : arm)
   const payload = fakePayload({ config: { collections: [{ slug: 'pages', admin: { useAsTitle: 'title' } }] }, collections: {
     pages: [{ id: 1, title: 'Home', path: '/' }, { id: 2, title: 'Version', path: '/version/' }],
-    'xp-experiments': [{ id: 10, name: 'Home test', slug: 'home-test', pageCollection: 'pages', kind: 'page', status, arms, decision: { winnerArm: 'variantA' } }],
-    'xp-phases': [{ id: 1, experiment: 10, phaseKind: 'test', arms }],
+    'xp-experiments': [{ id: 10, name: 'Home test', slug: 'home-test', pageCollection: 'pages', kind: 'page', status, arms: documentArms, decision: { winnerArm: 'variantA' } }],
+    'xp-phases': [{ id: 1, experiment: 10, phaseKind: 'test', arms: frozenArms }],
   } })
   Object.assign(payload.db, { findOne: vi.fn(async () => ({ id: 2, title: 'Version', path: '/version/' })) })
   const req = fakeReq({ payload, body: JSON.stringify({ docs: [{ collection: 'pages', id: 2 }] }) })
   const response = await handlePlacementStatus(req, { options })
   expect((await response.json()).docs['pages:2']).toEqual({ path: '/version/', tests: [{
     slug: 'home-test', name: 'Home test', status, role: 'version', winner: status === 'decided' || status === 'archived', armLabel: 'Variant A',
+    controlLabel: status === 'draft' || status === 'stopped' ? 'Control' : 'Frozen control',
     winnerLabel: 'Variant A', winnerTitle: 'Version', winnerPath: '/version', originalPath: '/', rollout: false, pagesReleased: false,
   }] })
   expect(payload.calls.every(call => call.args.req === req && call.args.overrideAccess === false)).toBe(true)

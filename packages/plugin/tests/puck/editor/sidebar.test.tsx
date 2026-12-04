@@ -1555,3 +1555,12 @@ test.each(['draft', 'running'] as const)('holdout has a plain marker and only th
   fireEvent.click(holdout)
   expect(current()).toEqual([fields().getByRole('group', { name: 'Variant A' })])
 })
+
+test('the holdout card names the saved control version', async () => {
+  doc.arms[0]!.label = 'Control'
+  doc.arms.push({ key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0 })
+  await mount()
+  const holdout = fields().getByRole('group', { name: 'Holdout' })
+  expect(within(holdout).getByText('Holdout visitors see Control.')).toBeTruthy()
+  expect(holdout.textContent).not.toContain('Original')
+})

@@ -27,12 +27,12 @@ const homeFields = ['isHomepage', 'homepage', 'isHomePage']
 const invalid = () => new XpRefusal('invalid-body', PAGE_COPY.copyUnavailable, undefined, 422)
 const refused = (message: string = PAGE_COPY.copyUnavailable) => new XpRefusal('copy-unavailable', message, undefined, 422)
 const transactionLost = () => new XpRefusal('transaction-lost', PAGE_COPY.copyTransactionLost, undefined, 500)
-const stale = () => new XpRefusal('stale-edit', PAGE_COPY.copyChanged, undefined, 409)
+const stale = (label?: string) => new XpRefusal('stale-edit', PAGE_COPY.copyChanged(label), undefined, 409)
 const response = (value: unknown) => Response.json(value, { headers: { 'Cache-Control': 'private, no-store' } })
 
 async function readTest(req: PayloadRequest, id: DocId) {
   const doc = await req.payload.findByID({ collection: 'xp-experiments', id, req, overrideAccess: false, depth: 0, disableErrors: true })
-  if (!doc) throw new XpRefusal('not-found', PAGE_COPY.copyChanged, undefined, 404)
+  if (!doc) throw new XpRefusal('not-found', PAGE_COPY.copyChanged(), undefined, 404)
   return doc
 }
 
@@ -49,43 +49,44 @@ function hasProtectedFields(fields: Field[], config: PayloadRequest['payload']['
   })
 }
 
-async function readOriginal(req: PayloadRequest, collection: string, id: DocId) {
+async function readOriginal(req: PayloadRequest, collection: string, id: DocId, label?: string) {
   const read = (draft: boolean) => req.payload.findByID({ collection, id, draft, depth: 0, req, overrideAccess: false, disableErrors: true })
   const published = await read(false)
   const latest = await read(true)
   if (!published || published._status !== 'published' || !latest || latest._status !== 'published' ||
-    typeof published.updatedAt !== 'string' || published.updatedAt !== latest.updatedAt) throw refused(PAGE_COPY.copyOriginal)
+    typeof published.updatedAt !== 'string' || published.updatedAt !== latest.updatedAt) throw refused(PAGE_COPY.copyOriginal(label))
   return published
 }
 
 export async function preparePageCopy<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>,
   test: Awaited<ReturnType<typeof readTest>>, key: string, confirmed?: CopyPagePlan) {
+  const arms = (test.arms as Arm[] | undefined) ?? []
+  const control = arms.find(arm => arm.kind === 'control')
   if (confirmed) {
-    if (confirmed.updatedAt !== test.updatedAt) throw stale()
+    if (confirmed.updatedAt !== test.updatedAt) throw stale(control?.label)
   }
-  if (test.kind !== 'page' || !['draft', 'stopped'].includes(test.status)) throw stale()
-  const arms = test.arms as Arm[]
+  if (test.kind !== 'page' || !['draft', 'stopped'].includes(test.status)) throw stale(control?.label)
   const arm = arms.find(arm => arm.key === key && arm.kind === 'variant')
-  if (!arm || arm.pageTarget) throw stale()
-  const originalPath = arms.find(arm => arm.kind === 'control')?.pageTarget
+  if (!arm || arm.pageTarget) throw stale(control?.label)
+  const originalPath = control?.pageTarget
   const entry = await resolvePageCollection(req, options, { pageCollection: test.pageCollection, arms }, true)
   if (!entry?.copy) throw new XpRefusal('copy-not-enabled', PAGE_COPY.copyNotEnabled, undefined, 422)
-  if (!originalPath) throw refused(PAGE_COPY.copyChooseOriginal)
+  if (!originalPath) throw refused(PAGE_COPY.copyChooseOriginal(control?.label))
   const overridesFor = entry.copy === true ? undefined : entry.copy.overrides
   const config = req.payload.collections[entry.slug]?.config
   if (!config || config.upload || config.timestamps === false) throw refused()
   if (hasProtectedFields(config.fields, req.payload.config)) throw refused(PAGE_COPY.copyProtected)
   if (config.disableDuplicate) throw refused(PAGE_COPY.copyDisabled)
   if (!config.versions?.drafts) throw refused(PAGE_COPY.copyNoDrafts)
-  if (hasLocalizedFields(config.fields, req.payload.config)) throw refused(PAGE_COPY.copyLocalized)
+  if (hasLocalizedFields(config.fields, req.payload.config)) throw refused(PAGE_COPY.copyLocalized(control?.label))
 
   const match = await entry.findByPath(originalPath, req)
-  if (!match?.published) throw refused(PAGE_COPY.copyOriginal)
-  const original = await readOriginal(req, entry.slug, match.id)
+  if (!match?.published) throw refused(PAGE_COPY.copyOriginal(control?.label))
+  const original = await readOriginal(req, entry.slug, match.id, control?.label)
   const sourcePath = entry.pathOf(original)
-  if (!sourcePath || normalisePath(sourcePath) !== normalisePath(originalPath)) throw refused(PAGE_COPY.copyOriginal)
+  if (!sourcePath || normalisePath(sourcePath) !== normalisePath(originalPath)) throw refused(PAGE_COPY.copyOriginal(control?.label))
   const reader = placementReader(req, entry.slug, options)
-  if (reader.read(original, 'localized').slugs.length) throw refused(PAGE_COPY.copyEmbeddedTest)
+  if (reader.read(original, 'localized').slugs.length) throw refused(PAGE_COPY.copyEmbeddedTest(control?.label))
 
   const fields = flattenTopLevelFields(config.fields)
   const useAsTitle = config.admin.useAsTitle
@@ -145,10 +146,10 @@ export async function preparePageCopy<TUser extends { id: DocId }>(req: PayloadR
     const plan = { title, path, phase: test.phase as number, updatedAt: test.updatedAt as string,
       originalId: original.id, originalUpdatedAt: original.updatedAt as string }
     if (confirmed && (title !== confirmed.title || String(plan.originalId) !== String(confirmed.originalId) ||
-      plan.originalUpdatedAt !== confirmed.originalUpdatedAt)) throw stale()
+      plan.originalUpdatedAt !== confirmed.originalUpdatedAt)) throw stale(control?.label)
     return { plan, data, entry, titleField, homeFlags, hasSlugHistory, requiredUniqueFields, original, arms, reader }
   }
-  if (confirmed) throw stale()
+  if (confirmed) throw stale(control?.label)
   throw refused(PAGE_COPY.copyAddress)
 }
 
@@ -185,15 +186,21 @@ async function confirmBody(req: PayloadRequest): Promise<CopyPagePlan & { arm: s
 export async function handleDuplicateOriginal<TUser extends { id: DocId }>(req: PayloadRequest, { options }: EndpointContext<TUser>) {
   const id = routeId(req)
   if (id === undefined) throw invalid()
+  let controlLabel: string | undefined
+  const readCopyTest = async () => {
+    const test = await readTest(req, id)
+    controlLabel = (test.arms as Arm[] | undefined)?.find(arm => arm.kind === 'control')?.label
+    return test
+  }
   try {
     if (req.method === 'GET') {
       const arm = new URL(req.url ?? 'http://xp.invalid').searchParams.get('arm')
       if (!arm) throw invalid()
-      const { plan } = await preparePageCopy(req, options, await readTest(req, id), arm)
+      const { plan } = await preparePageCopy(req, options, await readCopyTest(), arm)
       return response(plan)
     }
     const confirmed = await confirmBody(req)
-    const before = await readTest(req, id)
+    const before = await readCopyTest()
     const { result } = await withTransition(req, {
       experimentId: id, layerId: relationshipId(before.layer), bump: false, edit: true, requireOwnedTransaction: true,
     }, async ({ exec }) => {
@@ -201,11 +208,11 @@ export async function handleDuplicateOriginal<TUser extends { id: DocId }>(req: 
       const xid = await currentTxid(exec)
       const isLive = async () => await req.transactionID === transactionId &&
         await transactionSession(req).then(() => currentTxid(exec)).catch(() => undefined) === xid
-      const test = await readTest(req, id)
+      const test = await readCopyTest()
       requireCurrentRound(confirmed.phase, test.phase)
       await lockPagePaths(exec, [confirmed.path])
       const updatedAt = await lockExperimentUpdatedAt(exec, id)
-      if (updatedAt === null || new Date(updatedAt).getTime() !== Date.parse(confirmed.updatedAt)) throw stale()
+      if (updatedAt === null || new Date(updatedAt).getTime() !== Date.parse(confirmed.updatedAt)) throw stale(controlLabel)
       const { plan, data, entry, titleField, homeFlags, hasSlugHistory, requiredUniqueFields, original, arms, reader } = await preparePageCopy(req, options, test, confirmed.arm, confirmed)
       if (!await isLive()) throw transactionLost()
       const previous = req.context.xpDuplicate
@@ -239,7 +246,7 @@ export async function handleDuplicateOriginal<TUser extends { id: DocId }>(req: 
       if (!copy || copy._status !== 'draft' || !copyPath || normalisePath(copyPath) !== plan.path || copyTitle !== plan.title ||
         homeFlags.some(name => copy[name] !== false) || (hasSlugHistory && (!Array.isArray(copy.slugHistory) || copy.slugHistory.length > 0)) || reader.read(copy, 'localized').slugs.length) throw refused()
       if (requiredUniqueFields.some(name => copy[name] == null || copy[name] === '')) throw refused()
-      if ((await readOriginal(req, entry.slug, original.id)).updatedAt !== original.updatedAt) throw stale()
+      if ((await readOriginal(req, entry.slug, original.id, controlLabel)).updatedAt !== original.updatedAt) throw stale(controlLabel)
       const occupant = await entry.findByPath(plan.path, req)
       if (occupant && (occupant.published || String(occupant.id) !== String(copy.id))) throw refused(PAGE_COPY.copyAddress)
       if (!await isLive()) throw transactionLost()
@@ -256,7 +263,7 @@ export async function handleDuplicateOriginal<TUser extends { id: DocId }>(req: 
     return response({ doc, copy: { id: copy.id, title, path, editorUrl } })
   } catch (cause) {
     if (cause instanceof XpRefusal) throw cause
-    if (cause instanceof Forbidden) throw refused(PAGE_COPY.copyOriginal)
+    if (cause instanceof Forbidden) throw refused(PAGE_COPY.copyOriginal(controlLabel))
     req.payload.logger.warn({ err: safeError(cause), experimentId: id }, 'Could not make a test page copy')
     throw refused()
   }

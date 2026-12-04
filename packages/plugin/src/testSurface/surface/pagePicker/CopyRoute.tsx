@@ -28,11 +28,12 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
   const focusNext = useRef(false)
   const doc = test.doc
   const editable = doc?.status === 'draft' || doc?.status === 'stopped'
-  const original = doc?.arms.find(item => item.kind === 'control')?.pageTarget
+  const control = doc?.arms.find(item => item.kind === 'control')
+  const original = control?.pageTarget
   const fallback = failure?.original === original ? failure?.message : undefined
   const fallbackCode = fallback ? failure?.code : undefined
   const disabled = !doc?.updatedAt || test.statusReadPending || test.stale || test.hasUnsaved || test.saving === 'saving' || test.saving === 'error'
-  const title = makeCopyLabel(arm.label)
+  const title = makeCopyLabel(arm.label, control?.label)
 
   useEffect(() => () => checking.current?.abort(), [])
   useEffect(() => {
@@ -84,7 +85,7 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
         if (!result.ok && result.code === 'copy-orphaned') {
           setFailure({ original, message: result.message, code: result.code })
         } else if (result.ok || result.retryable || result.code === 'stale-edit' || result.code === 'round-changed') {
-          setNotice(result.ok ? C.copyChanged : result.message)
+          setNotice(result.ok ? C.copyChanged(control?.label) : result.message)
         } else setFailure({ original, message: result.message, code: result.code })
       }
     } finally {
@@ -109,21 +110,21 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
       <p>{C.copyPublishWhy}</p>
       <ol><li>{C.copyEdit}</li><li>{C.copyPublish}</li></ol>
       <p>{C.copyPublishedAddress}</p>
-      <p>{C.copyRouting}</p>
+      <p>{C.copyRouting(control?.label)}</p>
     </div> : null}
     {showAction && (!fallback || open) ? <Button variant="primary" disabled={disabled} onClick={event => { event.currentTarget.focus(); void show() }}>{title}</Button> : null}
-    {editable && !arm.pageTarget && !original ? <p>{C.copyChooseOriginal}</p> : null}
+    {editable && !arm.pageTarget && !original ? <p>{C.copyChooseOriginal(control?.label)}</p> : null}
     {needsCopy && !open && fallback ? <p role="status" tabIndex={-1}
       data-copy-next={fallbackCode === 'copy-orphaned' ? true : undefined}>{fallback}</p> : null}
     {needsCopy && !open && fallbackCode === 'copy-no-access' ? <>
-      <p tabIndex={-1} data-copy-next>{C.copyAsk}</p>
+      <p tabIndex={-1} data-copy-next>{C.copyAsk(control?.label)}</p>
       <p>{C.copyChooseAfterAsk}</p>
     </> : null}
     {needsCopy && !open && (!collection.copyEnabled || fallback && fallbackCode !== 'copy-no-access' && fallbackCode !== 'copy-orphaned') ?
       <ol>
         <li>{link}</li>
-        {makeManually ? <><li>{C.copyNewPage}</li><li>{C.copyContent}</li></> : <li>{C.duplicateStep}</li>}
-        <li>{C.keepTitleStep}</li>
+        {makeManually ? <><li>{C.copyNewPage}</li><li>{C.copyContent(control?.label)}</li></> : <li>{C.duplicateStep(control?.label)}</li>}
+        <li>{C.keepTitleStep(control?.label)}</li>
         <li>{C.homepageStep}</li>
         <li>{C.ownAddress}</li>
         <li>{C.saveCopy}</li>
@@ -134,11 +135,11 @@ export function CopyRoute({ collection, arm, test, surface, children, onBusy }: 
     <Fragment key={fallbackCode === 'copy-orphaned' ? 'orphan' : 'picker'}>{children}</Fragment>
     <ConfirmDialog open={open} title={doc?.name ? actionTitleFor(title, doc.name) : title} description={C.copyIntro}
       onClose={close} busy={busy} busyLabel={C.copying}
-      cancelLabel={C.copyCancel} error={notice ?? fallback ?? (plan && plan.updatedAt !== doc?.updatedAt ? C.copyChanged : undefined)}
+      cancelLabel={C.copyCancel} error={notice ?? fallback ?? (plan && plan.updatedAt !== doc?.updatedAt ? C.copyChanged(control?.label) : undefined)}
       confirm={{ label: C.copyConfirm, disabled: disabled || !plan || plan.updatedAt !== doc?.updatedAt || !!notice || !!fallback, onClick: confirm }}>
       {plan ? <>
         <dl className="xp-copy-details"><dt>{C.copyTitle}</dt><dd>{plan.title}</dd><dt>{C.copyAddressLabel}</dt><dd>{plan.path}</dd></dl>
-        <p>{C.copyVisibility} {copyLocation(collection.label)}</p>
+        <p>{C.copyVisibility(control?.label)} {copyLocation(collection.label)}</p>
       </> : !notice && !fallback ? <p role="status">{C.copyChecking}</p> : null}
     </ConfirmDialog>
   </div>

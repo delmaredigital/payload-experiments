@@ -75,7 +75,7 @@ export type PageRow = {
 }
 export type PagesResult = { docs: PageRow[]; hasNextPage: boolean; pageLimitReached?: boolean; totalDocs?: number; pagingCounter?: number }
 export type PlacementStatusBody = { docs?: Array<{ collection: string; id: DocId }>; slugs?: string[] }
-export type PageTestStatus = { slug: string; name: string; status: Status; role: 'original' | 'version'; winner: boolean; armLabel: string; winnerLabel?: string; winnerTitle?: string; winnerPath?: string; originalPath?: string; rollout: boolean; pagesReleased: boolean }
+export type PageTestStatus = { slug: string; name: string; status: Status; role: 'original' | 'version'; winner: boolean; armLabel: string; controlLabel?: string; winnerLabel?: string; winnerTitle?: string; winnerPath?: string; originalPath?: string; rollout: boolean; pagesReleased: boolean }
 export type PlacementStatusResult = {
   docs: Record<string, { path: string | null; tests: PageTestStatus[] }>
   slugs: Record<string, { missing: true } | { deleted: true } | { name: string; status: Status; kind: ExperimentKind; arms: Array<{ key: string; label: string; slot?: string }>; winnerArm?: string; discarded?: boolean; rollout: boolean }>

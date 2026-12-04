@@ -258,6 +258,7 @@ export function VersionWeights({ experiment, writes, edits, setEdits, groupId, s
   const clearDraft = (key: ArmKey) => setEdits(current => Object.fromEntries(Object.entries(current).filter(([candidate]) => candidate !== key)))
   const live = withSlotsFor(keys.length === 1 && !invalidKeys.has(keys[0]!) && !errors[keys[0]!] && edits[keys[0]!]?.base === base && editable ? apply(experiment.arms as Arm[], keys[0]!) : experiment.arms as Arm[], 'block')
   const issues = checkArms(live, 'block')
+  const controlLabel = live.find(arm => arm.kind === 'control')?.label
   async function commit(key: ArmKey, confirmed = false) {
     const edit = edits[key]
     if (writes.busy || !edit || invalidKeys.has(key)) return
@@ -303,7 +304,7 @@ export function VersionWeights({ experiment, writes, edits, setEdits, groupId, s
         {renderRow ? renderRow(arm, <><div className="xp-slot-version-traffic">{input}<span className="xp-slot-percent" aria-hidden="true">{C.percent}</span></div>{notice}</>) : <>{input}{notice}</>}
       </div>
     })}</div>
-    {keys.length && !invalidKeys.size ? issues.map((issue, i) => <p role="alert" className="xp-ui-error" key={i}>{issueMessage(issue, totalWeight(live))}</p>) : null}
+    {keys.length && !invalidKeys.size ? issues.map((issue, i) => <p role="alert" className="xp-ui-error" key={i}>{issueMessage(issue, totalWeight(live), controlLabel)}</p>) : null}
     {beforeActions}
     {beforeSplit || showSplit ? <div className="xp-slot-version-actions">{beforeSplit}
     {showSplit ? <div data-xp-split={groupId} onPointerDownCapture={() => {

@@ -1,5 +1,5 @@
 import { nestedTestCopy } from '../nestedTestCopy.js'
-import { ARM_LABELS } from '../../labels/arms.js'
+import { ARM_LABELS, controlVersionName } from '../../labels/arms.js'
 
 export const editorCopy = {
   nested: nestedTestCopy.editor,
@@ -69,7 +69,7 @@ export const editorCopy = {
   archivedSteps: ['Move the content out of the Test block on the canvas.', 'Remove the Test block.'],
   removeUncleared: "The version was removed from the test. Its content still needs to be removed from the page.",
   lockedGeneric: "This test's versions can't change. View the test page for details.",
-  holdoutContent: 'Holdout visitors see the Original.',
+  holdoutContent: (label?: string) => `Holdout visitors see ${controlVersionName(label)}.`,
   holdoutPeople: (label: string, count: string) => `${label}: ${count} people (not compared)`,
   weight: (label: string) => `${label} traffic (%)`,
   invalidShare: 'Use a whole number from 0 to 100.',

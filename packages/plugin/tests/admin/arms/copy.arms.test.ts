@@ -3,12 +3,22 @@ import type { ArmIssueCode } from '../../../src/types/endpoints.js'
 import { ARMS_COPY, GROUP_LABELS, ISSUE_COPY, issueMessage } from '../../../src/testSurface/copy/arms.js'
 
 const codes: ArmIssueCode[] = ['weights-total', 'control-count', 'control-first', 'holdout-last', 'holdout-count', 'variant-count', 'duplicate-key', 'duplicate-slot', 'slot-required', 'invalid-key']
-const exhaustive: Record<ArmIssueCode, string> = ISSUE_COPY
 test('copy covers all ten shared issue codes and uses user vocabulary', () => {
-  expect(Object.keys(exhaustive).sort()).toEqual([...codes].sort())
+  expect(Object.keys(ISSUE_COPY).sort()).toEqual([...codes].sort())
   expect(Object.keys(ISSUE_COPY)).toHaveLength(10)
   const { holdout, ...copy } = ARMS_COPY
-  for (const value of [...Object.values(ISSUE_COPY), ...Object.values(copy), holdout('Control'), ...Object.values(GROUP_LABELS)]) expect(value).not.toMatch(/\b(arms?|phases?)\b/i)
+  const issues = codes.map(code => issueMessage({ code, message: '' }, 100))
+  for (const value of [...issues, ...Object.values(copy), holdout('Control'), ...Object.values(GROUP_LABELS)]) expect(value).not.toMatch(/\b(arms?|phases?)\b/i)
+})
+
+test.each([
+  ['control-count', 'Include exactly one Original.', 'Include exactly one Control.'],
+  ['control-first', 'Put the Original first.', 'Put Control first.'],
+] as const)('%s uses the saved name for the control', (code, original, custom) => {
+  const issue = { code, message: '' }
+  expect(issueMessage(issue, 100)).toBe(original)
+  expect(issueMessage(issue, 100, 'Control')).toBe(custom)
+  expect(issueMessage(issue, 100, 'Control')).not.toContain('Original')
 })
 test('required copy is verbatim and unknown codes fall back to server messages', () => {
   expect(ISSUE_COPY['invalid-key']).toBe('Use the standard group names: Original, Variant A–C, Holdout.')

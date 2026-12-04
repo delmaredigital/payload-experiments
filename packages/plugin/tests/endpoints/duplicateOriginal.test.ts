@@ -11,13 +11,14 @@ const testDoc = {
   arms: [{ key: 'control', kind: 'control', pageTarget: '/blog/news' }, { key: 'variantA', kind: 'variant' }],
 }
 
-function setup({ copy = true, extra = [], original = published, latest = original, originalPath = '/blog/news', pathOf }: {
+function setup({ copy = true, extra = [], original = published, latest = original, originalPath = '/blog/news', pathOf, controlLabel }: {
   copy?: ExperimentsPageCollection['copy']
   extra?: Field[]
   latest?: typeof published
   original?: typeof published
   originalPath?: string
   pathOf?: ExperimentsPageCollection['pathOf']
+  controlLabel?: string
 } = {}) {
   const config = { slug: 'pages', admin: { useAsTitle: 'title' }, versions: { drafts: true },
     fields: [{ name: 'slug', type: 'text', unique: true }, { name: 'title', type: 'text' }, ...extra] }
@@ -28,7 +29,7 @@ function setup({ copy = true, extra = [], original = published, latest = origina
     findByID, find: vi.fn(async () => ({ docs: [] })) } } as unknown as PayloadRequest
   const registration: ExperimentsPageCollection = { slug: 'pages', copy, findByPath, pathOf: pathOf ?? (doc => '/blog/' + doc.slug) }
   const options = { ...sampleOptions(), pages: { collections: [registration] }, blocks: { collections: [{ slug: 'pages', field: 'layout' }] } }
-  const doc = { ...testDoc, arms: [{ ...testDoc.arms[0], pageTarget: originalPath }, testDoc.arms[1]] }
+  const doc = { ...testDoc, arms: [{ ...testDoc.arms[0], pageTarget: originalPath, label: controlLabel }, testDoc.arms[1]] }
   return { req, registration, findByPath, findByID, plan: () => preparePageCopy(req, options, doc, 'variantA') }
 }
 
@@ -42,7 +43,7 @@ test('no opt-in refuses planning before reading the Original', async () => {
 
 test.each([
   { field: { name: 'secret', type: 'text', access: { read: () => false } }, message: PAGE_COPY.copyProtected },
-  { field: { name: 'titleInLocale', type: 'text', localized: true }, message: PAGE_COPY.copyLocalized },
+  { field: { name: 'titleInLocale', type: 'text', localized: true }, message: PAGE_COPY.copyLocalized() },
 ] satisfies Array<{ field: Field; message: string }>)('refuses copying with $field.name', async ({ field, message }) => {
   const { plan, findByID } = setup({ extra: [field] })
   await expect(plan()).rejects.toMatchObject({ message })
@@ -51,13 +52,18 @@ test.each([
 
 test('refuses a pending draft on the Original', async () => {
   const { plan } = setup({ latest: { ...published, _status: 'draft' } })
-  await expect(plan()).rejects.toMatchObject({ message: PAGE_COPY.copyOriginal })
+  await expect(plan()).rejects.toMatchObject({ message: PAGE_COPY.copyOriginal() })
 })
 
 test('refuses a registered Experiment block on the Original', async () => {
   const original = { ...published, layout: [{ blockType: 'xpExperiment', experiment: 'active-test' }] }
   const { plan } = setup({ original, latest: original })
-  await expect(plan()).rejects.toMatchObject({ message: PAGE_COPY.copyEmbeddedTest })
+  await expect(plan()).rejects.toMatchObject({ message: PAGE_COPY.copyEmbeddedTest() })
+})
+
+test('copy refusal identifies a pending draft by the saved control label', async () => {
+  const { plan } = setup({ latest: { ...published, _status: 'draft' }, controlLabel: 'Control' })
+  await expect(plan()).rejects.toMatchObject({ message: 'Control needs a published page with no pending edits before it can be copied here.' })
 })
 
 test('an overrides callback can decline the proposed address', async () => {

@@ -1,3 +1,4 @@
+import { controlVersionName } from '../labels/arms.js'
 import type { PageTestStatus } from '../types/endpoints.js'
 
 export function pageStatusCopy(test: PageTestStatus): string | null {
@@ -6,12 +7,13 @@ export function pageStatusCopy(test: PageTestStatus): string | null {
   switch (test.status) {
     case 'draft': return `This page is ${test.armLabel} in the draft test ${test.name}.`
     case 'stopped': {
-      const visitors = test.role === 'original' ? 'Visitors see this page.' : !test.originalPath ? 'Visitors see the Original.'
-        : `Visitors to ${test.originalPath === '/' ? 'the homepage (/)' : test.originalPath} see the Original.`
+      const control = controlVersionName(test.controlLabel)
+      const visitors = test.role === 'original' ? 'Visitors see this page.' : !test.originalPath ? `Visitors see ${control}.`
+        : `Visitors to ${test.originalPath === '/' ? 'the homepage (/)' : test.originalPath} see ${control}.`
       return `This page is ${test.armLabel} in the stopped test ${test.name}. ${visitors}`
     }
     case 'running': return `This page is the ${test.armLabel} of a running test: ${test.name}.`
-    case 'decided': return `This page is ${test.armLabel} of a decided test; ${test.rollout ? `most visitors see ${winner}; a holdout still sees the Original` : `visitors see ${winner}`}.`
+    case 'decided': return `This page is ${test.armLabel} of a decided test; ${test.rollout ? `most visitors see ${winner}; a holdout still sees ${controlVersionName(test.controlLabel ?? (test.role === 'original' ? test.armLabel : undefined))}` : `visitors see ${winner}`}.`
     case 'archived': return test.winner
       ? `This page is also shown at the other versions' addresses because test ${test.name} made it the winner. Use "Release pages" on the test to free it.`
       : test.role === 'original'

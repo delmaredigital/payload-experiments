@@ -127,14 +127,19 @@ test.each([
   [{ status: 'stopped', role: 'original', armLabel: 'Original' }, 'This page is Original in the stopped test Test. Visitors see this page.'],
   [{ status: 'stopped', originalPath: '/' }, 'This page is Variant A in the stopped test Test. Visitors to the homepage (/) see the Original.'],
   [{ status: 'stopped', originalPath: undefined }, 'This page is Variant A in the stopped test Test. Visitors see the Original.'],
+  [{ status: 'stopped', originalPath: undefined, controlLabel: 'Control' }, 'This page is Variant A in the stopped test Test. Visitors see Control.'],
+  [{ status: 'stopped', controlLabel: 'Control' }, 'This page is Variant A in the stopped test Test. Visitors to /original see Control.'],
   [{ status: 'running' }, 'This page is the Variant A of a running test: Test.'],
   [{ status: 'decided' }, 'This page is Variant A of a decided test; visitors see Original (Home).'],
   [{ status: 'decided', rollout: true }, 'This page is Variant A of a decided test; most visitors see Original (Home); a holdout still sees the Original.'],
+  [{ status: 'decided', rollout: true, controlLabel: 'Control', winnerLabel: 'Variant A', winnerTitle: 'Version' }, 'This page is Variant A of a decided test; most visitors see Variant A (Version); a holdout still sees Control.'],
   [{ status: 'archived' }, "This page's address now shows Original (Home). Use \"Release pages\" on the test to show this page again."],
   [{ status: 'archived', winner: true }, "This page is also shown at the other versions' addresses because test Test made it the winner. Use \"Release pages\" on the test to free it."],
   [{ status: 'archived', role: 'original', armLabel: 'Original', winnerLabel: 'Variant A', winnerTitle: 'Version' }, "This page's address now shows the winner of test Test. Use \"Release pages\" on the test to free it."],
 ] as Array<[Partial<PageTestStatus>, string]>)('status copy is exact for %j', (changes, expected) => {
-  expect(pageStatusCopy({ ...statusBase, ...changes })).toBe(expected)
+  const copy = pageStatusCopy({ ...statusBase, ...changes })
+  expect(copy).toBe(expected)
+  if (changes.controlLabel) expect(copy).not.toContain('Original')
 })
 test('page collection validation accepts an unchanged unregistered value but refuses a changed one', async () => {
   const config = await createExperimentsPlugin(sampleOptions())({ collections: [] } as unknown as Config)

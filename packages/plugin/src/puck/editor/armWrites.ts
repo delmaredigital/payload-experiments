@@ -62,7 +62,7 @@ export async function writeArms(url: string, transform: (arms: Arm[]) => Arm[], 
   if (!fresh.updatedAt || !Array.isArray(fresh.arms)) throw new ArmWriteError(editorCopy.writeUnreadable)
   const arms = withSlotsFor(transform(fresh.arms), 'block')
   const issue = checkArms(arms, 'block')[0]
-  if (issue) throw new ArmWriteError(issueMessage(issue, totalWeight(arms)))
+  if (issue) throw new ArmWriteError(issueMessage(issue, totalWeight(arms), arms.find(arm => arm.kind === 'control')?.label))
   if (arms.some(arm => !arm.label.trim())) throw new ArmWriteError(editorCopy.emptyLabel)
   const response = await fetch(url, {
     method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json', [XP_IF_UPDATED_AT_HEADER]: fresh.updatedAt },
