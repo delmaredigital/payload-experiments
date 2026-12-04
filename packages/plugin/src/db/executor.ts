@@ -35,7 +35,7 @@ function bind(text: string, params: unknown[]) {
 
 type TransactionRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 
-export async function transactionSession(req: TransactionRequest) {
+export async function transactionSession(req: TransactionRequest): Promise<NonNullable<Payload['db']['sessions']>[string]> {
   const id = await req.transactionID
   const session = id == null ? undefined : req.payload.db.sessions?.[id]
   if (!session) throw new XpNoTransactionError()

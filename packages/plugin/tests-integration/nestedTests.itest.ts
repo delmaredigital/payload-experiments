@@ -119,11 +119,15 @@ test('publishing and Start check nesting in a nondefault content language', asyn
     data: { title: 'Localized page', puckData: f.flat, _status: 'published' } })
   await expect(f.payload.update({ collection: 'nested-localized', id: page.id, req: await request(), overrideAccess: false, locale: 'es',
     data: { puckData: f.nested, _status: 'published' } })).rejects.toThrow('Move “')
-  // A pre-release published row with nesting only in Spanish.
-  await f.payload.db.updateOne({ collection: 'nested-localized', id: page.id, req: await request(), data: { puckData: { en: f.flat, es: f.nested } } })
+  // Seed the published main row as if both languages went live before the nesting rule.
+  // Payload 4 stores publication status alongside each locale's content.
+  await f.payload.db.updateOne({ collection: 'nested-localized', id: page.id, req: await request(), data: {
+    _status: { en: 'published', es: 'published' }, puckData: { en: f.flat, es: f.nested },
+  } })
   for (const experiment of f.tests) {
     const answer = await preflightData(await request(), { experimentId: experiment.id, options: options() })
     expect(answer?.checks).toContainEqual({ code: 'nested-tests', ok: false, detail: [{ collection: 'nested-localized', id: page.id, title: 'Localized page · Languages: es', locales: ['es'], outer: f.tests[0]!.name, inner: f.tests[1]!.name, outerSlug: f.tests[0]!.slug, innerSlug: f.tests[1]!.slug }] })
+    await expect(start(await request(), { experimentId: experiment.id, options: options() })).rejects.toMatchObject({ code: 'nested-tests' })
   }
 })
 

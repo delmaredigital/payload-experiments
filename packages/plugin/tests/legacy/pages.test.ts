@@ -75,7 +75,7 @@ test('filters out hidden, virtual and unreadable fields without breaking searcha
   const options = { ...sampleOptions(), puck: { enabled: true, collections: ['pages'] } }
   await handlePages(req, { options })
   expect(find).toHaveBeenCalledWith(expect.objectContaining({ where: { title: { like: 'Welcome' } } }))
-  expect(read).toHaveBeenCalledWith({ req })
+  expect(read).toHaveBeenCalledWith({ req, collection: payload.config.collections[0] })
 })
 
 test('block-only eligibility uses the latest document and retains paging for sparse results', async () => {

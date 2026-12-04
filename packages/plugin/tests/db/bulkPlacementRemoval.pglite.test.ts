@@ -107,5 +107,29 @@ test.each(['serial', 'uuid'] as const)('published scans and bulk removal use mai
         ]))
       } finally { find.mockRestore() }
     }
+
+    const slot = (slug: string, control: unknown[] = [{}]) => ({
+      type: 'ExperimentSlot', props: { id: `${slug}-slot`, experiment: { slug }, control, variantA: [{}] },
+    })
+    const inner = slot('inner'), outer = slot('outer')
+    const flat = { content: [outer, inner] }
+    const nested = { content: [slot('outer', [inner])] }
+    const page = await payload.create({ collection, locale: 'en', overrideAccess: true, data: { editor: 'puck', puckData: flat, _status: 'published' } })
+    const req = fakeReq({ payload }); req.locale = 'en'
+    const scan = (slug: string) => scanBlockPlacements(req, { slug, puckCollections, blocksCollections, publishedOnly: true })
+
+    // A direct content seed without localized statuses leaves the nested language unpublished.
+    const puckData = { en: flat, fr: nested }
+    await payload.db.updateOne({ collection, id: page.id, req, data: { puckData } })
+    expect((await storedPlacementStatuses(req, collection, [page.id])).get(String(page.id))?.fr).not.toBe('published')
+    expect((await scan('inner')).map(placement => placement.locale)).not.toContain('fr')
+
+    await payload.db.updateOne({ collection, id: page.id, req, data: { puckData, _status: { en: 'published', fr: 'published' } } })
+    for (const slug of ['outer', 'inner']) {
+      expect(await scan(slug)).toMatchObject([
+        { id: page.id, locale: 'en', nestedTests: [] },
+        { id: page.id, locale: 'fr', nestedTests: [{ outerSlug: 'outer', innerSlug: 'inner' }] },
+      ])
+    }
   } finally { await client.close() }
 }, 60_000)
