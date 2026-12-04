@@ -58,6 +58,7 @@ function fixture(status = 'draft', layer = false) {
 }
 import { start } from '../../src/transitions/start.js'
 import { stop } from '../../src/transitions/stop.js'
+import { cancelSchedule } from '../../src/transitions/cancelSchedule.js'
 
 test.each([undefined, null])('blank tuning %s is frozen as 5000 without changing the experiment', async tuning => {
   const { req, options, payload, experiment } = fixture()
@@ -155,6 +156,47 @@ test('Start opens a scheduled phase with its future go-live and claim start', as
   const result = await start(req, { experimentId: 1, options })
   expect(result.doc).toMatchObject({ status: 'running', startedAt: startAt, claimFrom: startAt, claimTo: null })
   expect(payload.documents['xp-phases']).toEqual([expect.objectContaining({ startedAt: startAt, schedule: { startAt, timeZone: 'UTC', windows: [] } })])
+})
+
+test('Cancel restores stopped settings and Start reuses the unopened round number with a fresh seed', async () => {
+  const { req, options, experiment, payload } = fixture()
+  Object.assign(experiment, { kind: 'flag', flagPoint: 'cta', arms: defaultArms('flag') })
+  options.flagPoints![0]!.placements = async () => [{ arm: 'control', ok: true }, { arm: 'variantA', ok: true }]
+  await start(req, { experimentId: 1, options })
+  const stopped = await stop(req, { experimentId: 1 })
+  const startAt = new Date(Date.now() + 86_400_000).toISOString()
+  const endAt = new Date(Date.parse(startAt) + 86_400_000).toISOString()
+  const schedule = { startAt, endAt, timeZone: null, windows: [{ days: ['sat'], from: '08:00', to: '12:00' }] }
+  options.timeZone = 'America/New_York'
+  experiment.schedule = schedule
+  const arms = [
+    { ...defaultArms('flag')[0], id: 'original', params: { title: 'Saved original' } },
+    { ...defaultArms('flag')[1], id: 'variant', label: 'Edited variant', params: { title: 'Saved variant' } },
+  ]
+  experiment.arms = arms
+  payload.findGlobal.mockResolvedValue({ flagDefaults: { cta: { params: { title: 'Current default' } } } })
+
+  const scheduled = await start(req, { experimentId: 1, options, phase: 1 })
+  expect(scheduled.doc).toMatchObject({ phase: 2, stoppedAt: null, schedule: { timeZone: options.timeZone },
+    arms: [{ params: { title: 'Current default' } }, arms[1]] })
+  const canceled = await cancelSchedule(req, 1, { phase: 2 })
+  expect(canceled.doc).toMatchObject({ status: 'stopped', phase: 1, seed: stopped.doc.seed,
+    startedAt: stopped.doc.startedAt, stoppedAt: stopped.doc.stoppedAt, arms, schedule })
+  expect(payload.documents['xp-phases']!.map(phase => phase.phase)).toEqual([1])
+
+  const restarted = await start(req, { experimentId: 1, options, phase: 1 })
+  expect(restarted.doc).toMatchObject({ status: 'running', phase: 2, startedAt: startAt })
+  expect(restarted.doc.seed).not.toBe(scheduled.doc.seed)
+  expect(restarted.doc.seed).not.toBe(stopped.doc.seed)
+  expect(payload.documents['xp-phases']!.map(phase => phase.phase)).toEqual([1, 2])
+})
+
+test('Start refuses to schedule a decided test', async () => {
+  const { req, options, experiment, payload } = fixture('decided')
+  experiment.schedule = { startAt: new Date(Date.now() + 86_400_000).toISOString(), timeZone: 'UTC' }
+  await expect(start(req, { experimentId: 1, options, phase: 1 })).rejects.toMatchObject({ code: 'invalid-status', status: 409 })
+  expect(experiment).toMatchObject({ status: 'decided', phase: 1, seed: 'old|' })
+  expect(payload.documents['xp-phases']).toHaveLength(1)
 })
 
 test('Start saves the host time zone on both records when the draft inherits it', async () => {

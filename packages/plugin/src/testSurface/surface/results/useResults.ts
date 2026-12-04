@@ -37,12 +37,18 @@ async function read<T>(url: string, signal: AbortSignal): Promise<ApiResult<T>> 
   }
 }
 
-export function useResults(id: DocId, { apiRoute, canReadResults, canManage = true }: { apiRoute: string; canReadResults: boolean; canManage?: boolean }, documentVersion?: string) {
+export function useResults(id: DocId, { apiRoute, canReadResults, canManage = true }: { apiRoute: string; canReadResults: boolean; canManage?: boolean },
+  { documentVersion, documentPhase }: { documentVersion?: string; documentPhase?: number } = {}) {
   const base = apiRoute.replace(/\/$/, '')
   const key = JSON.stringify([base, String(id), canReadResults, canManage])
   const api = useMemo(() => createApi(base), [base])
-  const [selection, setSelection] = useState<{ key: string; round: number | null }>({ key, round: null })
-  const round = selection.key === key ? selection.round : null
+  const [selection, setSelection] = useState<{ key: string; round: number | null; documentPhase?: number }>({ key, round: null })
+  const selected = selection.key === key ? selection.round : null
+  // Cancel schedule moves the current phase backwards and deletes the unopened round.
+  const removed = selected !== null && documentPhase !== undefined && selection.documentPhase !== undefined
+    && selected <= selection.documentPhase && selected > documentPhase
+  if (removed) setSelection({ key, round: null })
+  const round = removed ? null : selected
   const [refresh, setRefresh] = useState(0)
   const [view, setView] = useState<View>({ key, round: null, state: 'loading' })
 
@@ -77,14 +83,14 @@ export function useResults(id: DocId, { apiRoute, canReadResults, canManage = tr
           status: result.data.decision ? 'decided' : document.data?.status ?? 'running' })
         if (initial !== null && initial !== result.data.snapshot?.phase) {
           setView({ key, round: null, state: 'loading', doc: document.data, phases: result.data.phases, data: { ...result.data, snapshot: null } })
-          setSelection({ key, round: initial })
+          setSelection({ key, round: initial, documentPhase })
           return
         }
       }
       setView({ key, round: round ?? result.data.snapshot?.phase ?? null, state: result.data.snapshot ? 'ready' : 'empty', doc: document.data, phases: result.data.phases, data: result.data })
     })
     return () => controller.abort()
-  }, [api, base, id, key, canReadResults, canManage, round, refresh, documentVersion])
+  }, [api, base, id, key, canReadResults, canManage, round, refresh, documentVersion, documentPhase])
 
   const current = view.key === key
   const matching = current && (round === null || view.round === round)
@@ -96,7 +102,7 @@ export function useResults(id: DocId, { apiRoute, canReadResults, canManage = tr
   return {
     api, state, data, phases, round: selectedRound, doc: current && canReadResults ? view.doc : undefined,
     error: matching ? view.error : undefined,
-    setRound: (next: number) => setSelection({ key, round: next }),
-    reload: () => { setSelection({ key, round: selectedRound }); setRefresh(value => value + 1) },
+    setRound: (next: number) => setSelection({ key, round: next, documentPhase }),
+    reload: () => { setSelection({ key, round: selectedRound, documentPhase }); setRefresh(value => value + 1) },
   }
 }

@@ -110,6 +110,89 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
   }
 })
 
+test('canceling a scheduled restart shows Stopped and opens the previous round results', async () => {
+  const { doc, test: editor, surface, fetcher, setSaved } = setup('scheduled')
+  const snapshot = fixture('T4-stopped')
+  const previous = { ...phaseFor(snapshot), endedAt: snapshot.window.to }
+  const scheduled = { ...doc, phase: previous.phase + 1 }
+  const stopped = { ...doc, status: 'stopped' as const, phase: previous.phase, startedAt: previous.startedAt, stoppedAt: previous.endedAt }
+  const reload = vi.fn(async () => {
+    setSaved(stopped)
+    hook.mockReturnValue({ ...editor, doc: stopped })
+  })
+  hook.mockReturnValue({ ...editor, doc: scheduled, reload })
+  const get = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, options) => {
+    if (url.endsWith('/cancel-schedule')) return Promise.resolve(Response.json({ doc: stopped, revision: 4 }))
+    if (url.includes('/results?')) return Promise.resolve(Response.json({ phases: [previous], snapshot }))
+    return get(url, options)
+  })
+
+  const view = render(<TestPage id={doc.id} surface={surface} />)
+  expect(screen.getByText('Scheduled')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel schedule' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel schedule' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(reload).toHaveBeenCalledOnce()
+  expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/\/cancel-schedule$/),
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ phase: scheduled.phase }) }))
+  view.rerender(<TestPage id={doc.id} surface={surface} />)
+  expect(screen.getByText('Stopped', { selector: '.xp-ui-status' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Results' }).getAttribute('href')).toBe(`/admin/experiments/${doc.id}/results`)
+  view.unmount()
+
+  render(<ResultsRoute id={doc.id} surface={surface} />)
+  const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
+  expect(round.value).toBe(String(previous.phase))
+  fireEvent.click(round)
+  const options = within(screen.getByRole('listbox')).getAllByRole('option')
+  expect(options).toHaveLength(1)
+  expect(options[0]?.getAttribute('aria-selected')).toBe('true')
+})
+
+test('Cancel schedule in the results header replaces the canceled round in place', async () => {
+  const { doc, test: editor, surface, fetcher, setSaved } = setup('scheduled')
+  const snapshot = fixture('T4-stopped')
+  const previous = { ...phaseFor(snapshot), endedAt: snapshot.window.to }
+  const upcoming = { ...previous, phase: previous.phase + 1, startedAt: doc.startedAt!, endedAt: null }
+  const scheduled = { ...doc, phase: upcoming.phase }
+  const stopped = { ...doc, status: 'stopped' as const, phase: previous.phase, startedAt: previous.startedAt, stoppedAt: previous.endedAt }
+  const reload = vi.fn(async () => {
+    setSaved(stopped)
+    hook.mockReturnValue({ ...editor, doc: stopped })
+  })
+  hook.mockReturnValue({ ...editor, doc: scheduled, reload })
+  setSaved(scheduled)
+  const get = fetcher.getMockImplementation()!
+  let canceled = false
+  fetcher.mockImplementation((url, options) => {
+    if (url.endsWith('/cancel-schedule')) {
+      canceled = true
+      return Promise.resolve(Response.json({ doc: stopped, revision: 4 }))
+    }
+    if (url.includes('/results?')) {
+      if (!canceled) return Promise.resolve(Response.json({ phases: [previous, upcoming], snapshot: null }))
+      if (new URL(url, 'https://example.test').searchParams.get('phase') === String(upcoming.phase)) {
+        return Promise.resolve(Response.json({ errors: [{ message: 'Round not found' }] }, { status: 404 }))
+      }
+      return Promise.resolve(Response.json({ phases: [previous], snapshot }))
+    }
+    return get(url, options)
+  })
+
+  const view = render(<ResultsRoute id={doc.id} surface={surface} />)
+  const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
+  await waitFor(() => expect(round.value).toBe(String(upcoming.phase)))
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel schedule' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel schedule' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(reload).toHaveBeenCalledOnce()
+  view.rerender(<ResultsRoute id={doc.id} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Round' }).value).toBe(String(previous.phase))
+})
+
 test.each([
   ['flag', 'running'], ['flag', 'stopped'], ['code', 'running'], ['code', 'stopped'],
 ] as const)('the What section stays editable for a %s test that is %s', async (kind, status) => {

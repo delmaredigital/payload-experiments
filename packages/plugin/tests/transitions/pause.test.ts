@@ -130,13 +130,33 @@ test.each(['future', 'started', 'exposed'] as const)('Cancel schedule handles a 
   }
   if (state === 'future') {
     expect(await cancelSchedule(req, 1)).toMatchObject({
-      revision: 9, doc: { status: 'draft', startedAt: null, phase: 0, seed: null, claimFrom: null, claimTo: null, layerSlices: [] },
+      revision: 9, doc: { status: 'draft', phase: 0, seed: null, startedAt: null, stoppedAt: null,
+        claimFrom: null, claimTo: null, layerSlices: [], pausedAt: null, pausedBy: null, pauseReason: null },
     })
     expect(payload.documents['xp-phases']).toEqual([])
   } else {
     await expect(cancelSchedule(req, 1)).rejects.toMatchObject({ code: 'schedule-started', status: 409 })
     expect(payload.documents['xp-phases']).toHaveLength(1)
   }
+})
+
+test('Cancel schedule restores the latest remaining round inside the transition', async () => {
+  const { req, experiment, phase, payload } = fixture()
+  Object.assign(experiment, { phase: 4, startedAt: resumedAt, seed: 'scheduled|' })
+  Object.assign(phase, { phase: 4, startedAt: resumedAt, seed: 'scheduled|' })
+  const stopped = { ...phase, id: 7, phase: 3, seed: 'last-stopped|', startedAt, endedAt: pausedAt }
+  const older = { ...stopped, id: 6, phase: 1, seed: 'older|' }
+  payload.documents['xp-phases']!.push(stopped, older)
+
+  expect(await cancelSchedule(req, 1, { phase: 4 })).toMatchObject({
+    revision: 9, doc: { status: 'stopped', phase: 3, seed: stopped.seed, startedAt, stoppedAt: pausedAt,
+      claimFrom: null, claimTo: null, layerSlices: [], pausedAt: null, pausedBy: null, pauseReason: null },
+  })
+  expect(payload.documents['xp-phases']).toEqual([stopped, older])
+  const historyRead = payload.calls.findIndex(call => call.method === 'find' && call.args.sort === '-phase')
+  expect(historyRead).toBeGreaterThan(payload.calls.findIndex(call => call.method === 'delete'))
+  expect(payload.calls[historyRead]?.args).toMatchObject({ collection: 'xp-phases', req, overrideAccess: true,
+    where: { experiment: { equals: 1 } }, limit: 1 })
 })
 
 test.each(['resume', 'reschedule'] as const)('%s rechecks expiry after waiting for its claim', async action => {

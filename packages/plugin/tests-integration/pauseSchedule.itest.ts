@@ -71,25 +71,46 @@ test('Pause and Resume preserve the round, assignment seed, exposures and layer 
   expect(docs[0]?.snapshot).toMatchObject({ exposures: { total: 1 } })
 })
 
-test('Cancel schedule frees its claim and preserves previous round history on restart', async () => {
+test('Cancel schedule frees its claim and restores a first-ever schedule to draft', async () => {
   const { payload } = harness
   const initial = Date.now()
   const layer = await payload.create({ collection: 'xp-layers', overrideAccess: true,
     data: { name: 'Scheduled traffic', slug: 'scheduled-traffic', unitType: 'visitor' } })
-  const first = await draft('cancel-schedule', {}, layer.id)
-  await first.begin()
-  await stop(first.req, { experimentId: first.id })
-  await payload.update({ collection: 'xp-experiments', overrideAccess: true, id: first.id,
-    data: { schedule: { startAt: at(initial + hour), endAt: at(initial + 2 * hour), timeZone: 'UTC' } } })
-  expect(await first.begin()).toMatchObject({ doc: { phase: 2, startedAt: at(initial + hour) } })
-  const next = await draft('replacement-schedule', { startAt: at(initial + hour), endAt: at(initial + 2 * hour) }, layer.id)
+  const schedule = { startAt: at(initial + hour), endAt: at(initial + 2 * hour) }
+  const first = await draft('cancel-schedule', schedule, layer.id)
+  expect(await first.begin()).toMatchObject({ doc: { phase: 1, startedAt: schedule.startAt } })
+  const next = await draft('replacement-schedule', schedule, layer.id)
   await expect(next.begin()).rejects.toMatchObject({ code: 'occupied-in-range' })
-  expect(await cancelSchedule(first.req, first.id)).toMatchObject({ doc: { status: 'draft', phase: 0, layerSlices: [], claimFrom: null, claimTo: null } })
-  await expect(readPhaseRecord(first.req, first.id, 2)).rejects.toMatchObject({ code: 'not-found' })
-  expect(await next.begin()).toMatchObject({ doc: { status: 'running', startedAt: at(initial + hour) } })
+  expect(await cancelSchedule(first.req, first.id)).toMatchObject({ doc: { status: 'draft', phase: 0, seed: null, startedAt: null,
+    stoppedAt: null, layerSlices: [], claimFrom: null, claimTo: null } })
+  await expect(readPhaseRecord(first.req, first.id, 1)).rejects.toMatchObject({ code: 'not-found' })
+  expect(await next.begin()).toMatchObject({ doc: { status: 'running', startedAt: schedule.startAt } })
   await cancelSchedule(next.req, next.id)
-  expect(await first.begin()).toMatchObject({ doc: { status: 'running', phase: 2 } })
-  expect(await readPhaseRecord(first.req, first.id, 1)).toMatchObject({ endedAt: expect.any(String) })
+})
+
+test('Canceling a scheduled restart restores the latest stopped round', async () => {
+  const { payload } = harness
+  const { id, req, begin } = await draft('cancel-restart', {})
+  await begin()
+  await stop(req, { experimentId: id })
+  await begin()
+  const stopped = await stop(req, { experimentId: id })
+  const previous = await readPhaseRecord(req, id, 2)
+  const startAt = at(Date.now() + hour)
+  await payload.update({ collection: 'xp-experiments', overrideAccess: true, id,
+    data: { schedule: { startAt, timeZone: 'UTC' } } })
+  const scheduled = await begin()
+  expect(scheduled.doc).toMatchObject({ status: 'running', phase: 3, startedAt: startAt })
+
+  expect(await cancelSchedule(req, id, { phase: 3 })).toMatchObject({ doc: { status: 'stopped', phase: 2, seed: previous.seed,
+    startedAt: previous.startedAt, stoppedAt: stopped.doc.stoppedAt, layerSlices: [], claimFrom: null, claimTo: null,
+    pausedAt: null, pausedBy: null, pauseReason: null } })
+  expect(await readPhaseRecord(req, id, 2)).toEqual(previous)
+  await expect(readPhaseRecord(req, id, 3)).rejects.toMatchObject({ code: 'not-found' })
+  const restarted = await begin()
+  expect(restarted.doc).toMatchObject({ status: 'running', phase: 3, startedAt: startAt })
+  expect(restarted.doc.seed).not.toBe(scheduled.doc.seed)
+  expect(restarted.doc.seed).not.toBe(previous.seed)
 })
 
 test('Late cron stops at endAt and excludes conversions recorded after that instant', async () => {

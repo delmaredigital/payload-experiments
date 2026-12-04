@@ -97,7 +97,9 @@ test('a future start shows Schedule in draft and only Cancel schedule once reser
   expect(availableActions({ ...input, status: 'draft' })[0]).toMatchObject({
     id: 'start', label: 'Schedule', confirm: { body: 'Visitors will start seeing test versions on Dec 18, 9:00 AM ET.' },
   })
-  expect(availableActions({ ...input, status: 'running', startedAt: schedule.startAt }).map(action => action.id)).toEqual(['cancel-schedule'])
+  expect(availableActions({ ...input, status: 'running', startedAt: schedule.startAt })).toMatchObject([
+    { id: 'cancel-schedule', confirm: { body: 'The scheduled round will be removed. Any earlier results will be kept.' } },
+  ])
   expect(availableActions({ ...input, status: 'running', startedAt: schedule.startAt, now: Date.parse(schedule.startAt) }).map(action => action.id))
     .toEqual(['decide', 'pause', 'add-metric', 'allocate', 'reschedule', 'stop'])
 })

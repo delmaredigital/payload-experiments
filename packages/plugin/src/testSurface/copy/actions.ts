@@ -12,7 +12,7 @@ export const ACTIONS_COPY = {
   resumeBody: 'Visitors in this test will see their version again.',
   resumeEndedBody: 'The scheduled end has passed. Confirming will stop this round and keep its results.',
   rescheduleBody: 'Set a new end date and time, or leave it blank to run without an end date.',
-  cancelScheduleBody: 'The scheduled round will be removed and the test will return to Draft.',
+  cancelScheduleBody: 'The scheduled round will be removed. Any earlier results will be kept.',
   release: 'Release holdout', makeContent: 'Make it the content', finish: 'Finish archiving',
   archive: 'Archive', discard: 'Discard winner',
   startBody: 'The test will start showing versions to visitors and collecting results.',

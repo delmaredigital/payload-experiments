@@ -50,7 +50,7 @@ export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, 
 
 function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   const formatDate = useDateFormatter()
-  const results = useResults(id, surface, documentVersion)
+  const results = useResults(id, surface, { documentVersion, documentPhase: liveDocument?.phase })
   const { api, doc, round, phases, state, data } = results
   const managerDoc = liveDocument ?? doc
   const manage = surface.canManage && surface.canReadResults

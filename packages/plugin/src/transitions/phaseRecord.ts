@@ -24,7 +24,10 @@ export interface PhaseRecord {
   allocationChanges?: AllocationChange[]
   targeting: Array<TargetingRule | FrozenCohortRule>
   metricDefinitions?: Array<Record<string, unknown>>
-  analysis?: Record<string, unknown> & { sequentialTuningParameter?: number | null }
+  analysis?: Record<string, unknown> & {
+    sequentialTuningParameter?: number | null
+    beforeSchedule?: { arms?: Arm[]; timeZone?: string | null }
+  }
   placementDocs?: import('../db/placements.js').PlacementDoc[] | null
   contentChanges?: ContentChange[]
   pauses: PauseInterval[]
@@ -52,11 +55,16 @@ export async function writePhaseRecord(req: PayloadRequest, record: Omit<PhaseRe
   })
 }
 
-export async function latestPhaseNumber(req: PayloadRequest, experimentId: DocId): Promise<number> {
-  // §7.8: Start numbers the new phase after any history left by a canceled restart.
+export async function readLatestPhase(req: PayloadRequest, experimentId: DocId) {
+  // §7.8: Start and Cancel schedule read phase history inside the authorized transition.
   const { docs } = await req.payload.find({ collection: 'xp-phases', req, overrideAccess: true, depth: 0, limit: 1,
+    select: { phase: true, seed: true, startedAt: true, endedAt: true },
     where: { experiment: { equals: experimentId } }, sort: '-phase' })
-  return Number(docs[0]?.phase ?? 0)
+  return docs[0] as Pick<PhaseRecord, 'phase' | 'seed' | 'startedAt' | 'endedAt'> | undefined
+}
+
+export async function latestPhaseNumber(req: PayloadRequest, experimentId: DocId): Promise<number> {
+  return Number((await readLatestPhase(req, experimentId))?.phase ?? 0)
 }
 
 export async function updatePhaseRecord(req: PayloadRequest, id: DocId, data: Partial<Pick<PhaseRecord, 'pauses' | 'schedule' | 'scheduleChanges' | 'endedAt'>>) {

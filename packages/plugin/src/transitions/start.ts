@@ -162,6 +162,9 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     const schedule = scheduleForStart(current.schedule, options.timeZone, at)
     const claim = claimRange({ startedAt: at, schedule })
     const startedAt = new Date(Math.max(+at, +claim.from)).toISOString()
+    const scheduled = +claim.from > +at
+    const previousArms = current.arms
+    const inheritedTimeZone = schedule && schedule.timeZone !== current.schedule?.timeZone ? schedule.timeZone : undefined
     await assertNoOverlap(exec, { ...current, layerSlices: undefined }, claim)
     const controlLabel = current.arms.find(arm => arm.kind === 'control')?.label
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
@@ -247,9 +250,16 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
         : current.metrics?.guardrails?.some(id => String(relationshipId(id)) === String(metric.id)) ? 'guardrail' : 'secondary',
     }))
     const arms = current.kind === 'block' ? withSlotsFor(current.arms, 'block') : current.arms
+    // Cancel needs the editable values from just before Schedule, which may
+    // differ from the frozen values of any earlier round.
+    const beforeSchedule = scheduled && (current.kind === 'flag' || inheritedTimeZone) ? {
+      ...(current.kind === 'flag' ? { arms: previousArms } : {}),
+      ...(inheritedTimeZone ? { timeZone: current.schedule?.timeZone ?? null } : {}),
+    } : undefined
     await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'test', seed, startedAt, arms,
       allocation: current.allocation, allocationChanges: [], targeting, metricDefinitions: definitions, ...(schedule ? { schedule } : {}), ...(placementDocs ? { placementDocs } : {}),
       analysis: { ...current.analysis, method: current.analysis?.method ?? 'sequential', alpha: 0.05,
+        ...(beforeSchedule ? { beforeSchedule } : {}),
         sequentialTuningParameter: current.analysis?.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER,
         cupedLookbackDays: 14, layerSlices,
         minSampleSizes: Object.fromEntries(definitions.map(metric => [metric.id, metric.minSampleSize ?? 150])),
@@ -259,8 +269,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     })
     const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null,
       pausedAt: null, pausedBy: null, pauseReason: null,
-      ...(schedule && schedule.timeZone !== current.schedule?.timeZone
-        ? { schedule: { ...current.schedule, timeZone: schedule.timeZone } } : {}),
+      ...(inheritedTimeZone ? { schedule: { ...current.schedule, timeZone: inheritedTimeZone } } : {}),
       claimFrom: claim.from.toISOString(), claimTo: claim.to?.toISOString() ?? null, layerSlices, arms }, system)
     return { doc, detail: caps.detail }
   })
