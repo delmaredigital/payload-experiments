@@ -1,6 +1,7 @@
+import { API_MESSAGES } from '../../src/testSurface/copy/common.js'
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest'
-import { createApi } from '../../src/admin/api.js'
-import type { ErrorEnvelope, ResultsResponse } from '../../src/types/endpoints.js'
+import { createApi } from '../../src/testSurface/api.js'
+import type { DeleteImpactResult, ClickKeysResult, ErrorEnvelope, ResultsResponse } from '../../src/types/endpoints.js'
 import type { ExperimentKind, Status } from '../../src/types/contracts.js'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -33,7 +34,7 @@ test('Payload lock errors may omit a code', async () => {
 })
 test.each([
   ['not-found', 404, 'This test no longer exists.', false],
-  ['commit-unverified', 500, 'The change may not have been saved. Reload and try again.', true],
+  ['commit-unverified', 500, 'The change may not have been saved. Reload to check.', true],
   ['not-implemented', 422, "This isn't available yet.", false],
   ['unauthenticated', 422, 'Your session has expired. Sign in again.', false],
   ['forbidden', 403, "You don't have permission to do this.", false],
@@ -70,7 +71,7 @@ test.each([true, false])('per-request not-found copy covers JSON and non-JSON er
 test('network failure resolves, never rejects', async () => {
   fetchMock.mockRejectedValueOnce(new Error('offline'))
   await expect(api.start(1)).resolves.toEqual({ ok: false, status: 0,
-    message: "Couldn't reach the server. Check your connection and try again.", retryable: true })
+    message: "Couldn't reach the server. Check your connection.", retryable: true })
 })
 test('malformed JSON and malformed error bodies never reject', async () => {
   for (const status of [500, 501]) {
@@ -185,4 +186,110 @@ test.each(['dismissContentEntry', 'restoreContentEntry'] as const)('%s uses the 
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/custom/api/xp/experiments/id%20%2F%3F/content-report/${action}`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collection: 'pages', id: 12 }),
   })
+})
+
+test('page picker and placement status use the configured API base', async () => {
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ docs: [], hasNextPage: false }))
+  const api = createApi('/custom-api')
+  await api.pages({ collection: 'pages', q: 'new copy', page: 2 })
+  expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/pages?collection=pages&q=new+copy&page=2', expect.objectContaining({ method: 'GET' }))
+  await api.placementStatus({ docs: [{ collection: 'pages', id: 1 }] })
+  expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/placements/status', expect.objectContaining({ method: 'POST', body: JSON.stringify({ docs: [{ collection: 'pages', id: 1 }] }) }))
+})
+
+
+test('wrapBlock calls the always-built manage endpoint with row ids', async () => {
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: 1 }))
+  const body = { collection: 'pages', id: 1, field: 'layout', blockId: 'row', experiment: 'hero' }
+  await createApi('/api').wrapBlock(body)
+  expect(fetcher).toHaveBeenCalledWith('/api/xp/blocks/wrap', expect.objectContaining({ method: 'POST', body: JSON.stringify(body), credentials: 'include' }))
+})
+
+test('clickKeys returns the named response type from the manager route', async () => {
+  const data = { keys: [{ key: 'join', arms: ['control'], label: 'CTA' }] }
+  respond(data)
+  const result = await api.clickKeys('xp/one')
+  if (!result.ok) throw new Error(result.message)
+  expectTypeOf(result.data).toEqualTypeOf<ClickKeysResult | undefined>()
+  expect(result.data).toEqual(data)
+  expect(fetchMock.mock.calls[0]![0]).toBe('/custom/api/xp/experiments/xp%2Fone/click-keys')
+}, 5_000) // Measured 1 ms locally; cap exceeds 3×.
+
+test('page lookup encodes the raw stored path without normalising it', async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ docs: [], hasNextPage: false })))
+  vi.stubGlobal('fetch', fetcher)
+  await createApi('/custom-api').pages({ collection: 'pages', path: 'Raw path/?a=1' })
+  expect(fetcher).toHaveBeenLastCalledWith('/custom-api/xp/pages?collection=pages&path=Raw+path%2F%3Fa%3D1', expect.objectContaining({ method: 'GET', credentials: 'include' }))
+})
+
+
+test('findTestIdBySlug uses the collection REST route, encoded filter, and manager credentials', async () => {
+  respond({ docs: [{ id: 'test-one' }, { id: 'ignored' }] })
+  expect(await api.findTestIdBySlug('hero /?&')).toEqual({ ok: true, data: 'test-one' })
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/custom/api/xp-experiments?where[slug][equals]=hero%20%2F%3F%26&depth=0&limit=1', { method: 'GET', credentials: 'include' })
+})
+test('a missing draft lookup gives the block-specific not-found refusal', async () => {
+  respond({ docs: [] })
+  expect(await api.findTestIdBySlug('missing')).toEqual({ ok: false, status: 404, code: 'not-found', message: 'This test was already deleted. Reload the page.', retryable: false })
+})
+test.each([true, false])('a route-level lookup 404 uses the normal not-found refusal (JSON=%s)', async json => {
+  fetchMock.mockResolvedValueOnce(json ? Response.json({ errors: [{ message: 'Not found' }] }, { status: 404 }) : new Response('Not found', { status: 404 }))
+  expect(await api.findTestIdBySlug('hero-test')).toMatchObject({ ok: false, status: 404, message: 'This test no longer exists.' })
+})
+test('deleteTest uses collection DELETE with an encoded id and credentials', async () => {
+  respond({ id: 1 })
+  expect(await api.deleteTest('id /?')).toEqual({ ok: true, data: { id: 1 } })
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/custom/api/xp-experiments/id%20%2F%3F', { method: 'DELETE', credentials: 'include' })
+})
+test.each([
+  [403, { errors: [{ message: 'You are not allowed to perform this action.' }] }, API_MESSAGES.forbidden],
+  [404, { errors: [{ code: 'not-found', message: 'Not found' }] }, API_MESSAGES.testAlreadyDeleted],
+  [409, { errors: [{ code: 'invalid-status', message: 'Only draft or archived tests can be deleted.' }] }, API_MESSAGES.deleteInvalidStatus],
+] as const)('DELETE %s retains its refusal', async (status, body, message) => {
+  respond(body, status)
+  expect(await api.deleteTest(1)).toMatchObject({ ok: false, status, message })
+})
+test.each([[403, API_MESSAGES.forbidden], [404, API_MESSAGES.testAlreadyDeleted]] as const)('non-JSON DELETE %s retains its refusal', async (status, message) => {
+  fetchMock.mockResolvedValueOnce(new Response('Refused', { status }))
+  expect(await api.deleteTest(1)).toMatchObject({ ok: false, status, message })
+})
+
+test.each([
+  [401, 'invalid-status', API_MESSAGES.unauthenticated],
+  [403, 'invalid-status', API_MESSAGES.forbidden],
+  [500, 'commit-unverified', API_MESSAGES.commitUnverified],
+] as const)('delete respects status copy before server text (%s)', async (status, code, message) => {
+  respond({ errors: [{ code, message: 'Developer text' }] }, status)
+  expect(await api.deleteTest(1)).toMatchObject({ ok: false, message })
+})
+test.each([
+  [403, API_MESSAGES.forbidden], [404, API_MESSAGES.testAlreadyDeleted], [409, API_MESSAGES.testNoLongerDraft],
+] as const)('draft delete distinguishes permission from stale status (%s)', async (status, message) => {
+  respond({ errors: [{ ...(status === 409 ? { code: 'invalid-status' } : {}), message: 'Developer text' }] }, status)
+  expect(await api.deleteTest(1, { draft: true })).toMatchObject({ ok: false, message })
+})
+
+test('delete impact is a typed manager GET with the encoded id and configured API base', async () => {
+  respond({ effect: 'none' } satisfies DeleteImpactResult)
+  const result = await api.deleteImpact('test/id')
+  if (!result.ok) throw new Error(result.message)
+  expectTypeOf(result.data).toEqualTypeOf<DeleteImpactResult | undefined>()
+  expect(fetchMock).toHaveBeenCalledWith('/custom/api/xp/experiments/test%2Fid/delete-impact', expect.objectContaining({ method: 'GET', credentials: 'include' }))
+})
+
+
+test('delete impact encodes the selected content locale as a query parameter', async () => {
+  respond({ effect: 'none' })
+  await createApi('/custom/api/', 'fr-CA').deleteImpact('id/42')
+  expect(fetchMock).toHaveBeenCalledWith('/custom/api/xp/experiments/id%2F42/delete-impact?locale=fr-CA', expect.objectContaining({ method: 'GET' }))
+})
+
+
+test('preflight sends only the optional metadata locale and leaves transition URLs unchanged', async () => {
+  respond({ checks: [], placements: [] })
+  await createApi('/custom/api/', 'fr-CA').preflight('id/42')
+  expect(fetchMock).toHaveBeenLastCalledWith('/custom/api/xp/experiments/id%2F42/preflight?locale=fr-CA', expect.objectContaining({ method: 'GET' }))
+  respond({ doc: { id: 'id/42' }, revision: 1 })
+  await createApi('/custom/api/', 'fr-CA').start('id/42')
+  expect(fetchMock).toHaveBeenLastCalledWith('/custom/api/xp/experiments/id%2F42/start', expect.objectContaining({ method: 'POST' }))
 })

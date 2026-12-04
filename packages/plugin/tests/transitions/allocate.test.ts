@@ -27,7 +27,7 @@ function fixture(status = 'draft', layer = false) {
     executor.calls.push({ text, params })
     let rows: unknown[] = []
     let rowCount = 1
-    if (text.includes(' AS slices ')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ slices: doc.layerSlices }))
+    if (text.includes(' AS slices,')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ ...doc, slices: doc.layerSlices }))
     if (text.includes('txid_current()')) rows = [{ xid: '10' }]
     if (text.includes('txid_status(')) rows = [{ status: 'committed' }]
     if (text.includes('RETURNING "revision"')) rows = [{ revision: ++revision }]
@@ -107,8 +107,8 @@ test.each([0, 101, 20.5, NaN])('refuses invalid allocation %s', async allocation
 })
 test('refuses a full layer without changing allocation or audit history', async () => {
   const { req, experiment, payload } = fixture('running', true)
-  payload.documents['xp-experiments']!.push({ id: 8, layer: 3, status: 'decided', layerSlices: Array.from({ length: 70 }, (_, i) => i + 20) })
-  await expect(allocate(req, { experimentId: 1, allocation: 50 })).rejects.toMatchObject({ code: 'layer-full' })
+  payload.documents['xp-experiments']!.push({ id: 8, name: 'Other test', layer: 3, status: 'decided', layerSlices: Array.from({ length: 70 }, (_, i) => i + 20) })
+  await expect(allocate(req, { experimentId: 1, allocation: 50 })).rejects.toMatchObject({ code: 'occupied-in-range', detail: { otherTestId: 8 } })
   expect(experiment.allocation).toBe(20)
   expect(payload.documents['xp-phases']![0]).not.toHaveProperty('allocationChanges')
 })

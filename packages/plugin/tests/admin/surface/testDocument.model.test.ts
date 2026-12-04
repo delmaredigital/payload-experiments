@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { changedPatch, editablePatch, payloadFieldErrors } from '../../../src/admin/surface/testDocument.model.js'
-import type { TestDocument, TestDocumentPatch } from '../../../src/admin/surface/testDocument.model.js'
+import { changedPatch, editablePatch, payloadFieldErrors } from '../../../src/testSurface/surface/testDocument.model.js'
+import type { TestDocument, TestDocumentPatch } from '../../../src/testSurface/surface/testDocument.model.js'
 import type { Status } from '../../../src/types/contracts.js'
 import { EDITABLE_BY_STATUS } from '../../../src/collections/experiments/editability.js'
-import { lockedReason } from '../../../src/admin/lockedNotice.model.js'
+import { lockedReason } from '../../../src/testSurface/lockedNotice.model.js'
 import { XpLockedFieldError } from '../../../src/errors.js'
 
 const doc: TestDocument = {
@@ -33,14 +33,14 @@ test('diff ignores unchanged values and object key order, preserving complete ar
 describe('status allow-list', () => {
   const partial = {
     name: 'New name', hypothesis: 'New hypothesis', arms: [], targeting: [], allocation: 50,
-    flagPoint: 'other', metrics: null, analysis: null, exposurePolicy: 'render',
+    flagPoint: 'other', metrics: null, analysis: null, exposurePolicy: 'render', schedule: { timeZone: 'UTC', windows: [] },
     status: 'running', seed: 'unsafe', phase: 20, slug: 'unsafe', kind: 'code', unitType: 'user',
     layer: 4, decision: {}, updatedAt: 'unsafe', 'analysis.reachPerDay': 100,
   } as TestDocumentPatch
   test.each<[Status, string[]]>([
-    ['draft', ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy']],
-    ['stopped', ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy']],
-    ['running', ['name', 'hypothesis']], ['decided', ['name', 'hypothesis']], ['archived', []],
+    ['draft', ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'schedule']],
+    ['stopped', ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy', 'schedule']],
+    ['running', ['name', 'hypothesis']], ['paused', ['name', 'hypothesis']], ['decided', ['name', 'hypothesis']], ['archived', []],
   ])('%s stages only allowed fields', (status, keys) => {
     expect(Object.keys(editablePatch(status, partial))).toEqual(keys)
     expect(Object.keys(changedPatch({ ...doc, status }, partial))).toEqual(keys)

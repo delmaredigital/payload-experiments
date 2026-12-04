@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, createEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { useTestDocument } from '../../../../src/admin/surface/useTestDocument.js'
-import type { TestDocument } from '../../../../src/admin/surface/testDocument.model.js'
-import { VersionsSection } from '../../../../src/admin/surface/test/VersionsSection.js'
-import { pageBlockParts } from '../../../../src/admin/surface/pageBlock/parts.js'
+import { useTestDocument } from '../../../../src/testSurface/surface/useTestDocument.js'
+import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
+import { VersionsSection } from '../../../../src/testSurface/surface/test/VersionsSection.js'
+import { pageBlockParts } from '../../../../src/testSurface/surface/pageBlock/parts.js'
 import { checkArms } from '../../../../src/collections/experiments/armInvariants.js'
-import type { SurfaceProps } from '../../../../src/admin/surface/contracts.js'
-import { defaultArms } from '../../../../src/admin/arms/arms.model.js'
+import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
+import { defaultArms } from '../../../../src/testSurface/arms/arms.model.js'
 
-vi.mock('../../../../src/admin/surface/readiness/parts.js', () => ({ readinessParts: {
+vi.mock('../../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   Banner: () => null, SaveStatus: () => null,
   sectionDone: () => ({ what: false, versions: false, win: false, who: true, length: false, advanced: true }),
 } }))
-vi.mock('../../../../src/admin/surface/setting/parts.js', () => ({ settingParts: { Binding: () => null, VersionContent: () => null } }))
+vi.mock('../../../../src/testSurface/surface/setting/parts.js', () => ({ settingParts: { Binding: () => null, VersionContent: () => null } }))
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 const response = (value: unknown, status = 200) => ({ ok: status === 200, status, json: async () => value }) as Response
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
@@ -97,13 +98,12 @@ test('an unmounted reopening never starts a stale read when the drain completes'
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(2)
 })
 
-test('custom share blur saves a valid whole group through the real document queue', async () => {
+test.each([false, true])('custom share blur saves a valid whole group through the real document queue (type before mount effects: %s)', async beforeMountEffects => {
   let server = document('weights')
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/preflight')) return response(preflight)
     if (init?.method === 'PATCH') {
       const patch = JSON.parse(init.body as string) as Partial<TestDocument>
-      expect(checkArms(patch.arms!, 'block')).toEqual([])
       server = { ...server, ...patch }
       return response({ doc: server })
     }
@@ -112,19 +112,38 @@ test('custom share blur saves a valid whole group through the real document queu
   vi.stubGlobal('fetch', fetcher)
   const surface: SurfaceProps = { apiRoute: '/api', adminRoute: '/admin', canManage: true, canReadResults: true,
     isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
+  const commit = vi.fn((submit: () => Promise<void>) => submit())
+  const originalShare = () => screen.getByLabelText<HTMLInputElement>('Original: Share (%)')
+  function enterShare() {
+    const input = originalShare()
+    input.focus()
+    input.dispatchEvent(createEvent.input(input, { target: { value: '40' } }))
+  }
   function Editor() {
     const test = useTestDocument('weights', { apiRoute: '/api' })
-    return test.doc ? <VersionsSection test={test} surface={surface} parts={pageBlockParts} /> : null
+    const ready = test.doc !== null
+    // The field is already in the DOM here, and its mount effects are still pending.
+    useLayoutEffect(() => {
+      if (ready && beforeMountEffects) enterShare()
+    }, [ready])
+    return ready ? <VersionsSection test={{ ...test, commit: () => commit(test.commit) }} surface={surface} parts={pageBlockParts} /> : null
   }
-  render(<Editor />)
-  await waitFor(() => expect(screen.getByLabelText('Original: Share (%)')).toBeTruthy())
-  const input = screen.getByLabelText('Original: Share (%)')
-  fireEvent.change(input, { target: { value: '40' } })
-  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0)
-  fireEvent.blur(input)
-  await waitFor(() => expect((screen.getByLabelText('Variant A: Share (%)') as HTMLInputElement).value).toBe('60'), { timeout: 5000 })
-  await waitFor(() => expect(server.arms.map(arm => arm.weight)).toEqual([40, 60]), { timeout: 5000 })
-  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
+  await act(async () => { render(<Editor />) })
+  if (!beforeMountEffects) act(enterShare)
+  const patches = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+  expect(originalShare().value).toBe('40')
+  expect(screen.getByRole('img').getAttribute('aria-label')).toContain('Original 40%, Variant A 60%')
+  expect(commit).not.toHaveBeenCalled()
+  expect(patches()).toHaveLength(0)
+  await act(async () => {
+    originalShare().blur()
+    expect(commit).toHaveBeenCalledOnce()
+    await commit.mock.results[0]!.value
+  })
+  expect(patches()).toHaveLength(1)
+  expect(checkArms(server.arms, 'block')).toEqual([])
+  expect(server.arms.map(arm => arm.weight)).toEqual([40, 60])
+  expect(screen.getByLabelText<HTMLInputElement>('Variant A: Share (%)').value).toBe('60')
 })
 
 test('a stuck draining save delays reopening for at most 15 seconds', async () => {
@@ -151,6 +170,6 @@ test('a stuck draining save delays reopening for at most 15 seconds', async () =
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(reopened.result.current.loadState).toBe('ready')
   expect(reads()).toBe(4)
-  expect(vi.getTimerCount()).toBe(0)
+  expect(vi.getTimerCount()).toBe(1) // Only the new document watcher remains armed.
   await act(async () => { save.resolve(); await completed })
 })

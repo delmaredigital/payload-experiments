@@ -9,12 +9,15 @@ vi.hoisted(() => {
 import { Puck, useGetPuck, type Config, type Data } from '@puckeditor/core'
 import { ExperimentSlotEditor } from '../../../src/puck/editor/ExperimentSlotEditor.js'
 import { experimentOutlinePlugin } from '../../../src/puck/editor/experimentOutlinePlugin.js'
+import { editorCopy as C } from '../../../src/puck/editor/copy.js'
 import { setArms } from '../../../src/puck/editor/armsCache.js'
 
-const doc = { name: 'Outline test', status: 'draft', arms: [
+const doc = { id: 'test', slug: 'test', name: 'Outline test', status: 'draft', arms: [
   { key: 'control', kind: 'control', label: 'Original' },
   { key: 'variantA', kind: 'variant', label: 'Variant A' },
 ] }
+// Keep the shared document-read assertions independent of the optional placement read.
+const experimentFetch = vi.fn<typeof fetch>()
 const config: Config = { components: {
   ExperimentSlot: ExperimentSlotEditor,
   Text: { fields: { text: { type: 'text' } }, render: ({ text }) => <p>{text}</p> },
@@ -34,7 +37,10 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} })
   // jsdom lacks CSS.escape; use the CSSOM escape form for punctuation in these ids.
   vi.stubGlobal('CSS', { escape: vi.fn((value: string) => value.replace(/[^a-zA-Z0-9_-]/g, char => `\\${char.codePointAt(0)!.toString(16)} `)) })
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => doc }))
+  experimentFetch.mockReset().mockResolvedValue({ ok: true, json: async () => doc } as Response)
+  vi.stubGlobal('fetch', vi.fn((...args: Parameters<typeof fetch>) => String(args[0]).endsWith('/xp/editor-surface')
+    ? Promise.resolve(new Response(JSON.stringify({ canManage: true, canReadResults: true }))) : String(args[0]).includes('/xp-experiments?') ? Promise.resolve(Response.json({ docs: [doc] })) : String(args[0]).endsWith('/preflight')
+    ? Promise.resolve(new Response(JSON.stringify({ placements: [] }))) : experimentFetch(...args)))
   for (const id of ['test', 'unknown', 'failed']) setArms(id, undefined)
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -72,11 +78,13 @@ test('real outline hides only absent empty slots; orphan, unknown and Original r
   expect(visibility('pending')).toEqual([true, true, true, true])
   // A DropLine can precede the inner row while dragging; it must never shift zone indexes.
   const row = rows('two-arm')[0]!.parentElement!
-  row.prepend(document.createElement('div'))
+  const dropLine = document.createElement('div')
+  dropLine.className = '_DropLine_contract_1'
+  row.prepend(dropLine)
   expect(visibility('two-arm')).toEqual([true, true, false, false])
   for (const style of document.querySelectorAll('style[data-xp-outline]')) {
     const declarations = [...style.textContent!.matchAll(/\{([^}]+)\}/g)].map(match => match[1]!.trim())
-    expect(declarations.every(value => value === 'display: none;')).toBe(true)
+    expect(declarations.every(value => value === 'display: none; pointer-events: none;')).toBe(true)
     expect(style.textContent).not.toMatch(/#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(|(?:color|background)\s*:/i)
   }
 })
@@ -91,7 +99,7 @@ test('walks nested slots and legacy zones and escapes item ids', () => {
   expect(CSS.escape).toHaveBeenCalledWith('escaped"id')
 })
 
-test('editor fetch fills cache, tab-return refetch updates it, warning uses static label, and saved page data stays unchanged', async () => {
+test('editor fetch fills cache, tab-return refetch updates it, marked tab uses its page label, and saved page data stays unchanged', async () => {
   const data: Data = { root: { props: {} }, content: [block('orphan', 'test', true)], zones: {} }
   const before = structuredClone(data)
   let saved: Data | undefined
@@ -105,32 +113,32 @@ test('editor fetch fills cache, tab-return refetch updates it, warning uses stat
     iframe={{ enabled: false }} ui={{ itemExpanded: { orphan: true } }}>
     <Puck.Outline /><Puck.Preview /><Save />
   </Puck>)
-  await screen.findByText("Variant C has content but isn't part of this test. Move or delete it; visitors never see it.")
-  expect(visibility('orphan')).toEqual([true, true, false, true])
-  expect(screen.getByText(/Variant C has content/).closest('.xp-ui-banner--warning')).toBeTruthy()
+  await screen.findByRole('tab', { name: 'Variant C · not in this test' })
+  expect(visibility('orphan')).toEqual([true, false, false, false])
+  expect(screen.queryByText(/Variant C has content/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
   expect(saved).toEqual(before)
   expect(data).toEqual(before)
-  vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ ...doc, arms: [doc.arms[0],
+  experimentFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ ...doc, arms: [doc.arms[0],
     { key: 'variantB', kind: 'variant', label: 'New B' }, { key: 'variantC', kind: 'variant', label: 'Custom name' },
   ] }) } as Response)
   returnToTab()
-  // A becoming hidden proves the refetch response has repopulated the cache.
-  await waitFor(() => expect(visibility('orphan')).toEqual([true, false, true, true]))
+  await screen.findByRole('tab', { name: 'New B' })
+  expect(visibility('orphan')).toEqual([true, false, false, false])
   expect(screen.queryByText(/Variant C has content/)).toBeNull()
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
   fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
   expect(saved).toEqual(before)
   expect(changed).not.toHaveBeenCalled()
   expect(data).toEqual(before)
   act(() => setArms('test', ['control']))
-  expect(visibility('orphan')).toEqual([true, false, false, true])
+  expect(visibility('orphan')).toEqual([true, false, false, false])
 })
 
 test('bound loading and failed fetch keep every zone visible, even with a previously cached document', async () => {
   setArms('failed', ['control', 'variantA'])
   let fail!: (reason: Error) => void
-  vi.mocked(fetch).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+  experimentFetch.mockReturnValue(new Promise((_, reject) => { fail = reject }))
   mount({ root: { props: {} }, content: [block('pending', 'failed')] }, true)
   expect(visibility('pending')).toEqual([true, true, true, true])
   await act(async () => { fail(new Error('offline')) })
@@ -143,34 +151,38 @@ function returnToTab() {
   fireEvent(document, new Event('visibilitychange'))
 }
 
-test('visibility return refetches once for two blocks on the same test; focus and hidden do not refetch; unmount removes listeners', async () => {
+test('focus and visibility return share one read for two blocks and hidden tabs do not read', async () => {
   const view = mount({ root: { props: {} }, content: [block('two-arm'), block('orphan')] }, true)
-  await waitFor(() => expect(visibility('two-arm')).toEqual([true, true, false, false]))
-  expect(fetch).toHaveBeenCalledTimes(1)
-  fireEvent(window, new Event('focus'))
+  await waitFor(() => expect(visibility('two-arm')).toEqual([true, false, false, false]))
+  expect(experimentFetch).toHaveBeenCalledTimes(1)
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  await act(async () => { fireEvent(window, new Event('focus')); returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
   fireEvent(document, new Event('visibilitychange'))
-  expect(fetch).toHaveBeenCalledTimes(1)
-  returnToTab()
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-  await act(async () => {})
-  expect(visibility('orphan')).toEqual([true, true, false, false])
+  fireEvent(window, new Event('focus'))
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  now.mockReturnValue(100)
+  await act(async () => { returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(3)
+  expect(visibility('orphan')).toEqual([true, false, false, false])
   view.unmount()
+  now.mockReturnValue(200)
   returnToTab()
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(experimentFetch).toHaveBeenCalledTimes(3)
 })
 
-test('during a refetch hidden rows stay hidden without flicker and the orphan warning stays visible', async () => {
+test('during a refetch hidden rows stay hidden without flicker and the marked leftover tab stays visible', async () => {
   mount({ root: { props: {} }, content: [block('orphan', 'test', true)] }, true)
-  await screen.findByText(/Variant C has content/)
+  await screen.findByRole('tab', { name: 'Variant C · not in this test' })
   let finish!: (response: Response) => void
-  vi.mocked(fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  experimentFetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   returnToTab()
-  expect(fetch).toHaveBeenCalledTimes(2)
-  expect(visibility('orphan')).toEqual([true, true, false, true])
-  expect(screen.getByText(/Variant C has content/)).toBeTruthy()
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  expect(visibility('orphan')).toEqual([true, false, false, false])
+  expect(screen.getByRole('tab', { name: 'Variant C · not in this test' })).toBeTruthy()
   await act(async () => { finish({ ok: true, json: async () => doc } as Response) })
-  expect(visibility('orphan')).toEqual([true, true, false, true])
+  expect(visibility('orphan')).toEqual([true, false, false, false])
 })
 
 test.each([false, true])('a second block joins known arms and the pending fetch; the next editor clears stale arms (orphan: %s)', async orphan => {
@@ -185,36 +197,37 @@ test.each([false, true])('a second block joins known arms and the pending fetch;
     plugins={[experimentOutlinePlugin()]} iframe={{ enabled: false }} ui={{ itemExpanded: { 'two-arm': true, orphan: true } }}>
     <Puck.Outline /><Puck.Preview /><AddBlock />
   </Puck>)
-  const knownVisibility = [true, true, false, orphan]
+  const knownVisibility = [true, false, false, false]
   await waitFor(() => expect(visibility('two-arm')).toEqual(knownVisibility))
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(experimentFetch).toHaveBeenCalledTimes(1)
   let finish!: (response: Response) => void
-  vi.mocked(fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  experimentFetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   returnToTab()
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
   fireEvent.click(screen.getByRole('button', { name: 'Add block' }))
   await waitFor(() => expect(document.querySelectorAll('.xp-slot-editor')).toHaveLength(2))
   expect(visibility('two-arm')).toEqual(knownVisibility)
-  expect(visibility('orphan')).toEqual([true, true, false, false])
-  expect(Boolean(screen.queryByText(/Variant C has content/))).toBe(orphan)
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(visibility('orphan')).toEqual([true, false, false, false])
+  expect(Boolean(screen.queryByRole('tab', { name: 'Variant C · not in this test' }))).toBe(orphan)
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
   await act(async () => { finish({ ok: true, json: async () => doc } as Response) })
   view.unmount()
 
   // No mounted consumer remains: a fresh editor must not trust the old document.
-  vi.mocked(fetch).mockReturnValueOnce(new Promise(() => {}))
+  experimentFetch.mockReturnValueOnce(new Promise(() => {}))
   mount({ root: { props: {} }, content: [block('two-arm')] }, true)
   expect(visibility('two-arm')).toEqual([true, true, true, true])
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(experimentFetch).toHaveBeenCalledTimes(3)
 })
 
-test('a failed refetch clears known arms to unknown', async () => {
+test('a failed background read keeps the known arms and the outline in place', async () => {
   mount({ root: { props: {} }, content: [block('two-arm')] }, true)
-  await waitFor(() => expect(visibility('two-arm')).toEqual([true, true, false, false]))
-  vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'))
-  returnToTab()
-  await screen.findByText("Couldn't load this test. Try selecting it again.")
-  expect(visibility('two-arm')).toEqual([true, true, true, true])
+  await waitFor(() => expect(visibility('two-arm')).toEqual([true, false, false, false]))
+  experimentFetch.mockRejectedValueOnce(new Error('offline'))
+  await act(async () => { returnToTab() })
+  expect(experimentFetch).toHaveBeenCalledTimes(2)
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  expect(screen.queryByText("Couldn't load this test. Try selecting it again.")).toBeNull()
 })
 
 test('SSR of the real outline with an unbound block needs no CSS browser global', () => {
@@ -222,7 +235,7 @@ test('SSR of the real outline with an unbound block needs no CSS browser global'
   let html = ''
   expect(() => { html = renderToString(<Puck config={config} data={{ root: { props: {} }, content: [block('unbound', null)] }}
     plugins={[experimentOutlinePlugin()]} iframe={{ enabled: false }}><Puck.Outline /></Puck>) }).not.toThrow()
-  expect(html).not.toContain('data-xp-outline')
+  expect(html).not.toContain('pointer-events: none')
 })
 
 test('typing in an unrelated field does not regenerate rules and preserves the style without mutations', () => {
@@ -268,4 +281,205 @@ test('30 root items use real Puck virtualized Layer markup and hide absent empty
   </Puck></div>)
   await waitFor(() => expect(document.querySelector('li[data-puck-layer-tree-id="two-arm"][data-index="0"]')).toBeTruthy())
   expect(visibility('two-arm')).toEqual([true, true, false, false])
+})
+
+
+test('real Puck zone rows follow the plugin slot-field order with the required row structure', () => {
+  setArms('test', ['control', 'variantA'])
+  mount({ root: { props: {} }, content: [block('two-arm')] })
+  const slotFields = Object.entries(ExperimentSlotEditor.fields!).filter(([, field]) => field.type === 'slot').reverse()
+  expect(slotFields.map(([key]) => key)).toEqual(['control', 'variantA', 'variantB', 'variantC'])
+  const zones = rows('two-arm')
+  expect(zones).toHaveLength(slotFields.length)
+  for (const [index, zone] of zones.entries()) {
+    expect(zone.firstElementChild?.matches('div[class*="LayerTree-zoneTitle"]')).toBe(true)
+    expect(zone.firstElementChild?.textContent?.trim()).toBe(slotFields[index]![1].label)
+    expect(zone.lastElementChild?.matches('ul[class*="LayerTree"]')).toBe(true)
+    expect(zone.children).toHaveLength(2)
+    // React's childZone.zoneCompound is only a key; Puck does not render it.
+    // Empty versions also have no child component id to use as an alternative.
+    expect(zone.getAttributeNames()).toEqual(['class'])
+    expect(zone.querySelector('[data-zone], [data-zone-compound], [data-puck-zone], [data-puck-dropzone]')).toBeNull()
+  }
+})
+
+
+test('each real block outline follows its own active tab, including leftover content; hidden rows have no pointer targets', async () => {
+  mount({ root: { props: {} }, content: [block('two-arm'), block('orphan', 'test', true)] }, true)
+  await screen.findByRole('tab', { name: 'Variant C · not in this test' })
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  expect(visibility('orphan')).toEqual([true, false, false, false])
+  const editors = document.querySelectorAll('.xp-slot-editor')
+  fireEvent.click(within(editors[0] as HTMLElement).getByRole('tab', { name: 'Variant A' }))
+  expect(visibility('two-arm')).toEqual([false, true, false, false])
+  expect(visibility('orphan')).toEqual([true, false, false, false])
+  fireEvent.click(within(editors[1] as HTMLElement).getByRole('tab', { name: 'Variant C · not in this test' }))
+  expect(visibility('orphan')).toEqual([false, false, false, true])
+  for (const row of rows('orphan').slice(0, 3)) {
+    expect(getComputedStyle(row).display).toBe('none')
+    expect(getComputedStyle(row).pointerEvents).toBe('none')
+    expect(getComputedStyle(row.firstElementChild!).pointerEvents).toBe('none')
+  }
+})
+
+test('unknown markup, row count or row order reveals every version and recovers when the contract returns', async () => {
+  setArms('test', ['control', 'variantA'])
+  mount({ root: { props: {} }, content: [block('two-arm')] })
+  const zones = rows('two-arm')
+  const row = zones[0]!.parentElement!
+  const shown = () => [...row.children].filter(child => child.matches('div[class*="Layer-zones"]')).every(child => getComputedStyle(child).display !== 'none')
+  expect(visibility('two-arm')).toEqual([true, true, false, false])
+  await act(async () => { zones[3]!.remove() })
+  expect(shown()).toBe(true)
+  await act(async () => { row.append(zones[3]!) })
+  expect(visibility('two-arm')).toEqual([true, true, false, false])
+  const label = zones[1]!.firstElementChild!
+  const labelClass = label.className
+  await act(async () => { label.className = 'future-zone-title' })
+  expect(shown()).toBe(true)
+  await act(async () => { label.className = labelClass })
+  expect(visibility('two-arm')).toEqual([true, true, false, false])
+  await act(async () => { row.insertBefore(zones[2]!, zones[1]!) })
+  expect(shown()).toBe(true)
+  await act(async () => { row.insertBefore(zones[1]!, zones[2]!) })
+  expect(visibility('two-arm')).toEqual([true, true, false, false])
+})
+
+test('two editors with matching block ids keep tab state and outline styles isolated', async () => {
+  const first = mount({ root: { props: {} }, content: [block('two-arm')] }, true)
+  const second = mount({ root: { props: {} }, content: [block('two-arm')] }, true)
+  await waitFor(() => expect(screen.getAllByRole('tab', { name: 'Variant A' })).toHaveLength(2))
+  fireEvent.click(within(first.container).getByRole('tab', { name: 'Variant A' }))
+  const visible = (container: HTMLElement) => [...container.querySelectorAll('li[data-puck-layer-tree-id="two-arm"] > div[class*="Layer-zones"]')].map(row => getComputedStyle(row).display !== 'none')
+  expect(visible(first.container)).toEqual([false, true, false, false])
+  expect(visible(second.container)).toEqual([true, false, false, false])
+})
+
+
+test('a drag keeps its measured outline targets fixed and disables version switching until it ends', async () => {
+  let getPuck!: ReturnType<typeof useGetPuck>
+  function Probe() { getPuck = useGetPuck(); return null }
+  render(<Puck config={config} data={{ root: { props: {} }, content: [block('two-arm')] }} plugins={[experimentOutlinePlugin()]}
+    iframe={{ enabled: false }} ui={{ itemExpanded: { 'two-arm': true } }}><Puck.Outline /><Puck.Preview /><Probe /></Puck>)
+  await screen.findByRole('tab', { name: 'Variant A' })
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  act(() => getPuck().dispatch({ type: 'setUi', ui: { isDragging: true }, recordHistory: false }))
+  const variant = screen.getByRole<HTMLButtonElement>('tab', { name: 'Variant A', hidden: true })
+  expect(variant.disabled).toBe(true)
+  fireEvent.click(variant)
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  act(() => setArms('test', ['control', 'variantB']))
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  act(() => getPuck().dispatch({ type: 'setUi', ui: { isDragging: false }, recordHistory: false }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Variant A' }))
+  expect(visibility('two-arm')).toEqual([false, true, false, false])
+})
+
+
+test('expanding or recovering from fallback during a drag never hides newly measured targets', async () => {
+  let getPuck!: ReturnType<typeof useGetPuck>
+  function Probe() { getPuck = useGetPuck(); return null }
+  render(<Puck config={config} data={{ root: { props: {} }, content: [block('two-arm')] }} plugins={[experimentOutlinePlugin()]}
+    iframe={{ enabled: false }}><Puck.Outline /><Puck.Preview /><Probe /></Puck>)
+  await screen.findByRole('tab', { name: 'Variant A' })
+  await act(async () => { getPuck().dispatch({ type: 'setUi', ui: { isDragging: true, itemExpanded: { 'two-arm': true } }, recordHistory: false }) })
+  expect(visibility('two-arm')).toEqual([true, true, true, true])
+  act(() => getPuck().dispatch({ type: 'setUi', ui: { isDragging: false }, recordHistory: false }))
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  act(() => getPuck().dispatch({ type: 'setUi', ui: { isDragging: true }, recordHistory: false }))
+  const label = rows('two-arm')[1]!.firstElementChild!
+  const labelClass = label.className
+  await act(async () => { label.className = 'future-zone-title' })
+  expect(visibility('two-arm')).toEqual([true, true, true, true])
+  await act(async () => { label.className = labelClass })
+  expect(visibility('two-arm')).toEqual([true, true, true, true])
+  act(() => getPuck().dispatch({ type: 'setUi', ui: { isDragging: false }, recordHistory: false }))
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+})
+
+test('unbound populated versions have default labels and Outline follows their open tab; Original-only keeps one tab', async () => {
+  const view = mount({ root: { props: {} }, content: [block('unbound', null, true)] }, true)
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Original', 'Variant C'])
+  expect(visibility('unbound')).toEqual([true, false, false, false])
+  fireEvent.click(screen.getByRole('tab', { name: 'Variant C' }))
+  expect(screen.getByText('Orphan content')).toBeTruthy()
+  expect(visibility('unbound')).toEqual([false, false, false, true])
+  view.unmount()
+  mount({ root: { props: {} }, content: [block('unbound', null)] }, true)
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Original'])
+})
+
+test.each([false, true])('Outline follows the open tab with identical rules (bound: %s)', async bound => {
+  const item = block('unbound', bound ? 'test' : null, true)
+  const populated = { ...item, props: { ...item.props, variantA: [{ type: 'Text', props: { id: 'a-text', text: 'A content' } }] } }
+  mount({ root: { props: {} }, content: [populated] }, true)
+  await screen.findByRole('tab', { name: bound ? 'Variant C · not in this test' : 'Variant C' })
+  for (const [label, index] of [['Original', 0], ['Variant A', 1], [bound ? 'Variant C · not in this test' : 'Variant C', 3]] as const) {
+    fireEvent.click(screen.getByRole('tab', { name: label }))
+    expect(visibility('unbound')).toEqual([0, 1, 2, 3].map(position => position === index))
+  }
+})
+
+test('the active empty unbound version retains its Outline drop target', async () => {
+  let getPuck!: ReturnType<typeof useGetPuck>
+  function Probe() { getPuck = useGetPuck(); return null }
+  render(<Puck config={config} data={{ root: { props: {} }, content: [block('unbound', null, true)] }}
+    plugins={[experimentOutlinePlugin()]} iframe={{ enabled: false }} ui={{ itemExpanded: { unbound: true } }}>
+    <Puck.Outline /><Puck.Preview /><Probe />
+  </Puck>)
+  const tab = await screen.findByRole('tab', { name: 'Variant C' })
+  fireEvent.click(tab)
+  act(() => {
+    const { appState, dispatch } = getPuck()
+    dispatch({ type: 'setData', data: { ...appState.data, content: appState.data.content.map(item => ({ ...item, props: { ...item.props, variantC: [] } })) } })
+  })
+  await waitFor(() => expect(visibility('unbound')[3]).toBe(true))
+  expect(visibility('unbound')[2]).toBe(false)
+  expect(screen.getByRole('tab', { name: 'Variant C' }).getAttribute('aria-selected')).toBe('true')
+})
+
+test.each(['unknown', 'empty'])('populated leftover tabs survive an empty shared arms cache (%s)', async state => {
+  mount({ root: { props: {} }, content: [block('orphan', 'test', true)] }, true)
+  const label = 'Variant C · not in this test'
+  await screen.findByRole('tab', { name: label })
+  act(() => setArms('test', state === 'empty' ? [] : undefined))
+  fireEvent.click(screen.getByRole('tab', { name: label }))
+  expect(screen.getByText('Orphan content')).toBeTruthy()
+  expect(screen.getByRole('tab', { name: 'Variant A' })).toBeTruthy()
+})
+
+
+test('bound and unbound blocks produce identical Outline visibility for the same open version', async () => {
+  mount({ root: { props: {} }, content: [block('orphan', 'test', true), block('unbound', null, true)] }, true)
+  await screen.findByRole('tab', { name: 'Variant C · not in this test' })
+  const editors = document.querySelectorAll<HTMLElement>('.xp-slot-editor')
+  for (const [boundLabel, unboundLabel] of [['Original', 'Original'], ['Variant C · not in this test', 'Variant C']]) {
+    fireEvent.click(within(editors[0]!).getByRole('tab', { name: boundLabel }))
+    fireEvent.click(within(editors[1]!).getByRole('tab', { name: unboundLabel }))
+    expect(visibility('orphan')).toEqual(visibility('unbound'))
+  }
+})
+
+
+test('sidebar open controls and card clicks update the real Outline; field focus does not', async () => {
+  let read!: ReturnType<typeof useGetPuck>
+  function Probe() { read = useGetPuck(); return null }
+  render(<Puck config={config} data={{ root: { props: {} }, content: [block('two-arm', 'test', true)] }}
+    plugins={[experimentOutlinePlugin()]} iframe={{ enabled: false }} ui={{ itemExpanded: { 'two-arm': true }, itemSelector: { index: 0, zone: 'root:default-zone' } }}>
+    <Puck.Outline /><Puck.Preview /><div data-testid="sidebar"><Puck.Fields /></div><Probe />
+  </Puck>)
+  const fields = within(screen.getByTestId('sidebar'))
+  const variant = await fields.findByRole('group', { name: 'Variant A' })
+  act(() => within(variant).getByRole('textbox').focus())
+  expect(visibility('two-arm')).toEqual([true, false, false, false])
+  fireEvent.click(within(variant).getByRole('button', { name: 'Show Variant A on the page' }))
+  expect(visibility('two-arm')).toEqual([false, true, false, false])
+  expect(screen.getByRole('tab', { name: 'Variant A' }).getAttribute('aria-selected')).toBe('true')
+  const leftover = fields.getByRole('group', { name: C.outsideTest('Variant C') })
+  fireEvent.click(leftover)
+  expect(visibility('two-arm')).toEqual([false, false, false, true])
+  expect(screen.getByRole('tab', { name: C.outsideTest('Variant C') }).getAttribute('aria-selected')).toBe('true')
+  act(() => read().dispatch({ type: 'setUi', ui: { isDragging: true } }))
+  fireEvent.click(variant)
+  expect(visibility('two-arm')).toEqual([false, false, false, true])
 })

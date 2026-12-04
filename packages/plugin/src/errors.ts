@@ -12,12 +12,18 @@ export class XpLockedFieldError extends Error {
 }
 export class XpNoTransactionError extends Error {
   override name = 'XpNoTransactionError'
-  constructor() { super('An active transaction is required') }
+  constructor(message = 'An active transaction is required') { super(message) }
+}
+export class XpStartTransactionOpen extends Error {
+  override name = 'XpStartTransactionOpen'
+  constructor() { super('Call startExperiment after your transaction commits.') }
 }
 export class XpRefusal extends Error {
   override name = 'XpRefusal'
+  // Payload-compatible marker used by Puck's public-error response mapper.
+  readonly isOperational = true
   readonly isPublic = true
-  constructor(public readonly code: RefusalCode, message: string, public readonly detail: unknown | undefined, public readonly status: 409 | 422 | 500 | 404) { super(message) }
+  constructor(public readonly code: RefusalCode, message: string, public readonly detail: unknown | undefined, public readonly status: 409 | 413 | 422 | 500 | 404, options?: ErrorOptions) { super(message, options) }
 }
 
 /** Fixed analysis diagnostics: callers can choose a code, never supply log text. */

@@ -1,4 +1,5 @@
-import type { DocId } from '../../../types/contracts.js'
+import type { DocId, Status } from '../../../types/contracts.js'
+import { GOALS_COPY } from '../../copy/goals.js'
 
 export interface Goal {
   id: DocId
@@ -14,6 +15,8 @@ export interface Goal {
 type Reference = DocId | { id: DocId } | null
 export interface GoalUsageTest {
   id: DocId
+  name: string
+  status?: Status | null
   metrics?: { primary?: Reference; secondary?: Reference[] | null; guardrails?: Reference[] | null } | null
 }
 
@@ -33,6 +36,28 @@ export function goalUsage(tests: readonly GoalUsageTest[]): Map<DocId, number> {
   return new Map([...byGoal].map(([id, tests]) => [id, tests.size]))
 }
 
-export function goalSlug(name: string): string {
-  return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export { clickGoalSlug as goalSlug } from '../../../goals/picker/clickGoalPicker.model.js'
+
+const referenceId = (reference: Reference | undefined) => reference && typeof reference === 'object' ? reference.id : reference
+const usageLabels = GOALS_COPY.roles
+
+/** One row per readable test returned by the API, retaining every role. */
+export function goalUsageRows(tests: readonly GoalUsageTest[], goalId: DocId) {
+  const rows = new Map<DocId, { id: DocId; name: string; roles: string[]; status?: Status | null }>()
+  for (const test of tests) {
+    const roles = [
+      ...(referenceId(test.metrics?.primary) === goalId ? [usageLabels.primary] : []),
+      ...(test.metrics?.secondary?.some(reference => referenceId(reference) === goalId) ? [usageLabels.secondary] : []),
+      ...(test.metrics?.guardrails?.some(reference => referenceId(reference) === goalId) ? [usageLabels.guardrails] : []),
+    ]
+    if (!roles.length) continue
+    const previous = rows.get(test.id)
+    rows.set(test.id, { id: test.id, name: test.name,
+      roles: [...new Set([...(previous?.roles ?? []), ...roles])], status: test.status })
+  }
+  return [...rows.values()]
+}
+
+export function visibleGoalUsage<T>(rows: readonly T[], expanded: boolean): readonly T[] {
+  return expanded ? rows : rows.slice(0, 5)
 }

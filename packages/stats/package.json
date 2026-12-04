@@ -31,5 +31,5 @@
     "url": "git+https://github.com/delmaredigital/payload-experiments.git",
     "directory": "packages/stats"
   },
-  "homepage": "https://delmaredigital.com/developers"
+  "homepage": "https://plugins.delmaredigital.com/docs/experiments/stats-package"
 }

@@ -13,7 +13,7 @@ function setup(status = 'running', arm = 'variantA') {
   const route = buildEndpoints({ options }).find(route => route.path === '/xp/experiments/:id/preview-token')!
   return { options, payload, req, route }
 }
-test.each(['draft', 'running', 'stopped', 'decided'])('%s preview token binds the experiment, arm, phase and one-hour expiry', async status => {
+test.each(['draft', 'running', 'paused', 'stopped', 'decided'])('%s preview token binds the experiment, arm, phase and one-hour expiry', async status => {
   vi.useFakeTimers().setSystemTime(new Date('2026-10-31T00:00:00Z'))
   const { options, payload, req, route } = setup(status)
   const response = await route.handler(req)

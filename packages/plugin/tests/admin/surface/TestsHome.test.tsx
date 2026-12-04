@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-import type { ComponentProps } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
-import { payloadUiMock } from '../_helpers/payloadUiMock.js'
 import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
+import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
 
-vi.mock('@payloadcms/ui', () => ({ ...payloadUiMock(), Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 function fetchData(docs: unknown[], summaries = {}, totalDocs = docs.length) {
   const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('/summary?') ? summaries : { docs, totalDocs })))
@@ -17,17 +16,18 @@ function fetchData(docs: unknown[], summaries = {}, totalDocs = docs.length) {
 test('loading then empty state with the creation and Goals links', async () => {
   const fetch = fetchData([])
   render(<TestsHome adminRoute="/control" apiRoute="/data" canManage />)
-  expect(screen.getByRole('status').textContent).toBe('Loading tests…')
+  expect(screen.getByText('Loading tests…').getAttribute('role')).toBe('status')
   expect(await screen.findByText('Create a test to learn what works.')).toBeTruthy()
   expect(screen.getAllByRole('link', { name: 'New test' }).every(link => link.getAttribute('href') === '/control/experiments/new')).toBe(true)
-  expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/experiments/goals')
+  expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
   const url = new URL(fetch.mock.calls[0]![0], 'https://example.test')
   expect(url.pathname).toBe('/data/xp-experiments')
   expect(Object.fromEntries(url.searchParams)).toEqual({
     depth: '0', sort: 'id', limit: '100', page: '1',
     'select[name]': 'true', 'select[kind]': 'true', 'select[status]': 'true',
     'select[analysis]': 'true', 'select[arms]': 'true', 'select[decidedAt]': 'true',
-    'select[updatedAt]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
+    'select[startedAt]': 'true', 'select[updatedAt]': 'true', 'select[phase]': 'true', 'select[allocation]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
+    'select[schedule]': 'true', 'select[pausedAt]': 'true', 'select[pauseReason]': 'true',
   })
   expect(fetch).toHaveBeenCalledOnce()
   expect(screen.queryByText('Showing the 200 most recent tests.')).toBeNull()
@@ -44,8 +44,8 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   const fetch = fetchData(docs, { a: { exposures: 42, days: 3, verdict: { code: 'data-problem', headline: 'Check the data' } }, c: { ready: true } })
   const { container } = render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
   await screen.findByText('Trouble')
-  expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Draft', 'Decided'])
-  expect(screen.getByText('Running 3 days of 28 · 42 people so far')).toBeTruthy()
+  expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Stopped', 'Decided'])
+  expect(screen.getByText('Day 4 of 28 · 42 people so far')).toBeTruthy()
   expect(screen.queryByText('Check the data')).toBeNull()
   expect(within(screen.getByText('Trouble').closest('article')!).getByText('Needs attention')).toBeTruthy()
   const archived = container.querySelector('details')!
@@ -54,7 +54,7 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   const trouble = screen.getByText('Trouble').closest('article')!
   expect(within(trouble).getByRole('link', { name: 'View results' }).getAttribute('href')).toBe('/admin/experiments/a/results')
   const draft = screen.getByText('Ready draft').closest('article')!
-  expect(within(draft).getByRole('link', { name: 'Continue setup' }).getAttribute('href')).toBe('/admin/experiments/c')
+  expect(within(draft).getByRole('button', { name: 'Start' })).toBeTruthy()
   expect(fetch.mock.calls[1]?.[0]).toBe('/api/xp/experiments/summary?ids=a,b,c,d,e,f')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HEALTHY' } })
   expect(screen.queryByText('Trouble')).toBeNull()
@@ -74,6 +74,18 @@ test('list failure offers a retry', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await screen.findByText('Create a test to learn what works.')
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+test('a manager sees pause attribution in the list and tooltip without results access', async () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const doc = { id: 'paused', name: 'Hero test', kind: 'block', status: 'paused', pausedAt, pauseReason: 'Awaiting approval' }
+  const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/paused-by')
+    ? { paused: { name: 'Morgan Lee', pausedAt } } : { docs: [doc] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage canReadResults={false} />)
+  const line = 'Paused by Morgan Lee on Dec 12: Awaiting approval'
+  expect(await screen.findByText(line)).toBeTruthy()
+  expect(screen.getByTitle(line)).toBeTruthy()
+  expect(fetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual(['/api/xp-experiments', '/api/xp/experiments/paused-by'])
 })
 test('a failed summary keeps the cards and explains the missing summaries', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('summary?') ? new Response('{}', { status: 503 })
@@ -131,7 +143,7 @@ test('home and shell links support the root admin route', async () => {
   render(<TestsSurface {...props} />)
   await screen.findByText('Stopped test')
   expect(screen.getByRole('heading', { level: 1, name: 'Tests' })).toBeTruthy()
-  for (const [name, href] of [['Back to admin', '/'], ['New test', '/experiments/new'], ['Goals', '/experiments/goals'], ['View results', '/experiments/123/results']]) {
+  for (const [name, href] of [['Back to admin', '/'], ['New test', '/experiments/new'], ['Goals', '/collections/xp-metrics'], ['View results', '/experiments/123/results'], ['Stopped test', '/experiments/123/results']]) {
     expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href)
   }
 })
@@ -140,7 +152,7 @@ test('empty groups are hidden and Goals is hidden for non-managers', async () =>
   fetchData([{ id: 'one', name: 'Only draft', kind: 'flag', status: 'draft' }])
   render(<TestsHome adminRoute="/control" apiRoute="/api" canManage={false} />)
   await screen.findByText('Only draft')
-  expect(screen.getAllByRole('region').map(region => region.getAttribute('aria-labelledby'))).toEqual(['xp-tests-group-3'])
+  expect(screen.getAllByRole('region')).toEqual([screen.getByRole('region', { name: 'Draft' })])
   expect(screen.queryByRole('link', { name: 'Goals' })).toBeNull()
   expect(screen.queryByText('Archived')).toBeNull()
   expect(screen.getByRole('searchbox', { name: 'Search tests' })).toBeTruthy()
@@ -152,7 +164,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
     { id: 'green', name: 'Healthy test', kind: 'flag', status: 'running', analysis: { plannedDurationDays: 28 } },
     { id: 'ready', name: 'Ready test', kind: 'flag', status: 'draft' },
     { id: 'next', name: 'Setup test', kind: 'flag', status: 'draft' },
-    { id: 'decided', name: 'Decided test', kind: 'flag', status: 'decided', decidedAt: '2026-10-12T23:30:00Z', arms: [{ key: 'variantA', label: 'Short form' }], decision: { winnerArm: 'variantA' } },
+    { id: 'decided', name: 'Decided test', kind: 'flag', status: 'decided', decidedAt: new Date(2026, 9, 12, 19, 30).toISOString(), arms: [{ key: 'variantA', label: 'Short form' }], decision: { winnerArm: 'variantA' } },
     { id: 'old', name: 'Archived test', kind: 'flag', status: 'archived' },
   ], {
     red: { days: 2, exposures: 30, verdict: { code: 'data-problem', headline: 'Extra verdict' } },
@@ -162,16 +174,18 @@ test('compact rows show all health labels, sentences and custom-route links', as
   })
   const { container } = render(<TestsHome adminRoute="/control" apiRoute="/api" canManage />)
   await screen.findByText('Data trouble')
-  for (const [name, health] of [['Data trouble', 'Needs attention'], ['Past end', 'Check data'], ['Healthy test', 'On track']] as const) {
+  for (const [name, health] of [['Data trouble', 'Needs attention'], ['Past end', 'Needs attention'], ['Healthy test', 'On track']] as const) {
     expect(within(screen.getByRole('link', { name }).closest('article')!).getByText(health)).toBeTruthy()
   }
-  expect(screen.getByText('Running 31 days of 28 · 2,940 people so far')).toBeTruthy()
-  expect(screen.getByText('Running 9 days of 28 · 1,204 people so far')).toBeTruthy()
+  const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
+  expect(attention.getByRole('link', { name: 'Past end' })).toBeTruthy()
+  expect(screen.getByText('Day 28 of 28 · 2,940 people so far')).toBeTruthy()
+  expect(screen.getByText('Day 10 of 28 · 1,204 people so far')).toBeTruthy()
   expect(screen.queryByText('Collecting detail')).toBeNull()
-  expect(screen.getByText('Decided 12 Oct 2026: Short form')).toBeTruthy()
+  expect(screen.getByText('Decided Oct 12, 2026: Short form')).toBeTruthy()
   expect(screen.getByText('Next: Review setup')).toBeTruthy()
   for (const [name, id, action, suffix] of [
-    ['Data trouble', 'red', 'View results', '/results'], ['Ready test', 'ready', 'Continue setup', ''],
+    ['Data trouble', 'red', 'View results', '/results'],
     ['Setup test', 'next', 'Continue setup', ''], ['Decided test', 'decided', 'View results', '/results'],
     ['Archived test', 'old', 'View results', '/results'],
   ] as const) {
@@ -179,15 +193,16 @@ test('compact rows show all health labels, sentences and custom-route links', as
     expect(link.getAttribute('href')).toBe(`/control/experiments/${id}${suffix}`)
     expect(within(link.closest('article')!).getByText(action).getAttribute('href')).toBe(link.getAttribute('href'))
   }
+  expect(within(screen.getByText('Ready test').closest('article')!).getByRole('button', { name: 'Start' })).toBeTruthy()
   expect(container.querySelector('details')!.open).toBe(false)
-  expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/experiments/goals')
+  expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
 })
 
 test('home renders shared readiness sentences, context and safe fallback copy', async () => {
   const secret = 'pg: password=hunter2'
   const rows = [
     ['goal', 'draft', 'no-primary-metric', { message: secret }, 'Next: Choose a goal.'],
-    ['placement', 'stopped', 'no-placements', secret, 'Next: Not on a page yet. Open a page, add an Experiment block and choose this test.'],
+    ['placement', 'stopped', 'no-placements', secret, 'Next: This test needs a block on a page. Add it to a Test block.'],
     ['length', 'draft', 'no-planned-duration', secret, 'Next: Choose how long to run it.'],
     ['versions', 'draft', 'weights-total', { message: secret }, 'Next: Fix the versions: check the group settings.'],
     ['raw-versions', 'draft', 'weights-total', secret, 'Next: Fix the versions: check the group settings.'],
@@ -229,4 +244,235 @@ test('stable paging renders a repeated test once and keeps newest activity first
   expect(screen.getAllByRole('article').map(row => row.querySelector('a')?.textContent)).toEqual(['Newest draft', 'Middle draft', 'Older draft'])
   expect(screen.queryByText('Repeated draft')).toBeNull()
   expect(fetch.mock.calls[2]?.[0]).toBe('/api/xp/experiments/summary?ids=b,c,a')
+})
+
+test.each(['known', 'unknown', 'failed'])('home resolves asymmetric goal names in one id-filtered request (%s)', async kind => {
+  const docs = [{ id: 1, name: 'First', status: 'draft', kind: 'block' }, { id: 2, name: 'Second', status: 'stopped', kind: 'block' }]
+  const summaries = { 1: { next: { code: 'goal-in-some-versions', detail: [{ metricId: 7 }, { metricId: 8 }] } },
+    2: { next: { code: 'goal-in-some-versions', detail: [{ metricId: 8 }] } } }
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.includes('/summary?')) return new Response(JSON.stringify(summaries))
+    if (url.includes('/xp-metrics?')) return new Response(JSON.stringify({ docs: kind === 'known' ? [{ id: 7, name: 'Hero clicks' }, { id: 8, name: 'Join clicks' }] : [] }), { status: kind === 'failed' ? 403 : 200 })
+    return new Response(JSON.stringify({ docs }))
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/data" canManage />)
+  await screen.findByText('First')
+  const goalReads = fetch.mock.calls.filter(([url]) => url.includes('/xp-metrics?'))
+  expect(goalReads).toHaveLength(1)
+  const query = new URL(goalReads[0]![0], 'https://test.local').searchParams
+  expect(Object.fromEntries(query)).toEqual({ 'where[id][in]': '7,8', depth: '0', limit: '2' })
+  expect(goalReads[0]![1]).toMatchObject({ credentials: 'include' })
+  const first = screen.getByText('First').closest('article')!
+  expect(first.textContent).toContain(kind === 'known' ? 'Hero clicks appears in some versions' : 'This goal appears in some versions')
+  expect(first.textContent).not.toContain('Join clicks')
+  expect(first.textContent).not.toContain('metricId')
+})
+test('home makes no goal-name request when no card needs asymmetric-goal copy', async () => {
+  const fetch = fetchData([{ id: 1, name: 'Ready example', kind: 'block', status: 'draft' }], { 1: { ready: true } })
+  render(<TestsHome adminRoute="/admin" apiRoute="/data" canManage />)
+  await screen.findByText('Ready example')
+  expect(fetch.mock.calls.some(([url]) => url.includes('xp-metrics'))).toBe(false)
+})
+
+
+test.each([false, true])('row delete is offered only to managers in guard-allowed states (manage=%s)', async canManage => {
+  fetchData(['draft', 'running', 'stopped', 'decided', 'archived'].map(status => ({ id: status, name: `${status} test`, status, kind: 'block' })))
+  const view = render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage={canManage} />)
+  await screen.findByText('draft test')
+  for (const status of ['draft', 'running', 'stopped', 'decided', 'archived']) {
+    const row = screen.getByText(`${status} test`).closest('article')!
+    const group = row.closest('details')
+    if (group) group.open = true
+    const trigger = within(row).queryByRole('button', { name: `Actions for ${status} test` })
+    expect(!!trigger).toBe(canManage)
+    if (trigger) {
+      fireEvent.click(trigger)
+      expect(!!within(row).queryByRole('menuitem', { name: 'Delete test' })).toBe(['draft', 'archived'].includes(status))
+      fireEvent.keyDown(within(row).getByRole('menu'), { key: 'Escape' })
+    }
+  }
+  view.unmount()
+})
+test('returning after a deletion shows confirmation on the tests list', async () => {
+  window.history.replaceState(null, '', '/admin/collections/xp-experiments?other=keep&deleted=done#tests')
+  fetchData([])
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" />)
+  await screen.findByText('Test deleted.')
+  expect(window.location.search).toBe('?other=keep')
+  expect(window.location.hash).toBe('#tests')
+  cleanup()
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" />)
+  expect(screen.queryByText('Test deleted.')).toBeNull()
+  window.history.replaceState(null, '', '/')
+})
+
+
+async function openDeleteMenu(name: string) {
+  const row = (await screen.findByText(name)).closest('article')!
+  const group = row.closest('details')
+  if (group) group.open = true
+  fireEvent.click(within(row).getByRole('button', { name: `Actions for ${name}` }))
+  return within(row).getByRole('menuitem', { name: 'Delete test' })
+}
+
+test.each([200, 404])('deleting a row focuses the pre-mounted live notice (HTTP %s)', async status => {
+  const publish = vi.fn()
+  vi.stubGlobal('BroadcastChannel', class {
+    constructor(private readonly name: string) {}
+    postMessage(value: unknown) { publish(this.name, value) }
+    close() {}
+  })
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => init?.method === 'DELETE' ? Response.json({ id: 1 }, { status })
+    : url.endsWith('/delete-impact') ? Response.json({ effect: 'none' })
+    : Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Draft test', kind: 'block', status: 'draft' }] })))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const live = screen.getByTestId('delete-notice')
+  expect(live.textContent).toBe('')
+  fireEvent.click(await openDeleteMenu('Draft test'))
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(false))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete test' }))
+  await screen.findByText(status === 404 ? 'This test was already deleted.' : 'Test deleted.')
+  expect(screen.getByTestId('delete-notice')).toBe(live)
+  expect(document.activeElement).toBe(live)
+  expect(screen.queryByRole('article')).toBeNull()
+  expect(publish.mock.calls).toEqual(status === 200 ? [['xp-test:["/api","1"]', null]] : [])
+})
+
+test('a missing test during the delete check is announced in the dialog and removed from the list', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/1/delete-impact')
+    ? Response.json({ errors: [{ code: 'not-found' }] }, { status: 404 })
+    : Response.json(url.includes('/summary?') ? {} : { docs: [
+      { id: 1, name: 'Deleted elsewhere', kind: 'block', status: 'draft' },
+      { id: 2, name: 'Another draft', kind: 'block', status: 'draft' },
+    ] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  fireEvent.click(await openDeleteMenu('Deleted elsewhere'))
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe('This test was already deleted.')
+  expect(dialog.queryByRole('button', { name: 'Delete test' })).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByText('Deleted elsewhere')).toBeNull()
+  expect(screen.getByText('Another draft')).toBeTruthy()
+  const notice = screen.getByTestId('delete-notice')
+  expect(notice.textContent).toBe('This test was already deleted.')
+  expect(document.activeElement).toBe(notice)
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+})
+
+test('list loads current delete impact before warning about an archived page winner', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const fetch = fetchData([{ id: 1, name: 'Archived winner', kind: 'page', status: 'archived', decision: { winnerArm: 'variantA' } }])
+  const original = fetch.getMockImplementation()!
+  fetch.mockImplementation((url: string) => url.endsWith('/delete-impact') ? Promise.resolve(Response.json({ effect: 'page', winnerPath: '/new', addresses: ['/original'] })) : original(url))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  fireEvent.click(await openDeleteMenu('Archived winner'))
+  expect(new URL(fetch.mock.calls[0]![0], 'https://test.local').searchParams.get('select[decision]')).toBe('true')
+  await screen.findByText(/These addresses will change where they send visitors/)
+  expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/1/delete-impact', expect.objectContaining({ method: 'GET' }))
+})
+
+test.each(['focus', 'delete impact'] as const)('a stale draft row reloads the stopped test after %s', async trigger => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  let status = 'draft'
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) return Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })
+    return Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Welcome test', kind: 'block', status }] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const remove = await openDeleteMenu('Welcome test')
+  status = 'stopped'
+  if (trigger === 'focus') act(() => window.dispatchEvent(new Event('focus')))
+  else {
+    fireEvent.click(remove)
+    await screen.findByText(API_MESSAGES.deleteInvalidStatus)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: 'Delete test' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  }
+  await screen.findByRole('heading', { name: 'Stopped' })
+  expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
+})
+
+test.each([true, false])('a list refresh does not dismiss an open delete dialog (refresh already started: %s)', async refreshStarted => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const row = { id: 1, name: 'Welcome test', kind: 'block', status: 'draft' }
+  const running = () => Response.json({ docs: [{ ...row, status: 'running' }] })
+  let finishRefresh!: (response: Response) => void
+  const refresh = new Promise<Response>(resolve => { finishRefresh = resolve })
+  let finishImpact!: (response: Response) => void
+  const impact = new Promise<Response>(resolve => { finishImpact = resolve })
+  let listReads = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) return (await impact).clone()
+    if (url.includes('/summary?')) return Response.json({})
+    listReads++
+    if (listReads === 1) return Response.json({ docs: [row] })
+    return refreshStarted && listReads === 2 ? refresh : running()
+  }))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  const remove = await openDeleteMenu('Welcome test')
+  if (refreshStarted) {
+    act(() => window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(listReads).toBe(2))
+  }
+  fireEvent.click(remove)
+  if (refreshStarted) await act(async () => { finishRefresh(running()) })
+  else act(() => window.dispatchEvent(new Event('focus')))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  await act(async () => { finishImpact(Response.json({ errors: [{ code: 'invalid-status' }] }, { status: 409 })) })
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe('You can delete this test after it is archived.')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull())
+})
+
+test('returning to an open draft delete dialog rechecks the visitor impact of an archived winner', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  let status = 'draft'
+  let finishImpact!: () => void
+  const impact = new Promise<void>(resolve => { finishImpact = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/delete-impact')) {
+      if (status === 'draft') return Response.json({ effect: 'none' })
+      await impact
+      return Response.json({ effect: 'page', winnerPath: '/new', addresses: ['/original'] })
+    }
+    return Response.json(url.includes('/summary?') ? {} : { docs: [{ id: 1, name: 'Welcome test', kind: 'page', status }] })
+  }))
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage />)
+  fireEvent.click(await openDeleteMenu('Welcome test'))
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText('Deleting this test will not change what visitors see.')
+  status = 'archived'
+  act(() => window.dispatchEvent(new Event('focus')))
+  expect(dialog.queryByText('Deleting this test will not change what visitors see.')).toBeNull()
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(true)
+  await act(async () => { finishImpact() })
+  expect(await dialog.findByText('/original: /new → /original')).toBeTruthy()
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete test' }).disabled).toBe(false)
+})
+
+test('home route passes the selected content language through list rows to the delete check', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const fetch = fetchData([{ id: 'draft', name: 'Localized draft', kind: 'block', status: 'draft' }])
+  const props: TestsSurfaceProps = { route: 'home', adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
+  const { rerender } = render(<TestsSurface {...props} contentLocale="fr" />)
+  await screen.findByText('Localized draft')
+  fireEvent.click(await openDeleteMenu('Localized draft'))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=fr', expect.objectContaining({ method: 'GET' })))
+  rerender(<TestsSurface {...props} contentLocale="en" />)
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=en', expect.objectContaining({ method: 'GET' })))
 })

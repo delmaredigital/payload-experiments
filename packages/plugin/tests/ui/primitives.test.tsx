@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../_helpers/popover.js'
 import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -28,7 +29,7 @@ test('button links, disabled and busy prevent actions', () => {
 })
 test.each([TextInput, NumberInput, SearchInput, Select, Toggle])('%s associates label, help and announced error', Component => {
   render(<Component id="field" label="Name" help="Helpful sentence." error="Please check this." aria-describedby="external" />)
-  const control = screen.getByLabelText('Name')
+  const control = screen.getByLabelText('Name', { selector: 'input, button' })
   expect(control.getAttribute('aria-invalid')).toBe('true')
   expect(control.getAttribute('aria-describedby')).toBe('external field-help field-error')
   expect(screen.getByRole('alert').id).toBe('field-error')
@@ -121,4 +122,15 @@ test.each(['keydown-first', 'cancel-first'])('dialog requests one close per open
   rerender(<Dialog open title="Close once" onClose={close}><button>Cancel</button></Dialog>)
   escape(); cancel()
   expect(close).toHaveBeenCalledTimes(2)
+})
+
+
+test('buttons support a focus-preserving busy annotation without native disabling', () => {
+  render(<Button aria-busy aria-disabled onClick={() => {}}>Deleting</Button>)
+  const button = screen.getByRole<HTMLButtonElement>('button')
+  button.focus()
+  expect(button.disabled).toBe(false)
+  expect(button.getAttribute('aria-busy')).toBe('true')
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(button)
 })

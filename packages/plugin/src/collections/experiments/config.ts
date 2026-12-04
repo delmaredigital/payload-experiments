@@ -1,5 +1,12 @@
+import { COHORT_ARMS, cohortRelationshipId } from '../../cohorts/rule.js'
+import { COHORT_COPY } from '../../testSurface/copy/cohorts.js'
 import type { CollectionConfig, Field, FieldAccess } from 'payload'
+import { date, relationship } from 'payload/shared'
 import type { Arm, ExperimentKind, ResolvedOptions } from '../../types/contracts.js'
+import { SURFACE_COPY } from '../../testSurface/copy/surface.js'
+import { SCHEDULE_VALIDATION } from '../../testSurface/copy/testPage.js'
+import { isValidTimeZone } from '../../schedule/activeTime.js'
+import type { Weekday } from '../../schedule/types.js'
 import * as paths from '../../admin/paths.js'
 import { managedAccess } from '../access.js'
 import { serializeAttributeKeys, serializeFlagPoints } from '../serialize.js'
@@ -7,15 +14,18 @@ import { TARGETING_OPS, isOpValid } from '../../targeting/ops.js'
 import { readListValue } from '../../targeting/values.js'
 import { createDefaults } from './createDefaults.js'
 import { flagControlParams } from './flagControlParams.js'
+import { pickExperimentSlug } from './pickSlug.js'
 import { lockHook } from './lockHook.js'
-import { deleteGuard, deleteGuardAfter } from './deleteGuard.js'
+import { deleteGuard, deleteGuardAfter, deleteGuardBeforeOperation } from './deleteGuard.js'
 import { checkArms } from './armInvariants.js'
 import { XpNotImplemented, XpRefusal } from '../../errors.js'
 
-type TargetingRow = { id?: string | number; attribute?: string; op?: string; value?: unknown }
-type ValidationContext = { data?: { kind?: unknown; status?: unknown; exposurePolicy?: unknown }; siblingData?: TargetingRow }
+type TargetingRow = { id?: string | number; kind?: string | null; attribute?: string; op?: string; value?: unknown; goalMetric?: unknown }
+type ValidationContext = { id?: string | number; data?: { id?: unknown; kind?: unknown; status?: unknown; exposurePolicy?: unknown }; siblingData?: TargetingRow }
 const targetingValue = (rule: TargetingRow) => rule.op === 'in' || rule.op === 'nin' ? readListValue(rule.value) : rule.value
 const positiveInteger = (value: number | null | undefined) => (value != null && Number.isInteger(value) && value > 0) || 'Enter a positive whole number.'
+const weekdays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const validClockTime = (value: unknown) => typeof value === 'string' && value.length === 5 && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) || SCHEDULE_VALIDATION.clockTime
 
 export function experimentsCollection(options: ResolvedOptions): CollectionConfig {
   const flagPoints = serializeFlagPoints(options)
@@ -26,36 +36,41 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
     : { name, type: 'relationship', relationTo: 'xp-metrics', hasMany: false }
   return {
     slug: 'xp-experiments', graphQL: false, authorship: false, disableDuplicate: true, versions: { drafts: false, maxPerDoc: 50 },
+    labels: { singular: SURFACE_COPY.test, plural: SURFACE_COPY.navAllTests },
     access: {
       ...managedAccess(options),
-      delete: async ({ req }) => (await options.access.manage({ req })) === true
-        ? { status: { in: ['draft', 'archived'] } } : false,
+      delete: async ({ req, id }) => {
+        if (await options.access.manage({ req }) !== true) return false
+        // Single deletes report status through the locked beforeDelete guard.
+        // Payload catches per-document hook failures in bulk deletes, so keep their status filter in access.
+        return id != null ? true : { status: { in: ['draft', 'archived'] } }
+      },
     },
     admin: {
-      // group:false hides navigation while keeping custom view routes reachable (hidden causes 404s).
-      group: false, useAsTitle: 'name', defaultColumns: ['name', 'status', 'kind', 'flagPoint'],
-      components: { views: { list: { Component: paths.XP_TESTS_LIST_REDIRECT }, edit: {
+      group: SURFACE_COPY.title, useAsTitle: 'name', defaultColumns: ['name', 'status', 'kind', 'flagPoint'],
+      components: { views: { list: { Component: paths.XP_TESTS_COLLECTION_LIST }, edit: {
         default: { Component: paths.XP_TEST_EDIT_REDIRECT },
         results: { Component: paths.XP_TEST_EDIT_REDIRECT, path: '/results', tab: { label: 'Results', href: '/results' } },
       } } },
     },
     hooks: {
-      beforeValidate: [createDefaults], beforeChange: [flagControlParams, lockHook], beforeDelete: [deleteGuard], afterDelete: [deleteGuardAfter],
+      beforeOperation: [deleteGuardBeforeOperation], beforeValidate: [createDefaults], beforeChange: [flagControlParams, lockHook, pickExperimentSlug], beforeDelete: [deleteGuard], afterDelete: [deleteGuardAfter],
       afterError: [({ error }) => {
-        // Payload preserves public Error status/message, but omits custom codes.
-        if (error instanceof XpRefusal && error.code === 'stale-edit') {
+        // Payload preserves public Error status/message, but omits custom codes; the admin maps refusals by code.
+        if (error instanceof XpRefusal) {
           return { status: error.status, response: { errors: [{ code: error.code, message: error.message }] } }
         }
       }],
     },
     fields: [
-      { name: 'status', type: 'select', defaultValue: 'draft', required: true, options: ['draft', 'running', 'stopped', 'decided', 'archived'], admin: { position: 'sidebar', readOnly: true } },
+      { name: 'status', type: 'select', defaultValue: 'draft', required: true, options: ['draft', 'running', 'paused', 'stopped', 'decided', 'archived'], admin: { position: 'sidebar', readOnly: true } },
       { type: 'tabs', tabs: [
         { label: 'What', fields: [
           { name: 'name', type: 'text', required: true },
           { name: 'slug', type: 'text', required: true, unique: true },
           { name: 'hypothesis', type: 'textarea' },
           { name: 'kind', type: 'select', required: true, options: ['block', 'page', 'flag', 'code'], access: { read: async args => args.doc?.kind !== 'code' || adminOnly(args) } },
+          { name: 'pageCollection', type: 'text', validate: (value: unknown, { previousValue }: { previousValue?: unknown }) => value === previousValue || value == null || value === '' || options.pages?.collections.some(entry => entry.slug === value) || 'Choose a registered page collection.' },
           { name: 'flagPoint', type: 'text',
             validate: (value: unknown, { data }: ValidationContext) => (!value && data?.kind !== 'flag') || flagPoints.some(point => point.id === value) || 'Choose a registered flag point.' },
           { name: 'exposurePolicy', type: 'select', required: true, options: ['render', 'viewport', 'pageview', 'manual'],
@@ -75,7 +90,7 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
             const status = data?.status ?? 'draft'
             if (data?.kind === 'block' && (status === 'draft' || status === 'stopped')) {
               for (const rule of (value ?? []) as TargetingRow[]) {
-                if (rule.attribute !== 'path') continue
+                if (rule.kind === 'cohort' || rule.attribute !== 'path') continue
                 const previous = rule.id == null ? undefined
                   : (previousValue as TargetingRow[] | null | undefined)?.find(stored => stored.id != null && String(stored.id) === String(rule.id))
                 if (!previous || previous.attribute !== rule.attribute || previous.op !== rule.op
@@ -86,12 +101,14 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
             }
             return true
           }, fields: [
-            { name: 'attribute', type: 'text', required: true,
-              validate: (value: unknown) => (typeof value === 'string' && Object.hasOwn(attributeKeys, value)) || 'Choose a registered attribute.' },
-            { name: 'op', type: 'select', required: true, options: [...new Set(Object.values(TARGETING_OPS).flat())],
-              validate: (value: unknown, { siblingData }: ValidationContext) => isOpValid(attributeKeys[siblingData?.attribute ?? '']?.type ?? '', value as string) || 'Choose an operator supported by this attribute.' },
-            { name: 'value', type: 'json', required: true,
+            { name: 'kind', type: 'select', required: true, defaultValue: 'attribute', options: ['attribute', 'cohort'] },
+            { name: 'attribute', type: 'text',
+              validate: (value: unknown, { siblingData }: ValidationContext) => siblingData?.kind === 'cohort' || (typeof value === 'string' && Object.hasOwn(attributeKeys, value)) || 'Choose a registered attribute.' },
+            { name: 'op', type: 'select', options: [...new Set(Object.values(TARGETING_OPS).flat())],
+              validate: (value: unknown, { siblingData }: ValidationContext) => siblingData?.kind === 'cohort' || isOpValid(attributeKeys[siblingData?.attribute ?? '']?.type ?? '', value as string) || 'Choose an operator supported by this attribute.' },
+            { name: 'value', type: 'json',
               validate: (value: unknown, { siblingData }: ValidationContext) => {
+                if (siblingData?.kind === 'cohort') return true
                 const type = attributeKeys[siblingData?.attribute ?? '']?.type
                 const op = siblingData?.op ?? ''
                 if (!type || !isOpValid(type, op)) return 'Choose a registered attribute and supported operator.'
@@ -101,6 +118,22 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
                 if (!valid && type === 'string' && (op === 'in' || op === 'nin') && Array.isArray(value) && value.length === 0) return 'Add at least one value; an empty list matches nobody.'
                 return valid || 'Enter a value of the type required by this attribute and operator.'
               } },
+            { name: 'sourceExperiment', type: 'relationship', relationTo: 'xp-experiments', validate: (value: Parameters<typeof relationship>[0], context: Parameters<typeof relationship>[1]) => {
+              const { id, data, siblingData } = context as ValidationContext
+              if (siblingData?.kind !== 'cohort') return true
+              const source = cohortRelationshipId(value)
+              if (source === undefined) return COHORT_COPY.source
+              if (String(source) === String(id ?? data?.id)) return COHORT_COPY.self
+              return relationship(value, context)
+            } },
+            { name: 'sourcePhase', type: 'number', validate: (value: number | null | undefined, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || value == null || positiveInteger(value) === true || COHORT_COPY.round },
+            { name: 'arms', type: 'select', hasMany: true, options: [...COHORT_ARMS], validate: (value: unknown, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || (Array.isArray(value) && value.length > 0 && value.every(arm => COHORT_ARMS.includes(arm))) || COHORT_COPY.arms },
+            metric('goalMetric'),
+            { name: 'goalCompleted', type: 'select', options: ['completed', 'notCompleted'], validate: (value: unknown, { siblingData }: ValidationContext) =>
+              siblingData?.kind !== 'cohort' || siblingData.goalMetric == null || value === 'completed' || value === 'notCompleted' || COHORT_COPY.goal },
+            { name: 'include', type: 'checkbox', defaultValue: true },
           ] },
         ] },
         { label: 'Groups', fields: [
@@ -137,10 +170,34 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
           ] },
         ] },
       ] },
+      { name: 'schedule', type: 'group', hooks: { beforeValidate: [({ value }) => {
+        // Give Payload a group object to traverse when a PATCH clears the schedule.
+        return value === null ? { startAt: null, endAt: null, timeZone: null, windows: [] } : value
+      }] }, fields: [
+        { name: 'startAt', type: 'date' },
+        { name: 'endAt', type: 'date', validate: async (value, context) => {
+          const valid = await date(value, context)
+          const start = (context.siblingData as { startAt?: string | Date } | undefined)?.startAt
+          return valid === true && value && start && new Date(value).getTime() <= new Date(start).getTime()
+            ? SCHEDULE_VALIDATION.endAt : valid
+        } },
+        { name: 'timeZone', type: 'text',
+          hooks: { beforeValidate: [({ operation, originalDoc, value }) =>
+            (operation === 'create' || operation === 'validate' && originalDoc?.id == null) && value === undefined ? options.timeZone : value] },
+          validate: (value: string | null | undefined) => value == null || value === '' || isValidTimeZone(value) || SCHEDULE_VALIDATION.timeZone },
+        { name: 'windows', type: 'array', fields: [
+          { name: 'days', type: 'json', required: true,
+            validate: value => Array.isArray(value) && value.length > 0 && value.every(day => weekdays.includes(day as Weekday)) || SCHEDULE_VALIDATION.days },
+          { name: 'from', type: 'text', required: true, validate: validClockTime },
+          { name: 'to', type: 'text', required: true, validate: validClockTime },
+        ] },
+      ] },
       { name: 'layerSlices', type: 'json', admin: { hidden: true } },
       { name: 'phase', type: 'number', defaultValue: 0, admin: { hidden: true } },
       { name: 'seed', type: 'text', admin: { hidden: true } },
-      ...['startedAt', 'stoppedAt', 'decidedAt', 'archivedAt'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
+      ...['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt', 'claimFrom', 'claimTo'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
+      { name: 'pausedBy', type: 'text', admin: { hidden: true } },
+      { name: 'pauseReason', type: 'textarea', maxLength: 500, admin: { hidden: true } },
       { name: 'decision', type: 'group', admin: { hidden: true }, fields: [
         { name: 'winnerArm', type: 'text' }, { name: 'verdictCode', type: 'text' }, { name: 'note', type: 'textarea' },
         // The frozen options contract has no auth collection or host config at factory time.

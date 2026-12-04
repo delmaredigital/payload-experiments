@@ -1,4 +1,8 @@
 export const OVERRIDE_ACCESS_ALLOW_LIST: Array<{ file: string; reason: string }> = [
+  { file: 'src/db/clickGoals.ts', reason: 'click-goal fairness reads published content raw' },
+  { file: 'src/db/placements.ts', reason: 'interacting-tests computes placement paths from published rows' },
+  { file: 'src/db/pageContent.ts', reason: 'version-identical compares published content raw (ids stripped)' },
+  { file: 'src/db/pageContent.ts', reason: "status computes a page's published (or never-published draft) path" },
   { file: 'src/db/publishedContent.ts', reason: "§7.8 make-content: the published main row, so Payload's draft baseline never fills a field (KI-1)" },
   { file: 'src/db/publishedContent.ts', reason: '§7.8 make-content: the latest draft version, so restoring the draft never drops fields the manager cannot read (KI-1)' },
   { file: "src/hooks/pageGuard.ts", reason: "§7.8 page guard: the hook must see test placements regardless of the editor's access" },
@@ -12,6 +16,9 @@ export const OVERRIDE_ACCESS_ALLOW_LIST: Array<{ file: string; reason: string }>
   { file: "src/manifest/compile.ts", reason: "§7.8: \"manifest reads\"" },
   { file: "src/db/manifest.ts", reason: "§7.8: \"manifest reads\"" },
   { file: "src/transitions/*", reason: "§7.8: \"transition endpoints' writes to plugin collections and `xp-state`\"" },
+  { file: 'src/transitions/start.ts', reason: 'Schedule design §8: cron uses the shared privileged experiment write to close an ended test without a manager actor' },
+  { file: 'src/transitions/startReads.ts', reason: '§7.8 system Start: trusted host code reads plugin readiness data without a manager actor' },
+  { file: 'src/transitions/placements.ts', reason: '§7.8 system Start: trusted host code checks placements across registered host collections without a manager actor' },
   { file: "src/hooks/contentChanges.ts", reason: "§7.8: \"the `contentChanges` hook and `recordContentChange`\"" },
   { file: "src/server/recordContentChange.ts", reason: "§7.8: \"the `contentChanges` hook and `recordContentChange`\"" },
   { file: "src/server/runResults.ts", reason: "§7.8: \"`runResults` writes and sweep\"" },

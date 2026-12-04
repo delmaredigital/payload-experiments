@@ -3,7 +3,7 @@ import type { Payload } from 'payload'
 import { NextRequest } from 'next/server.js'
 import type { ExperimentsServerRuntime } from '../types/runtime.js'
 import { pooledExecutor } from '../db/executor.js'
-import { insertEvents } from '../db/events.js'
+import { insertServerConversion } from '../db/events.js'
 import { readUnitCookie } from '../runtime/cookie.js'
 
 export async function trackConversion<TUser extends { id: string | number } = { id: string | number }>(serverRuntime: ExperimentsServerRuntime<TUser>, event: { eventName: string; value?: number; idempotencyKey: string; userId?: string; headers?: Headers }): Promise<void> {
@@ -38,9 +38,9 @@ export async function trackConversion<TUser extends { id: string | number } = { 
       }
     }
     if (!visitorId && !userId) return
-    await insertEvents(pooledExecutor(payload), [{ type: 'conversion', eventName: event.eventName, value: event.value ?? 1,
+    await insertServerConversion(pooledExecutor(payload), { eventName: event.eventName, value: event.value ?? 1,
       unitId: visitorId ?? userId!, unitType: visitorId ? 'visitor' : 'user', userId,
-      dedupeKey: `conversion:s:${event.idempotencyKey}`, ts: new Date().toISOString() }], message => payload!.logger.error(message))
+      idempotencyKey: event.idempotencyKey, ts: new Date().toISOString() }, message => payload!.logger.error(message))
   } catch (error) {
     try { payload?.logger.error({ err: safeError(error) }, 'Experiments: trackConversion failed') } catch { /* Never break the host's write path. */ }
   }

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { MetricSourceSelect } from '../../../src/admin/MetricSourceSelect.js'
-import { METRICS_COPY } from '../../../src/admin/copy/metrics.js'
+import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
 import { payloadUiMock, resetPayloadUiMock, setField, setFormFields } from '../_helpers/payloadUiMock.js'
 
 vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
@@ -36,4 +36,13 @@ test('shows the configured label and description', () => {
   render(<MetricSourceSelect path="source" field={{ ...field, label: 'Goal outcome', admin: { ...field.admin, description: 'Choose the outcome this goal measures.' } }} />)
   expect(screen.getByLabelText('Goal outcome')).toBeTruthy()
   expect(screen.getByText('Choose the outcome this goal measures.')).toBeTruthy()
+})
+
+test('a click-key value selects the serialized click option and has no revenue hint', () => {
+  setField({ value: 'click:hero-cta', setValue: vi.fn() })
+  render(<MetricSourceSelect path="source" field={{ ...field, admin: { custom: { sources: [...field.admin.custom.sources,
+    { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor' }] } } }} />)
+  expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('click:')
+  expect((screen.getByRole('combobox') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('A click on the page · yes/no')
+  expect(screen.queryByText(METRICS_COPY.revenueHint)).toBeNull()
 })

@@ -7,7 +7,7 @@ import { assign } from '../../src/runtime/assign.js'
 import { rememberManifest } from '../../src/server/context.js'
 import type { ExperimentsProxyRuntimeOptions, ExperimentsServerRuntimeOptions } from '../../src/types/runtime.js'
 
-export const secrets = ['current', 'old']
+export const secrets = ['current'.repeat(5), 'old'.repeat(11)]
 export const experiment = (patch: Partial<ManifestExperiment> = {}): ManifestExperiment => ({
   id: 7, slug: 'hero', kind: 'block', unitType: 'visitor', status: 'running', phase: 1,
   phaseKind: 'test', seed: '0123456789abcdef0123456789abcdef|', coverage: 1,
@@ -22,7 +22,7 @@ export const manifest = (experiments = [experiment()]): Manifest => ({ v: 1, rev
 export function runtime(m = manifest(), proxy: Partial<ExperimentsProxyRuntimeOptions> = {}, server: Partial<ExperimentsServerRuntimeOptions> = {}, custom = {}) {
   const payload = { config: { custom: { xp: custom } }, findByID: vi.fn() } as unknown as Payload
   const loadManifest = vi.fn(async () => m)
-  const rt = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', loadManifest, ...proxy }), { getPayload: vi.fn(async () => payload), ...server })
+  const rt = defineExperimentsServerRuntime(defineExperimentsProxyRuntime({ secret: secrets, apiRoute: '/api', rateLimitUnit: false, loadManifest, ...proxy }), { getPayload: vi.fn(async () => payload), ...server })
   return { rt, loadManifest, payload }
 }
 export function assignments(m = manifest()) {

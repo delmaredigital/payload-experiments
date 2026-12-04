@@ -26,8 +26,6 @@ const cases: Array<[string, (input: CheckStartInput) => void]> = [
   ['variant-count', i => { i.experiment.arms.push(...Array.from({ length: 3 }, () => ({ ...i.experiment.arms[1]!, weight: 0 }))) }],
   ['invalid-key', i => { i.experiment.arms[0]!.key = 'variantA' }],
   ['duplicate-key', i => { i.experiment.arms.push({ ...i.experiment.arms[1]!, weight: 0 }) }],
-  ['slot-required', i => { delete i.experiment.arms[1]!.slot }],
-  ['duplicate-slot', i => { i.experiment.arms[1]!.slot = 'control' }],
   ['no-planned-duration', i => { i.experiment.analysis = {} }],
   ['no-primary-metric', i => { i.experiment.metrics = {} }],
   ['no-reach-per-day', i => { i.experiment.exposurePolicy = 'manual' }],
@@ -49,19 +47,47 @@ const cases: Array<[string, (input: CheckStartInput) => void]> = [
   ['block-path-rule', i => { i.experiment.targeting = [{ attribute: 'path', op: 'eq', value: '/home' }] }],
 ]
 describe('checkStart', () => {
+  test.each([
+    ['stopped', 1, 0, undefined, true],
+    ['draft', 0, 0, undefined, false],
+    ['draft', 1, 0, undefined, false],
+    ['stopped', 0, 0, undefined, false],
+    ['stopped', undefined, 0, undefined, false],
+    ['stopped', 1, 0, 'placements-failed', false],
+    ['stopped', 1, 1, 'forbidden', false],
+    ['stopped', 1, 1, undefined, false],
+  ] as const)('removed block: status=%s phase=%s placements=%s error=%s', (status, phase, count, placementError, removed) => {
+    const input = ready()
+    Object.assign(input.experiment, { status, phase })
+    input.placements = input.placements!.slice(0, count)
+    input.placementError = placementError
+    const checks = checkStart(input)
+    expect(checks).toContainEqual({ code: 'placement-removed', ok: !removed })
+    expect(checks).toContainEqual({ code: 'no-placements', ok: removed || count > 0 && placementError === undefined,
+      ...(placementError ? { detail: placementError } : {}) })
+  }, 5_000) // Measured max 1.461 ms locally; cap exceeds 3×.
   test.each(cases)('refuses %s', (code, mutate) => {
     const input = ready(); mutate(input)
     expect(checkStart(input)).toContainEqual(expect.objectContaining({ code, ok: false }))
   })
+  test.each([undefined, 'control', 'variantB'] as const)('checks block content by version key when the stored slot is %s', slot => {
+    const input = ready()
+    input.experiment.arms[1]!.slot = slot
+    expect(checkStart(input).every(check => check.ok)).toBe(true)
+    input.placements![0]!.slots.variantA = 0
+    expect(checkStart(input).filter(check => !check.ok)).toEqual([
+      { code: 'empty-slot', ok: false, detail: [expect.objectContaining({ missing: ['variantA'] })] },
+    ])
+  })
   test('all checks pass and remain in fixed order even when many checks fail', () => {
     const input = ready()
-    const order = ['invalid-status', ...ARM_CHECK_ORDER, 'no-planned-duration', 'no-primary-metric', 'no-reach-per-day', 'page-no-targets', 'page-in-use', 'page-target-unpublished', 'page-targets-unchecked', 'page-user-unit', 'flag-no-point', 'flag-params-invalid', 'flag-point-busy', 'flag-placement-missing', 'no-placements', 'empty-slot', 'make-content-unsupported', 'layer-unit-mismatch', 'layer-full', 'unknown-metric-source', 'unit-source-mismatch', 'block-path-rule', 'undeclared-targeting-key', 'invalid-targeting-rule']
+    const order = ['invalid-status', ...ARM_CHECK_ORDER, 'no-planned-duration', 'no-primary-metric', 'no-reach-per-day', 'page-no-targets', 'interacting-tests', 'unknown-collection', 'version-same-address', 'page-in-use', 'page-target-unpublished', 'page-targets-unchecked', 'page-user-unit', 'flag-no-point', 'flag-params-invalid', 'flag-point-busy', 'flag-placement-missing', 'no-placements', 'placement-removed', 'placement-unpublished', 'nested-tests', 'duplicate-version-row', 'empty-slot', 'make-content-unsupported', 'layer-unit-mismatch', 'layer-full', 'goal-in-some-versions', 'unknown-metric-source', 'unit-source-mismatch', 'block-path-rule', 'undeclared-targeting-key', 'invalid-targeting-rule']
     expect(checkStart(input)).toEqual(order.map(code => ({ code, ok: true })))
     for (const [, mutate] of cases) {
       const changed = ready(); mutate(changed)
       expect(checkStart(changed).map(check => check.code)).toEqual(order)
     }
-  })
+  }, 5_000) // Measured 1.873 ms locally; cap exceeds 3×.
   test('block path rules report only offending indexes before other targeting failures', () => {
     const input = ready()
     input.experiment.targeting = [
@@ -82,7 +108,7 @@ describe('checkStart', () => {
     input.experiment.arms.push({ key: 'holdout', label: 'Holdout', kind: 'holdout', weight: 0 })
     expect(checkStart(input).every(check => check.ok)).toBe(true)
     input.experiment.kind = 'page'
-    input.experiment.arms = input.experiment.arms.map(arm => arm.kind === 'holdout' ? arm : { ...arm, pageTarget: '/hello' })
+    input.experiment.arms = input.experiment.arms.map(arm => arm.kind === 'holdout' ? arm : { ...arm, pageTarget: `/${arm.key}` })
     expect(checkStart(input).every(check => check.ok)).toBe(true)
   })
   test.each(['user', 'visitor'] as const)('events sources serve %s experiments', unitType => {
@@ -170,3 +196,128 @@ test('pageTargetPaths covers every path the runtime matches, holdout and empty t
   ] as never)).toEqual(['/', '/a', '/h'])
 })
 
+test('readiness separates different findings and combines matching identical warnings', () => {
+  const input = ready(), base = input.placements![0]!
+  input.placements = [
+    { ...base, locale: 'en', allLocales: true, identicalSlots: ['variantA'], slots: { ...base.slots, control: 0 } },
+    { ...base, locale: 'fr', allLocales: true, identicalSlots: ['variantA'], slots: { ...base.slots, variantA: 0 } },
+  ]
+  const checks = checkStart(input)
+  expect(checks.find(c => c.code === 'empty-slot')?.detail).toEqual([
+    { collection: 'pages', id: 1, title: 'Home · Languages: en', locales: ['en'], localeCodes: ['en'], slots: input.placements[0]!.slots, missing: ['control'] },
+    { collection: 'pages', id: 1, title: 'Home · Languages: fr', locales: ['fr'], localeCodes: ['fr'], slots: input.placements[1]!.slots, missing: ['variantA'] },
+  ])
+  expect(checks.filter(c => c.code === 'version-identical').map(c => c.detail)).toEqual([
+    { collection: 'pages', id: 1, title: 'Home · All languages', allLocales: true, arm: 'variantA' },
+  ])
+})
+
+test.each(['version-identical', 'duplicate-version-row', 'placement-unpublished', 'empty-slot'] as const)('%s groups the same finding across all or some languages', code => {
+  const input = ready(), base = input.placements![0]!
+  input.placementLocaleCodes = ['en', 'fr', 'de']
+  input.placements = ['English', 'French', 'German'].map((label, index) => ({ ...base, locale: ['en', 'fr', 'de'][index], localeLabel: label, allLocales: true,
+    published: code !== 'placement-unpublished', identicalSlots: code === 'version-identical' ? ['variantA'] : [], duplicateRows: code === 'duplicate-version-row',
+    slots: { ...base.slots, variantA: code === 'empty-slot' ? 0 : 1 } }))
+  const details = () => checkStart(input).filter(check => check.code === code && (!check.ok || check.warning)).flatMap(check => Array.isArray(check.detail) ? check.detail : [check.detail])
+  expect(details()).toEqual([expect.objectContaining({ title: 'Home · All languages' })])
+  const german = input.placements[2]!
+  german.identicalSlots = []; german.duplicateRows = false; german.published = true; german.slots = { ...base.slots }
+  if (code === 'placement-unpublished') input.placements.pop() // No published counterpart: metadata still names every configured language.
+  expect(details()).toEqual([expect.objectContaining({ title: 'Home · Languages: English, French' })])
+  input.placements[1]!.title = 'Accueil'
+  expect(details()).toEqual([expect.objectContaining({ title: 'Home · Languages: English, French' })]) // Translated titles do not split an identical finding.
+  Object.assign(input, { placementLocale: 'fr', placementDefaultLocale: 'en' })
+  expect(details()).toEqual([expect.objectContaining({ title: 'Accueil · Languages: English, French' })])
+  Object.assign(input, { placementLocale: 'de' })
+  expect(details()).toEqual([expect.objectContaining({ title: 'Home · Languages: English, French' })])
+  input.placements.reverse()
+  expect(details()).toEqual([expect.objectContaining({ title: 'Home · Languages: French, English' })])
+})
+
+test('readiness groups localized findings at their first scan occurrence among plain collections', () => {
+  const input = ready(), base = input.placements![0]!
+  input.placementLocaleCodes = ['en', 'fr']
+  input.placements = [
+    { ...base, locale: 'en', localeLabel: 'English', duplicateRows: true },
+    { ...base, collection: 'plain', id: 2, title: 'Plain', duplicateRows: true },
+    { ...base, locale: 'fr', localeLabel: 'French', title: 'Accueil', duplicateRows: true },
+    { ...base, collection: 'plain', id: 3, title: 'Last', duplicateRows: true },
+  ]
+  expect(checkStart(input).find(check => check.code === 'duplicate-version-row')?.detail).toEqual([
+    { collection: 'pages', id: 1, title: 'Home · All languages', allLocales: true },
+    { collection: 'plain', id: 2, title: 'Plain' },
+    { collection: 'plain', id: 3, title: 'Last' },
+  ])
+})
+
+test('empty content groups the same missing version despite differing nonempty content counts', () => {
+  const input = ready(), base = input.placements![0]!
+  input.placementLocaleCodes = ['en', 'fr', 'de']
+  input.placements = [
+    { ...base, locale: 'en', localeLabel: 'English', slots: { ...base.slots, control: 3, variantA: 0 } },
+    { ...base, locale: 'fr', localeLabel: 'French', slots: { ...base.slots, variantA: 0 } },
+    { ...base, locale: 'de', localeLabel: 'German', slots: { ...base.slots, control: 0 } },
+  ]
+  expect(checkStart(input).find(check => check.code === 'empty-slot')?.detail).toEqual([
+    expect.objectContaining({ title: 'Home · Languages: English, French', locales: ['English', 'French'] }),
+    expect.objectContaining({ title: 'Home · Languages: German', locales: ['German'] }),
+  ])
+})
+
+test('identical warnings keep different affected versions in separate language groups', () => {
+  const input = ready(), base = input.placements![0]!
+  input.experiment.arms.push({ key: 'variantB', label: 'Variant B', kind: 'variant', weight: 0, slot: 'variantB' })
+  input.placementLocaleCodes = ['en', 'fr', 'de']
+  input.placements = ['English', 'French', 'German'].map((label, index) => ({ ...base,
+    locale: ['en', 'fr', 'de'][index], localeLabel: label, identicalSlots: [index === 2 ? 'variantB' : 'variantA'],
+  }))
+  expect(checkStart(input).filter(check => check.code === 'version-identical').map(check => check.detail)).toEqual([
+    expect.objectContaining({ arm: 'variantA', title: 'Home · Languages: English, French' }),
+    expect.objectContaining({ arm: 'variantB', title: 'Home · Languages: German' }),
+  ])
+})
+
+
+test('nested pairs dedupe per page and combine only their affected languages', () => {
+  const input = ready(), base = input.placements![0]!
+  input.placementLocaleCodes = ['en', 'fr']; input.placementLocale = 'fr'
+  const pair = { outer: 'Outer', inner: 'Inner' }
+  input.placements = [
+    ...['en', 'fr'].flatMap(locale => [0, 1].map(() => ({ ...base, locale, localeLabel: locale === 'en' ? 'English' : 'French',
+      title: locale === 'fr' ? 'Accueil' : 'Home', nestedTests: [pair, pair] }))),
+    { ...base, id: 2, title: 'About', locale: 'fr', localeLabel: 'French', nestedTests: [pair] },
+  ]
+  expect(checkStart(input).find(check => check.code === 'nested-tests')).toEqual({ code: 'nested-tests', ok: false, detail: [
+    { collection: 'pages', id: 1, title: 'Accueil · All languages', allLocales: true, ...pair },
+    { collection: 'pages', id: 2, title: 'About · Languages: French', locales: ['French'], ...pair },
+  ] })
+  input.placements = [base, base].map(placement => ({ ...placement, nestedTests: [pair, pair] }))
+  expect(checkStart(input).find(check => check.code === 'nested-tests')?.detail).toEqual([{ collection: 'pages', id: 1, title: 'Home', ...pair }])
+})
+
+test('nested pairs with equal names retain distinct slug identities', () => {
+  const input = ready(), base = input.placements![0]!
+  const pairs = ['one', 'two'].map(slug => ({ outer: 'Same outer name', inner: 'Same inner name', outerSlug: `outer-${slug}`, innerSlug: `inner-${slug}` }))
+  input.placements = [{ ...base, nestedTests: pairs }]
+  expect(checkStart(input).find(check => check.code === 'nested-tests')?.detail).toEqual(pairs.map(pair => ({ collection: 'pages', id: 1, title: 'Home', ...pair })))
+})
+
+test('cohort readiness reports invalid source, disabled lookup, open negative goal and a cycle', () => {
+  const input = ready()
+  const goal = { metricId: '2', completed: false }
+  input.experiment.targeting = [{ kind: 'cohort', experiment: '7', phase: 'latest', arms: ['variantA'], goal, include: true }]
+  const failures = () => checkStart(input).filter(row => !row.ok)
+  expect(failures()).toContainEqual({ code: 'cohort-lookup-missing', ok: false })
+  input.cohortFacts = { proxyLookup: true, now: new Date('2026-12-01T12:00:00Z'), cutoff: new Date('2026-11-01'), rules: new Map() }
+  expect(failures()).toEqual([{ code: 'cohort-source-invalid', ok: false, detail: { rule: 0, reason: 'source' } }])
+  const phase: import('../../src/db/snapshots.js').ResultsPhase = { experiment: 7, phase: 2, phaseKind: 'test',
+    startedAt: '2026-11-29T00:00:00Z', endedAt: '2026-12-01T00:00:00Z', seed: 'source|', arms: defaultArms('code'), allocation: 100,
+    metricDefinitions: [{ metricId: 2, name: 'Signup', kind: 'binomial', role: 'primary', source: 'events:signup',
+      direction: 'increase', attributionWindowHours: 168, minSampleSize: 100 }],
+    analysis: { method: 'sequential', cuped: 'off', minExposuresPerArm: 100, plannedDurationDays: 14 } }
+  input.cohortFacts.rules.set(0, { source: { phase, unitType: 'visitor' }, cycle: true, hasExposure: true })
+  expect(failures().map(row => row.code)).toEqual(['cohort-cycle', 'cohort-source-open'])
+  input.cohortFacts.now = new Date('2026-12-02T00:00:00Z')
+  input.cohortFacts.rules.get(0)!.cycle = false
+  expect(failures()).toEqual([])
+})

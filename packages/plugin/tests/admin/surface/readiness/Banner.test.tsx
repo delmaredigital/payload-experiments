@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
-import { ACTIONS_COPY } from '../../../../src/admin/copy/actions.js'
+import '../../../_helpers/popover.js'
+import { changeField, openSelect } from '../../../_helpers/select.js'
+import { ACTIONS_COPY } from '../../../../src/testSurface/copy/actions.js'
+import { COHORT_COPY } from '../../../../src/testSurface/copy/cohorts.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Banner } from '../../../../src/admin/surface/readiness/Banner.js'
-import * as adminApi from '../../../../src/admin/api.js'
-import { SaveStatus } from '../../../../src/admin/surface/readiness/SaveStatus.js'
-import { readinessParts } from '../../../../src/admin/surface/readiness/parts.js'
+import { useTestDocument } from '../../../../src/testSurface/surface/useTestDocument.js'
+import { ResultsHeader } from '../../../../src/admin/surface/results/ResultsHeader.js'
+import { ReadinessBar } from '../../../../src/testSurface/surface/test/ReadinessBar.js'
+import { QuickTestActions } from '../../../../src/puck/editor/QuickTestActions.js'
+import type { SectionProps } from '../../../../src/testSurface/surface/contracts.js'
+const Banner = (props: SectionProps) => <ReadinessBar {...props} onHeightChange={() => {}} />
+import * as adminApi from '../../../../src/testSurface/api.js'
+import { SaveStatus } from '../../../../src/testSurface/surface/readiness/SaveStatus.js'
+import { readinessParts } from '../../../../src/testSurface/surface/readiness/parts.js'
 import { expectedConfirm } from '../../../../src/transitions/confirmPhrases.js'
 import { resetPayloadUiMock } from '../../_helpers/payloadUiMock.js'
 import { props, preflight, doc } from './fixtures.js'
@@ -35,115 +44,154 @@ test.each([
   render(<Banner {...p} />)
   fireEvent.click(button(action))
   if (action === 'Add a goal') {
+    await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+    openSelect(screen.getByRole('combobox', { name: 'Goal' }))
     await screen.findByRole('option', { name: 'New outcome' })
-    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: '4' } })
+    changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: '4' } })
   }
   fireEvent.click(dialogButton(action))
   expect((await screen.findByRole('alert')).textContent).toBe(expected)
   expect(p.test.reload).not.toHaveBeenCalled()
+  fireEvent.click(dialogButton('Cancel'))
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
 })
 
 test('exports the complete parts and a ready primary Start for a draft', () => {
-  expect(readinessParts.Banner).toBe(Banner)
   expect(readinessParts.SaveStatus).toBe(SaveStatus)
   render(<Banner {...props()} />)
-  expect(screen.getByRole('status').textContent).toBe('Ready to start.')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Ready to start.')
   expect(button('Start').disabled).toBe(false)
   expect(button('Start').closest('.xp-readiness--ready')).toBeTruthy()
 })
-test('only the first missing item is shown, linked in section order, and disables Start with its tooltip', () => {
+test('missing items are linked in section order and disable Start with a visible reason', () => {
   render(<Banner {...props({}, { preflight: preflight([{ code: 'no-planned-duration', ok: false }, { code: 'no-primary-metric', ok: false }]) })} />)
-  expect(screen.getByRole('link').getAttribute('href')).toBe('#section-win')
-  expect(screen.getByRole('status').textContent).toBe('Next: Choose a goal.')
+  expect(screen.getAllByRole('link')[0]!.getAttribute('href')).toBe('#section-win')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('Before you can start:')
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('Choose a goal.')
-  expect(screen.queryByText('Choose how long to run it.')).toBeNull()
+  expect(screen.getByText('Choose how long to run it.')).toBeTruthy()
 })
 test('block path refusal shows its message and removal line in Who takes part and disables Start', () => {
   render(<Banner {...props({}, { preflight: preflight([{ code: 'block-path-rule', ok: false, detail: { rules: [1] } }]) })} />)
   const message = 'Remove the page-path rule in Who takes part; page block tests run on their page.'
-  expect(screen.getByRole('status').textContent).toContain(message)
-  expect(screen.getByText('Remove rule').closest('a')?.getAttribute('href')).toBe('#section-who')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain(message)
+  expect(screen.getByText(message).closest('a')?.getAttribute('href')).toBe('#section-who')
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe(message)
 })
 test.each([{ hasUnsaved: true }, { saving: 'saving' as const }])('Start disabled when changes are pending: %j', patch => {
   render(<Banner {...props({}, patch)} />)
   expect(button('Start').disabled).toBe(true)
-  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('Save your changes first.')
+  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('saving' in patch
+    ? 'Wait for your changes to save.' : 'Finish your edits before starting the test.')
 })
 test('absent preflight never permits a start; a header refusal has no section link', () => {
   const view = render(<Banner {...props({}, { preflight: null })} />)
   expect(button('Start').disabled).toBe(true)
-  expect(screen.getByRole('status').textContent).toBe('Checking readiness…')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('Checking readiness…')
   view.rerender(<Banner {...props({}, { preflight: preflight([{ code: 'page-user-unit', ok: false }]) })} />)
   expect(screen.queryByRole('link')).toBeNull()
-  expect(screen.getByRole('status').textContent).toBe('Next: Whole-page tests count visitors. Create the test again counting visitors.')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('Whole-page tests count visitors. Create the test again counting visitors.')
 })
-test('draft start is direct, locks synchronously, posts once with credentials and reloads on success', async () => {
+test('draft Start confirms, locks synchronously, posts once with credentials and reloads on success', async () => {
   let resolve!: (value: Response) => void
   const fetcher = vi.fn().mockReturnValue(new Promise<Response>(done => { resolve = done }))
   vi.stubGlobal('fetch', fetcher)
   const p = props()
   render(<Banner {...p} />)
-  act(() => { button('Start').click(); button('Start').click() })
+  const start = button('Start')
+  fireEvent.click(start)
+  expect(fetcher).not.toHaveBeenCalled()
+  const cancel = dialogButton('Cancel')
+  expect(document.activeElement).toBe(cancel)
+  fireEvent.click(cancel)
+  expect(fetcher).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(start)
+  fireEvent.click(start)
+  const confirm = dialogButton('Start')
+  act(() => { confirm.click(); confirm.click() })
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher.mock.calls[0]?.[0]).toBe('/custom-api/xp/experiments/xp1/start')
   expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', credentials: 'include' })
-  expect(screen.queryByRole('dialog')).toBeNull()
   resolve(success())
   await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
-  fireEvent.click(button('Start'))
-  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
-test('a server refusal appears inline and allows a later attempt', async () => {
+test('a server refusal appears in the Start confirmation and allows a later attempt', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(response({ errors: [{ code: 'future-refusal', message: 'Someone else started this test.' }] }, 409)).mockResolvedValueOnce(success())
   vi.stubGlobal('fetch', fetcher)
   const p = props()
   render(<Banner {...p} />)
   fireEvent.click(button('Start'))
-  expect((await screen.findByRole('alert')).textContent).toBe('Someone else started this test.')
+  fireEvent.click(dialogButton('Start'))
+  expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toBe('Someone else started this test.')
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
+  fireEvent.click(dialogButton('Start'))
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(2))
+})
+test.each(['draft', 'stopped'] as const)('a Start access refusal stays in the %s confirmation until dismissal', async status => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ errors: [{ code: 'forbidden' }] }, 403)))
+  const p = props({ status })
+  render(<Banner {...p} />)
+  const label = status === 'stopped' ? 'Start a new round' : 'Start'
+  fireEvent.click(button(label))
+  fireEvent.click(dialogButton(label))
+  const dialog = within(screen.getByRole('dialog'))
+  expect((await dialog.findByRole('alert')).textContent).toBe("You don't have permission to do this.")
+  expect(dialogButton(label).disabled).toBe(true)
   expect(p.test.reload).not.toHaveBeenCalled()
-  fireEvent.click(button('Start'))
-  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
+  fireEvent.click(dialogButton('Cancel'))
+  expect(p.test.reload).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 test('stopped test shows the date and restart copy, confirms before posting, then reloads', async () => {
-  const p = props({ status: 'stopped', stoppedAt: '2026-11-01T12:00:00Z' })
+  const p = props({ status: 'stopped', stoppedAt: new Date(2026, 10, 1, 12).toISOString() })
   const fetcher = vi.fn().mockResolvedValue(success())
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
-  expect(screen.getByText('Stopped 1 Nov 2026. Edit the versions, goal, audience or length below, then start again (results restart).')).toBeTruthy()
+  expect(screen.getByText('Stopped Nov 1, 2026. You can edit the versions, goal, audience or length. Starting again resets the results.')).toBeTruthy()
   fireEvent.click(button('Start a new round'))
   expect(fetcher).not.toHaveBeenCalled()
-  expect(screen.getByText('Starting again begins a new round; results restart.')).toBeTruthy()
+  expect(screen.getByText('Visitors will start seeing test versions again. New results go into a new round, and earlier results are kept.')).toBeTruthy()
   act(() => { dialogButton('Start a new round').click(); dialogButton('Start a new round').click() })
   await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
-test('running sentence omits unknown parts and offers only the three status actions', () => {
+test('running sentence omits unknown parts and offers the running actions', () => {
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...props({ status: 'running', analysis: null })} />)
-  expect(screen.getByRole('status').textContent).toBe('Running')
-  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Stop', 'Add a goal', 'Let more people in'])
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running')
+  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Pause', 'Add a goal', 'Let more people in', 'Stop'])
   expect(fetcher).not.toHaveBeenCalled()
 })
+test.each([
+  ['2026-11-27T12:01:00', 'about 2 days to go'],
+  ['2026-11-28T12:01:00', 'last planned day'],
+  ['2026-11-29T12:01:00', 'past the planned end'],
+])('the banner and results header show the planned time left on %s', (now, countdown) => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(now).getTime())
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
+  render(<><Banner {...p} /><ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null} children={null} /></>)
+  expect(screen.getAllByText(`Running since Nov 1, 2026 · ${countdown}`)).toHaveLength(2)
+})
 test('running people count comes from the summary with results access, once per mount and status', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 2, 12).getTime())
   const fetcher = vi.fn().mockImplementation(async () => response({ xp1: { exposures: 1200, days: 1, verdict: null } }))
   vi.stubGlobal('fetch', fetcher)
-  const p = props({ status: 'running', startedAt: '2026-11-01T12:00:00Z' })
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
   p.surface.canReadResults = true
   const view = render(<Banner {...p} />)
-  await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1,200 people so far'))
-  expect(screen.getByRole('status').textContent).toMatch(/^Running since 1 Nov 2026 · 1,200 people so far · about \d+ days to go$/)
+  await waitFor(() => expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('1,200 people so far'))
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toMatch(/^Running since Nov 1, 2026 · 1,200 people so far · about \d+ days to go$/)
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher).toHaveBeenCalledWith('/custom-api/xp/experiments/summary?ids=xp1', { method: 'GET', credentials: 'include' })
   view.rerender(<Banner {...p} test={{ ...p.test, doc: { ...p.test.doc!, name: 'New name' } }} />)
   expect(fetcher).toHaveBeenCalledTimes(1)
   view.rerender(<Banner {...p} test={{ ...p.test, doc: { ...p.test.doc!, status: 'stopped' } }} />)
   view.rerender(<Banner {...p} />)
-  await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1,200 people so far'))
+  await waitFor(() => expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('1,200 people so far'))
   expect(fetcher).toHaveBeenCalledTimes(2)
 })
 test.each(['forbidden', 'missing', 'missing count', 'no body'])('running omits unavailable summary people count: %s', async kind => {
@@ -154,7 +202,7 @@ test.each(['forbidden', 'missing', 'missing count', 'no body'])('running omits u
   p.surface.canReadResults = true
   await act(async () => { render(<Banner {...p} />) })
   expect(fetcher).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('status').textContent).toBe('Running')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running')
   expect(screen.queryByRole('alert')).toBeNull()
 })
 test.each(['failed response', 'rejection'])('running keeps the successful count after a summary refresh %s', async failure => {
@@ -166,10 +214,10 @@ test.each(['failed response', 'rejection'])('running keeps the successful count 
   else summary.mockResolvedValueOnce({ ok: false, status: 503, message: 'Unavailable', retryable: true })
   vi.spyOn(adminApi, 'createApi').mockReturnValue({ ...api, summary })
   const view = render(<Banner {...p} resultsVersion={1} />)
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Running · 1,200 people so far'))
+  await waitFor(() => expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running · 1,200 people so far'))
   await act(async () => { view.rerender(<Banner {...p} resultsVersion={2} />) })
   expect(summary).toHaveBeenCalledTimes(2)
-  expect(screen.getByRole('status').textContent).toBe('Running · 1,200 people so far')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running · 1,200 people so far')
 })
 test('a rejected summary on first load leaves the count unknown', async () => {
   const p = props({ status: 'running', analysis: null })
@@ -179,36 +227,40 @@ test('a rejected summary on first load leaves the count unknown', async () => {
   vi.spyOn(adminApi, 'createApi').mockReturnValue({ ...api, summary })
   await act(async () => { render(<Banner {...p} />) })
   expect(summary).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('status').textContent).toBe('Running')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running')
 })
 test('running allocation at 100% is disabled with an explanation', () => {
   render(<Banner {...props({ status: 'running', allocation: 100 })} />)
   expect(button('Let more people in').disabled).toBe(true)
-  expect(button('Let more people in').closest('[title]')?.getAttribute('title')).toBe('Everyone already takes part.')
+  const help = screen.getByText('Everyone already takes part.')
+  expect(button('Let more people in').getAttribute('aria-describedby')).toBe(help.id)
 })
 test('Stop uses the established confirmation and displays a refusal inside the dialog', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ errors: [{ message: 'This test was already stopped.' }] }, 409)))
-  const p = props({ status: 'running' })
+  const fetcher = vi.fn().mockResolvedValue(response({ errors: [{ message: 'This test was already stopped.' }] }, 409))
+  vi.stubGlobal('fetch', fetcher)
+  const p = props({ status: 'running', phase: 2 })
   render(<Banner {...p} />)
   fireEvent.click(button('Stop'))
   expect(document.activeElement).toBe(dialogButton('Cancel'))
-  expect(screen.getByText('Everyone will see the Original. Starting again begins a new round; results restart.')).toBeTruthy()
+  expect(screen.getByText('Visitors will go back to Original. The test stops collecting data and keeps its results. Starting again begins a new round.')).toBeTruthy()
   fireEvent.click(dialogButton('Stop'))
+  expect(JSON.parse(fetcher.mock.calls[0]?.[1].body)).toEqual({ phase: 2 })
   expect((await screen.findByRole('alert')).textContent).toBe('This test was already stopped.')
-  expect(p.test.reload).not.toHaveBeenCalled()
+  expect(p.test.reload).toHaveBeenCalledTimes(1)
 })
 test('decided uses saved winner label and model actions, including typed discard and Archive after content', async () => {
-  const p = props({ status: 'decided', decidedAt: '2026-11-01T12:00:00Z',
+  const p = props({ status: 'decided', decidedAt: new Date(2026, 10, 1, 12).toISOString(),
     arms: [...doc.arms, { key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0 }],
     decision: { winnerArm: 'variantA', contentReport: { docs: [{ collection: 'pages', id: 1, ok: true }] } } })
   const fetcher = vi.fn().mockResolvedValue(success())
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
-  expect(screen.getByRole('status').textContent).toBe('Decided 1 Nov 2026: Short headline.')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Decided Nov 1, 2026: Short headline.')
   for (const name of ['Make it the content', 'Release holdout', 'Discard winner', 'Finish archiving']) expect(button(name)).toBeTruthy()
   fireEvent.click(button('Discard winner'))
+  expect(dialogButton('Discard winner').classList.contains('xp-ui-button--danger')).toBe(true)
   expect(dialogButton('Discard winner').disabled).toBe(true)
-  fireEvent.change(screen.getByLabelText('Confirmation'), { target: { value: expectedConfirm('discard', 'Short headline') } })
+  changeField(screen.getByLabelText('Confirmation'), { target: { value: expectedConfirm('discard', 'Short headline') } })
   fireEvent.click(dialogButton('Discard winner'))
   await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
   expect(JSON.parse(fetcher.mock.calls[0]?.[1].body)).toEqual({ mode: 'discard', confirmation: 'discard winner' })
@@ -238,7 +290,7 @@ test.each([true, false])('make-content shows its per-document report until Done,
   expect(screen.getByText(ok ? 'pages/2: Updated' : `pages/2: Failed — ${ACTIONS_COPY.contentReasons['update-failed']}`)).toBeTruthy()
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher.mock.calls[0]?.[0]).toBe('/custom-api/xp/experiments/xp1/make-content')
-  expect(p.test.reload).not.toHaveBeenCalled()
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(dialogButton('Done').disabled).toBe(false)
   fireEvent.click(dialogButton('Done'))
@@ -247,26 +299,26 @@ test.each([true, false])('make-content shows its per-document report until Done,
 })
 test('archived has no actions; read-only users get status without mutation controls', () => {
   const view = render(<Banner {...props({ status: 'archived' })} />)
-  expect(screen.getByRole('status').textContent).toBe('Archived.')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Archived.')
   expect(screen.queryByRole('button')).toBeNull()
   const p = props({ status: 'running' })
   view.rerender(<Banner {...p} surface={{ ...p.surface, canManage: false }} />)
   expect(screen.queryByRole('button')).toBeNull()
 })
 test('allocate validates strictly upwards, posts once, and reloads', async () => {
-  const p = props({ status: 'running' })
+  const p = props({ status: 'running', phase: 2 })
   let resolve!: (value: Response) => void
   const fetcher = vi.fn().mockReturnValue(new Promise<Response>(done => { resolve = done }))
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...p} />)
   fireEvent.click(button('Let more people in'))
   const field = screen.getByLabelText('How many people take part (%)')
-  fireEvent.change(field, { target: { value: '40' } })
+  changeField(field, { target: { value: '40' } })
   expect(dialogButton('Let more people in').disabled).toBe(true)
-  fireEvent.change(field, { target: { value: '60' } })
+  changeField(field, { target: { value: '60' } })
   act(() => { dialogButton('Let more people in').click(); dialogButton('Let more people in').click() })
   expect(fetcher).toHaveBeenCalledTimes(1)
-  expect(JSON.parse(fetcher.mock.calls[0]?.[1].body)).toEqual({ allocation: 60 })
+  expect(JSON.parse(fetcher.mock.calls[0]?.[1].body)).toEqual({ allocation: 60, phase: 2 })
   expect(fetcher.mock.calls[0]?.[0]).toBe('/custom-api/xp/experiments/xp1/allocate')
   resolve(success())
   await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
@@ -278,15 +330,19 @@ test.each(['secondary', 'guardrail'])('metric adapter excludes attached goals an
   render(<Banner {...p} />)
   fireEvent.click(button('Add a goal'))
   expect(screen.getByRole('dialog', { name: 'Add a goal' })).toBeTruthy()
-  expect(screen.getByText('Add a guardrail or something to watch')).toBeTruthy()
+  expect(screen.getByText('Add a goal to track alongside the main goal.')).toBeTruthy()
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Goal' }))
   await screen.findByRole('option', { name: 'New outcome' })
   expect(screen.queryByRole('option', { name: 'Main' })).toBeNull()
   expect(screen.queryByRole('option', { name: 'Attached' })).toBeNull()
-  expect(within(screen.getByLabelText('Metric')).queryByRole('option', { name: 'Guardrail' })).toBeNull()
-  expect(within(screen.getByLabelText('Metric')).queryAllByRole('option').map(option => (option as HTMLOptionElement).value)).not.toContain('3')
-  expect(screen.queryByRole('option', { name: 'Primary' })).toBeNull()
-  fireEvent.change(screen.getByLabelText('Metric'), { target: { value: '4' } })
-  fireEvent.change(screen.getByLabelText('Role'), { target: { value: role } })
+  expect(openSelect(screen.getByRole('combobox', { name: 'Goal' })).queryByRole('option', { name: 'Guardrail' })).toBeNull()
+  expect(openSelect(screen.getByRole('combobox', { name: 'Goal' })).queryAllByRole('option').map(option => option.dataset.value)).not.toContain('3')
+  const roles = openSelect(screen.getByRole('combobox', { name: 'How it counts' }))
+  expect(roles.getAllByRole('option').map(option => option.textContent)).toEqual(['Main goal', 'Also tracked', 'Must not get worse'])
+  expect(roles.getByRole('option', { name: 'Main goal' }).getAttribute('aria-disabled')).toBe('true')
+  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: '4' } })
+  changeField(screen.getByRole('combobox', { name: 'How it counts' }), { target: { value: role } })
   act(() => { dialogButton('Add a goal').click(); dialogButton('Add a goal').click() })
   await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(1))
   expect(fetcher).toHaveBeenCalledTimes(2)
@@ -299,24 +355,26 @@ test.each([['idle', 'Saved'], ['saving', 'Saving…'], ['saved', 'Saved'], ['err
   else expect(screen.queryByRole('status')).toBeNull()
 })
 test('preflight error has a guarded retry that refreshes only the readiness check', async () => {
-  const p = props({}, { preflightError: 'network error' })
+  const p = props({}, { preflightError: "Couldn't check readiness. Try again." })
   render(<SaveStatus test={p.test} />)
-  expect(screen.getByRole('alert').textContent).toBe('network error')
+  expect(screen.getByRole('alert').textContent).toBe("Couldn't check readiness. Try again.")
   act(() => { button('Try again').click(); button('Try again').click() })
   await waitFor(() => expect(p.test.refreshPreflight).toHaveBeenCalledTimes(1))
   expect(p.test.reload).not.toHaveBeenCalled()
 })
-test('retry cannot discard staged changes', () => {
-  const p = props({}, { preflightError: 'network error', hasUnsaved: true })
+test('readiness retry is available with staged changes and does not reload the document', async () => {
+  const p = props({}, { preflightError: "Couldn't check readiness. Try again.", hasUnsaved: true })
   render(<SaveStatus test={p.test} />)
-  expect(button('Try again').disabled).toBe(true)
-  expect(button('Try again').closest('[title]')?.getAttribute('title')).toBe('Save your changes first.')
+  expect(button('Try again').disabled).toBe(false)
+  await act(async () => { button('Try again').click() })
+  expect(p.test.refreshPreflight).toHaveBeenCalledOnce()
+  expect(p.test.reload).not.toHaveBeenCalled()
 })
 
 
 test('retained passing preflight never enables Start after a failed readiness refresh', () => {
-  render(<Banner {...props({}, { preflight: preflight([{ code: 'no-primary-metric', ok: true }]), preflightError: 'network error' })} />)
-  expect(screen.getByRole('status').textContent).toBe("Couldn't check readiness. Try again.")
+  render(<Banner {...props({}, { preflight: preflight([{ code: 'no-primary-metric', ok: true }]), preflightError: "Couldn't check readiness. Try again." })} />)
+  expect(screen.getByRole('alert').textContent).toBe("Couldn't check readiness. Try again.")
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe("Couldn't check readiness. Try again.")
   expect(button('Start').closest('.xp-readiness--ready')).toBeNull()
@@ -326,14 +384,14 @@ test('an open restart confirmation follows a later readiness refusal or refresh 
   const view = render(<Banner {...p} />)
   fireEvent.click(button('Start a new round'))
   expect(dialogButton('Start a new round').disabled).toBe(false)
-  view.rerender(<Banner {...p} test={{ ...p.test, preflightError: 'network error' }} />)
+  view.rerender(<Banner {...p} test={{ ...p.test, preflightError: "Couldn't check readiness. Try again." }} />)
   expect(dialogButton('Start a new round').disabled).toBe(true)
   view.rerender(<Banner {...p} test={{ ...p.test, preflight: preflight([{ code: 'no-primary-metric', ok: false }]) }} />)
   expect(dialogButton('Start a new round').disabled).toBe(true)
 })
 test('Start stays disabled while the readiness check after a save is still running', () => {
   render(<Banner {...props({}, { preflight: preflight([{ code: 'no-primary-metric', ok: true }]), preflightPending: true })} />)
-  expect(screen.getByRole('status').textContent).toBe('Checking readiness…')
+  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('Ready to start.')
   expect(button('Start').disabled).toBe(true)
 })
 
@@ -344,10 +402,14 @@ test('unchecked version pages warn while Start stays enabled', () => {
   expect(button('Start').disabled).toBe(false)
 })
 
-test.each(['draft', 'running', 'decided'] as const)('localized make-content warning remains visible when %s without blocking Start', async status => {
-  const p = props({ status }, { preflight: preflight([{ code: 'make-content-unsupported', ok: true, warning: true, detail: 'Landing page' }]) })
+test.each(['draft', 'running', 'decided'] as const)('readiness warnings apply to the current status without blocking Start (%s)', status => {
+  const p = props({ status }, { preflight: preflight([
+    { code: 'make-content-unsupported', ok: true, warning: true, detail: 'Landing page' },
+    { code: 'version-identical', ok: true, warning: true, detail: { arm: 'variantA' } },
+  ]) })
   render(<Banner {...p} />)
   expect(screen.getByText("Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.")).toBeTruthy()
+  expect(Boolean(screen.queryByText(/Short headline looks the same as Original/))).toBe(status === 'draft')
   if (status === 'draft') expect((screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
@@ -356,6 +418,7 @@ test('Escape during a busy transition does not prevent dismissal after its refus
   vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>(done => { resolve = done })))
   render(<Banner {...props({ status: 'running' })} />)
   fireEvent.click(button('Stop'))
+  expect(dialogButton('Stop').classList.contains('xp-ui-button--danger')).toBe(true)
   fireEvent.click(dialogButton('Stop'))
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
   expect(screen.getByRole('dialog')).toBeTruthy()
@@ -382,13 +445,14 @@ test('make-content Dismiss/Undo and Finish use the surface API and existing arch
   const dismiss = await screen.findByRole('button', { name: 'Dismiss pages/2' })
   act(() => { dismiss.click(); dismiss.click() })
   expect(fetcher).toHaveBeenCalledTimes(2)
-  expect(dialogButton('Done').disabled).toBe(true)
+  expect(dialogButton('Done').getAttribute('aria-disabled')).toBe('true')
   resolveDismiss(response({ doc: { decision: { contentReport: { docs: [dismissed] } } } }))
   fireEvent.click(await screen.findByRole('button', { name: 'Undo dismiss pages/2' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Dismiss pages/2' }))
   const finish = await screen.findByRole('button', { name: 'Finish archiving' })
+  expect(finish.classList.contains('xp-ui-button--danger')).toBe(true)
   act(() => { finish.click(); finish.click() })
-  await waitFor(() => expect(p.test.reload).toHaveBeenCalledOnce())
+  await waitFor(() => expect(p.test.reload).toHaveBeenCalledTimes(5))
   expect(fetcher.mock.calls.map(call => call[0])).toEqual([
     '/custom-api/xp/experiments/xp1/make-content',
     '/custom-api/xp/experiments/xp1/content-report/dismiss',
@@ -442,7 +506,195 @@ test('Add a goal lists all 150 unattached metrics across two pages', async () =>
   vi.stubGlobal('fetch', fetch)
   render(<Banner {...props({ status: 'running' })} />)
   fireEvent.click(button('Add a goal'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Goal' }))
   await screen.findByRole('option', { name: 'Goal 149' })
-  expect(within(screen.getByLabelText('Metric')).getAllByRole('option')).toHaveLength(151)
+  expect(openSelect(screen.getByRole('combobox', { name: 'Goal' })).getAllByRole('option')).toHaveLength(151)
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+test('Banner renders click fairness warnings, unchecked placements and outside-goal notes', () => {
+  const checked = preflight([
+    { code: 'goal-in-some-versions', ok: true, warning: true, detail: [{ metricId: 4, name: 'Join' }] },
+    { code: 'placement-unchecked', ok: true, warning: true, detail: { path: '/landing' } },
+  ])
+  checked.goalNotes = [{ metricId: 5, message: "Heads up: the click goal “Sign up” is outside this test's block, so every version shows the same button. The test can still start. To compare different buttons, move the goal inside each version." }]
+  render(<Banner {...props({}, { preflight: checked })} />)
+  expect(screen.getByText("Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.")).toBeTruthy()
+  expect(screen.getByText("/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.")).toBeTruthy()
+  expect(screen.getByText(checked.goalNotes[0]!.message)).toBeTruthy()
+}, 5_000) // Measured 6 ms locally; cap exceeds 3×.
+
+test.each([
+  { surface: 'test page', Readiness: Banner },
+  { surface: 'editor sidebar', Readiness: QuickTestActions },
+  { surface: 'results header', Readiness: (p: SectionProps) => <ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null}>Results content</ResultsHeader> },
+])('the $surface goal reporting warning follows the current status and selected goal', ({ Readiness }) => {
+  const checked = { ...preflight(), browserWritablePrimaryId: 1 }
+  const view = render(<Readiness {...props({}, { preflight: checked })} />)
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(button('Start').disabled).toBe(false)
+  view.rerender(<Readiness {...props({}, { preflight: checked, statusReadPending: true })} />)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+  view.rerender(<Readiness {...props({}, { preflight: checked, statusReadPending: false })} />)
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(button('Start').disabled).toBe(false)
+  view.rerender(<Readiness {...props({ metrics: { primary: 2 } }, { preflight: checked })} />)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(button('Start').disabled).toBe(false)
+})
+
+test('add-goal dialog shows all three response warnings until Done with real document reloads', async () => {
+  const p = props({ status: 'running' })
+  const readDocument = vi.fn(() => response(p.test.doc))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('/xp-experiments/')) return readDocument()
+    if (url.endsWith('/preflight')) return response(preflight())
+    if (init?.method === 'POST') return response({ doc: {}, revision: 2, warnings: [
+      { code: 'goal-in-some-versions', detail: { metricId: 4, name: 'Join' } }, { code: 'goal-added-mid-test', detail: { metricId: 4 } },
+      { code: 'placement-unchecked', detail: { collection: 'pages', id: 9, path: '/unreadable' } },
+    ] })
+    return response({ docs: [{ id: 4, name: 'Join' }] })
+  }))
+  function Host() {
+    const test = useTestDocument('xp1', p.surface)
+    return <Banner test={test} surface={p.surface} />
+  }
+  render(<Host />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a goal' }))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Goal' }))
+  await screen.findByRole('option', { name: 'Join' })
+  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: '4' } })
+  fireEvent.click(dialogButton('Add a goal'))
+  expect(await screen.findByText("Clicks before this goal was added aren't counted (the same for every version).")).toBeTruthy()
+  expect(within(screen.getByRole('dialog')).getByText("Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.")).toBeTruthy()
+  expect(within(screen.getByRole('dialog')).getByText("/unreadable couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.")).toBeTruthy()
+  await waitFor(() => expect(readDocument).toHaveBeenCalledTimes(2))
+  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Add a goal' })).toBeNull()
+  fireEvent.click(dialogButton('Done'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(readDocument).toHaveBeenCalledTimes(2))
+}, 5_000) // Measured 105 ms locally with real reloads; cap exceeds 3×.
+
+test('placement warnings name and link page and block placements from preflight without lookups', () => {
+  const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher)
+  const p = props({}, { preflight: { ...preflight([
+    { code: 'placement-unchecked', ok: true, warning: true, detail: { collection: 'pages', path: '/landing' } },
+    { code: 'placement-unchecked', ok: true, warning: true, detail: { collection: 'posts', id: 9 } },
+    { code: 'placement-unchecked', ok: true, warning: true, detail: {} },
+  ]), pagePlacements: [{ collection: 'pages', arm: 'control', path: '/landing', title: 'Landing title', id: 1, published: true, editorUrl: '/edit/landing' }], placements: [{ collection: 'posts', id: 9, title: 'Article title', ok: true }] } })
+  render(<Banner {...p} />)
+  expect(screen.getByRole('link', { name: /Landing title couldn't be checked/ }).getAttribute('href')).toBe('/edit/landing')
+  expect(screen.getByRole('link', { name: /Article title couldn't be checked/ }).getAttribute('href')).toBe('/admin/collections/posts/9')
+  expect(screen.getByText(/This page couldn't be checked/)).toBeTruthy()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+test('add-goal warnings use preflight titles and document links without a placement lookup', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(response({ docs: [{ id: 4, name: 'New outcome' }] })).mockResolvedValueOnce(response({ doc: {}, revision: 2, warnings: [{ code: 'placement-unchecked', detail: { collection: 'pages', path: '/landing' } }] }))
+  vi.stubGlobal('fetch', fetcher)
+  const p = props({ status: 'running' }, { preflight: { ...preflight([]), pagePlacements: [{ collection: 'pages', arm: 'control', path: '/landing', title: 'Landing title', id: 1, published: true, editorUrl: '/edit/landing' }] } })
+  render(<Banner {...p} />)
+  fireEvent.click(button('Add a goal'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Goal' }))
+  await screen.findByRole('option', { name: 'New outcome' })
+  changeField(screen.getByRole('combobox', { name: 'Goal' }), { target: { value: '4' } })
+  fireEvent.click(dialogButton('Add a goal'))
+  expect((await screen.findByRole('link', { name: /Landing title couldn't be checked/ })).getAttribute('href')).toBe('/edit/landing')
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+test('an unknown failing readiness code links Review setup to the first section', () => {
+  const p = props({}, { preflight: preflight([{ code: 'future-code', ok: false }] as unknown as ReturnType<typeof preflight>['checks']) })
+  render(<Banner {...p} />)
+  expect(screen.getByRole('link', { name: 'Review setup' }).getAttribute('href')).toBe('#section-what')
+  expect((screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('a pending Start shows visible progress and marks its action busy', async () => {
+  let finish!: (value: Response) => void
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish = resolve })))
+  render(<Banner {...props()} />)
+  fireEvent.click(button('Start'))
+  fireEvent.click(dialogButton('Start'))
+  expect(within(screen.getByRole('dialog')).getByText('Saving this change…')).toBeTruthy()
+  expect(dialogButton('Start').getAttribute('aria-busy')).toBe('true')
+  await act(async () => finish(response({ doc: { ...doc, status: 'running' }, revision: 1 })))
+})
+
+test('an open Start confirmation distinguishes checking, blockers and a failed read', async () => {
+  const { ConfirmAction } = await import('../../../../src/testSurface/surface/readiness/ActionDialogs.js')
+  const { availableActions } = await import('../../../../src/testSurface/actions/actions.model.js')
+  const p = props({ status: 'stopped' })
+  const action = availableActions({ status: 'stopped', kind: 'block', arms: p.test.doc!.arms, canManage: true }).find(action => action.id === 'start')!
+  const confirm = () => <ConfirmAction {...p} action={action} winnerLabel="Original" onClose={() => {}} />
+  p.test.preflightPending = true
+  const view = render(confirm())
+  expect(screen.queryByText('Checking readiness…')).toBeNull()
+  expect((screen.getByRole('button', { name: 'Start a new round' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByText("Couldn't check readiness. Try again.")).toBeNull()
+  p.test.preflightPending = false
+  p.test.preflight = preflight([{ code: 'no-primary-metric', ok: false }])
+  view.rerender(confirm())
+  expect(screen.getByText('Choose a goal.')).toBeTruthy()
+  p.test.preflightError = "Couldn't check readiness. Try again."
+  view.rerender(confirm())
+  expect(screen.getByText("Couldn't check readiness. Try again.")).toBeTruthy()
+})
+
+test.each([
+  ['cohort-source-invalid', 'Check the earlier test, round, versions and goal for this audience.'],
+  ['cohort-cycle', 'An earlier test in this audience also depends on this test.'],
+  ['cohort-source-open', "To use people who didn't complete a goal, wait until 24 hours after the earlier round ends."],
+  ['cohort-lookup-missing', COHORT_COPY.lookup],
+  ['cohort-build-timeout', 'This audience needs more time. Build the audience, then start the test.'],
+] as const)('readiness links %s to the affected row', (code, sentence) => {
+  const p = props({}, { preflight: preflight([{ code, ok: false, detail: { rule: 2 } }]) })
+  render(<><Banner {...p} /><div id="section-who"><div id="xp-targeting-2" tabIndex={-1} /></div></>)
+  const link = screen.getByRole('link', { name: sentence })
+  expect(link.getAttribute('href')).toBe('#xp-targeting-2')
+  fireEvent.click(link)
+  expect(document.activeElement?.id).toBe('xp-targeting-2')
+})
+
+test.each([true, false])('Build the audience refreshes readiness on success and shows refusal on failure (%s)', async ok => {
+  const p = props({}, { preflight: preflight([{ code: 'cohort-build-timeout', ok: false }]) })
+  let finish!: (response: Response) => void
+  const fetcher = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+  vi.stubGlobal('fetch', fetcher)
+  const view = render(<Banner {...p} />)
+  fireEvent.click(button('Build the audience'))
+  fireEvent.click(dialogButton('Build the audience'))
+  expect(screen.getByText('Building the audience… this can take up to a minute')).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledWith('/custom-api/xp/experiments/xp1/build-cohorts', expect.objectContaining({ method: 'POST', body: '{}' }))
+  await act(async () => finish(ok ? response({ cohorts: [] }) : response({ errors: [{ code: 'cohort-source-open', message: 'refused' }] }, 422)))
+  if (ok) {
+    expect(p.test.refreshPreflight).toHaveBeenCalledWith(true)
+    view.rerender(<Banner {...p} test={{ ...p.test, preflight: preflight() }} />)
+    expect(button('Start').disabled).toBe(false)
+  } else {
+    expect(screen.getByRole('alert').textContent).toMatch(/wait until 24 hours/)
+  }
+})
+
+test('a failed build after a Start timeout leaves recovery available until a build succeeds', async () => {
+  const p = props()
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(response({ errors: [{ code: 'cohort-build-timeout', message: 'timeout' }] }, 409))
+    .mockResolvedValueOnce(response({ errors: [{ code: 'cohort-source-open', message: 'refused' }] }, 422))
+    .mockResolvedValueOnce(response({ cohorts: [] }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<Banner {...p} />)
+  fireEvent.click(button('Start'))
+  fireEvent.click(dialogButton('Start'))
+  await within(screen.getByRole('dialog')).findByRole('button', { name: 'Build the audience' })
+  fireEvent.click(dialogButton('Build the audience'))
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toMatch(/wait until 24 hours/))
+  expect(dialogButton('Start').disabled).toBe(true)
+  fireEvent.click(dialogButton('Build the audience'))
+  await waitFor(() => expect(dialogButton('Start').disabled).toBe(false))
+  expect(p.test.refreshPreflight).toHaveBeenCalledTimes(3)
 })

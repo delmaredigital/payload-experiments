@@ -1,7 +1,7 @@
 import { createLocalReq } from '../src/payloadCompat.js'
 import { type PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { readTargetingRules } from '../src/admin/targeting/targeting.model.js'
+import { readTargetingRules } from '../src/testSurface/targeting/targeting.model.js'
 import { createIntegrationHarness } from './harness.js'
 
 // Train only: real Local API field validation, serial + uuid Postgres adapters.
@@ -42,7 +42,7 @@ async function read(id: string | number) {
 
 test('a draft block test accepts an unrelated edit, refuses changed/new path rules, and permits removal', async () => {
   const doc = await fixture('block-path-local-api')
-  const targeting = readTargetingRules(doc.targeting).map(rule => rule.attribute === 'country' ? { ...rule, value: 'CA' } : rule)
+  const targeting = readTargetingRules(doc.targeting).map(rule => rule.kind !== 'cohort' && rule.attribute === 'country' ? { ...rule, value: 'CA' } : rule)
   // (a) Whole-array saves from the admin normalize the old path list while
   // editing a different rule; this and a rename must both succeed.
   const edited = await update(doc.id, { name: 'Renamed', targeting })
@@ -51,7 +51,7 @@ test('a draft block test accepts an unrelated edit, refuses changed/new path rul
   const refusal = { data: { errors: [{ path: 'targeting', message }] } }
   // (b) Changing an existing path value or operator is refused at the array.
   for (const change of [{ value: ['/different'] }, { op: 'nin' }]) {
-    await expect(update(doc.id, { targeting: targeting.map(rule => rule.attribute === 'path' ? { ...rule, ...change } : rule) }))
+    await expect(update(doc.id, { targeting: targeting.map(rule => rule.kind !== 'cohort' && rule.attribute === 'path' ? { ...rule, ...change } : rule) }))
       .rejects.toMatchObject(refusal)
   }
   // (c) Adding a path row is refused even when another stored path is unchanged.
@@ -59,7 +59,7 @@ test('a draft block test accepts an unrelated edit, refuses changed/new path rul
     .rejects.toMatchObject(refusal)
   expect((await read(doc.id)).targeting).toEqual(targeting)
   // (d) Removing the path rule succeeds.
-  const removed = await update(doc.id, { targeting: targeting.filter(rule => rule.attribute !== 'path') })
+  const removed = await update(doc.id, { targeting: targeting.filter(rule => rule.kind === 'cohort' || rule.attribute !== 'path') })
   expect(removed.targeting).toHaveLength(1)
   expect(removed.targeting[0]).toMatchObject({ attribute: 'country', value: 'CA' })
 })

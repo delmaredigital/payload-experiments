@@ -1,7 +1,9 @@
 import type { PayloadRequest } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { txExecutor } from '../../src/db/executor.js'
+import type { Executor } from '../../src/db/executor.js'
 import { claimSlices } from '../../src/db/slices.js'
+import { assertNoOverlap } from '../../src/transitions/assertNoOverlap.js'
 import { createPgliteDb } from '../_helpers/pglite.js'
 import { xp_experiments, xp_layers } from '../_fixtures/generated-schema.js'
 
@@ -28,12 +30,15 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await database?.close() })
 
-async function claim(count: number, random?: () => number) {
-  return database.db.transaction(async tx => {
+async function inTransaction<T>(run: (executor: Executor) => Promise<T>) {
+  return database.db.transaction(tx => {
     // Only slice SQL is exercised here. Real concurrent layer locks are train-only.
     const req = { transactionID: 'tx', payload: { db: { sessions: { tx: { db: tx } } } } } as unknown as PayloadRequest
-    return claimSlices(txExecutor(req), { layerId, experimentId: ownId, count, random })
+    return run(txExecutor(req))
   })
+}
+function claim(count: number, random?: () => number) {
+  return inTransaction(exec => claimSlices(exec, { layerId, experimentId: ownId, count, random }))
 }
 
 test('claims exact count from the union of running and decided slices, including its own', async () => {
@@ -64,4 +69,19 @@ test('rejects invalid count and random inputs', async () => {
   await expect(claim(1.5)).rejects.toBeInstanceOf(RangeError)
   await expect(claim(1, () => 1)).rejects.toBeInstanceOf(RangeError)
   await expect(claim(1, () => NaN)).rejects.toBeInstanceOf(RangeError)
+})
+
+test('an existing hold on a slice can touch a later claim and cannot extend into it', async () => {
+  const from = new Date('2026-12-18T12:00:00Z'), to = new Date('2027-01-02T12:00:00Z')
+  const [peer] = await database.db.insert(xp_experiments).values({
+    name: 'Holiday', slug: 'holiday', kind: 'code', exposurePolicy: 'manual', layer: layerId,
+    status: 'paused', layerSlices: [50], claimFrom: from.toISOString(), claimTo: to.toISOString(),
+  }).returning()
+  const mine = { id: ownId, kind: 'code' as const, arms: [], layer: layerId, layerSlices: [50] }
+  await expect(inTransaction(exec => assertNoOverlap(exec, mine, { from: new Date('2026-12-17T12:00:00Z'), to: from }))).resolves.toBeUndefined()
+  await expect(inTransaction(exec => assertNoOverlap(exec, mine, { from, to: null }))).rejects.toMatchObject({
+    code: 'occupied-in-range', status: 409,
+    detail: { otherTestId: peer!.id, otherTestName: 'Holiday', from: from.toISOString(), to: to.toISOString() },
+  })
+  await expect(inTransaction(exec => assertNoOverlap(exec, { ...mine, id: peer!.id }, { from, to }))).resolves.toBeUndefined()
 })

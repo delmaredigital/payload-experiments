@@ -1,13 +1,17 @@
 import type { Arm, DocId, Status, UnitType } from '../../types/contracts.js'
 import type { ArmSlot } from '../../types/puck.js'
+import type { PreflightResult } from '../../types/endpoints.js'
+import { placementPages } from '../../lib/placementPages.js'
+import { splitEvenly } from '../../arms/model.js'
+import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { editorCopy } from './copy.js'
 
-export type EditorExperiment = {
+export type EditorExperiment = Pick<TestDocument, 'startedAt' | 'schedule' | 'pausedAt' | 'pauseReason' | 'analysis'> & {
   name: string
-  updatedAt?: string
+  phase?: number; updatedAt?: string
   status: Status
   arms: Array<Pick<Arm, 'key' | 'kind' | 'label'> & Partial<Arm>>
-  decision?: { winnerArm?: string } | null
+  decision?: { winnerArm?: string; discardedAt?: string } | null
 }
 
 export function tabsFor(experiment?: Pick<EditorExperiment, 'arms'> | null): Array<{ slot: ArmSlot; label: string }> {
@@ -17,14 +21,45 @@ export function tabsFor(experiment?: Pick<EditorExperiment, 'arms'> | null): Arr
     .sort((a, b) => Number(b.slot === 'control') - Number(a.slot === 'control'))
 }
 
-export function bannerFor(status?: Status | null, winner: string = editorCopy.labels.control): string {
+export function bannerFor(status?: Status | null, winner: string = editorCopy.labels.control, original: string = editorCopy.labels.control, decision?: EditorExperiment['decision']): string {
   switch (status) {
-    case 'draft': case 'stopped': return editorCopy.draft
+    case 'draft': case 'stopped': return editorCopy.draft(original)
+    case 'paused': return editorCopy.paused
     case 'running': return editorCopy.running
     case 'decided': return editorCopy.decided(winner)
-    case 'archived': return editorCopy.archived
+    case 'archived': return decision?.winnerArm && !decision.discardedAt
+      ? editorCopy.archived(winner) : editorCopy.archivedOriginal(original, Boolean(decision?.discardedAt))
     default: return editorCopy.unbound
   }
+}
+
+/** Preserve the block's populated slots and the current test's versions, without carrying test settings. */
+export function armsFromBlock(experiment: Pick<EditorExperiment, 'arms'>, content: Partial<Record<ArmSlot, unknown>>): Arm[] {
+  const slots = ['control', 'variantA', 'variantB', 'variantC'] as const
+  return splitEvenly(slots.flatMap(slot => {
+    const arm = experiment.arms.find(arm => arm.key === slot && arm.kind !== 'holdout')
+    if (slot !== 'control' && !arm && !(Array.isArray(content[slot]) && content[slot].length > 0)) return []
+    return [{ key: slot, slot, kind: slot === 'control' ? 'control' as const : 'variant' as const,
+      label: arm?.label.trim() || editorCopy.labels[slot], weight: 0 }]
+  }))
+}
+
+/** The host's Payload Puck editor route identifies the saved document, including in an iframe. */
+export function currentPuckDocument(pathname: string, admin: string, placements: PreflightResult['placements'] = []): { collection: string; id: string } | undefined {
+  const linked = placements.find(page => {
+    try { return page.editorUrl && new URL(page.editorUrl, 'https://puck.local').pathname === pathname } catch { return false }
+  })
+  if (linked) return { collection: linked.collection, id: String(linked.id) }
+  if (!pathname.startsWith(`${admin}/`)) return
+  let parts: string[]
+  try { parts = pathname.slice(admin.length + 1).split('/').map(decodeURIComponent) } catch { return }
+  if (!['puck', 'puck-editor', 'collections'].includes(parts[0] ?? '') || !parts[1] || !parts[2] || parts[2] === 'create') return
+  return { collection: parts[1], id: parts[2] }
+}
+
+/** Saved placements elsewhere are shared; current-page multiplicity comes from live Puck data. */
+export function isSharedTest(placements: PreflightResult['placements'], current?: { collection: string; id: DocId }): boolean {
+  return placementPages(placements).some(page => page.collection !== current?.collection || String(page.id) !== String(current.id))
 }
 
 export function slugify(name: string): string {
@@ -34,16 +69,18 @@ export function slugify(name: string): string {
 
 /** Complete draft defaults, shared by the page hand-off and setting creation. */
 export function newTestBody(input: {
-  kind: 'block' | 'flag'; name: string; slug: string; unitType: UnitType
-  flagPoint?: string; layer?: DocId; hypothesis?: string
+  kind: 'block' | 'flag' | 'page'; name: string; slug: string; unitType: UnitType
+  pageCollection?: string; flagPoint?: string; layer?: DocId; hypothesis?: string
+  arms?: Arm[]
 }) {
-  const { kind, name, slug, unitType, flagPoint, layer, hypothesis } = input
-  const arms: Arm[] = [
+  const { kind, name, slug, unitType, flagPoint, layer, hypothesis, pageCollection } = input
+  const arms: Arm[] = input.arms?.map(arm => ({ ...arm })) ?? [
     { key: 'control', kind: 'control', label: 'Original', weight: 50, ...(kind === 'block' ? { slot: 'control' as const } : {}) },
     { key: 'variantA', kind: 'variant', label: 'Variant A', weight: 50, ...(kind === 'block' ? { slot: 'variantA' as const } : {}) },
   ]
-  return { name, slug, kind, unitType, exposurePolicy: kind === 'block' ? 'render' : 'manual', arms,
+  return { name, slug, kind, unitType: kind === 'page' ? 'visitor' : unitType, exposurePolicy: kind === 'block' ? 'render' : kind === 'page' ? 'pageview' : 'manual', arms,
     allocation: 100, analysis: { plannedDurationDays: 28 },
+    ...(pageCollection === undefined ? {} : { pageCollection }),
     ...(flagPoint === undefined ? {} : { flagPoint }), ...(layer === undefined ? {} : { layer }),
     ...(hypothesis === undefined ? {} : { hypothesis }) }
 }

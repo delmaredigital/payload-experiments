@@ -6,7 +6,7 @@ export class DocsResponseError extends Error {}
 /** Read every Payload REST page with the caller's credentials and cancellation. Transport,
  * invalid successful responses and aborts throw; HTTP refusals retain their status/body. Keeps the first document per id; refuses
  * incomplete lists after 1000 pages with page-limit-exceeded. */
-export async function fetchAllDocs<T>(url: string, options: Pick<RequestInit, 'credentials' | 'signal'> = {}): Promise<DocsResult<T>> {
+export async function fetchAllDocs<T>(url: string, options: Pick<RequestInit, 'cache' | 'credentials' | 'signal'> = {}): Promise<DocsResult<T>> {
   const [path, query] = url.split('?')
   const params = new URLSearchParams(query)
   params.set('limit', '100')

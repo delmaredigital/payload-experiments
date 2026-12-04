@@ -3,7 +3,7 @@ import type { Manifest } from '../types/manifest.js'
 
 /** Explicit control entries prevent deferred user/session assignments from becoming exposable. */
 export function controlAssignments(manifest: Manifest, context: Pick<AssignmentResult,
-  'visitorId' | 'userId' | 'staff' | 'bot' | 'preview' | 'sessionUnknown' | 'method'>): AssignmentResult {
+  'visitorId' | 'userId' | 'staff' | 'bot' | 'preview' | 'sessionUnknown' | 'method'>, now?: Date): AssignmentResult {
   const result: AssignmentResult = {
     ...context, revision: manifest.revision, archivedWinners: { ...manifest.archivedWinners },
     bySlug: Object.create(null), flagPoints: Object.create(null), deferred: [],
@@ -14,7 +14,7 @@ export function controlAssignments(manifest: Manifest, context: Pick<AssignmentR
       phase: experiment.phase, exposable: false, policy: experiment.exposurePolicy, source: 'fallback',
     }
   }
-  fillFlagPoints(result, manifest)
+  fillFlagPoints(result, manifest, now)
   return result
 }
 

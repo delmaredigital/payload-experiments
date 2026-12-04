@@ -2,13 +2,13 @@ import type { ReactElement, ComponentProps } from 'react'
 import { PuckHostProvider } from '../../src/puck/hostContext.js'
 import { renderToString } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import type { ArmSlot } from '../../src/types/puck.js'
+import { EXPERIMENT_SLOT_TYPE, type ArmSlot } from '../../src/types/puck.js'
 import { ExperimentSlot } from '../../src/puck/ExperimentSlot.js'
 import { createExperimentSlotField } from '../../src/puck/experimentSlotField.js'
 import { ExperimentPicker } from '../../src/puck/ExperimentPicker.js'
 import { slotLabels } from '../../src/puck/copy.js'
-import { GROUP_LABELS } from '../../src/admin/copy/arms.js'
-import { ARM_LABELS as adminArmLabels } from '../../src/admin/labels.js'
+import { GROUP_LABELS } from '../../src/testSurface/copy/arms.js'
+import { ARM_LABELS as adminArmLabels } from '../../src/testSurface/labels.js'
 import { ARM_LABELS } from '../../src/labels/arms.js'
 
 type RenderProps = Parameters<typeof ExperimentSlot.render>[0]
@@ -57,12 +57,13 @@ test('a viewport exposure renders the fixed wrapper and sentinel markup', () => 
 })
 
 test('config defines four slots, a custom experiment field, and empty serialized defaults', () => {
-  expect(ExperimentSlot.label).toBe('Experiment block')
+  expect(ExperimentSlot.label).toBe('Test block')
+  expect(EXPERIMENT_SLOT_TYPE).toBe('ExperimentSlot')
   expect(Object.keys(ExperimentSlot.fields!)[0]).toBe('experiment')
   expect(ExperimentSlot.fields).toEqual({
     experiment: { type: 'custom', label: 'Test', render: expect.any(Function) },
-    variantC: { type: 'slot', label: 'Variant C' }, variantB: { type: 'slot', label: 'Variant B' },
-    variantA: { type: 'slot', label: 'Variant A' }, control: { type: 'slot', label: 'Original' },
+    variantC: { type: 'slot', label: 'Variant C', disallow: [EXPERIMENT_SLOT_TYPE] }, variantB: { type: 'slot', label: 'Variant B', disallow: [EXPERIMENT_SLOT_TYPE] },
+    variantA: { type: 'slot', label: 'Variant A', disallow: [EXPERIMENT_SLOT_TYPE] }, control: { type: 'slot', label: 'Original', disallow: [EXPERIMENT_SLOT_TYPE] },
   })
   expect(ExperimentSlot.defaultProps).toEqual({ experiment: null, control: [], variantA: [], variantB: [], variantC: [] })
 })
@@ -102,4 +103,10 @@ test('with a viewport exposure the slot keeps its fixed-geometry wrapper', () =>
   expect(html).toContain('data-xp-viewport')
   expect(html).toContain('data-xp-sentinel')
   expect(html).toContain('A content')
+})
+
+test.each([{ hidden: true }, { hideOn: ['phone', 'tablet', 'desktop'] }])('the standalone public component honors fully hidden visibility %j', _visibility => {
+  const { props, slots } = renderProps({ _visibility, xpExpose: { slug: 'example', arm: 'control', phase: 1 } })
+  expect(renderToString(ExperimentSlot.render(props))).toBe('')
+  for (const slot of Object.values(slots)) expect(slot).not.toHaveBeenCalled()
 })

@@ -1,3 +1,4 @@
+import { READINESS_COPY } from '../../src/testSurface/copy/readiness.js'
 import { expect, test, vi } from 'vitest'
 import { fakePayload } from '../_fakes/payload.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
@@ -33,7 +34,7 @@ function fixture(status = 'running', holdout = true, layer = false) {
     executor.calls.push({ text, params })
     let rows: unknown[] = []
     if (text.includes('JOIN LATERAL')) rows = occupancy
-    if (text.includes(' AS slices ')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ slices: doc.layerSlices }))
+    if (text.includes(' AS slices,')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ ...doc, slices: doc.layerSlices }))
     if (text.includes('RETURNING "revision"')) rows = [{ revision: ++revision }]
     if (text.includes('"manifest" =')) manifests.push(JSON.parse(params[0] as string))
     return { rows: rows as R[], rowCount: 1 }
@@ -205,4 +206,102 @@ test('an arm added only to the stopped document is not a test-phase winner', asy
   const f = fixture('stopped')
   ;(f.experiment.arms as Arm[]).push({ key: 'variantB', label: 'New group', kind: 'variant', weight: 0 })
   await expect(decide(f.req, { experimentId: 1, winnerArm: 'variantB', note: 'Ship', confirmation: 'New group' })).rejects.toMatchObject({ code: 'invalid-winner' })
+})
+
+function stoppedPageFixture() {
+  const f = fixture('stopped', false)
+  f.experiment.kind = 'page'; f.experiment.pageCollection = 'pages'
+  const options = f.payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  const findByPath = vi.fn(async (path: string) => ({ id: path, published: path === '/original' }))
+  options.pages = { collections: [{ slug: 'pages', pathOf: () => null, findByPath }] }
+  return { ...f, options, findByPath }
+}
+
+// Measured below 100 ms locally; each cap leaves CI headroom.
+test('Original wins from stopped when the losing variant page is unpublished', async () => {
+  const f = stoppedPageFixture()
+  await expect(decide(f.req, { experimentId: 1, winnerArm: 'control', confirmation: 'Original', note: 'Keep Original' })).resolves.toMatchObject({ doc: { status: 'decided' } })
+  expect(f.findByPath.mock.calls.map(([path]) => path)).toEqual(['/original'])
+}, 5000)
+
+test('stopped decision refuses an unpublished winner page', async () => {
+  const f = stoppedPageFixture()
+  await expect(decide(f.req, { experimentId: 1, winnerArm: 'variantA' })).rejects.toMatchObject({ code: 'page-target-unpublished', detail: '/winner' })
+}, 5000)
+
+test.each([true, false])('throwing page lookup propagates to Payload as a server error (stored collection=%s)', async stored => {
+  const f = stoppedPageFixture(), failure = new Error('host lookup failed')
+  if (!stored) {
+    delete f.experiment.pageCollection
+    f.options.pages!.collections.push({ slug: 'other', pathOf: () => null, findByPath: async () => null })
+  }
+  f.findByPath.mockRejectedValue(failure)
+  Object.assign(f.payload.db, { defaultIDType: 'number' })
+  f.req.routeParams = { id: '1' }; f.req.data = { winnerArm: 'variantA' }
+  const { handleDecide } = await import('../../src/endpoints/transitions.js')
+  // Payload owns the generic 500 response; the endpoint must propagate the original error.
+  await expect(handleDecide(f.req, { options: f.options })).rejects.toBe(failure)
+  expect(failure).not.toHaveProperty('code', 'page-target-unpublished')
+}, 5000)
+
+test('decide from stopped refreshes block placement docs from its detached rescan', async () => {
+  const f = fixture('stopped', false), options = f.payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  f.experiment.kind = 'block'
+  options.blocks = { collections: [{ slug: 'pages', field: 'layout' }] }
+  f.payload.documents.pages = [{ id: 10, _status: 'published', layout: [{ blockType: 'xpExperiment', experiment: 'hero', slots: [
+    { slot: 'control', blocks: [{ blockType: 'text' }] }, { slot: 'variantA', blocks: [{ blockType: 'text' }] },
+  ] }] }]
+  const find = vi.mocked(f.payload.find).getMockImplementation()!
+  vi.mocked(f.payload.find).mockImplementation(async args => {
+    if (args.collection === 'pages') expect(await f.req.transactionID).toBeUndefined()
+    return find(args)
+  })
+  await decide(f.req, { experimentId: 1, winnerArm: 'variantA' })
+  expect(f.executor.calls.filter(call => call.text.includes('"placement_docs" = $1::jsonb'))).toEqual([
+    expect.objectContaining({ params: [JSON.stringify([{ collection: 'pages', id: 10 }]), 1, 1] }),
+  ])
+}, 5000)
+
+test.each([
+  ['control', false], ['variantA', false], ['control', true], ['variantA', true],
+] as const)('removed stopped block refuses %s before every write (removed during rescan=%s)', async (winnerArm, duringRescan) => {
+  const f = fixture('stopped'), options = f.payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  f.experiment.kind = 'block'
+  options.blocks = { collections: [{ slug: 'pages', field: 'layout' }] }
+  f.payload.documents.pages = duringRescan ? [{ id: 10, _status: 'published', layout: [{ blockType: 'xpExperiment', experiment: 'hero', slots: [
+    { slot: 'control', blocks: [{ blockType: 'text' }] }, { slot: 'variantA', blocks: [{ blockType: 'text' }] },
+  ] }] }] : []
+  const query = f.executor.query
+  f.executor.query = async (text, params) => {
+    if (text.includes("hashtext('xp:experiment')")) f.payload.documents.pages = []
+    return query(text, params)
+  }
+  const phaseBefore = structuredClone(f.phase)
+  await expect(decide(f.req, { experimentId: 1, winnerArm, note: 'Choose winner', confirmation: winnerArm === 'control' ? 'Original' : 'Better title' }))
+    .rejects.toMatchObject({ code: 'placement-removed', status: 422, message: READINESS_COPY.placementRemoved })
+  expect(f.experiment).toMatchObject({ status: 'stopped', phase: 1 })
+  expect(f.payload.documents['xp-phases']).toEqual([phaseBefore])
+  expect(f.payload.calls.filter(call => call.method === 'find' && call.args.collection === 'xp-phases')).toHaveLength(1)
+  expect(f.payload.calls.filter(call => call.method !== 'find')).toEqual([])
+  expect(f.executor.calls.some(call => /\b(UPDATE|INSERT|DELETE)\b/.test(call.text))).toBe(false)
+  expect(f.payload.dbCalls.some(call => call.method === 'rollbackTransaction')).toBe(true)
+}, 5_000) // Measured max 4.149 ms locally; cap exceeds 3×.
+
+
+test('Decide rescan accepts a placement that exists only in French from a default-language request', async () => {
+  const f = fixture('stopped', false)
+  f.experiment.kind = 'block'; f.phase.placementDocs = [{ collection: 'pages', id: 10 }]
+  const options = f.payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  options.puck = { enabled: true, collections: ['pages'] }
+  Object.assign(f.payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }] },
+    collections: [{ slug: 'pages', fields: [{ name: 'puckData', type: 'json', localized: true }], versions: { drafts: true } }] })
+  f.payload.documents.pages = [{ id: 10, _status: 'published', puckData: { en: { content: [] }, fr: { content: [{ type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [{}] } }] } } }]
+  const find = vi.mocked(f.payload.find).getMockImplementation()!
+  vi.spyOn(f.payload, 'find').mockImplementation(async args => {
+    const result = await find(args)
+    if (args.collection === 'pages' && (args.req as import('payload').PayloadRequest | undefined)?.locale !== 'all' && f.payload.config.localization) result.docs = result.docs.map(doc => ({ ...doc, puckData: (doc.puckData as Record<string, unknown>)[(args.req as import('payload').PayloadRequest | undefined)?.locale || 'en'] }))
+    return result
+  })
+  f.req.locale = 'en'; f.req.fallbackLocale = false
+  await expect(decide(f.req, { experimentId: 1, winnerArm: 'variantA' })).resolves.toMatchObject({ doc: { status: 'decided' } })
 })

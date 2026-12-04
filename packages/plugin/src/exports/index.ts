@@ -1,4 +1,6 @@
+export type { CohortRule, FrozenCohortRule } from '../cohorts/rule.js'
 export { createExperimentsPlugin } from '../plugin.js'
+export { isValidTimeZone } from '../options.js'
 export { defineFlagPoint, defineMetricSource } from '../define.js'
 export { contentDone } from '../contentDone.js'
 export { createArmSelectField } from '../fields/armSelect.js'
@@ -35,8 +37,22 @@ export type {
   ReadinessCode,
   ErrorEnvelope,
   TransitionSuccess,
+  StartExperimentFirstStartDetail,
+  StartExperimentResult,
+  StartExperimentWarning,
   AllocateBody,
   AddMetricBody,
+  AddMetricWarning,
+  AddMetricResult,
+  ClickKeysResult,
+  PageRow,
+  PagesResult,
+  CopyPagePlan,
+  CopyPageResult,
+  PlacementStatusResult,
+  PageTestStatus,
+  DeleteImpactResult,
+  RoundBody,
   DecideBody,
   ArchiveBody,
   MakeContentResult,
@@ -66,3 +82,9 @@ export type {
   MetricUnavailableReason,
   ContentReportReason,
 } from '../types/index.js'
+export { createExperimentBlock } from '../blocks/createExperimentBlock.js'
+export { EXPERIMENT_BLOCK_SLUG } from '../blocks/model.js'
+export type { HostBlock, ExperimentBlock, ExperimentBlockGroup, ResolvedHostBlock, ResolvedExperimentBlocks } from '../blocks/model.js'
+export type { WrapBlockBody, SnapshotHealth } from '../types/index.js'
+
+export { xpGoalField } from '../fields/xpGoal.js'

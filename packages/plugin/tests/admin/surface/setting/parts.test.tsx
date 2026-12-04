@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
+import '../../../_helpers/popover.js'
+import { changeField, openSelect } from '../../../_helpers/select.js'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { SectionProps, SurfaceProps, TestDocApi } from '../../../../src/admin/surface/contracts.js'
-import type { TestDocument } from '../../../../src/admin/surface/testDocument.model.js'
+import type { SectionProps, SurfaceProps, TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
+import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import type { SerializedFlagPoint } from '../../../../src/types/admin.js'
 import type { Status } from '../../../../src/types/contracts.js'
 import { payloadUiMock } from '../../_helpers/payloadUiMock.js'
-import { settingParts } from '../../../../src/admin/surface/setting/parts.js'
-import { lockedReason } from '../../../../src/admin/lockedNotice.model.js'
+import { settingParts } from '../../../../src/testSurface/surface/setting/parts.js'
+import { TEST_PAGE } from '../../../../src/testSurface/copy/testPage.js'
+import { lockedReason } from '../../../../src/testSurface/lockedNotice.model.js'
 import { EDITABLE_BY_STATUS } from '../../../../src/collections/experiments/editability.js'
 
 vi.mock('@payloadcms/ui', () => payloadUiMock())
@@ -39,7 +42,7 @@ function setup(status: Status = 'draft') {
   }
   const testApi: TestDocApi = {
     doc, preflight: null, preflightError: null, preflightPending: false, errors: {}, saving: 'idle', loadState: 'ready', hasUnsaved: false, stale: false,
-    stage: vi.fn(), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
+    chosenPages: {}, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}),
   }
   const surface: SurfaceProps = {
     adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false,
@@ -49,9 +52,10 @@ function setup(status: Status = 'draft') {
   return { props, api: testApi, doc, surface }
 }
 
-test('picker shows setting labels, the description and defaults fallback without displaying ids', () => {
+test('picker shows setting labels and available descriptions without displaying ids', () => {
   const { props, api, doc } = setup()
   const view = render(<Binding {...props} />)
+  openSelect(screen.getByRole('combobox'))
   expect(screen.getByRole('option', { name: 'Welcome message' })).toBeTruthy()
   expect(screen.getByRole('option', { name: 'Footer message' })).toBeTruthy()
   expect(screen.getByText('The message above the signup form.')).toBeTruthy()
@@ -59,7 +63,8 @@ test('picker shows setting labels, the description and defaults fallback without
   expect(screen.getByRole('combobox', { name: 'Setting' })).toBeTruthy()
   api.doc = { ...doc, flagPoint: points[1]!.id }
   view.rerender(<Binding {...props} />)
-  expect(screen.getByText('Footer message', { selector: 'p' })).toBeTruthy()
+  expect(screen.queryByText('Footer message', { selector: 'p' })).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Setting' }).textContent).toBe('Footer message')
 })
 
 test('choosing a setting commits its id and the entire current versions array once', () => {
@@ -67,7 +72,7 @@ test('choosing a setting commits its id and the entire current versions array on
   render(<Binding {...props} />)
   // A just-refused sibling edit must never reappear in a whole-group commit.
   api.doc = { ...doc, arms: doc.arms.map(arm => ({ ...arm, label: `${arm.label} saved` })) }
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: points[1]!.id } })
+  changeField(screen.getByRole('combobox'), { target: { value: points[1]!.id } })
   expect(api.stage).toHaveBeenCalledExactlyOnceWith({ flagPoint: points[1]!.id, arms: [
     { ...api.doc.arms[0], params: { title: 'Footer title' } },
     { ...api.doc.arms[1], params: {} }, api.doc.arms[2],
@@ -80,10 +85,10 @@ test('a bound setting offers no blank option and never stages an unbind', () => 
   const { props, api } = setup()
   render(<Binding {...props} />)
   expect(screen.queryByRole('option', { name: 'Choose the setting first.' })).toBeNull()
-  expect(Array.from(screen.getByRole('combobox').querySelectorAll('option')).map(option => option.value)).not.toContain('')
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: points[0]!.id } })
+  expect(openSelect(screen.getByRole('combobox')).getAllByRole('option').map(option => option.dataset.value)).not.toContain('')
+  changeField(screen.getByRole('combobox'), { target: { value: points[0]!.id } })
   expect(api.stage).not.toHaveBeenCalled()
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } })
+  changeField(screen.getByRole('combobox'), { target: { value: '' } }, { allowMissing: true })
   expect(api.stage).not.toHaveBeenCalledWith(expect.objectContaining({ flagPoint: '' }))
   expect(api.stage).not.toHaveBeenCalled()
   expect(api.commit).not.toHaveBeenCalled()
@@ -93,12 +98,12 @@ test.each(['draft', 'running'] as const)('unbound %s binding shows one prompt an
   const { props, api, doc } = setup(status)
   api.doc = { ...doc, flagPoint: null }
   const view = render(<Binding {...props} />)
-  expect(screen.getAllByText(/Choose the setting first\./)).toHaveLength(1)
+  expect(screen.getAllByText(/Choose the setting first\./).filter(node => !node.closest('[hidden]'))).toHaveLength(1)
   expect(view.container.querySelector('[id$="-description"]')).toBeNull()
   if (status === 'draft') {
     const picker = screen.getByRole('combobox', { name: 'Setting' })
     expect(picker.getAttribute('aria-describedby')).toBeNull()
-    fireEvent.change(picker, { target: { value: points[0]!.id } })
+    changeField(picker, { target: { value: points[0]!.id } })
     expect(api.stage).toHaveBeenCalledWith(expect.objectContaining({ flagPoint: points[0]!.id }))
     expect(api.commit).toHaveBeenCalledTimes(1)
   }
@@ -108,8 +113,8 @@ test.each(['stopped', 'running', 'decided', 'archived'] as const)('binding is re
   const { props, api } = setup(status)
   render(<Binding {...props} />)
   expect(screen.queryByRole('combobox')).toBeNull()
-  expect(screen.getByText('Setting: Welcome message')).toBeTruthy()
-  expect(screen.getByText(lockedReason(status, 'flagPoint', EDITABLE_BY_STATUS)!)).toBeTruthy()
+  expect(screen.getByText('Welcome message')).toBeTruthy()
+  expect(screen.queryByText(lockedReason(status, 'flagPoint', EDITABLE_BY_STATUS)!)).toBeNull()
   expect(api.stage).not.toHaveBeenCalled()
 })
 
@@ -133,7 +138,7 @@ test.each([
   render(<VersionContent {...props} armIndex={1} />)
   if (type === 'checkbox') fireEvent.click(screen.getByRole('checkbox', { name: 'Show message' }))
   else if (type === 'segmented') fireEvent.click(screen.getByRole('radio', { name: 'Narrow' }))
-  else fireEvent.change(screen.getByRole('combobox', { name: 'Colour' }), { target: { value } })
+  else changeField(screen.getByRole('combobox', { name: 'Colour' }), { target: { value } })
   expect(api.stage).toHaveBeenCalledExactlyOnceWith({ arms: api.doc!.arms.map((arm, index) => index === 1 ? { ...arm, params: { ...arm.params, [key]: value } } : arm) })
   expect(api.commit).toHaveBeenCalledTimes(1)
 })
@@ -146,7 +151,7 @@ test.each([
   const { props, api, doc } = setup()
   const view = render(<VersionContent {...props} armIndex={1} />)
   const control = screen.getByRole(role, { name: label })
-  fireEvent.change(control, { target: { value: input } })
+  changeField(control, { target: { value: input } })
   expect(api.stage).not.toHaveBeenCalled()
   expect(api.commit).not.toHaveBeenCalled()
   api.doc = { ...doc, arms: doc.arms.map((arm, index) => index === 1 ? { ...arm, params: { ...arm.params, enabled: true } } : { ...arm, label: 'Saved label' }) }
@@ -161,7 +166,8 @@ test.each([
 test('Original displays effective defaults as read-only current values', () => {
   const { props, api } = setup()
   render(<VersionContent {...props} armIndex={0} />)
-  for (const value of ['Yes', 'Wide', 'Red', '2', 'Current title', 'Current message']) expect(screen.getByText(`Current: ${value}`)).toBeTruthy()
+  for (const value of ['Yes', 'Wide', 'Red', '2', 'Current title', 'Current message']) expect(screen.getByText(value)).toBeTruthy()
+  expect(screen.getAllByText('Current')).toHaveLength(1)
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(api.stage).not.toHaveBeenCalled()
@@ -170,7 +176,7 @@ test('Original displays effective defaults as read-only current values', () => {
 test('holdout and unbound versions explain what to do', () => {
   const { props, api, doc } = setup()
   const view = render(<VersionContent {...props} armIndex={2} />)
-  expect(screen.getByText('Sees the Original.')).toBeTruthy()
+  expect(screen.getByText('Sees Original')).toBeTruthy()
   api.doc = { ...doc, flagPoint: null }
   view.rerender(<VersionContent {...props} armIndex={1} />)
   expect(screen.getByText('Choose the setting first.')).toBeTruthy()
@@ -181,7 +187,8 @@ test.each(['running', 'decided', 'archived'] as const)('locked values render tex
   render(<VersionContent {...props} armIndex={1} />)
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.getAllByText(lockedReason(status, 'arms', EDITABLE_BY_STATUS)!)).toHaveLength(6)
+  expect(screen.queryByText(lockedReason(status, 'arms', EDITABLE_BY_STATUS)!)).toBeNull()
+  expect(screen.getByText('No')).toBeTruthy()
   expect(api.stage).not.toHaveBeenCalled()
 })
 
@@ -235,7 +242,7 @@ test('parameter validation appears after editing, while preflight and refused-sa
   expect(screen.getByText('Set a value for Layout.')).toBeTruthy()
   expect(screen.getByText('Use a shorter heading.')).toBeTruthy()
   expect(screen.queryByText('flag-params-invalid')).toBeNull()
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'Amount' }), { target: { value: '11' } })
+  changeField(screen.getByRole('spinbutton', { name: 'Amount' }), { target: { value: '11' } })
   expect(screen.getByText('Amount must be at most 10.')).toBeTruthy()
   expect(api.stage).not.toHaveBeenCalled()
   fireEvent.blur(screen.getByRole('spinbutton', { name: 'Amount' }))
@@ -248,9 +255,9 @@ test('newly bound required values stay quiet until that value is edited', () => 
   render(<VersionContent {...props} armIndex={1} />)
   expect(screen.queryByRole('alert')).toBeNull()
   const heading = screen.getByRole('textbox', { name: 'Heading' })
-  fireEvent.change(heading, { target: { value: ' ' } })
+  changeField(heading, { target: { value: ' ' } })
   expect(screen.getAllByRole('alert').map(node => node.textContent)).toEqual(['Enter a value for Heading.'])
-  fireEvent.change(heading, { target: { value: 'A heading' } })
+  changeField(heading, { target: { value: 'A heading' } })
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
@@ -284,17 +291,22 @@ test('preflight flags an unset required checkbox, while an explicit false is val
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test('a status lock discards local typing and shows the saved document value', () => {
+test('a status lock preserves local typing until the editor chooses the saved value', () => {
   const { props, api, doc } = setup()
   const view = render(<VersionContent {...props} armIndex={1} />)
-  fireEvent.change(screen.getByRole('textbox', { name: 'Heading' }), { target: { value: 'Uncommitted heading' } })
+  changeField(screen.getByRole('textbox', { name: 'Heading' }), { target: { value: 'Uncommitted heading' } })
   api.doc = { ...doc, status: 'running' }
   view.rerender(<VersionContent {...props} armIndex={1} />)
-  expect(screen.getByText('Variant title')).toBeTruthy()
-  expect(screen.queryByText('Uncommitted heading')).toBeNull()
+  const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Heading' })
+  expect(field.value).toBe('Uncommitted heading')
+  expect(field.readOnly).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('Variant title')
+  fireEvent.blur(field)
+  expect(api.stage).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: TEST_PAGE.useSavedValue }))
   api.doc = { ...doc, status: 'stopped' }
   view.rerender(<VersionContent {...props} armIndex={1} />)
-  expect((screen.getByRole('textbox', { name: 'Heading' }) as HTMLInputElement).value).toBe('Variant title')
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Heading' }).value).toBe('Variant title')
   expect(api.stage).not.toHaveBeenCalled()
   expect(api.commit).not.toHaveBeenCalled()
 })

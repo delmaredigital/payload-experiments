@@ -1,7 +1,8 @@
 import { Forbidden, Locked, NotFound, ValidationError, killTransaction, type Field, type Block } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
+import { createExperimentBlock } from '../../src/blocks/createExperimentBlock.js'
 import { contentChangesBeforeHook, contentChangesHook } from '../../src/hooks/contentChanges.js'
-import { contentReportCopy } from '../../src/admin/copy/actions.js'
+import { contentReportCopy } from '../../src/testSurface/copy/actions.js'
 import { preflightData } from '../../src/transitions/preflightData.js'
 import { dismissContentEntry } from '../../src/transitions/dismissContentEntry.js'
 import { restoreContentEntry } from '../../src/transitions/restoreContentEntry.js'
@@ -74,8 +75,8 @@ test.each(['puckData', 'content'])('nested slots unwrap in %s; published and lat
   const read = async (args: { id?: string | number; collection: string; draft?: boolean }) => {
     const doc = await findByID(args)
     return { ...doc, title: args.draft ? 'Draft outer title' : 'Published outer title', [field]: { root: { props: { title: args.draft ? 'Draft title' : 'Published title' } }, content: [
-      { type: 'Section', props: { children: [slot([text('Before'), slot([text(args.draft ? 'Draft winner' : 'Published winner')], 'hero'), text('After')])] } },
-      slot([text('Untouched')], 'another'),
+      { type: 'Section', props: { children: [slot([text('Before'), slot([text(args.draft ? 'Draft winner' : 'Published winner')], { slug: 'hero' }), text('After')])] } },
+      slot([text('Untouched')], { id: 'another-id', slug: 'another' }), slot([text('Unbound')], 'hero'),
     ] } }
   }
   vi.spyOn(f.payload, 'findByID').mockImplementation(read)
@@ -93,7 +94,7 @@ test.each(['puckData', 'content'])('nested slots unwrap in %s; published and lat
     expect(call.args.req).toBe(f.req)
     expect(call.args.data).toEqual({ title: draft ? 'Draft outer title' : 'Published outer title', _status: draft ? 'draft' : 'published', [field]: {
       root: { props: { title: draft ? 'Draft title' : 'Published title' } }, content: [
-        { type: 'Section', props: { children: [text('Before'), text(draft ? 'Draft winner' : 'Published winner'), text('After')] } }, slot([text('Untouched')], 'another'),
+        { type: 'Section', props: { children: [text('Before'), text(draft ? 'Draft winner' : 'Published winner'), text('After')] } }, slot([text('Untouched')], { id: 'another-id', slug: 'another' }), slot([text('Unbound')], 'hero'),
       ],
     } })
   }
@@ -229,7 +230,11 @@ test.each(([
 ] satisfies Field[][]).flatMap(fields => [false, true].map(localization => ({ fields, localization }))))('localized flags only refuse and warn when localization is enabled: %j', async ({ fields, localization }) => {
   const f = fixture()
   f.payload.config.collections[0]!.fields = fields
-  if (localization) Object.assign(f.payload.config, { localization: { locales: ['en', 'de'], defaultLocale: 'en' } })
+  if (localization) {
+    Object.assign(f.payload.config, { localization: { locales: [{ code: 'en' }, { code: 'de' }], localeCodes: ['en', 'de'], defaultLocale: 'en' } })
+    // The Local API scan now requests all locales; its JSON field stays a locale map.
+    if (fields.some(field => 'name' in field && field.name === 'puckData')) for (const page of f.payload.documents.pages!) page.puckData = { en: page.puckData }
+  }
   f.payload.documents.pages![0]!.title = 'Landing page'
   const original = structuredClone(f.payload.documents.pages)
   const preflight = await preflightData(f.req, { experimentId: 1, options: f.options })
@@ -988,7 +993,7 @@ test.each([false, true])('make-content host publish with expanded links records 
   f.executor.query = async <R>(sql: string, params?: unknown[]) => {
     const result = await query<R>(sql, params)
     if (sql.includes("current_setting('lock_timeout')")) return { rows: [{ timeout: '5s' }] as R[], rowCount: 1 }
-    if (sql.includes("= 'running'")) return { rows: [{ id: 8, phase: 1 }] as R[], rowCount: 1 }
+    if (sql.includes(`"status" IN ('running', 'paused')`)) return { rows: [{ id: 8, phase: 1 }] as R[], rowCount: 1 }
     return result
   }
   const update = f.payload.update.bind(f.payload)
@@ -1058,4 +1063,82 @@ test('a host-defined same-name authorship field still enforces update access', a
   const result = await makeContent(f.req, { experimentId: 1, options: f.options })
   expect(result.docs.every(doc => !doc.ok && doc.detail === 'validation')).toBe(true)
   expect(hostUpdates(f)).toEqual([])
+})
+
+test('make-content leaves a blocks document Puck field untouched even in a previous content report', async () => {
+  const f = fixture()
+  f.options.blocks = { collections: [{ slug: 'pages', field: 'layout', appliesTo: () => true }] }
+  f.experiment.decision = { winnerArm: 'variantA', contentReport: { docs: [{ collection: 'pages', id: 3, ok: false }] } }
+  const before = structuredClone(f.payload.documents.pages)
+  await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(hostUpdates(f)).toEqual([])
+  expect(f.payload.documents.pages).toEqual(before)
+})
+
+
+test('Experiment-block make-content preserves published and draft data and writes fresh nested row ids', async () => {
+  const f = fixture()
+  f.options.puck = { enabled: false, collections: [] }
+  f.options.blocks = { collections: [{ slug: 'pages', field: 'layout' }] }
+  const opaque = { meta: { id: 'video-1', objects: [{ id: 'json-id' }, { text: 'json object' }] },
+    body: { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Hello' }] }] } },
+    related: [{ relationTo: 'pages', value: 3 }], upload: { id: 7, filename: 'image.png' } }
+  const blocks: Block[] = [{ slug: 'text', fields: [
+    { name: 'meta', type: 'json' }, { name: 'body', type: 'richText' },
+    { name: 'related', type: 'relationship', relationTo: ['pages', 'media'], hasMany: true },
+    { name: 'upload', type: 'upload', relationTo: 'media' },
+    { name: 'rows', type: 'array', fields: [{ name: 'text', type: 'text' },
+      { name: 'children', type: 'blocks', blocks: ['leaf'] }] },
+  ] }]
+  Object.assign(f.payload.config, { blocks: [{ slug: 'leaf', fields: [{ name: 'text', type: 'text' }] }] })
+  f.payload.config.collections[0]!.fields = [{ name: 'layout', type: 'blocks', blocks: [createExperimentBlock({ blocks })] }]
+  const wrapper = { id: 'wrapper', blockType: 'xpExperiment', experiment: 'hero', slots: [
+    { id: 'control-row', slot: 'control', blocks: [{ id: 'original', blockType: 'text', text: 'Original' }] },
+    { id: 'winner-row', slot: 'variantA', blocks: [{ id: 'winner', blockType: 'text', ...opaque, rows: [{ id: 'nested', text: 'Winner', children: [{ id: 'child', blockType: 'leaf', text: 'Nested' }] }] }] },
+  ] }
+  for (const page of f.payload.documents.pages!) { page.layout = [structuredClone(wrapper)]; delete page.puckData }
+  await makeContent(f.req, { experimentId: 1, options: f.options })
+  const writes = hostUpdates(f)
+  expect(writes.length).toBe(4)
+  for (const write of writes) {
+    const rows = (write.args.data as { layout: Array<{ id: string; blockType: string; rows: Array<{ id: string; text: string; children: Array<{ id: string }> }>; meta: unknown; body: unknown; related: unknown; upload: unknown }> }).layout
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ blockType: 'text', rows: [{ text: 'Winner' }] })
+    expect(rows[0]!.id).not.toBe('winner')
+    expect(rows[0]!.rows[0]!.id).not.toBe('nested')
+    expect(rows[0]!.rows[0]!.children[0]!.id).not.toBe('child')
+    for (const key of ['meta', 'body', 'related', 'upload'] as const) expect(rows[0]![key]).toEqual(opaque[key])
+    expect(write.args).toMatchObject({ overrideAccess: false, overrideLock: false })
+  }
+}, 5000) // Measured below 100 ms locally; cap leaves CI headroom.
+
+test.each(['self', 'slot', 'zone'] as const)('Make permanent preserves fully hidden %s siblings rather than revealing their content', async mode => {
+  const f = fixture('block', false)
+  const hidden = { ...slot([text('Hidden winner')]), props: { ...slot([text('Hidden winner')]).props, id: 'hidden', ...(mode === 'self' ? { _visibility: { hidden: true } } : {}) } }
+  const parent = mode === 'self' ? hidden : { type: 'Container', props: { id: 'parent', _visibility: { hidden: true }, ...(mode === 'slot' ? { children: [hidden] } : {}) } }
+  f.payload.documents.pages = [{ id: 3, _status: 'published', puckData: { content: [slot(), parent], ...(mode === 'zone' ? { zones: { 'parent:children': [hidden] } } : {}) } }]
+  const result = await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(result.doc.status).toBe('archived')
+  expect(hostUpdates(f)).toHaveLength(1)
+  expect(hostUpdates(f)[0]!.args.data).toEqual(expect.objectContaining({ puckData: { content: [text('Winner'), parent], ...(mode === 'zone' ? { zones: { 'parent:children': [hidden] } } : {}) } }))
+})
+test('Make permanent preserves size-specific visibility when unwrapping the winning blocks', async () => {
+  const f = fixture('block', false)
+  const partial = slot()
+  f.payload.documents.pages = [{ id: 3, _status: 'published', puckData: { content: [{ ...partial, props: { ...partial.props, _visibility: { hideOn: ['phone'] } } }] } }]
+  await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(hostUpdates(f)[0]!.args.data).toEqual(expect.objectContaining({ puckData: { content: [{ type: 'Text', props: { text: 'Winner', _visibility: { hideOn: ['phone'] } } }] } }))
+})
+
+test('make-content preserves a plain-string slot beside a real binding it reports', async () => {
+  const f = fixture('block', false)
+  const unbound = slot([text('Unserved variant')], 'hero')
+  f.payload.documents.pages![0]!.puckData = { content: [slot(), unbound] }
+  f.payload.documents.pages![1]!.puckData = { content: [unbound] }
+  const preflight = await preflightData(f.req, { experimentId: 1, options: f.options })
+  expect(preflight?.placements.map(place => place.id)).toEqual([3])
+  const result = await makeContent(f.req, { experimentId: 1, options: f.options })
+  expect(result.docs).toEqual([{ collection: 'pages', id: 3, ok: true }])
+  expect(hostUpdates(f)).toHaveLength(1)
+  expect(hostUpdates(f)[0]!.args.data).toMatchObject({ puckData: { content: [text('Winner'), unbound] } })
 })

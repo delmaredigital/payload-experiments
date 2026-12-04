@@ -3,8 +3,8 @@ import { StrictMode } from 'react'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { XP_IF_UPDATED_AT_HEADER } from '../../../src/constants.js'
-import { useTestDocument } from '../../../src/admin/surface/useTestDocument.js'
-import type { TestDocument } from '../../../src/admin/surface/testDocument.model.js'
+import { useTestDocument } from '../../../src/testSurface/surface/useTestDocument.js'
+import type { TestDocument } from '../../../src/testSurface/surface/testDocument.model.js'
 import type { PreflightResult } from '../../../src/types/endpoints.js'
 import type { Status } from '../../../src/types/contracts.js'
 
@@ -263,7 +263,7 @@ test.each([[403, 'forbidden'], [404, 'missing']] as const)('initial preflight %s
   expect(fetcher.mock.calls.map(([input]) => input)).toEqual([url, preflightUrl, url, preflightUrl])
 })
 
-test('reload waits for queued commits before fetching and accepts no edits during that wait', async () => {
+test('reload reads the test while saves are queued and still shows their eventual success', async () => {
   const first = deferred<Response>()
   let serverDoc = document()
   let count = 0
@@ -278,21 +278,23 @@ test('reload waits for queued commits before fetching and accepts no edits durin
     return response(serverDoc)
   })
   const { result } = renderHook(() => useTestDocument('one/two', { apiRoute: '/cms-api' }))
-  await waitFor(() => expect(result.current.loadState).toBe('ready'))
-  let reloaded!: Promise<void>
-  act(() => {
+  await act(async () => {})
+  expect(result.current.loadState).toBe('ready')
+  let saved!: Promise<void>
+  await act(async () => {
     result.current.stage({ name: 'First' }); void result.current.commit()
-    result.current.stage({ hypothesis: 'Second' }); void result.current.commit()
-    reloaded = result.current.reload()
-    result.current.stage({ name: 'Ignored during reload' }); void result.current.commit()
+    result.current.stage({ hypothesis: 'Second' }); saved = result.current.commit()
+    await result.current.reload()
   })
-  await waitFor(() => expect(count).toBe(1))
-  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(2) // Initial doc and preflight only.
-  await act(async () => { first.resolve(response({})); await reloaded })
-  await waitFor(() => expect(result.current.loadState).toBe('ready'))
+  try {
+    expect(count).toBe(1)
+    expect(fetcher.mock.calls.filter(([input, init]) => input === url && init?.method === 'GET')).toHaveLength(2)
+    expect(result.current.doc).toMatchObject({ name: 'First', hypothesis: 'Second' })
+  } finally {
+    await act(async () => { first.resolve(response({})); await saved })
+  }
   expect(count).toBe(2)
-  expect(result.current.doc).toMatchObject({ name: 'First', hypothesis: 'Second' })
-  expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET', 'PATCH', 'GET', 'PATCH', 'GET', 'GET', 'GET'])
+  expect(serverDoc).toMatchObject({ name: 'First', hypothesis: 'Second' })
 })
 
 test('a refused automatic duration default is attempted only once across reloads', async () => {
@@ -345,8 +347,8 @@ test.each([403, 404, 500, 'throw'] as const)('preflight refresh failure %s keeps
     })
   await act(async () => { result.current.stage({ name: 'Saved name' }); await result.current.commit() })
   expect(result.current.loadState).toBe('ready')
-  expect(result.current.preflight).toEqual(preflight)
-  expect(result.current.preflightError).toEqual(expect.any(String))
+  expect(result.current.preflight).toBeNull()
+  expect(result.current.preflightError).toBe(failure === 403 ? "You don't have permission to check where this test is used." : failure === 404 ? 'This test no longer exists.' : "Couldn't check readiness. Try again.")
   expect(result.current.saving).toBe('saved')
   expect(result.current.errors).toEqual({})
   await act(async () => { result.current.stage({ hypothesis: 'Keep editing' }); await result.current.commit() })
@@ -460,7 +462,7 @@ test('a synchronously throwing fetch cannot strand a queued commit or reject rel
   expect(result.current.hasUnsaved).toBe(false)
   fetcher.mockImplementationOnce(() => { throw new TypeError('Failed to fetch') })
   await act(async () => { await expect(result.current.reload()).resolves.toBeUndefined() })
-  await waitFor(() => expect(result.current.loadState).toBe('error'))
+  expect(result.current).toMatchObject({ loadState: 'ready', doc: { name: 'Original test', hypothesis: 'Second' } })
 })
 
 test('an unexpected throw before fetch cannot wedge the queue', async () => {
@@ -535,7 +537,7 @@ test('removing a stopped arm preserves the remaining row ids unchanged in the PA
     .toEqual(['row-original', 'row-variant-b'])
 })
 
-test.each([403, 404, 500, 'throw'] as const)('refreshPreflight only reads readiness and preserves loadState on %s', async failure => {
+test.each([403, 404, 500, 'throw'] as const)('refreshPreflight preserves the loaded test and edits on %s', async failure => {
   const { result, fetcher, patches } = setup()
   await waitFor(() => expect(result.current.loadState).toBe('ready'))
   act(() => result.current.stage({ hypothesis: 'Still typing' }))
@@ -554,12 +556,14 @@ test.each([403, 404, 500, 'throw'] as const)('refreshPreflight only reads readin
   expect(result.current.preflightPending).toBe(false)
   expect(result.current.loadState).toBe('ready')
   expect(result.current.doc).toEqual(before)
-  expect(result.current.preflightError).toEqual(expect.any(String))
-  expect(result.current.preflight).toEqual(preflight)
+  expect(result.current.preflightError).toBe(failure === 403 ? "You don't have permission to check where this test is used." : failure === 404 ? 'This test no longer exists.' : "Couldn't check readiness. Try again.")
+  expect(result.current.preflight).toBeNull()
   expect(result.current.hasUnsaved).toBe(true)
   expect(result.current.errors).toEqual({})
   expect(patches()).toHaveLength(0)
-  expect(fetcher.mock.calls.map(([input]) => input)).toEqual([url, preflightUrl, preflightUrl])
+  const reads = [url, preflightUrl, preflightUrl]
+  if (failure === 403 || failure === 404) reads.push(url)
+  expect(fetcher.mock.calls.map(([input]) => input)).toEqual(reads)
   fetcher.mockImplementationOnce(async () => response({ ...preflight, trafficPerDay: 321 }))
   await act(async () => { await result.current.refreshPreflight() })
   expect(result.current.preflight?.trafficPerDay).toBe(321)
@@ -585,7 +589,7 @@ test('preflightPending spans a successful save through its deferred preflight re
   expect(result.current.preflightPending).toBe(false)
   expect(result.current.preflight?.trafficPerDay).toBe(123)
 })
-test('overlapping preflight refreshes remain pending until all settle and ignore stale responses', async () => {
+test('overlapping preflight refreshes use the latest pending state and ignore stale responses', async () => {
   const { result, fetcher } = setup()
   await waitFor(() => expect(result.current.loadState).toBe('ready'))
   const first = deferred<Response>(); const second = deferred<Response>()
@@ -594,7 +598,7 @@ test('overlapping preflight refreshes remain pending until all settle and ignore
   act(() => { one = result.current.refreshPreflight(); two = result.current.refreshPreflight() })
   expect(result.current.preflightPending).toBe(true)
   await act(async () => { second.resolve(response({ ...preflight, trafficPerDay: 200 })); await two })
-  expect(result.current.preflightPending).toBe(true)
+  expect(result.current.preflightPending).toBe(false)
   expect(result.current.preflight?.trafficPerDay).toBe(200)
   await act(async () => { first.resolve(response({}, 403)); await one })
   expect(result.current.preflightPending).toBe(false)
@@ -662,13 +666,13 @@ test.each([undefined, 'A newer edit was saved. Reload this test.'])('stale-edit 
   expect(result.current.stale).toBe(true)
   expect(result.current.saving).toBe('error')
   // The server's message is never shown, whether or not it sends one.
-  expect(result.current.errors).toEqual({ _section: 'Someone else changed this test. Reload to see their changes.' })
+  expect(result.current.errors).toEqual({ _section: 'This test changed. Reload to see the latest settings and discard your unfinished edits.' })
   expect(result.current.doc).toMatchObject({ name: 'Refused name', hypothesis: 'Queued hypothesis', allocation: 80 })
   await act(async () => { result.current.stage({ name: 'Must not save' }); await result.current.commit() })
   expect(patches()).toHaveLength(1)
   expect(result.current.doc?.name).toBe('Refused name')
   fetcher.mockImplementationOnce(async () => response(document({ name: 'Someone else saved', updatedAt: '2026-11-03T10:02:00.000Z' })))
-  await act(async () => { await result.current.reload() })
+  await act(async () => { await result.current.reload({ discardDrafts: true }) })
   await waitFor(() => expect(result.current.loadState).toBe('ready'))
   expect(result.current.stale).toBe(false)
   expect(result.current.hasUnsaved).toBe(false)
@@ -729,4 +733,102 @@ test.each(['aborted', 'failed'] as const)('unreadable success re-reads before th
     const last = fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1)!
     expect(new Headers(last[1]?.headers).get(XP_IF_UPDATED_AT_HEADER)).toBe('2026-11-03T10:02:00.000Z')
   }
+})
+
+test('page collection and raw page choices persist through the same session and survive remount', async () => {
+  let stored = document({ kind: 'page', exposurePolicy: 'pageview' })
+  const fetcher = stubFetch(async (url, init) => {
+    if (url.endsWith('/preflight')) return response(preflight)
+    if (init?.method === 'PATCH') {
+      stored = { ...stored, ...JSON.parse(init.body as string) }
+      return response({ doc: stored })
+    }
+    return response(stored)
+  })
+  const first = renderHook(() => useTestDocument(stored.id, { apiRoute: '/data' }))
+  await waitFor(() => expect(first.result.current.loadState).toBe('ready'))
+  await act(async () => { first.result.current.stage({ pageCollection: 'pages' }); await first.result.current.commit() })
+  await act(async () => { await first.result.current.choosePage('variantA', { id: 'copy', path: '/copy/' }) })
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(2)
+  first.unmount()
+  const reopened = renderHook(() => useTestDocument(stored.id, { apiRoute: '/data' }))
+  await waitFor(() => expect(reopened.result.current.loadState).toBe('ready'))
+  expect(reopened.result.current.doc?.pageCollection).toBe('pages')
+  expect(reopened.result.current.doc?.arms[1]?.pageTarget).toBe('/copy/')
+})
+test('a superseded preflight response cannot replace the latest answer', async () => {
+  const old = deferred<Response>()
+  let reads = 0
+  const fresh = { ...preflight, checks: [{ code: 'page-target-unpublished' as const, ok: true }] }
+  stubFetch(async url => url.endsWith('/preflight')
+    ? ++reads === 1 ? response(preflight) : reads === 2 ? old.promise : response(fresh)
+    : response(document()))
+  const hook = renderHook(() => useTestDocument('one', { apiRoute: '/data' }))
+  await waitFor(() => expect(hook.result.current.loadState).toBe('ready'))
+  await act(async () => { void hook.result.current.refreshPreflight() })
+  expect(reads).toBe(2)
+  await act(async () => { await hook.result.current.refreshPreflight(true) })
+  expect(hook.result.current.preflight).toEqual(fresh)
+  expect(hook.result.current.preflightPending).toBe(false)
+  await act(async () => old.resolve(response(preflight)))
+  expect(hook.result.current.preflight).toEqual(fresh)
+})
+
+test('changing page collection invalidates remembered document identities', async () => {
+  const { result } = setup(document({ kind: 'page', pageCollection: 'pages' }))
+  await waitFor(() => expect(result.current.loadState).toBe('ready'))
+  await act(async () => result.current.choosePage('control', { id: 1, path: '/original' }))
+  expect(result.current.chosenPages.control?.id).toBe(1)
+  await act(async () => { result.current.stage({ pageCollection: 'articles' }); await result.current.commit() })
+  expect(result.current.chosenPages).toEqual({})
+})
+
+
+test('preflight sends the content locale, changes it on navigation, and omits it when unavailable', async () => {
+  const fetcher = stubFetch(async input => response(input.includes('/preflight') ? preflight : document()))
+  const { result, rerender } = renderHook(({ contentLocale }: { contentLocale?: string }) => useTestDocument('one/two', { apiRoute: '/cms-api', contentLocale }), { initialProps: { contentLocale: 'fr' } as { contentLocale?: string } })
+  await waitFor(() => expect(result.current.loadState).toBe('ready'))
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=fr`, expect.anything())
+  act(() => { result.current.stage({ name: 'Keep this edit' }) })
+  rerender({ contentLocale: 'en' })
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=en`, expect.anything()))
+  expect(result.current.doc?.name).toBe('Keep this edit')
+  expect(fetcher.mock.calls.filter(([input]) => input === url)).toHaveLength(1)
+  rerender({ contentLocale: undefined })
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(preflightUrl, expect.anything()))
+})
+
+test('pause attribution is reused in the same locale and read again after a locale change', async () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const doc = document({ status: 'paused', pausedAt })
+  const attribution = { name: 'Morgan Lee', pausedAt }
+  const fetcher = stubFetch(async input => {
+    if (!input.startsWith(preflightUrl)) return response(doc)
+    const params = new URL(input, 'https://example.test').searchParams
+    return response({ ...preflight, document: { status: doc.status, pausedAt },
+      ...(params.has('seenPause') ? { pauseLookupSkipped: true } : params.get('locale') === 'en' ? { pauseAttribution: attribution } : {}),
+    })
+  })
+  const { result, rerender } = renderHook(({ contentLocale }) => useTestDocument(doc.id, { apiRoute: '/cms-api', contentLocale }), { initialProps: { contentLocale: 'en' } })
+  await waitFor(() => expect(result.current.preflight?.pauseAttribution).toEqual(attribution))
+  await act(async () => { await result.current.refreshPreflight() })
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=en&seenPause=${encodeURIComponent(pausedAt)}`, expect.anything())
+  expect(result.current.preflight?.pauseAttribution).toEqual(attribution)
+
+  rerender({ contentLocale: 'fr' })
+  await waitFor(() => expect(result.current.preflight?.pauseAttribution).toBeUndefined())
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=fr`, expect.anything())
+})
+
+
+test('changing locale during the initial preflight replaces the old-language answer', async () => {
+  const first = deferred<Response>()
+  const fetcher = stubFetch(async input => input.endsWith('?locale=fr') ? first.promise : response(input.includes('/preflight') ? preflight : document()))
+  const { result, rerender } = renderHook(({ contentLocale }) => useTestDocument('one/two', { apiRoute: '/cms-api', contentLocale }), { initialProps: { contentLocale: 'fr' } })
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=fr`, expect.anything()))
+  rerender({ contentLocale: 'en' })
+  await act(async () => { first.resolve(response({ ...preflight, placements: [{ collection: 'pages', id: 1, title: 'Old-language answer', ok: true }] })) })
+  await waitFor(() => expect(result.current.loadState).toBe('ready'))
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=en`, expect.anything())
+  expect(result.current.preflight).toEqual(preflight)
 })

@@ -18,6 +18,17 @@ test.each(['binomial', 'count', 'events:signup'])('capping is refused for %s', s
 test('revenue defaults and explicit capping', () => {
   expect(invoke(cap, { data: { source: 'revenue' } })).toEqual({ source: 'revenue', capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: null } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: {} } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: { type: undefined, value: undefined } } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  const cleared = { type: null, value: null }
+  const defaultCap = { type: 'percentile', value: 0.99 }
+  expect(invoke(cap, { operation: 'create', data: { source: 'revenue', capping: cleared } })).toMatchObject({ capping: defaultCap })
+  expect(invoke(cap, { operation: 'update', data: { capping: cleared }, originalDoc: { source: 'revenue', capping: { type: 'absolute', value: 20 } } }))
+    .toEqual({ capping: defaultCap })
+  expect(invoke(cap, { data: { name: 'Renamed' }, originalDoc: { source: 'revenue', capping: cleared } }))
+    .toEqual({ name: 'Renamed', capping: defaultCap })
+  expect(invoke(cap, { data: { source: 'revenue' }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
+  expect(invoke(cap, { data: { source: 'revenue', capping: cleared }, originalDoc: { source: 'count', capping: cleared } })).toMatchObject({ capping: { type: 'percentile', value: 0.99 } })
   expect(invoke(cap, { data: { source: 'revenue', capping: { type: 'absolute', value: 20 } } })).toMatchObject({ capping: { type: 'absolute', value: 20 } })
   expect(validate(capType, 'absolute', { data: { source: 'revenue' }, siblingData: { value: 20 } })).toBe(true)
   expect(validate(capType, 'unknown', { data: { source: 'revenue' }, siblingData: { value: 20 } })).not.toBe(true)
@@ -37,9 +48,9 @@ test('both event source forms validate and serialize their write permissions', (
   const config = metricsCollection(options)
   const sources = serializeMetricSources(options).filter(source => source.id.startsWith('events:'))
   expect(sources).toEqual([
-    { id: 'events:signup', label: 'signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
-    { id: 'events:donation_completed', label: 'donation_completed', kind: 'binomial', keyedBy: 'visitor', clientWritable: false },
-    { id: 'events:checkout_2', label: 'checkout_2', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:signup', label: 'Signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:donation_completed', label: 'Donation completed', kind: 'binomial', keyedBy: 'visitor', clientWritable: false },
+    { id: 'events:checkout_2', label: 'Checkout 2', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
   ])
   for (const source of sources) expect(validate(field(config.fields, 'source', 'text').validate, source.id)).toBe(true)
 })
@@ -57,4 +68,20 @@ test('attribution windows must be at least one hour (a zero window makes every r
   }
   expect(fieldMin(collections.find(c => c.slug === 'xp-metrics')!.fields, 'attributionWindowHours')).toBe(1)
   expect(fieldMin(collections.find(c => c.slug === 'xp-experiments')!.fields, 'attributionWindowHours')).toBe(1)
+})
+
+test('click goal saves derive source from slug, force increase and clear capping on every save', () => {
+  expect(invoke(cap, { data: { source: 'click:old', slug: 'join', direction: 'decrease', capping: { type: 'absolute', value: 5 } } }))
+    .toMatchObject({ source: 'click:join', direction: 'increase', capping: { type: null, value: null } })
+  expect(invoke(cap, { data: { name: 'New label' }, originalDoc: { source: 'click:join', slug: 'join' } })).toMatchObject({ source: 'click:join', direction: 'increase' })
+  expect(serializeMetricSources(sampleOptions())).toContainEqual({ id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor', clientWritable: true })
+})
+test.each(['a', '1', 'join_us-2', 'a'.repeat(64)])('click key accepts %s', slug => {
+  expect(validate(field(config.fields, 'slug', 'text').validate, slug, { data: { source: `click:${slug}` } })).toBe(true)
+  expect(validate(field(config.fields, 'source', 'text').validate, `click:${slug}`)).toBe(true)
+})
+test.each(['', '_join', 'Join', 'a:b', 'a b', 'a'.repeat(65)])('click key rejects %s, other goal slugs are unchanged', slug => {
+  expect(validate(field(config.fields, 'slug', 'text').validate, slug, { data: { source: 'click:' } })).not.toBe(true)
+  expect(validate(field(config.fields, 'slug', 'text').validate, slug, { data: { source: 'revenue' } })).toBe(true)
+  expect(validate(field(config.fields, 'source', 'text').validate, `click:${slug}`)).not.toBe(true)
 })

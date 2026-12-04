@@ -1,13 +1,14 @@
+import { pickExperimentSlug } from '../../src/collections/experiments/pickSlug.js'
 import { describe, expect, test, vi } from 'vitest'
 import { buildCollections } from '../../src/collections/index.js'
 import { createDefaults } from '../../src/collections/experiments/createDefaults.js'
 import { lockHook } from '../../src/collections/experiments/lockHook.js'
 import { flagControlParams } from '../../src/collections/experiments/flagControlParams.js'
-import { deleteGuard, deleteGuardAfter } from '../../src/collections/experiments/deleteGuard.js'
+import { deleteGuard, deleteGuardAfter, deleteGuardBeforeOperation } from '../../src/collections/experiments/deleteGuard.js'
 import { checkArms } from '../../src/collections/experiments/armInvariants.js'
 import { XpNotImplemented } from '../../src/errors.js'
 import * as paths from '../../src/admin/paths.js'
-import { METRICS_COPY, METRIC_KIND_LABELS } from '../../src/admin/copy/metrics.js'
+import { METRICS_COPY, METRIC_KIND_LABELS } from '../../src/testSurface/copy/metrics.js'
 import { HISTORY_COPY, layerRow, layerSummary } from '../../src/admin/copy/history.js'
 import { serializeAttributeKeys, serializeFlagPoints, serializeMetricSources } from '../../src/collections/serialize.js'
 import { fakeReq } from '../_fakes/req.js'
@@ -19,25 +20,25 @@ vi.mock('../../src/collections/experiments/armInvariants.js', async importOrigin
 
 const options = sampleOptions()
 const { collections, globals } = buildCollections(options)
-const experiments = collections[0]!
+const experiments = collections.find(collection => collection.slug === 'xp-experiments')!
 const bySlug = (slug: string) => collections.find(collection => collection.slug === slug)!
 const flagPoints = [{ id: 'cta', label: 'CTA', params: { title: { type: 'text', label: 'Title' } }, defaultParams: { title: 'Join' }, effectiveDefaults: { title: 'Join' } }]
 const attributeKeys = { country: { type: 'string', values: ['US', 'CA'] }, age: { type: 'number' } }
 
 test('all collection identities, storage flags and version settings', () => {
-  expect(collections.map(c => c.slug)).toEqual(['xp-experiments', 'xp-phases', 'xp-layers', 'xp-metrics', 'xp-events', 'xp-identities', 'xp-results-snapshots'])
+  expect(collections.map(c => c.slug)).toEqual(['xp-experiments', 'xp-phases', 'xp-layers', 'xp-metrics', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'])
   for (const collection of collections) {
     expect(collection.graphQL).toBe(false)
     expect(collection.disableDuplicate).toBe(true)
     expect(collection.versions).toEqual(collection === experiments ? { drafts: false, maxPerDoc: 50 } : false)
-    expect(collection.admin?.hidden).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots'].includes(collection.slug) ? true : undefined)
+    expect(collection.admin?.hidden).toBe(['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'].includes(collection.slug) ? true : undefined)
   }
   expect(globals[0]).toMatchObject({ slug: 'xp-state', dbName: 'xp_state', graphQL: false, admin: { hidden: true } })
   expect(field(globals[0]!.fields, 'revision', 'number').defaultValue).toBe(0)
 })
 
 test('frozen JSON fields, uniques and compound indexes', () => {
-  for (const name of ['arms', 'allocation', 'allocationChanges', 'targeting', 'metricDefinitions', 'analysis', 'contentChanges']) expect(field(bySlug('xp-phases').fields, name, 'json')).toBeDefined()
+  for (const name of ['arms', 'allocation', 'allocationChanges', 'targeting', 'metricDefinitions', 'analysis', 'contentChanges', 'pauses', 'schedule', 'scheduleChanges']) expect(field(bySlug('xp-phases').fields, name, 'json')).toBeDefined()
   for (const [slug, name] of [['xp-events', 'dedupeKey'], ['xp-identities', 'anonymousId'], ['xp-layers', 'slug']] as const) expect(field(bySlug(slug).fields, name, 'text').unique).toBe(true)
   expect(field(bySlug('xp-events').fields, 'dedupeKey', 'text').index).toBe(true)
   expect(bySlug('xp-events').indexes).toEqual([{ fields: ['experiment', 'phase', 'type', 'ts'] }, { fields: ['unitId', 'experiment'] }, { fields: ['type', 'eventName', 'ts'] }, { fields: ['experiment', 'type', 'ts'] }])
@@ -46,6 +47,36 @@ test('frozen JSON fields, uniques and compound indexes', () => {
   expect(bySlug('xp-events').hooks).toBeUndefined()
   expect(bySlug('xp-results-snapshots').indexes).toEqual([{ fields: ['experiment', 'computedAt'] }])
   expect(field(bySlug('xp-events').fields, 'userId', 'text').required).not.toBe(true)
+})
+
+test('schedule fields accept optional bounds, weekdays and overnight clock times', async () => {
+  expect(field(experiments.fields, 'status', 'select').options).toContain('paused')
+  expect(field(experiments.fields, 'pausedAt', 'date').admin?.hidden).toBe(true)
+  expect(field(experiments.fields, 'pausedBy', 'text').admin?.hidden).toBe(true)
+  expect(field(experiments.fields, 'pauseReason', 'textarea').maxLength).toBe(500)
+  const config = buildCollections({ ...options, timeZone: 'America/New_York' }).collections.find(collection => collection.slug === 'xp-experiments')!
+  const scheduleGroup = field(config.fields, 'schedule', 'group')
+  if (!('name' in scheduleGroup)) throw new Error('Missing named schedule group')
+  expect(invoke(scheduleGroup.hooks?.beforeValidate?.[0], { value: null })).toEqual({ startAt: null, endAt: null, timeZone: null, windows: [] })
+  const schedule = scheduleGroup.fields
+  const timeZone = field(schedule, 'timeZone', 'text')
+  expect(invoke(timeZone.hooks?.beforeValidate?.[0], { operation: 'create' })).toBe('America/New_York')
+  expect(invoke(timeZone.hooks?.beforeValidate?.[0], { operation: 'update' })).toBeUndefined()
+  expect(validate(timeZone.validate, undefined)).toBe(true)
+  expect(validate(timeZone.validate, 'Mars/Olympus_Mons')).toBeTypeOf('string')
+  const windows = field(schedule, 'windows', 'array').fields
+  const days = field(windows, 'days', 'json').validate
+  expect(validate(days, ['sat', 'sun'])).toBe(true)
+  expect(validate(days, [])).toBeTypeOf('string')
+  expect(validate(days, ['weekend'])).toBeTypeOf('string')
+  expect(validate(field(windows, 'from', 'text').validate, '22:00')).toBe(true)
+  expect(validate(field(windows, 'to', 'text').validate, '02:00')).toBe(true)
+  expect(validate(field(windows, 'to', 'text').validate, '24:00')).toBeTypeOf('string')
+  const endAt = field(schedule, 'endAt', 'date').validate
+  const context = { req: fakeReq(), siblingData: { startAt: '2026-12-19T14:00:00Z' } }
+  expect(await validate(endAt, undefined, context)).toBe(true)
+  expect(await validate(endAt, '2026-12-19T14:00:00Z', context)).toBeTypeOf('string')
+  expect(await validate(endAt, '2026-12-19T15:00:00Z', context)).toBe(true)
 })
 
 test('single parent relationships allow SET NULL on deletion', () => {
@@ -63,7 +94,7 @@ test('unnamed editor tabs preserve document paths and hook ordering', () => {
   expect(tabs[0]).not.toHaveProperty('name')
   expect(tabs[0]!.tabs.map(tab => ({ label: tab.label, description: tab.description }))).toEqual(['What', 'Who', 'Groups', 'Metrics'].map(label => ({ label, description: undefined })))
   for (const tab of tabs[0]!.tabs) expect(tab).not.toHaveProperty('name')
-  expect(experiments.hooks).toEqual({ beforeValidate: [createDefaults], beforeChange: [flagControlParams, lockHook], beforeDelete: [deleteGuard], afterDelete: [deleteGuardAfter], afterError: [expect.any(Function)] })
+  expect(experiments.hooks).toEqual({ beforeOperation: [deleteGuardBeforeOperation], beforeValidate: [createDefaults], beforeChange: [flagControlParams, lockHook, pickExperimentSlug], beforeDelete: [deleteGuard], afterDelete: [deleteGuardAfter], afterError: [expect.any(Function)] })
 })
 
 test.each([undefined, []])('create defaults populate missing/empty arms (%j)', arms => {
@@ -146,6 +177,7 @@ test('Goals and Test groups validation messages use plain words', () => {
   const groups = bySlug('xp-layers').fields
   const capping = field(goals, 'capping', 'group').fields
   const cases = [
+    [field(goals, 'slug', 'text'), 'BAD', { data: { source: 'click:bad' } }],
     [field(goals, 'source', 'text'), 'missing', {}],
     [field(capping, 'type', 'select'), 'absolute', { data: { source: 'count' }, siblingData: { value: 10 } }],
     [field(capping, 'type', 'select'), 'missing', { data: { source: 'revenue' }, siblingData: { value: 10 } }],
@@ -165,10 +197,27 @@ test('serialized options omit host functions and include event sources', () => {
   expect(serializeFlagPoints(options)).toEqual(flagPoints)
   expect(serializeAttributeKeys(options)).toEqual(attributeKeys)
   expect(serializeMetricSources(options)).toEqual([
+    { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
     ...['binomial', 'count', 'revenue'].map(kind => ({ id: kind, label: kind, kind, keyedBy: 'user', clientWritable: false })),
-    { id: 'events:signup', label: 'signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
+    { id: 'events:signup', label: 'Signup', kind: 'binomial', keyedBy: 'visitor', clientWritable: true },
   ])
   expect(JSON.parse(JSON.stringify(serializeFlagPoints(options)))).toEqual(flagPoints)
+})
+
+test('serialized named goals reflect the browser event source precedence', () => {
+  const sources = sampleOptions()
+  sources.eventSources = [{ name: 'signup', clientWritable: true }, { name: 'register', clientWritable: false }]
+  sources.metricSources = [
+    { id: 'signup', label: 'Signup revenue', kind: 'revenue', keyedBy: 'user', clientWritable: true, query: async () => [] },
+    { id: 'register', label: 'Registrations', kind: 'count', keyedBy: 'visitor', clientWritable: true, query: async () => [] },
+  ]
+  expect(Object.fromEntries(serializeMetricSources(sources).map(({ id, clientWritable }) => [id, clientWritable]))).toEqual({
+    'click:': true,
+    signup: false,
+    register: true,
+    'events:signup': false,
+    'events:register': true,
+  })
 })
 
 test('registered text validators, page unit and exposure policy validation', () => {
@@ -186,7 +235,7 @@ test('registered text validators, page unit and exposure policy validation', () 
 })
 
 test('field access hides code kind and analysis method from non-admins', async () => {
-  const config = buildCollections({ ...options, access: { manage: () => true, admin: () => false } }).collections[0]!
+  const config = buildCollections({ ...options, access: { manage: () => true, admin: () => false } }).collections.find(collection => collection.slug === 'xp-experiments')!
   const req = fakeReq()
   expect(await invoke(field(config.fields, 'kind', 'select').access?.read, { req, doc: { kind: 'code' } })).toBe(false)
   expect(await invoke(field(config.fields, 'kind', 'select').access?.read, { req, doc: { kind: 'block' } })).toBe(true)
@@ -236,7 +285,7 @@ test('arms validation delegates kind and joins issue messages', () => {
 test('targeting values match the attribute type and operator', () => {
   const options = sampleOptions()
   options.attributeKeys!.subscribed = { type: 'boolean' }
-  const config = buildCollections(options).collections[0]!
+  const config = buildCollections(options).collections.find(collection => collection.slug === 'xp-experiments')!
   const validator = field(field(config.fields, 'targeting', 'array').fields, 'value', 'json').validate
   const check = (attribute: string, op: string, value: unknown) => validate(validator, value, { siblingData: { attribute, op } })
   expect(check('age', 'gt', 18)).toBe(true)
@@ -254,12 +303,18 @@ test('targeting values match the attribute type and operator', () => {
 })
 
 
-test('Tests collections leave the nav while their routes and redirect views stay reachable', () => {
-  for (const slug of ['xp-experiments', 'xp-layers', 'xp-metrics']) {
-    expect(bySlug(slug).admin?.group).toBe(false)
+test('Tests collections form a regular group and render their surface in place', () => {
+  for (const slug of ['xp-experiments', 'xp-metrics']) {
+    expect(bySlug(slug).admin?.group).toBe('Tests')
     expect(bySlug(slug).admin).not.toHaveProperty('hidden')
   }
-  expect(experiments.admin?.components?.views?.list).toEqual({ Component: paths.XP_TESTS_LIST_REDIRECT })
+  expect(bySlug('xp-layers').admin?.group).toBe(false)
+  for (const slug of ['xp-phases', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts']) {
+    expect(bySlug(slug).admin?.hidden).toBe(true)
+  }
+  expect(experiments.labels).toEqual({ singular: 'Test', plural: 'All tests' })
+  expect(experiments.admin?.components?.views?.list).toEqual({ Component: paths.XP_TESTS_COLLECTION_LIST })
+  expect(bySlug('xp-metrics').admin?.components?.views).toEqual({ list: { Component: paths.XP_GOALS_COLLECTION_LIST }, edit: { default: { Component: paths.XP_GOAL_EDIT_REDIRECT } } })
   expect(bySlug('xp-metrics').labels).toEqual({ singular: 'Goal', plural: 'Goals' })
   expect(bySlug('xp-layers').labels).toEqual({ singular: 'Test group', plural: 'Test groups (advanced)' })
 })

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { newestSnapshotIds } from '../../src/db/snapshots.js'
+import { currentRoundTiming, newestSnapshotIds } from '../../src/db/snapshots.js'
 import { defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import { buildEndpoints } from '../../src/endpoints/index.js'
 import { handleSummary } from '../../src/endpoints/summary.js'
@@ -13,7 +13,7 @@ import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
 import fixture from '../_fixtures/snapshots/T7.json'
 const options = sampleOptions()
-vi.mock('../../src/db/snapshots.js', async original => ({ ...await original<object>(), newestSnapshotIds: vi.fn() }))
+vi.mock('../../src/db/snapshots.js', async original => ({ ...await original<object>(), newestSnapshotIds: vi.fn(), currentRoundTiming: vi.fn(async () => []) }))
 afterEach(() => vi.resetAllMocks())
 
 test('latest snapshot summaries preserve opaque encoded ids and return null verdict before first run', async () => {
@@ -34,6 +34,22 @@ test('latest snapshot summaries preserve opaque encoded ids and return null verd
   expect(payload.calls[0]!.args).toMatchObject({ req, overrideAccess: false, depth: 0 })
   expect(payload.calls[0]!.args).toMatchObject({ limit: 1, where: { id: { in: [2] } } })
   expect(newestSnapshotIds).toHaveBeenCalledWith(expect.anything(), [id, 'draft', '__proto__'], 'experiment')
+})
+
+test('current round timing is available before the first snapshot without pause audit details', async () => {
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const actual = await vi.importActual<typeof import('../../src/db/snapshots.js')>('../../src/db/snapshots.js')
+  vi.mocked(currentRoundTiming).mockImplementationOnce(actual.currentRoundTiming)
+  const from = '2026-12-19T14:00:00Z'
+  const schedule = { timeZone: 'America/New_York', windows: [{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }] }
+  const executor = createFakeExecutor({ results: [{ rows: [{ experiment: 'test', phase: '2', schedule,
+    pauses: [{ from, by: 'manager', reason: 'Private reason' }] }] }] })
+  const payload = fakePayload({ executor })
+  const req = fakeReq({ payload, url: 'http://localhost/summary?ids=test' })
+  expect(await (await handleSummary(req, { options })).json()).toEqual({ test: {
+    exposures: 0, days: 0, verdict: null, timing: { phase: 2, schedule, pauses: [{ from }] },
+  } })
+  expect(executor.calls.map(call => call.params)).toEqual([['test']])
 })
 
 test.each([
@@ -72,7 +88,7 @@ function readinessSetup() {
     'xp-experiments': [draft('one'), draft('two'), draft('flag', 'flag')],
     'xp-metrics': [{ id: 2, source: 'binomial' }],
     pages: [{ id: 10, _status: 'published', puckData: { content: ['one', 'two'].map(experiment => ({
-      type: 'ExperimentSlot', props: { experiment, control: [{}], variantA: [{}] },
+      type: 'ExperimentSlot', props: { experiment: { slug: experiment }, control: [{}], variantA: [{}] },
     })) } }],
   } })
   vi.mocked(newestSnapshotIds).mockResolvedValue([])
@@ -82,6 +98,7 @@ function readinessSetup() {
 
 test('two block drafts share one scan; a flag draft shares metrics and state and all three are ready', async () => {
   const { options, req, payload, placements, findGlobal } = readinessSetup()
+  req.transactionID = 'summary-transaction'
   const response = await handleSummary(req, { options })
   expect(response.status).toBe(200)
   const body = await response.json()
@@ -94,7 +111,10 @@ test('two block drafts share one scan; a flag draft shares metrics and state and
   expect(findGlobal).toHaveBeenCalledTimes(1)
   expect(placements).toHaveBeenCalledTimes(1)
   expect(payload.calls).toHaveLength(5)
-  expect(payload.calls.every(call => call.args.req === req && call.args.overrideAccess === false && call.args.depth === 0)).toBe(true)
+  for (const call of payload.calls) {
+    expect(call.args).toMatchObject({ overrideAccess: false, depth: 0, req: { payload: req.payload, context: req.context, headers: req.headers, url: req.url, transactionID: req.transactionID, user: req.user } })
+    if (call.args.collection !== 'pages') expect(call.args.req).toBe(req)
+  }
   expect(findGlobal).toHaveBeenCalledWith({ slug: 'xp-state', req, overrideAccess: false, depth: 0 })
 })
 
@@ -165,6 +185,7 @@ test('placement and per-experiment read failures return false without failing he
     if (args.collection === 'xp-layers') throw new Error('layer unavailable')
     return original(args)
   })
+  req.transactionID = 'summary-transaction'
   const response = await handleSummary(req, { options })
   expect(response.status).toBe(200)
   const body = await response.json()
@@ -252,6 +273,15 @@ test('summary carries bounded page health without copying arbitrary detail', asy
   expect(JSON.stringify(body)).not.toContain('secret-value')
 })
 
+test('summary carries rapid browser activity status without event detail', async () => {
+  vi.mocked(newestSnapshotIds).mockResolvedValue([1])
+  const payload = fakePayload({ collections: { 'xp-results-snapshots': [{ id: 1, experiment: 'page', snapshot: { ...fixture,
+    health: [{ code: 'rapid-browser-events', detail: { unitAgeMs: 1234 } }],
+  } }] } })
+  const body = await (await handleSummary(fakeReq({ payload, url: 'http://localhost/summary?ids=page' }), { options })).json()
+  expect(body.page.health).toEqual([{ code: 'rapid-browser-events' }])
+})
+
 test('next is the first failure in the actual checkStart order, not the last', async () => {
   const { options, req, payload } = readinessSetup()
   const draft = payload.documents['xp-experiments']![0]!
@@ -313,16 +343,41 @@ test('summary JSON never includes placement titles or flag placement free text',
   const { options, req, payload, placements } = readinessSetup()
   const secret = 'secret-value from a host error or page title'
   payload.documents.pages = [{ id: 10, title: secret, _status: 'published', puckData: { content: [{
-    type: 'ExperimentSlot', props: { experiment: 'one', control: [{}], variantA: [] },
+    type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [{}], variantA: [] },
+  }] } }, { id: 11, title: secret, _status: 'published', puckData: { content: [{
+    type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [], variantA: [{}] },
   }] } }]
   placements.mockImplementation(async () => [{ arm: 'control', ok: false, detail: secret }, { arm: 'variantA', ok: true }])
   const body = await (await handleSummary(req, { options })).json()
-  expect(body.one.next).toEqual({ code: 'empty-slot' })
+  expect(body.one.next).toEqual({ code: 'empty-slot', detail: { missing: ['variantA', 'control'] } })
   expect(body.flag.next).toEqual({ code: 'flag-placement-missing', detail: { missing: ['control'], placements: [{ arm: 'control' }] } })
   expect(JSON.stringify(body)).not.toContain('secret-value')
 })
 
+test.each([
+  { draft: [], ready: false },
+  { draft: [false], ready: false },
+  { draft: [true, false], ready: false },
+  { draft: [true], ready: true },
+])('summary uses its shared placement scan for draft content $draft', async ({ draft, ready }) => {
+  const { options, req, payload } = readinessSetup()
+  const block = (filled: boolean) => ({
+    type: 'ExperimentSlot', props: { experiment: { slug: 'one' }, control: [{}], variantA: filled ? [{}] : [] },
+  })
+  payload.documents.pages = [
+    { id: 10, _status: 'published', puckData: { content: [block(false)] } },
+    ...(draft.length ? [{ id: 10, _status: 'draft', puckData: { content: draft.map(block) } }] : []),
+    { id: 11, _status: 'published', puckData: { content: [block(true)] } },
+    { id: 11, _status: 'draft', puckData: { content: [block(true)] } },
+  ]
+  const body = await (await handleSummary(req, { options })).json()
+  expect(body.one.next).toEqual({ code: 'empty-slot', detail: { missing: ['variantA'], ...(ready ? { draftReady: ['variantA'] } : {}) } })
+  expect(payload.calls.filter(call => call.args.collection === 'pages')).toHaveLength(2)
+})
+
 const safeDetails: Array<[ReadinessCode, unknown, unknown]> = [
+  ['empty-slot', [{ missing: ['variantA', 'holdout', 'secret-value text'], title: 'secret-value text' },
+    { missing: ['variantA', 'control'], id: 4 }], { missing: ['variantA', 'control'] }],
   ['block-path-rule', { rules: [0, 2], value: 'secret-value text' }, { rules: [0, 2] }],
   ['no-placements', 'forbidden', 'forbidden'],
   ['page-in-use', { paths: ['/original', '/variant'], title: 'secret-value text', experimentId: 8 }, { paths: ['/original', '/variant'] }],
@@ -407,3 +462,14 @@ test('page-in-use detail keeps valid paths when other paths are rejected', () =>
   })).toEqual({ paths: ['/original', '/variant'] })
   expect(sanitizeReadinessDetail('page-in-use', { paths: ['/about.html', '/encoded%20path', '/~user'] })).toBeUndefined()
 })
+
+
+test('summary carries unchecked placement identifiers without arbitrary content', async () => {
+  vi.mocked(newestSnapshotIds).mockResolvedValue([1])
+  const payload = fakePayload({ collections: { 'xp-results-snapshots': [{ id: 1, experiment: 'page', snapshot: { ...fixture,
+    health: [{ code: 'placement-unchecked', detail: { collection: 'pages', id: 7, path: '/page', title: 'private-title', message: 'private-error' } }],
+  } }] } })
+  const body = await (await handleSummary(fakeReq({ payload, url: 'http://localhost/summary?ids=page' }), { options })).json()
+  expect(body.page.health).toEqual([{ code: 'placement-unchecked', detail: { collection: 'pages', id: 7, path: '/page' } }])
+  expect(JSON.stringify(body)).not.toContain('private-')
+}, 5_000) // Measured <1 ms locally; cap exceeds 3×.

@@ -2,20 +2,29 @@ import { XpRefusal } from '../errors.js'
 import type { PayloadRequest } from 'payload'
 import { appendAllocationChange } from '../db/appends.js'
 import { claimSlices } from '../db/slices.js'
+import { storedClaim } from '../db/occupancy.js'
 import type { DocId } from '../types/contracts.js'
+import type { AllocateBody } from '../types/endpoints.js'
 import { relationshipId } from './checkStart.js'
 import { withTransition } from './kernel.js'
+import { requireCurrentRound } from './phaseRecord.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
+import { requireStarted } from './scheduledRound.js'
 
-export async function allocate(req: PayloadRequest, { experimentId, allocation }: { experimentId: DocId; allocation: number }) {
+export async function allocate(req: PayloadRequest, { experimentId, allocation, phase: expectedPhase }: AllocateBody & { experimentId: DocId }) {
   if (!Number.isInteger(allocation) || allocation < 1 || allocation > 100) refuse('invalid-body')
   const before = await readExperiment(req, experimentId)
   const { result: doc, revision } = await withTransition(req, { experimentId, layerId: relationshipId(before.layer) }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
+    requireCurrentRound(expectedPhase, current.phase)
+    if (current.status === 'paused') refuse('paused')
     if (current.status !== 'running') refuse('invalid-status')
+    requireStarted(current.startedAt, new Date())
     if (allocation <= current.allocation) refuse('allocation-lower')
     const layerId = relationshipId(current.layer)
-    const layerSlices = layerId === undefined ? [] : [...current.layerSlices ?? [], ...await claimSlices(exec, { layerId, experimentId, count: allocation - current.allocation })].sort((a, b) => a - b)
+    const layerSlices = layerId === undefined ? [] : [...current.layerSlices ?? [], ...await claimSlices(exec, {
+      layerId, experimentId, count: allocation - current.allocation, claim: storedClaim(current),
+    })].sort((a, b) => a - b)
     await appendAllocationChange(exec, { experimentId, phase: current.phase!, entry: { at: new Date().toISOString(), from: current.allocation, to: allocation } })
     // The compiler reads coverage from the phase, so keep its current allocation
     // in sync while allocationChanges retains the full audit trail.

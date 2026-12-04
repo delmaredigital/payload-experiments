@@ -2,26 +2,35 @@ import { assignArm, hash, inRange, rolloutBucketRanges } from '@delmaredigital/e
 import type { Assignments } from '../types/assignments.js'
 import type { Attributes } from '../types/contracts.js'
 import type { Manifest } from '../types/manifest.js'
-import { eligibility, type AssignmentUnit } from './eligibility.js'
+import { eligibility, isEntryActive, type AssignmentUnit, type CohortState } from './eligibility.js'
 import type { AttributeKeys } from './targeting.js'
 
 /** Deferred slugs travel on the wire and are evaluated after server session resolution. */
 export interface AssignmentResult extends Assignments { deferred: string[] }
 export interface AssignOptions {
-  now: number
+  /** Numeric callers supply Unix seconds. */
+  now: Date | number
   staff?: boolean; bot?: boolean; preview?: boolean; sessionUnknown?: boolean; method?: string
   attributeKeys?: AttributeKeys
+  cohorts?: CohortState
+  /** Exposure validation can count a variant beacon rejected by cohort targeting. */
+  onCohortIneligible?(slug: string): void
   onInvalid?(slug: string, reason: string): void
 }
 
 /** Also used after header decoding so flag results always reflect the rendered content. */
-export function fillFlagPoints(result: Assignments, manifest: Manifest): void {
+export function fillFlagPoints(result: Assignments, manifest: Manifest, now = new Date()): void {
   for (const [id, value] of Object.entries(manifest.flagDefaults)) {
     result.flagPoints[id] = { arm: value.winnerArm, params: { ...value.params }, source: 'default', exposable: false }
   }
+  const activePoints = new Set<string>()
   for (const experiment of manifest.experiments) {
     const assignment = result.bySlug[experiment.slug]
     if (!experiment.flagPoint || !assignment) continue
+    // Non-overlapping schedules can share a point. Only the active test can
+    // override another test's control fallback.
+    if (isEntryActive(experiment, now)) activePoints.add(experiment.flagPoint)
+    else if (activePoints.has(experiment.flagPoint)) continue
     const contentArm = experiment.arms.find(arm => arm.key === assignment.arm && arm.kind !== 'holdout')
       ?? experiment.arms.find(arm => arm.kind === 'control')
     result.flagPoints[experiment.flagPoint] = {
@@ -34,6 +43,7 @@ export function fillFlagPoints(result: Assignments, manifest: Manifest): void {
 
 /** Pure shared assignment path; time is supplied by the request's caller. */
 export function assign(manifest: Manifest, unit: AssignmentUnit, attributes: Attributes, opts: AssignOptions): AssignmentResult {
+  const now = typeof opts.now === 'number' ? new Date(opts.now * 1000) : opts.now
   const result: AssignmentResult = {
     revision: manifest.revision, visitorId: unit.visitorId, userId: unit.userId,
     bySlug: Object.create(null), flagPoints: Object.create(null), archivedWinners: { ...manifest.archivedWinners }, deferred: [],
@@ -50,11 +60,12 @@ export function assign(manifest: Manifest, unit: AssignmentUnit, attributes: Att
       opts.onInvalid?.(experiment.slug, 'invalid-holdout-key')
       continue
     }
-    const eligible = eligibility(experiment, unit, attributes, { ...opts, sessionUnknown: result.sessionUnknown })
+    const eligible = eligibility(experiment, unit, attributes, { ...opts, now, sessionUnknown: result.sessionUnknown })
     if (eligible.kind === 'deferred') {
       result.deferred.push(experiment.slug)
       continue
     }
+    if (eligible.kind === 'cohort-ineligible') opts.onCohortIneligible?.(experiment.slug)
     const control = experiment.arms.find(arm => arm.kind === 'control')!
     let arm = control.key, exposable = false
     if (eligible.kind === 'eligible') {
@@ -75,9 +86,9 @@ export function assign(manifest: Manifest, unit: AssignmentUnit, attributes: Att
     result.bySlug[experiment.slug] = {
       slug: experiment.slug, experimentId: experiment.id, arm, phase: experiment.phase,
       exposable: exposable && !result.staff && !result.bot && !result.preview && result.method.toUpperCase() !== 'HEAD',
-      policy: experiment.exposurePolicy, source: eligible.kind === 'ineligible' ? 'fallback' : 'recomputed',
+      policy: experiment.exposurePolicy, source: eligible.kind === 'eligible' ? 'recomputed' : 'fallback',
     }
   }
-  fillFlagPoints(result, manifest)
+  fillFlagPoints(result, manifest, now)
   return result
 }

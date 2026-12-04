@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 
 const changelog = readFileSync(new URL('../../../../CHANGELOG.md', import.meta.url), 'utf8')
-test('empty workspace Unreleased headings precede the Payload 4 release', () => {
+test('workspace Unreleased precedes the Payload 4 release', () => {
   // The newest Payload 4 release follows Unreleased, whatever its -next.N.
-  expect(changelog).toMatch(/## \[Unreleased\]\n\n### stats\n\n### plugin\n\n## \[0\.20\.0-next\.\d+\]/)
+  const sections = changelog.match(/^## \[[^\]]+\]/gm)
+  expect(sections?.[0]).toBe('## [Unreleased]')
+  expect(sections?.[1]).toMatch(/^## \[0\.20\.0-next\.\d+\]$/)
 })
 test('Payload 4 migration note distinguishes unchanged plugin tables from host and core DDL', () => {
   const note = changelog.split('## [0.20.0-next.0]')[1]!.split('\n## [')[0]!

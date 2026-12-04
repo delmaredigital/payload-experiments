@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
+import '../../../_helpers/popover.js'
+import { changeField, openSelect } from '../../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
-import { ResultsBody } from '../../../../src/admin/surface/results/ResultsBody.js'
-import * as resultsHook from '../../../../src/admin/surface/results/useResults.js'
-import { reloadPage } from '../../../../src/admin/reload.js'
-import type { SurfaceProps } from '../../../../src/admin/surface/contracts.js'
+import { ReaderResultsShell } from '../../../../src/admin/surface/results/ResultsHeader.js'
+import { ResultsBody } from '../../../../src/testSurface/surface/results/ResultsBody.js'
+import * as resultsHook from '../../../../src/testSurface/surface/results/useResults.js'
+import { reloadPage } from '../../../../src/testSurface/reload.js'
+import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
 import { fixture, phaseFor, revenueSnapshot } from '../../results/fixtures.js'
 import type { ResultsResponse } from '../../../../src/types/endpoints.js'
-vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
-vi.mock('../../../../src/admin/reload.js', () => ({ reloadPage: vi.fn() }))
+import { RESULTS_COPY } from '../../../../src/testSurface/copy/results.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
+vi.mock('../../../../src/testSurface/reload.js', () => ({ reloadPage: vi.fn() }))
 const surface: SurfaceProps = { adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
 const snapshot = fixture('T7')
 const phase = phaseFor(snapshot)
@@ -33,6 +38,17 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks() })
+
+// Run before other embedded renders because React deduplicates key warnings.
+test('embedded results render the Decide action without a React key warning', async () => {
+  setup()
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByRole('button', { name: 'Decide' })).toBeTruthy()
+  const keyWarnings = consoleError.mock.calls.filter(args => args.some(arg => typeof arg === 'string' && arg.includes('unique "key"')))
+  expect(keyWarnings).toEqual([])
+})
+
 test('a missing selected round shows round-picker copy and keeps the picker available', async () => {
   const newer = { ...snapshot, phase: 2 }
   const fetcher = setup({ phases: [phase, phaseFor(newer)], snapshot: newer })
@@ -41,8 +57,8 @@ test('a missing selected round shows round-picker copy and keeps the picker avai
     ? Promise.resolve(json({ errors: [{ code: 'not-found', message: 'Round not found' }] }, 404))
     : original(url, init))
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByText('Shorter form is most likely to be best.')
-  fireEvent.change(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   expect((await screen.findByRole('alert')).textContent).toBe('That round no longer exists. Choose another round.')
   expect(fetcher.mock.calls.some(([url]) => url === '/api/xp/experiments/1/results?phase=1&series=1')).toBe(true)
   expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
@@ -57,12 +73,13 @@ test.each(['running', 'stopped'])('collecting results show the stored detail wit
   expect(container.querySelector('.xp-collecting')).toBeNull()
   expect(container.textContent).not.toContain('360 of 1,000 people, 37 of 150 conversions')
 })
-test('composes verdict headline, recommendation, tables, chart, data quality, round and previews', async () => {
+test('composes the winner verdict once with tables, chart, data quality, round and previews', async () => {
   setup({ ...response, snapshot: { ...snapshot, exposures: { ...snapshot.exposures, armMismatch: 1 } } })
   const { container } = render(<ResultsBody id="xp/one" surface={surface} />)
-  const sentence = await screen.findByText('Shorter form is most likely to be best.')
-  const heading = screen.getByRole('heading', { name: snapshot.verdict.headline })
-  expect(heading.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  expect(screen.queryByText('Shorter form is most likely to be best.')).toBeNull()
+  expect(screen.getByText('The main outcome improved compared with Original form.')).toBeTruthy()
+  expect(screen.getByText(/^Updated /)).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Registrations' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Completed lessons' })).toBeTruthy()
   expect(screen.getByText('Data quality')).toBeTruthy()
@@ -72,6 +89,56 @@ test('composes verdict headline, recommendation, tables, chart, data quality, ro
   expect(await screen.findByRole('button', { name: 'Preview Current variantA' })).toBeTruthy()
   expect(container.querySelector('form')).toBeNull()
 })
+
+test('pause duration and schedule population appear together in Data quality', async () => {
+  setup({ ...response, snapshot: { ...snapshot, health: [
+    { code: 'paused-share', pausedDays: 3 },
+    { code: 'schedule-population', summary: 'weekends, 9 AM–9 PM ET' },
+  ] } })
+  render(<ResultsBody id="scheduled-test" surface={surface} />)
+  const quality = within(await screen.findByRole('region', { name: 'Data quality' }))
+  expect(quality.getByText('This test was paused for 3 days; results describe the days it ran.')).toBeTruthy()
+  expect(quality.getByText('Results describe visitors on weekends, 9 AM–9 PM ET.')).toBeTruthy()
+})
+
+test('a scheduled round offers Recompute only after go-live', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  const { rerender } = render(<ResultsBody id="future-round" surface={surface} />)
+  await screen.findByText(/No results yet/)
+  expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
+  clock.mockReturnValue(start)
+  rerender(<ResultsBody id="future-round" surface={surface} />)
+  expect(screen.getByRole('button', { name: RESULTS_COPY.recompute })).toBeTruthy()
+})
+
+test.each([
+  ['T5', 'Control is better. Decide for Control.', 'Control is best. Keep Control.'],
+  ['T6', 'Shorter form is worse; no variant is better. Decide for Control or restart without it.', 'No version beats Control, and Shorter form does worse. Keep Control.'],
+])('a running test with a renamed control renders the saved label for %s', async (name, headline, recommendation) => {
+  const stored = fixture(name)
+  const round = phaseFor(stored)
+  round.arms.find(arm => arm.kind === 'control')!.label = 'Control'
+  setup({ ...response, phases: [round], snapshot: stored }, { ...doc, arms: round.arms })
+  render(<ResultsBody id={1} surface={surface} />)
+  const heading = await screen.findByRole('heading', { name: headline })
+  expect(screen.queryByText(recommendation)).toBeNull()
+  expect(heading.closest('section')!.textContent).not.toContain('Original')
+})
+
+test.each([
+  ['percentile', 0.99, 'the cutoff for the largest 1% of amounts from the 90 days before the test'],
+  ['percentile', 0.95, 'the cutoff for the largest 5% of amounts from the 90 days before the test'],
+  ['absolute', 500, '$500.00'],
+  ['percentile', 0.873, 'the cutoff for the largest 12.7% of amounts from the 90 days before the test'],
+] as const)('revenue help describes the frozen %s cap of %s', async (type, value, threshold) => {
+  const stored = revenueSnapshot()
+  stored.params.caps.gifts = { type, value, resolvedCap: type === 'absolute' ? value : 100 }
+  setup({ ...response, phases: [phaseFor(stored)], snapshot: stored })
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByText(`Amounts above ${threshold} are limited in the comparison. Totals include the full amounts.`)).toBeTruthy()
+})
 test.each([true, false])('actions and preflight are gated by manage: %s', async canManage => {
   const fetcher = setup()
   if (!canManage) {
@@ -79,8 +146,8 @@ test.each([true, false])('actions and preflight are gated by manage: %s', async 
     fetcher.mockImplementation((url, init) => url.includes('/xp-experiments/') ? Promise.resolve(json({}, 403)) : original(url, init))
   }
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
-  await screen.findByText('Shorter form is most likely to be best.')
-  expect(Boolean(screen.queryByRole('button', { name: 'Recompute' }))).toBe(canManage)
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  expect(Boolean(screen.queryByRole('button', { name: 'Refresh results' }))).toBe(canManage)
   expect(Boolean(screen.queryByRole('button', { name: 'Decide' }))).toBe(canManage)
   expect(screen.queryAllByRole('button', { name: /Preview/ }).length > 0).toBe(canManage)
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/preflight'))).toHaveLength(canManage ? 1 : 0)
@@ -95,8 +162,8 @@ test('Recompute posts once during rapid clicks and refreshes the selected round'
     return json(response)
   })
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByText('Shorter form is most likely to be best.')
-  const button = screen.getByRole('button', { name: 'Recompute' })
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  const button = screen.getByRole('button', { name: 'Refresh results' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   await act(async () => { finish(json({ snapshotId: 'updated' })) })
@@ -113,17 +180,18 @@ test('Decide opens the shared dialog with newest round labels, posts once, and r
   render(<ResultsBody id={1} surface={surface} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
-  await waitFor(() => expect((within(dialog).getByRole('combobox', { name: 'Group' }) as HTMLSelectElement).value).toBe('variantA'))
+  await waitFor(() => expect((within(dialog).getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement).value).toBe('variantA'))
+  openSelect(within(dialog).getByRole('combobox', { name: 'Winning version' }))
   expect(within(dialog).getByRole('option', { name: 'Newest shorter form' })).toBeTruthy()
   expect(within(dialog).queryByRole('option', { name: 'Shorter form' })).toBeNull()
   expect(within(dialog).queryByRole('option', { name: 'Unchanged form' })).toBeNull()
-  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/results'))).toHaveLength(1)
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/results?phase=2'))).toHaveLength(0)
   const button = within(dialog).getByRole('button', { name: 'Decide' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   const [url, request] = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(url).toBe('/api/xp/experiments/1/decide')
-  expect(JSON.parse(request!.body as string)).toEqual({ winnerArm: 'variantA' })
+  expect(JSON.parse(request!.body as string)).toEqual({ phase: 2, winnerArm: 'variantA' })
   await act(async () => { finish(json({ status: 'decided' })) })
   expect(reloadPage).toHaveBeenCalledTimes(1)
 })
@@ -139,10 +207,10 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   render(<ResultsBody id={1} surface={surface} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
-  const group = within(dialog).getByRole('combobox', { name: 'Group' }) as HTMLSelectElement
+  const group = within(dialog).getByRole('combobox', { name: 'Winning version' }) as HTMLButtonElement
   await waitFor(() => expect(group.value).toBe('variantA'))
-  fireEvent.change(group, { target: { value: 'control' } })
-  fireEvent.change(within(dialog).getByLabelText('Decision note'), { target: { value: 'Keep this note' } })
+  changeField(group, { target: { value: 'control' } })
+  changeField(within(dialog).getByLabelText(/^Decision note/), { target: { value: 'Keep this note' } })
   let finish!: (response: Response) => void
   const original = fetcher.getMockImplementation()!
   fetcher.mockImplementation((url, init) => url.includes('phase=1') ? new Promise(resolve => { finish = resolve }) : original(url, init))
@@ -150,12 +218,12 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   await screen.findByText('Refreshing…')
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
-  expect((within(dialog).getByLabelText('Decision note') as HTMLTextAreaElement).value).toBe('Keep this note')
+  expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
   await act(async () => finish(json(response)))
-  await screen.findByText('Shorter form is most likely to be best.')
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
-  expect((within(dialog).getByLabelText('Decision note') as HTMLTextAreaElement).value).toBe('Keep this note')
+  expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
 })
 test('guarded decisions require a note and typed confirmation', async () => {
   setup({ experiment: response.experiment, phases: [phaseFor(fixture('T4'))], snapshot: fixture('T4') })
@@ -163,11 +231,11 @@ test('guarded decisions require a note and typed confirmation', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
   await waitFor(() => expect(within(dialog).queryByRole('status')).toBeNull())
-  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Group' }), { target: { value: 'variantA' } })
+  changeField(within(dialog).getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   const submit = within(dialog).getByRole('button', { name: 'Decide' }) as HTMLButtonElement
   expect(submit.disabled).toBe(true)
-  fireEvent.change(within(dialog).getByLabelText('Decision note'), { target: { value: 'Owner decision' } })
-  fireEvent.change(within(dialog).getByLabelText('Confirmation'), { target: { value: 'Shorter form' } })
+  changeField(within(dialog).getByLabelText(/^Decision note/), { target: { value: 'Owner decision' } })
+  changeField(within(dialog).getByLabelText('Confirmation'), { target: { value: 'Shorter form' } })
   expect(submit.disabled).toBe(false)
 })
 test.each(['running', 'stopped'] as const)('older rounds never inherit running context or current-round Decide (%s)', async status => {
@@ -182,10 +250,12 @@ test.each(['running', 'stopped'] as const)('older rounds never inherit running c
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('button', { name: 'Decide' })
   if (status === 'running') expect(container.querySelector('.xp-power')).toBeTruthy()
-  fireEvent.change(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
+  changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   await screen.findByRole('table', { name: 'Registrations' })
   expect(container.querySelector('.xp-power')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
+  const decide = screen.getByRole<HTMLButtonElement>('button', { name: 'Decide' })
+  expect(decide.disabled).toBe(true)
+  expect(document.getElementById(decide.getAttribute('aria-describedby')!)?.textContent).toBe('Choose the latest test round to decide.')
 })
 test('rollouts have no Decide; decided tests retain their frozen decision finding', async () => {
   const rollout = fixture('R3')
@@ -209,7 +279,7 @@ test('errors, missing and empty results render distinct states', async () => {
 })
 test('surface sources have no document Form or document/form hooks', () => {
   for (const name of ['ResultsBody.tsx', 'useResults.ts']) {
-    const source = readFileSync(new NodeURL(`../../../../src/admin/surface/results/${name}`, import.meta.url), 'utf8')
+    const source = readFileSync(new NodeURL(`../../../../src/testSurface/surface/results/${name}`, import.meta.url), 'utf8')
     expect(source).not.toMatch(/\b(useDocumentInfo|useFormFields|Form)\b/)
   }
 })
@@ -218,7 +288,7 @@ test.each(['variantA', null])('results-only readers see the actual decided winne
   const decisionSnapshot = fixture('T7')
   decisionSnapshot.verdict.recommendedArm = recommendedArm
   // The editor chose another version despite the stored recommendation.
-  const data = { experiment: response.experiment, phases: [phase, { ...phaseFor(fixture('R3')), phase: 2 }], snapshot: decisionSnapshot, decisionSnapshot,
+  const data = { experiment: { ...response.experiment!, status: 'decided' as const }, phases: [phase, { ...phaseFor(fixture('R3')), phase: 2 }], snapshot: decisionSnapshot, decisionSnapshot,
     decision: { phase: 1, winnerArm: 'variantB' } }
   const fetcher = setup(data)
   const original = fetcher.getMockImplementation()!
@@ -231,7 +301,7 @@ test.each(['variantA', null])('results-only readers see the actual decided winne
 })
 test.each([true, false])('archived document status wins for managers; readers infer decided without a document (%s)', async canManage => {
   const decision = { phase: snapshot.phase, winnerArm: 'variantA' }
-  const fetcher = setup({ ...response, decision, decisionSnapshot: snapshot }, { ...doc, status: 'archived' })
+  const fetcher = setup({ ...response, experiment: undefined, decision, decisionSnapshot: snapshot }, { ...doc, status: 'archived' })
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
   const title = canManage ? snapshot.verdict.headline : 'Decided: Shorter form'
   expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
@@ -239,13 +309,14 @@ test.each([true, false])('archived document status wins for managers; readers in
   expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(canManage)
 })
-test('a decided test whose decision round was still collecting reads as stopped, not keep running', async () => {
+test('a decided test shows the frozen collecting finding without an action to keep running', async () => {
   const collecting = fixture('T4')
   setup({ experiment: response.experiment, phases: [phaseFor(collecting)], snapshot: collecting, decisionSnapshot: collecting },
     { ...doc, status: 'decided', decision: { phase: phaseFor(collecting).phase, winnerArm: 'control' } } as typeof doc)
   render(<ResultsBody id="xp/one" surface={surface} />)
-  expect(await screen.findByText('Stopped before enough people took part to tell.')).toBeTruthy()
-  expect(screen.queryByText(/Keep it running|more people needed/)).toBeNull()
+  await screen.findByRole('heading', { name: 'Decided: Original form' })
+  expect(screen.getByText('Collecting data.')).toBeTruthy()
+  expect(screen.queryByText(/Keep running|people needed in total/)).toBeNull()
 })
 
 test('confidence chart starts collapsed and opens from its summary', async () => {
@@ -259,18 +330,41 @@ test('confidence chart starts collapsed and opens from its summary', async () =>
   expect(details.open).toBe(true)
   expect(screen.getByRole('img')).toBeTruthy()
 })
-test.each(['T4', 'T7-bayesian'])('%s tiles use stored exposures, elapsed days and the named leader probability', async name => {
+test.each(['T4', 'T7-bayesian'])('%s tiles show stored exposures and days with a probability only for Bayesian results', async name => {
   const snapshot = fixture(name)
   setup({ phases: [phaseFor(snapshot)], snapshot })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   const tiles = container.querySelectorAll('.xp-stat-tile')
-  expect(tiles).toHaveLength(3)
+  expect(tiles).toHaveLength(name === 'T4' ? 2 : 3)
   expect(tiles[0]?.querySelector('.xp-stat-tile-value')?.textContent).toBe(snapshot.exposures.total.toLocaleString('en-US'))
   expect(tiles[1]?.textContent).toMatch(/^Days\d+ of 28$/)
-  expect(tiles[2]?.querySelector('.xp-stat-tile-value')?.textContent).toBe(name === 'T4' ? '—' : '97.8%')
-  if (name !== 'T4') expect(tiles[2]?.querySelector('.xp-results-swatch')).toBeTruthy()
+  if (name !== 'T4') {
+    expect(tiles[2]?.querySelector('.xp-stat-tile-value')?.textContent).toBe('97.8%')
+    expect(tiles[2]?.querySelector('.xp-results-swatch')).toBeTruthy()
+  }
   expect(container.textContent).not.toContain('Mean')
+})
+
+test('a plain frequentist response omits both chance to win displays', async () => {
+  const frequentist = fixture('T7')
+  frequentist.method = 'frequentist' as typeof frequentist.method
+  setup({ phases: [phaseFor(frequentist)], snapshot: frequentist })
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(container.querySelectorAll('.xp-stat-tile')).toHaveLength(2)
+  expect(screen.queryByText('Chance to win')).toBeNull()
+})
+
+test('results-only readers use the frozen plan without reading the manager document', async () => {
+  const inconclusive = fixture('T9')
+  const round = { ...phaseFor(inconclusive), plannedDurationDays: 28 }
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(round.startedAt))
+  const fetcher = setup({ phases: [round], snapshot: inconclusive })
+  render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  await screen.findByRole('heading', { name: /^No clear winner yet\. Keep running to the planned end \(/ })
+  expect(screen.getByText('1 of 28')).toBeTruthy()
+  expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(false)
 })
 
 test.each([
@@ -290,6 +384,7 @@ test.each([
   const newest = structuredClone(stored)
   newest.exposures.total = 4999
   newest.exposures.armMismatch = 7
+  newest.health = [{ code: 'rapid-browser-events' }]
   newest.window.to = '2026-10-31T20:00:00.000Z'
   newest.verdict.finding = newest.verdict.headline = 'Newest finding (71%).'
   newest.guardrails[0]!.status = 'warning'
@@ -299,13 +394,14 @@ test.each([
       ...(arm.capped ? { capped: { resolvedCap: 300, uncappedTotal: 999, cappedCount: 9 } } : {}) }))
     metric.comparisons = metric.comparisons.map(comparison => ({ ...comparison, chanceToWin: .71 }))
   }
-  setup({ phases: [phaseFor(stored)], snapshot: newest, ...(hasDecisionSnapshot ? { decisionSnapshot: stored } : {}),
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(newest.window.to))
+  setup({ phases: [{ ...phaseFor(stored), plannedDurationDays: 28 }], snapshot: newest, ...(hasDecisionSnapshot ? { decisionSnapshot: stored } : {}),
     decision: { phase: 1, winnerArm: 'variantA' }, series: response.series }, { ...doc, status })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   const tiles = container.querySelectorAll('.xp-stat-tile-value')
   expect(tiles[0]?.textContent).toBe(frozen ? '4,200' : '4,999')
-  expect(tiles[1]?.textContent).toBe(frozen ? '14 of 28' : '15 of 28')
+  expect(tiles[1]?.textContent).toBe(frozen ? '15 of 28' : '16 of 28')
   expect(tiles[2]?.textContent).toBe(frozen ? '97.8%' : '71.0%')
   const primary = screen.getByRole('table', { name: 'Registrations' })
   const variantRow = within(primary).getByRole('rowheader', { name: 'Shorter form' }).parentElement!
@@ -320,11 +416,12 @@ test.each([
   const gifts = screen.getByRole('table', { name: 'Gifts' })
   expect(within(gifts).getAllByText(frozen ? '0 capped at $100.00' : '9 capped at $300.00')).toHaveLength(3)
   expect(screen.getByText(frozen ? '3 ignored.' : '7 ignored.')).toBeTruthy()
+  expect(screen.getByText(RESULTS_COPY.rapidBrowserEvents)).toBeTruthy()
   expect(container.querySelector('.xp-results-chips')?.textContent).toContain(frozen ? 'OK' : 'Watch')
   if (frozen) expect(screen.getByText(stored.verdict.finding)).toBeTruthy()
   // The decision's numbers never move, so the page says why and offers no Recompute.
-  expect(container.querySelector('.xp-results-as-of')?.textContent ?? null).toEqual(frozen ? expect.stringMatching(/^· numbers from \d{1,2} [A-Z][a-z]{2} \d{4}, used for the decision$/) : null)
-  expect(screen.queryByRole('button', { name: 'Recompute' }) === null).toBe(frozen)
+  expect(container.querySelector('.xp-results-as-of')?.textContent ?? null).toEqual(frozen ? expect.stringMatching(/^· numbers from [A-Z][a-z]{2} \d{1,2}, \d{4}, used for the decision$/) : null)
+  expect(screen.queryByRole('button', { name: 'Refresh results' }) === null).toBe(frozen)
   if (status !== 'decided') expect(screen.getByRole('heading', { name: newest.verdict.headline })).toBeTruthy()
   for (const table of screen.getAllByRole('table')) {
     expect(table.parentElement?.getAttribute('aria-label')).toBe(table.querySelector('caption')?.textContent)
@@ -341,10 +438,22 @@ test('shipping round keeps the newest snapshot even when a decision snapshot is 
     decision: { phase: 1, winnerArm: 'variantA' } }, { ...doc, status: 'decided' })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Round' }), { target: { value: String(rollout.phase) } })
+  changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: String(rollout.phase) } })
   await screen.findByRole('heading', { name: rollout.verdict.headline })
   expect(container.querySelector('.xp-stat-tile-value')?.textContent).toBe(rollout.exposures.total.toLocaleString('en-US'))
   expect(screen.getByRole('heading', { name: rollout.verdict.headline })).toBeTruthy()
+})
+test.each([0, 1])('a rollout with a missing winner and %s mismatched beacons recommends a refresh once', async armMismatch => {
+  const rollout = fixture('R3')
+  rollout.winnerArm = null
+  rollout.exposures.armMismatch = armMismatch
+  setup({ phases: [phaseFor(rollout)], snapshot: rollout }, { ...doc, status: 'decided' })
+  render(<ResultsBody id={1} surface={surface} />)
+  const message = await screen.findByText(`${RESULTS_COPY.missingWinner} ${RESULTS_COPY.missingWinnerNext}`)
+  expect(message.classList.contains('xp-recommendation')).toBe(true)
+  expect(screen.getAllByText(RESULTS_COPY.missingWinner, { exact: false })).toHaveLength(1)
+  expect(screen.queryByText(RESULTS_COPY.qualityOK)).toBeNull()
+  expect(Boolean(screen.queryByText(RESULTS_COPY.mismatch))).toBe(armMismatch > 0)
 })
 test('data quality opens automatically for Watch and stays collapsed for OK', async () => {
   setup({ ...response, snapshot: { ...snapshot, exposures: { ...snapshot.exposures, armMismatch: 1 } } })
@@ -361,7 +470,7 @@ test('archived test initially requests the decision round rather than a newer ro
     : url.endsWith('/preflight') ? json({ placements: [] })
       : json({ phases, snapshot: url.includes('phase=1') ? snapshot : rollout }))
   render(<ResultsBody id={1} surface={surface} />)
-  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Round' }) as HTMLSelectElement).value).toBe('1'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Round' }) as HTMLButtonElement).value).toBe('1'))
   await screen.findByRole('heading', { name: snapshot.verdict.headline })
   expect(fetcher.mock.calls.some(([url]) => url.includes('phase=1'))).toBe(true)
 })
@@ -427,6 +536,101 @@ test('readers see when a decided round was recorded, with no leading separator a
   setup({ phases: [phaseFor(stored)], snapshot: stored, decisionSnapshot: stored, decision: { phase: 1, winnerArm: 'variantA' } })
   const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  expect(container.querySelector('.xp-results-as-of')?.textContent).toMatch(/^numbers from \d{1,2} [A-Z][a-z]{2} \d{4}, used for the decision$/)
-  expect(screen.queryByRole('button', { name: 'Recompute' })).toBeNull()
+  expect(container.querySelector('.xp-results-as-of')?.textContent).toMatch(/^numbers from [A-Z][a-z]{2} \d{1,2}, \d{4}, used for the decision$/)
+  expect(screen.queryByRole('button', { name: 'Refresh results' })).toBeNull()
+})
+
+test('results renders the legacy goal fairness notice', async () => {
+  const notice = "Goal fairness isn't checked for tests started before this update."
+  setup({ ...response, snapshot: { ...snapshot, goalFairnessNotice: notice } })
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByText(notice)).toBeTruthy()
+}, 5_000) // Measured 11 ms locally; cap exceeds 3×.
+
+test.each(['running', 'decided', 'archived'])('a %s round explains a click primary directly below its verdict', async status => {
+  const clickPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, clickGoal: true as const } : metric) }
+  setup({ ...response, phases: [clickPhase] }, { ...doc, status })
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  const notice = await screen.findByText(RESULTS_COPY.clickPrimary)
+  const hero = container.querySelector('.xp-verdict-hero')
+  expect(hero).toBeTruthy()
+  expect(hero?.nextElementSibling).toBe(notice)
+  expect(hero?.contains(screen.getByText(METRICS_COPY.browserWritablePrimary))).toBe(true)
+})
+
+test('a click supporting goal does not explain the primary verdict', async () => {
+  setup({ ...response, phases: [{ ...phase, metrics: phase.metrics.map(metric => metric.role !== 'primary' ? { ...metric, clickGoal: true as const } : metric) }] })
+  render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+})
+
+test('the verdict also explains browser reporting for a named primary goal', async () => {
+  const browserPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, browserWritable: true as const } : metric) }
+  setup({ ...response, phases: [browserPhase] })
+  const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  const caveat = await screen.findByText(METRICS_COPY.browserWritablePrimary)
+  expect(container.querySelector('.xp-verdict-hero')?.contains(caveat)).toBe(true)
+  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+})
+
+test('rounds with different primary sources show the click explanation only for the click round', async () => {
+  const secondSnapshot = { ...snapshot, phase: 2 }
+  const clickPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, clickGoal: true as const } : metric) }
+  const phases = [clickPhase, phaseFor(secondSnapshot)]
+  const fetcher = setup()
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, init) => url.includes('/results')
+    ? Promise.resolve(json({ ...response, phases, snapshot: url.includes('phase=1') ? snapshot : secondSnapshot }))
+    : original(url, init))
+  render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
+  expect(await screen.findByText(RESULTS_COPY.clickPrimary)).toBeTruthy()
+  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '2' } })
+  await waitFor(() => {
+    expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+    expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  })
+})
+
+test('results resolves placement warnings by page path and batched block ids and links their titles', async () => {
+  const data = { ...response, snapshot: { ...snapshot, health: [
+    { code: 'placement-unchecked' as const, detail: { collection: 'pages', path: '/landing' } },
+    { code: 'placement-unchecked' as const, detail: { collection: 'posts', id: 9, path: '/article' } },
+    { code: 'placement-unchecked' as const, detail: {} },
+  ] } }
+  const fetcher = setup(data)
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, init) => url.includes('/xp/pages?') ? Promise.resolve(json({ docs: [{ id: 7, title: 'Landing title' }] }))
+    : url.includes('/posts?') ? Promise.resolve(json({ docs: [{ id: 9, title: 'Article title' }] })) : original(url, init))
+  render(<ResultsBody id={1} surface={{ ...surface, collectionTitles: { posts: 'title' } }} />)
+  expect((await screen.findByRole('link', { name: 'Open Landing title' })).getAttribute('href')).toBe('/admin/collections/pages/7')
+  expect((await screen.findByRole('link', { name: 'Open Article title' })).getAttribute('href')).toBe('/admin/collections/posts/9')
+  expect(screen.getByText(/This page couldn't be checked/)).toBeTruthy()
+  expect(fetcher.mock.calls.filter(call => call[0].includes('/xp/pages?'))).toHaveLength(1)
+  expect(fetcher.mock.calls.filter(call => call[0].includes('/posts?'))).toHaveLength(1)
+})
+
+test.each([true, false])('results shell links the Tests crumb only for managers: %s', canManage => {
+  render(<ReaderResultsShell surface={{ ...surface, canManage }} data={response}><p>Results</p></ReaderResultsShell>)
+  const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' })
+  expect(crumbs.textContent).toContain('Tests')
+  expect(within(crumbs).queryByRole('link', { name: 'Tests' })?.getAttribute('href') ?? null)
+    .toBe(canManage ? '/admin/collections/xp-experiments' : null)
+})
+
+test('results show frozen audience summaries and the audience health notes', async () => {
+  setup({ ...response, phases: [{ ...phase, cohortSummaries: ['People who saw Early checkout in Signup (round 2)'] }],
+    snapshot: { ...snapshot, exposures: { ...snapshot.exposures, cohortExits: 12 }, health: [{ code: 'cohort-no-exposures' }] } })
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByText('Who took part')).toBeTruthy()
+  expect(screen.getByText('People who saw Early checkout in Signup (round 2)')).toBeTruthy()
+  fireEvent.click(screen.getByText('Data quality'))
+  expect(screen.getByText(/No one has seen this test in its first hour/)).toBeTruthy()
+  expect(screen.getByText('12 people left this audience after they first saw the test. They stay in the results, and saw the Original afterwards.')).toBeTruthy()
 })

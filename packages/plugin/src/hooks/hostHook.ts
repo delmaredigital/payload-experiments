@@ -7,7 +7,8 @@ export function neverThrow(name: string, hook: CollectionAfterChangeHook): Colle
     try {
       return await hook(args)
     } catch (error) {
-      console.error(`[payload-experiments] ${name} failed; the document was saved without it`, safeError(error))
+      try { console.error(`[payload-experiments] ${name} failed; the document was saved without it`, safeError(error)) }
+      catch { /* Logging must never break a host save. */ }
       return args.doc
     }
   }
@@ -18,7 +19,8 @@ export function neverThrowBefore(name: string, hook: CollectionBeforeChangeHook)
   return async args => {
     try { return await hook(args) }
     catch (error) {
-      console.error(`[payload-experiments] ${name} failed; the document was saved without it`, safeError(error))
+      try { console.error(`[payload-experiments] ${name} failed; the document was saved without it`, safeError(error)) }
+      catch { /* Logging must never break a host save. */ }
       return args.data
     }
   }

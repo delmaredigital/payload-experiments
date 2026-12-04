@@ -8,8 +8,8 @@ import { ConfigProvider } from '@payloadcms/ui'
 import type { ClientConfig } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TestPage } from '../../src/admin/surface/test/TestPage.js'
-import type { SurfaceProps } from '../../src/admin/surface/contracts.js'
-import type { TestDocument } from '../../src/admin/surface/testDocument.model.js'
+import type { SurfaceProps } from '../../src/testSurface/surface/contracts.js'
+import type { TestDocument } from '../../src/testSurface/surface/testDocument.model.js'
 import type { PreflightResult } from '../../src/types/endpoints.js'
 
 vi.mock('next/navigation', () => ({
@@ -22,7 +22,7 @@ const entry = require.resolve('@payloadcms/ui')
 const src = join(dirname(fileURLToPath(import.meta.url)), '../../src')
 const cssPaths = [require.resolve('@payloadcms/next/css'), join(entry.slice(0, entry.lastIndexOf('/dist/') + 5), 'styles.css'),
   join(src, 'admin/theme.css'), join(src, 'ui/ui.css'), join(src, 'admin/surface/surface.css'),
-  join(src, 'admin/surface/test/testPage.css'), join(src, 'admin/surface/setting/setting.css')]
+  join(src, 'testSurface/surface/test/testPage.css'), join(src, 'testSurface/surface/setting/setting.css')]
 const config = { collections: [], globals: [], routes: { admin: '/admin', api: '/api' } } as unknown as ClientConfig
 const surface: SurfaceProps = { adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: true,
   flagPoints: [{ id: 'upsell', label: 'Recurring upsell', description: 'Offer a recurring gift after registration.',

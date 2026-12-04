@@ -47,6 +47,21 @@ test.each(['unsigned', 'missing'])('%s cookie gives control, non-exposable even 
   const result = await getAssignments(runtime(m, { getUnit: () => ({ userId: 'user', attributes: {} }) }).rt)
   expect(Object.values(result.bySlug).every(a => a.arm === 'control' && !a.exposable)).toBe(true)
 })
+test.each(['header', 'recomputed', 'deferred'])('visitor issuance refusal preserves user assignment through %s', async source => {
+  const m = manifest([experiment(), experiment({ id: 8, slug: 'signed-in', unitType: 'user', deferrable: true, exposurePolicy: 'render' })])
+  const getUnit = () => source === 'deferred' ? { attributes: {}, sessionUnknown: true } : { userId: 'verified-user', attributes: {} }
+  const { rt } = runtime(m, { rateLimitUnit: () => false, getUnit }, { getUser: async () => ({ id: 'verified-user' }) })
+  const proxy = await resolveExperiments(new NextRequest('https://example.test/', { headers: { accept: 'text/html' } }), rt.proxyRuntime)
+  proxy.requestHeaders.forEach((value, name) => requestState.headers.set(name, value))
+  requestState.headers.delete('cookie')
+  if (source === 'recomputed') requestState.headers.delete('x-xp-assignments')
+  expect(await getAssignments(rt)).toMatchObject({
+    visitorId: undefined, userId: 'verified-user', bySlug: {
+      hero: { arm: 'control', exposable: false },
+      'signed-in': { arm: 'variantA', exposable: true, source: source === 'deferred' ? 'recomputed' : source },
+    },
+  })
+})
 test('consent-false proxy request cannot expose even with a header and user', async () => {
   const a = assignments(); a.visitorId = undefined; a.userId = undefined
   for (const entry of Object.values(a.bySlug)) { entry.arm = 'control'; entry.exposable = false }
@@ -329,7 +344,7 @@ test.each([true, false])('xp_preview query is honoured only with verified reques
   expect(result.bySlug.hero).toMatchObject({ exposable: false, source: valid ? 'preview' : 'fallback' })
 })
 test('old request-context secret verifies during rotation, preserving raw path and search', async () => {
-  trustedContext('/courses/%2F/?q=a|b', 'GET', true, ['old'])
+  trustedContext('/courses/%2F/?q=a|b', 'GET', true, [secrets[1]!])
   const context = serverRequest(requestState.headers, secrets)
   expect(context).toMatchObject({ hasContext: true, consent: true })
   expect(context.request.url).toBe('https://xp.invalid/courses/%2F/?q=a|b')
@@ -377,4 +392,42 @@ test('Payload load failure with malformed manifest returns empty non-exposable a
   const { rt } = runtime(m, {}, { getPayload: async () => { throw new Error('offline') } })
   expect(await getAssignments(rt)).toMatchObject({ revision: 0, bySlug: {}, flagPoints: {}, archivedWinners: {} })
   expect(log).toHaveBeenCalledExactlyOnceWith('[payload-experiments] getPayload failed; serving non-exposable control')
+})
+
+test.each(['signed', 'recompute', 'deferred'] as const)('cohort lookup follows the %s assignment path', async path => {
+  trustedContext()
+  requestState.headers.set('cookie', `xp_id=${encodeUnitCookie('visitor', secrets)}`)
+  const rule = { key: '0123456789abcdef', include: true, sourceClosedAt: null }
+  const userKey = 'fedcba9876543210'
+  const m = manifest([experiment({ cohorts: [rule] }), experiment({ slug: 'user-test', unitType: 'user',
+    cohorts: [{ ...rule, key: userKey }] })])
+  const { rt, payload } = runtime(m, {}, { getUser: async () => ({ id: 'account' }) })
+  const query = vi.fn(async (_text: string) => [{ command: 'SET', rows: [] },
+    { command: 'SELECT', rows: [{ cohort_key: rule.key }, { cohort_key: userKey }] }])
+  Object.assign(payload, { db: { pool: { connect: async () => ({ query, release: vi.fn() }) } } })
+  if (path !== 'recompute') {
+    const userId = path === 'signed' ? 'account' : undefined
+    const a = assign(m, { visitorId: 'visitor', userId }, {}, {
+      now: new Date(), cohorts: new Map([[rule.key, true], [userKey, true]]),
+    })
+    header(a, m)
+  }
+  const result = await getAssignments(rt)
+  expect(result.bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
+  expect(result.bySlug['user-test']).toMatchObject({ arm: 'variantA', exposable: true })
+  if (path === 'signed') expect(query).not.toHaveBeenCalled()
+  else expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`ARRAY['${rule.key}', '${userKey}']`))
+})
+
+test('keeps the signed page arm when server user resolution changes cohort membership', async () => {
+  trustedContext()
+  requestState.headers.set('cookie', `xp_id=${encodeUnitCookie('visitor', secrets)}`)
+  const m = manifest([page({ cohorts: [{ key: 'audience', include: true, sourceClosedAt: null }] })])
+  const { rt, payload } = runtime(m, {}, { getUser: async () => ({ id: 'account' }) })
+  const connect = vi.fn()
+  Object.assign(payload, { db: { pool: { connect } } })
+  header(assign(m, { visitorId: 'visitor' }, {}, { now: new Date(), cohorts: new Map([['audience', false]]) }), m)
+  const result = await getAssignments(rt, { user: { id: 'account' } })
+  expect(result.bySlug.hero).toMatchObject({ arm: 'control', exposable: false, source: 'header' })
+  expect(connect).not.toHaveBeenCalled()
 })

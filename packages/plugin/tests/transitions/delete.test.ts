@@ -26,6 +26,7 @@ function fixture(status = 'running', holdout = true, layer = false) {
       'xp-results-snapshots': [{ id: 7, experiment: 1, phase: 1, computedAt: '2026-10-21T00:00:00.000Z', snapshot: { verdict: { row: 7, code: 'winner', recommendedArm: 'variantA' } } }],
     },
   })
+  Object.assign(payload.db, { defaultIDType: 'number' })
   let revision = 8
   const manifests: any[] = []
   executor.query = async <R>(text: string, params: unknown[] = []) => {
@@ -67,8 +68,14 @@ test.each(['draft', 'archived'])('delete %s cascades by id in the same request b
   expect(calls).toHaveLength(1)
   for (const call of calls) expect(call.args).toMatchObject({ req: f.req, overrideAccess: true, id: expect.any(Number) })
   f.payload.documents['xp-experiments'] = []
-  await deleteExperimentAfter(f.req, 1)
+  await deleteExperimentAfter(f.req)
   expect(f.manifests[0]).toMatchObject({ revision: 9, experiments: [], archivedWinners: {} })
+})
+test('native numeric aliases lock the stored key and read the test only once', async () => {
+  const f = fixture('draft')
+  await deleteExperiment(f.req, '+1')
+  expect(f.executor.calls.find(call => call.text.includes('xp:experiment'))?.params).toEqual(['1'])
+  expect(f.payload.calls.filter(call => call.method === 'find' && call.args.collection === 'xp-experiments')).toHaveLength(1)
 })
 test.each(['running', 'stopped', 'decided'])('delete refuses %s before cascading', async status => {
   const f = fixture(status)
@@ -91,7 +98,7 @@ test('afterDelete excludes stale experiment/default routing reads', async () => 
     return {} as any
   }) as typeof f.payload.updateGlobal
   await deleteExperiment(f.req, 1)
-  await deleteExperimentAfter(f.req, 1)
+  await deleteExperimentAfter(f.req)
   expect(f.manifests[0]).toMatchObject({ archivedWinners: {}, archivedPages: {}, flagDefaults: {}, experiments: [] })
   f.payload.documents['xp-experiments'] = []
   await buildAndStoreManifest(f.req)
@@ -128,7 +135,7 @@ test.each(['draft', 'discard', 'stopped', 'after-content', 'hard-coded'] as cons
     const req = { ...f.req }
     await deleteExperiment(req, id)
     await f.payload.delete({ collection: 'xp-experiments', id, req, overrideAccess: false })
-    await deleteExperimentAfter(req, id)
+    await deleteExperimentAfter(req)
   }))
   const expected = mode === 'draft' || mode === 'discard' ? ['point-99'] : ['point-1', 'point-2', 'point-3', 'point-99']
   expect(Object.keys(defaults).sort()).toEqual(expected)
@@ -138,4 +145,57 @@ test.each(['draft', 'discard', 'stopped', 'after-content', 'hard-coded'] as cons
   expect(f.payload.calls.filter(call => call.args.collection === 'xp-results-snapshots')).toEqual([])
   await buildAndStoreManifest(f.req)
   expect(f.manifests.at(-1).flagDefaults).toEqual(defaults)
+})
+
+test.each([
+  { single: true, overrideAccess: false, manage: true },
+  { single: false, overrideAccess: false, manage: true },
+  { single: false, overrideAccess: true, manage: false },
+])('Payload real delete hooks retire every deleted slug after all experiment locks (%j)', async ({ single, overrideAccess, manage }) => {
+  const { BasePayload } = await import('payload')
+  const { experimentsCollection } = await import('../../src/collections/experiments/config.js')
+  const f = fixture('draft')
+  const options = sampleOptions()
+  options.access.manage = vi.fn(async () => manage)
+  f.payload.config.custom!.xp = options
+  const ids = single ? [2] : [2, 1]
+  f.payload.documents['xp-experiments'] = ids.map(id => ({ ...structuredClone(f.experiment), id, slug: `delete-${id}` }))
+  f.payload.documents['xp-phases'] = []
+  const collection = experimentsCollection(options)
+  const hooks = collection.hooks!
+  const completedBefore = new Set<number>()
+  hooks.beforeDelete!.push(async ({ id }) => { completedBefore.add(Number(id)) })
+  // Adapter boundary fake only; Local API dispatch, beforeOperation, per-doc hooks and afterRead are Payload's.
+  const config = { slug: 'xp-experiments', fields: [], flattenedFields: [], hooks, access: collection.access, versions: false, upload: false, trash: false, auth: false }
+  Object.assign(f.payload, { collections: { 'xp-experiments': { config } } })
+  Object.assign(f.payload.config, { admin: { user: 'users' }, collections: [config], defaultDepth: 0, maxDepth: 0 })
+  Object.assign(f.req, { i18n: { t: vi.fn(), language: 'en' } })
+  const originalQuery = f.executor.query.bind(f.executor)
+  const retired: string[] = []
+  f.executor.query = async <R>(text: string, params: unknown[] = []) => {
+    if (text.startsWith('UPDATE') && text.includes('retired_slugs')) {
+      // Retirement must happen after both beforeDelete bodies, never while acquiring later E locks.
+      expect([...completedBefore].sort()).toEqual([...ids].sort())
+      retired.push(String(params[1]))
+    }
+    return originalQuery<R>(text, params)
+  }
+  Object.assign(f.payload.db, {
+    find: vi.fn(async () => ({ docs: structuredClone(f.payload.documents['xp-experiments']) })),
+    findOne: vi.fn(async ({ where }) => structuredClone(f.payload.documents['xp-experiments']!.find(doc => doc.id === where.id?.equals || doc.id === where.and?.[0]?.id?.equals))),
+    deleteOne: vi.fn(async ({ where }) => {
+      const doc = f.payload.documents['xp-experiments']!.find(doc => doc.id === where.id.equals)
+      f.payload.documents['xp-experiments'] = f.payload.documents['xp-experiments']!.filter(row => row.id !== where.id.equals)
+      return doc
+    }),
+    deleteMany: vi.fn(async () => undefined),
+  })
+  const result = await BasePayload.prototype.delete.call(f.payload, { collection: 'xp-experiments', req: f.req, overrideAccess,
+    ...(single ? { id: 2 } : { where: { id: { in: ids } } }) } as never)
+  if (!single) expect(result).toMatchObject({ errors: [], docs: expect.any(Array) })
+  expect([...new Set(retired)].sort()).toEqual(ids.map(id => `delete-${id}`).sort())
+  const locks = f.executor.calls.filter(call => call.text.includes('xp:experiment')).map(call => call.params[0])
+  expect(locks.slice(0, ids.length)).toEqual(ids.map(String).sort())
+  expect(f.executor.calls.filter(call => call.text === 'SHOW transaction_isolation')).toHaveLength(1)
+  if (!manage) expect(options.access.manage).not.toHaveBeenCalled()
 })

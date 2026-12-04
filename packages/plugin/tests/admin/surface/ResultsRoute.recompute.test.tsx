@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ResultsRoute } from '../../../src/admin/surface/ResultsRoute.js'
-import { runningCopy } from '../../../src/admin/copy/readiness.js'
+import { runningCopy } from '../../../src/testSurface/copy/readiness.js'
 import { props } from './readiness/fixtures.js'
 
 const mocks = vi.hoisted(() => ({ hook: vi.fn() }))
-vi.mock('../../../src/admin/surface/useTestDocument.js', () => ({ useTestDocument: mocks.hook }))
+vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: mocks.hook }))
 vi.mock('@payloadcms/ui', async () => (await import('../_helpers/payloadUiMock.js')).payloadUiMock())
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -36,9 +36,10 @@ async function renderRunning(recompute = json({ snapshotId: 'new-snapshot' })) {
 
 test('successful Recompute refreshes the running banner from 0 to 31 people', async () => {
   const { summary, fetcher } = await renderRunning()
+  expect(screen.getByRole('button', { name: 'Refresh results' }).closest('header')).toBeTruthy()
   const resultReads = () => fetcher.mock.calls.filter(([url]) => url.includes('/results?')).length
   const before = resultReads()
-  fireEvent.click(screen.getByRole('button', { name: 'Recompute' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
   await screen.findByText(runningCopy(null, 31, null))
   expect(summary).toHaveBeenCalledTimes(2)
   expect(resultReads()).toBe(before + 1)
@@ -46,7 +47,7 @@ test('successful Recompute refreshes the running banner from 0 to 31 people', as
 
 test('a failed Recompute does not refetch the banner summary', async () => {
   const { summary } = await renderRunning(json({ errors: [{ message: 'Recompute was refused.' }] }, 409))
-  fireEvent.click(screen.getByRole('button', { name: 'Recompute' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
   expect((await screen.findByRole('alert')).textContent).toBe('Recompute was refused.')
   expect(summary).toHaveBeenCalledTimes(1)
   expect(screen.getByText(runningCopy(null, 0, null))).toBeTruthy()
@@ -58,7 +59,7 @@ test('the banner retains its count and open dialog while the new summary loads',
   summary.mockReturnValueOnce(new Promise<Response>(done => { resolve = done }))
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
   const dialog = screen.getByRole('dialog')
-  fireEvent.click(screen.getByRole('button', { name: 'Recompute' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
   await waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
   expect(screen.getByText(runningCopy(null, 0, null))).toBeTruthy()
   expect(screen.queryAllByRole('status').map(item => item.textContent)).not.toContain(runningCopy(null, null, null))

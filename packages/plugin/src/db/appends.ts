@@ -21,6 +21,33 @@ export async function storedContent(req: PayloadRequest, collection: string, id:
   return doc ?? undefined
 }
 
+export interface PlacementSavePath {
+  versionId?: DocId; bulk?: boolean; draft?: boolean; trashing?: boolean
+  publishSpecificLocale?: string
+}
+/** Payload 3.90.2: updateByID starts from the latest version; update (bulk)
+ * starts from main rows except draft/trash saves. utilities/update then replaces
+ * unselected locales with the latest published version (publishSpecificLocale).
+ * Localized publication status is refused at init. Restore uses the selected version. */
+export function placementMergeBase(path: PlacementSavePath): 'restore' | 'main' | 'published' | 'latest' {
+  if (path.versionId != null) return 'restore'
+  if (path.publishSpecificLocale) return 'published'
+  return path.bulk && !path.draft && !path.trashing ? 'main' : 'latest'
+}
+export async function placementWriteContent(req: PayloadRequest, collection: string, id: DocId,
+  main: Record<string, unknown> | undefined, path: PlacementSavePath = {}): Promise<Record<string, unknown> | undefined> {
+  const config = req.payload.config.collections?.find(entry => entry.slug === collection)
+  if (!config?.versions || !config.versions.drafts) return main
+  const base = placementMergeBase(path)
+  if (base === 'main') return main
+  // Adapter read on the guarded write's transaction; no Local API hook recursion.
+  const latest = await req.payload.db.findVersions<Record<string, unknown>>({ collection, req, limit: 1, pagination: false,
+    sort: '-updatedAt', where: base === 'restore' ? { id: { equals: path.versionId } }
+      : { and: [{ parent: { equals: id } }, base === 'published' ? { 'version._status': { equals: 'published' } } : { latest: { equals: true } }] }, overrideAccess: false,
+  } as Parameters<PayloadRequest['payload']['db']['findVersions']>[0])
+  return latest.docs[0] ? { ...latest.docs[0].version, id } : base === 'published' ? undefined : main
+}
+
 /** Read the main collection row BEFORE the host write. Draft version retention
  * and unpublishing cannot remove this baseline.
  */
@@ -54,7 +81,7 @@ export async function runningContentExperiment(exec: Executor, binding: { field:
   const table = qualifiedTable(exec, TABLES.experiments)
   const c = COLUMNS.experiments
   const { rows } = await exec.query<{ id: DocId; phase: number }>(
-    `SELECT ${quote(c.id)} AS id, ${quote(c.phase)} AS phase FROM ${table} WHERE ${quote(c[binding.field])} = $1 AND ${quote(c.status)} = 'running' LIMIT 1`,
+    `SELECT ${quote(c.id)} AS id, ${quote(c.phase)} AS phase FROM ${table} WHERE ${quote(c[binding.field])} = $1 AND ${quote(c.status)} IN ('running', 'paused') LIMIT 1`,
     [binding.value],
   )
   return rows[0]

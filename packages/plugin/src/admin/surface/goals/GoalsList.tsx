@@ -1,25 +1,33 @@
 'use client'
+import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
+import { sourceFor } from '../../../testSurface/metricSource.model.js'
 import { useEffect, useState } from 'react'
-import { Link } from '@payloadcms/ui'
+import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import { Banner, EmptyState } from '../../../ui/Feedback.js'
 import { Button } from '../../../ui/Button.js'
-import { SearchInput } from '../../../ui/Inputs.js'
-import type { SurfaceProps } from '../contracts.js'
+import { SearchInput } from '../../../ui/SearchInput.js'
+import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { SurfaceShell } from '../SurfaceShell.js'
-import { SURFACE_COPY } from '../../copy/surface.js'
+import { useXpStepNav } from '../useXpStepNav.js'
+import { RowMenu } from '../TestRowMenu.js'
+import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { GOALS_COPY as C, goalsNoMatches, goalUsedBy } from '../../copy/goals.js'
-import { METRIC_KIND_LABELS } from '../../copy/metrics.js'
+import { METRIC_KIND_LABELS } from '../../../testSurface/copy/metrics.js'
 import { goalUsage } from './goals.model.js'
 import type { Goal, GoalUsageTest } from './goals.model.js'
 import { goalPages } from './data.js'
+import { DeleteGoalDialog } from './DeleteGoalDialog.js'
 import './goals.css'
 
 export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; returnToTest?: string }) {
+  useXpStepNav([{ label: C.title }])
+  const router = useRouter()
   const [data, setData] = useState<{ goals: Goal[]; tests: GoalUsageTest[] }>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
+  const [deleting, setDeleting] = useState<Goal>()
   const returnQuery = returnToTest ? `?${new URLSearchParams({ return: returnToTest })}` : ''
   const url = (path: `/${string}`) => formatAdminURL({ adminRoute: surface.adminRoute, path })
   useEffect(() => {
@@ -32,31 +40,49 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
     return () => controller.abort()
   }, [surface.apiRoute, attempt])
   const usage = goalUsage(data?.tests ?? [])
-  const showSearch = (data?.goals.length ?? 0) > 8
-  const goals = data?.goals.filter(goal => !showSearch || goal.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? []
+  const query = search.trim().toLocaleLowerCase('en-US')
+  const goals = data?.goals.filter(goal => goal.name.toLocaleLowerCase('en-US').includes(query)) ?? []
   const newGoal = surface.canManage ? <Button variant="primary" href={url(`/experiments/goals/new${returnQuery}`)}>{C.newGoal}</Button> : null
   return <SurfaceShell adminRoute={surface.adminRoute} title={C.title}
-    crumbs={[{ label: SURFACE_COPY.title, href: url('/experiments') }, { label: C.title }]}
-    actions={<>{returnToTest ? <Button variant="quiet" href={url(`/experiments/${encodeURIComponent(returnToTest)}`)}>{C.backToTest}</Button> : null}{newGoal}</>}>
+    crumbs={[{ label: SURFACE_COPY.title, href: surfaceUrls.home(surface.adminRoute) }, { label: C.title }]}
+    actions={<>
+      <div className="xp-tests-search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
+        <SearchInput id="xp-goals-search" label={C.search} placeholder={C.search} value={search} onChange={event => setSearch(event.target.value)} />
+      </div>
+      {returnToTest ? <Button variant="quiet" href={url(`/experiments/${encodeURIComponent(returnToTest)}`)}>{C.backToTest}</Button> : null}{newGoal}
+    </>}>
     <div className="xp-goals">
-      {showSearch ? <SearchInput id="xp-goals-search" label={C.search} placeholder={C.search} value={search} onChange={event => setSearch(event.target.value)} /> : null}
       {error ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{error}</Banner>
         : !data ? <p role="status">{C.loading}</p> : !data.goals.length ? <EmptyState action={newGoal}>{C.empty}</EmptyState>
-          : !goals.length ? <EmptyState action={<Button variant="quiet" onClick={() => setSearch('')}>{C.clearSearch}</Button>}>{goalsNoMatches(search)}</EmptyState>
+          : !goals.length ? <div className="xp-tests-no-matches"><p>{goalsNoMatches(search)}</p>
+            <Button variant="quiet" size="sm" onClick={() => setSearch('')}>{C.clearSearch}</Button></div>
             : <div className="xp-tests-list">{goals.map(goal => {
               const count = usage.get(goal.id) ?? 0
-              const kind = surface.metricSources.find(source => source.id === goal.source)?.kind
+              const kind = sourceFor(goal.source, surface.metricSources)?.kind
               const label = kind && Object.hasOwn(METRIC_KIND_LABELS, kind) ? METRIC_KIND_LABELS[kind] : undefined
               const href = url(`/experiments/goals/${encodeURIComponent(String(goal.id))}${returnQuery}`)
+              const returnHref = returnToTest ? url(`/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(goal.id) })}`) : undefined
+              const actions = [
+                ...(returnHref ? [{ id: 'use', label: C.useGoal, tone: 'primary' as const }] : []),
+                ...(surface.canManage && !count ? [{ id: 'delete', label: C.remove, tone: 'danger' as const }] : []),
+              ]
               return <article className="xp-tests-row" key={`${typeof goal.id}:${goal.id}`}>
                 <div className="xp-tests-row-main">
-                  <div className="xp-tests-row-name"><Link href={href}>{goal.name}</Link>{label ? <span className="xp-tests-kind">{label[0]!.toUpperCase() + label.slice(1)}</span> : null}</div>
+                  <div className="xp-tests-row-name"><a href={href}>{goal.name}</a>{label ? <span className="xp-tests-kind">{label[0]!.toUpperCase() + label.slice(1)}</span> : null}</div>
                   <div className="xp-tests-row-line"><span>{goal.direction === 'decrease' ? C.decrease : C.increase}</span><span aria-hidden="true">·</span><span>{count ? goalUsedBy(count) : C.unused}</span></div>
                 </div>
-                <Button className="xp-tests-row-action" variant={returnToTest ? 'primary' : 'secondary'} size="sm" href={returnToTest
-                  ? url(`/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(goal.id) })}`) : href}>{returnToTest ? C.useGoal : C.open}</Button>
+                {actions.length ? <RowMenu label={`Actions for ${goal.name}`} actions={actions} onSelect={action => {
+                  if (action.id === 'use' && returnHref) router.push(returnHref)
+                  else if (action.id === 'delete') setDeleting(goal)
+                }} /> : null}
               </article>
             })}</div>}
     </div>
+    {deleting ? <DeleteGoalDialog goal={deleting} apiRoute={surface.apiRoute} onClose={() => setDeleting(undefined)}
+      onDeleted={() => {
+        setData(current => current && { ...current, goals: current.goals.filter(goal => goal.id !== deleting.id) })
+        setDeleting(undefined)
+      }} /> : null}
   </SurfaceShell>
 }

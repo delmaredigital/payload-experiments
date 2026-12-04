@@ -14,6 +14,10 @@ const defaults = () => ({
   formFields: {} as MockFields,
   documentInfo: { id: '1', collectionSlug: 'xp-experiments', data: {} } as Values,
   formModified: false,
+  formInitializing: false,
+  serverFunctions: { getFormState: vi.fn() } as Values,
+  openModals: [] as string[],
+  rowLabel: { path: '', data: {} } as Values,
 })
 let state = defaults()
 const listeners = new Set<() => void>()
@@ -73,25 +77,29 @@ function FieldLabel({ label, as: Element = 'label' }: { label?: ReactNode; as?: 
   return label ? <Element>{label}</Element> : null
 }
 type Option = { label: string; value: string }
-function SelectInput({ label, description, options = [], value, onChange, disabled, readOnly, hasMany, name, path }: {
+function SelectInput({ label, description, options = [], value, onChange, disabled, readOnly, hasMany, name, path, className }: {
   label?: ReactNode; description?: ReactNode; options?: Option[]; value?: string | string[] | Option | Option[] | null;
   onChange?: (option: Option | Option[] | null) => void; disabled?: boolean; readOnly?: boolean;
-  hasMany?: boolean; name?: string; path?: string
+  hasMany?: boolean; name?: string; path?: string; className?: string; placeholder?: string; isClearable?: boolean
 }) {
   const selected = Array.isArray(value) ? value.map(item => typeof item === 'string' ? item : item.value)
     : typeof value === 'object' ? value?.value : value
-  return <><label>{label}<select name={name ?? path} multiple={hasMany} disabled={disabled || readOnly}
+  return <div className={className}><label>{label}<select name={name ?? path} multiple={hasMany} disabled={disabled || readOnly}
     value={selected ?? (hasMany ? [] : '')} onChange={event => {
       const picked = Array.from(event.target.selectedOptions).map(item => options.find(option => option.value === item.value)!)
       onChange?.(hasMany ? picked : picked[0] ?? null)
     }}>{!hasMany ? <option value="" /> : null}{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-    <FieldDescription description={description} path={path} /></>
+    <FieldDescription description={description} path={path} /></div>
 }
 export const toast = Object.assign(vi.fn(), {
   success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), loading: vi.fn(), dismiss: vi.fn(), promise: vi.fn(),
 })
+export const setStepNav = vi.fn()
+
 export function payloadUiMock() {
   return {
+    useStepNav: () => ({ setStepNav }),
+    useLocale: () => ({}),
     useConfig: () => {
       const snapshot = useStateSnapshot()
       return { ...snapshot.config, getEntityConfig: () => snapshot.entityConfig }
@@ -114,9 +122,24 @@ export function payloadUiMock() {
     },
     useDocumentInfo: () => useStateSnapshot().documentInfo,
     useFormModified: () => useStateSnapshot().formModified,
-    Button: ({ children, className, onClick, disabled, extraButtonProps, type = 'button' }: Children & {
-      onClick?: () => void; disabled?: boolean; extraButtonProps?: ComponentProps<'button'>; type?: 'button' | 'submit' | 'reset'
-    }) => <button {...extraButtonProps} className={className} onClick={onClick} disabled={disabled} type={type}>{children}</button>,
+    useFormInitializing: () => useStateSnapshot().formInitializing,
+    useServerFunctions: () => useStateSnapshot().serverFunctions,
+    useRowLabel: () => useStateSnapshot().rowLabel,
+    useModal: () => ({ openModal: (slug: string) => setPayloadUiState({ openModals: [...state.openModals, slug] }) }),
+    ConfirmationModal: ({ modalSlug, heading, body, confirmLabel, cancelLabel, onConfirm, onCancel }: {
+      modalSlug: string; heading: ReactNode; body: ReactNode; confirmLabel: string; cancelLabel: string
+      onConfirm: () => Promise<void> | void; onCancel?: () => void
+    }) => {
+      const snapshot = useStateSnapshot()
+      const close = () => setPayloadUiState({ openModals: state.openModals.filter(slug => slug !== modalSlug) })
+      return snapshot.openModals.includes(modalSlug) ? <div role="dialog" aria-label={typeof heading === 'string' ? heading : undefined} data-modal-slug={modalSlug}>
+        {body}<button onClick={() => { close(); onCancel?.() }}>{cancelLabel}</button>
+        <button onClick={async () => { await onConfirm(); close() }}>{confirmLabel}</button>
+      </div> : null
+    },
+    Button: ({ children, className, onClick, disabled, extraButtonProps, buttonStyle, type = 'button' }: Children & {
+      onClick?: () => void; disabled?: boolean; extraButtonProps?: ComponentProps<'button'>; type?: 'button' | 'submit' | 'reset'; buttonStyle?: string; margin?: boolean
+    }) => <button {...extraButtonProps} className={className} onClick={onClick} disabled={disabled} type={type} data-button-style={buttonStyle}>{children}</button>,
     Banner: ({ children, className }: Children) => <div className={className} role="status">{children}</div>,
     Pill: ({ children, className }: Children) => <span className={className}>{children}</span>,
     FieldDescription, FieldLabel, TextInput, TextareaInput, CheckboxInput, SelectInput, toast,

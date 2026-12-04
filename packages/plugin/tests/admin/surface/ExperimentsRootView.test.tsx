@@ -29,7 +29,7 @@ function setup({ user = true, manage = () => true, readResults, adminRoute = '/c
     if (deniedCollections.includes(collection)) throw new Error('Forbidden')
     return { docs: pageDocs[collection] ?? [] }
   })
-  const payload = fakePayload({ config: { collections: [{ slug: 'pages', admin: { useAsTitle: 'title' }, labels: { plural: 'Pages' } }, { slug: 'articles', admin: { useAsTitle: 'heading' }, labels: { plural: 'Articles' } }], routes: { admin: adminRoute, api: '/data' }, admin: { routes: { login: loginRoute } }, custom: { xp: {
+  const payload = fakePayload({ config: { collections: [{ slug: 'pages', admin: { useAsTitle: 'title' }, labels: { plural: 'Pages' } }, { slug: 'articles', admin: { useAsTitle: 'heading' }, labels: { plural: 'Articles' } }], routes: { admin: adminRoute, api: '/data' }, admin: { user: 'editors', routes: { login: loginRoute } }, custom: { xp: {
     access: { manage, ...(admin ? { admin } : {}), ...(readResults ? { readResults } : {}) },
     ...(puck ? { puck } : {}),
     flagPoints: ['saved', 'fallback'].map(id => ({ id, label: id, params: { text: { type: 'text', label: 'Text' } }, defaultParams: { text: 'Original' }, placements: () => [], makeContent: () => {} })),
@@ -58,7 +58,7 @@ test.each(['..', 'test/1', '', ['123']])('invalid goals return context %j is ign
   const { clientProps } = mocks.render.mock.calls[0]![0] as { clientProps: TestsSurfaceProps }
   expect(clientProps).not.toHaveProperty('returnToTest')
 })
-test.each(routes)('%j dispatches to %s through the import map', async (tail, route, id) => {
+test.each(routes.filter(([, route]) => route !== 'home' && route !== 'goals'))('%j dispatches to %s through the import map', async (tail, route, id) => {
   const { props, payload, req, findGlobal } = setup()
   await ExperimentsRootView({ ...props, params: { segments: ['experiments', ...tail] }, searchParams: {} })
   expect(mocks.render).toHaveBeenCalledWith({ Component: XP_TESTS_SURFACE, Fallback: expect.any(Function), importMap: payload.importMap, clientProps: expect.objectContaining({ route, ...(id ? { id } : {}) }) })
@@ -125,7 +125,7 @@ test('missing import-map component renders the server fallback', async () => {
     return importMap[Component] ? null : <Fallback />
   })
   const { props } = setup()
-  const result = await ExperimentsRootView({ ...props, params: { segments: ['experiments'] } })
+  const result = await ExperimentsRootView({ ...props, params: { segments: ['experiments', 'new'] } })
   const html = renderToStaticMarkup(result)
   expect(html).toContain('role="alert"')
   expect(html).toContain("The Tests screen isn&#x27;t installed yet. Run `payload generate:importmap` and reload.")
@@ -138,37 +138,22 @@ test.each([
   await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
   expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ isAdmin: expected }) }))
 })
-test('new route loads recent Puck pages with access checked and preserves numeric and string ids', async () => {
-  const editorUrl = vi.fn(({ id }: { id: string | number }) => `/page-editor/${id}`)
-  const { props, find, req } = setup({ puck: { enabled: true, collections: ['pages', { slug: 'articles', field: 'body' }] },
-    pageDocs: { pages: [{ id: 12, title: 'Welcome' }], articles: [{ id: 'uuid', heading: 'Story' }] }, editorUrl })
+test('new route sends collection metadata without reading documents or resolving editor URLs', async () => {
+  const editorUrl = vi.fn()
+  const { props, find } = setup({ puck: { enabled: true, collections: ['pages', { slug: 'articles', field: 'body' }] }, editorUrl })
   await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
-  expect(find.mock.calls).toEqual([
-    [{ collection: 'pages', req, overrideAccess: false, depth: 0, limit: 50, sort: '-updatedAt', draft: true, select: { title: true } }],
-    [{ collection: 'articles', req, overrideAccess: false, depth: 0, limit: 50, sort: '-updatedAt', draft: true, select: { heading: true } }],
-  ])
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ pages: [
-    { collection: 'pages', collectionLabel: 'Pages', id: 12, title: 'Welcome', editorUrl: '/page-editor/12' },
-    { collection: 'articles', collectionLabel: 'Articles', id: 'uuid', title: 'Story', editorUrl: '/page-editor/uuid' },
+  expect(find).not.toHaveBeenCalled()
+  expect(editorUrl).not.toHaveBeenCalled()
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ blockPageCollections: [
+    { slug: 'pages', label: 'Pages', editors: ['puck'] },
+    { slug: 'articles', label: 'Articles', editors: ['puck'] },
   ] }) }))
-  expect(editorUrl).toHaveBeenCalledWith({ collection: 'pages', id: 12, draft: true })
 })
-test('failed collection reads are skipped, missing titles and editor URLs have configured-route fallbacks', async () => {
-  const { props, find } = setup({ puck: { enabled: true, collections: ['pages', 'articles', 'other'] }, deniedCollections: ['pages'],
-    pageDocs: { articles: [{ id: 'uuid' }], other: [{ id: 7 }] }, editorUrl: () => undefined as unknown as string })
-  await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
-  expect(find).toHaveBeenCalledTimes(3)
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ pages: [
-    { collection: 'articles', collectionLabel: 'Articles', id: 'uuid', title: 'uuid', editorUrl: '/control/collections/articles/uuid' },
-    { collection: 'other', collectionLabel: 'other', id: 7, title: '7', editorUrl: '/control/collections/other/7' },
-  ] }) }))
-  expect(find).toHaveBeenCalledWith(expect.objectContaining({ collection: 'other', select: { id: true } }))
-})
-test.each([[], ['12'], ['12', 'results']].map(segments => [segments]))('pages are not loaded for route %j', async segments => {
+test.each([['12'], ['12', 'results']].map(segments => [segments]))('pages are not loaded for route %j', async segments => {
   const { props, find } = setup({ puck: { enabled: true, collections: ['pages'] } })
   await ExperimentsRootView({ ...props, params: { segments } })
   expect(find).not.toHaveBeenCalled()
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.not.objectContaining({ pages: expect.anything() }) }))
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.not.objectContaining({ blockPageCollections: expect.anything() }) }))
 })
 test('a results-only reader never loads pages even when Puck is configured', async () => {
   const { props, find } = setup({ manage: () => false, readResults: () => true, puck: { enabled: true, collections: ['pages'] } })
@@ -178,7 +163,7 @@ test('a results-only reader never loads pages even when Puck is configured', asy
 test('configured Puck with no readable pages still offers the block hand-off', async () => {
   const { props } = setup({ puck: { enabled: true, collections: ['pages'] }, deniedCollections: ['pages'] })
   await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ pages: [] }) }))
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ blockPageCollections: [{ slug: 'pages', label: 'Pages', editors: ['puck'] }] }) }))
 })
 
 
@@ -189,7 +174,7 @@ test.each([
   const { props, find } = setup({ puck })
   await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
   expect(find).not.toHaveBeenCalled()
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.not.objectContaining({ pages: expect.anything() }) }))
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.not.objectContaining({ blockPageCollections: expect.anything() }) }))
 })
 
 
@@ -197,21 +182,93 @@ test('a per-language collection label picks a readable string without a translat
   const { props, payload } = setup({ puck: { enabled: true, collections: ['pages'] }, pageDocs: { pages: [{ id: 12, title: 'Welcome' }] } })
   payload.config.collections[0]!.labels.plural = { en: 'Pages', fr: 'Pages françaises' }
   await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ pages: [
-    expect.objectContaining({ collectionLabel: 'Pages' }),
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ blockPageCollections: [
+    expect.objectContaining({ label: 'Pages' }),
   ] }) }))
 })
 
 
 test('root emits exactly one scoped accent style only when configured', async () => {
   const { props, payload } = setup()
-  expect(renderToStaticMarkup(await ExperimentsRootView(props))).not.toContain('<style>')
+  expect(renderToStaticMarkup(await ExperimentsRootView({ ...props, params: { segments: ['new'] } }))).not.toContain('<style>')
   const xp = payload.config.custom.xp as ExperimentsPluginOptions
   xp.theme = { accent: '#1f3a68' }
-  const html = renderToStaticMarkup(await ExperimentsRootView(props))
+  const html = renderToStaticMarkup(await ExperimentsRootView({ ...props, params: { segments: ['new'] } }))
   expect(html.match(/<style>/g)).toHaveLength(1)
   expect(html).toContain('--xp-accent:#1f3a68;')
   expect(html).toContain('[data-theme="dark"][data-theme="dark"]')
   const declarations = [...html.matchAll(/(--[\w-]+):/g)].map(match => match[1])
   expect(declarations.every(name => name === '--xp-focus' || name?.startsWith('--xp-accent'))).toBe(true)
+})
+
+test('by-slug resolves an access-checked test id for the client route', async () => {
+  const { props, find, req } = setup({ pageDocs: { 'xp-experiments': [{ id: 42, title: 'Found' }] } })
+  await ExperimentsRootView({ ...props, params: { segments: ['experiments', 'by-slug', 'my-test'] } })
+  expect(find).toHaveBeenCalledWith({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 1, where: { slug: { equals: 'my-test' } } })
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ route: 'test', id: '42' }) }))
+})
+test.each(['unknown', 'retired'])('by-slug returns notFound for %s short names', async slug => {
+  const { props } = setup()
+  await expect(ExperimentsRootView({ ...props, params: { segments: ['experiments', 'by-slug', slug] } })).rejects.toThrow('not-found')
+  expect(mocks.notFound).toHaveBeenCalledOnce()
+})
+test('by-slug does no lookup for a results-only reader', async () => {
+  const { props, find } = setup({ manage: () => false, readResults: () => true })
+  await ExperimentsRootView({ ...props, params: { segments: ['experiments', 'by-slug', 'private'] } })
+  expect(find).not.toHaveBeenCalled()
+  expect(mocks.render).not.toHaveBeenCalled()
+})
+test('new-test handoff serializes mixed editor and whole-page collection metadata', async () => {
+  const { props, payload, find } = setup({ puck: { enabled: true, collections: ['pages'] } })
+  const xp = payload.config.custom.xp as ExperimentsPluginOptions
+  xp.blocks = { collections: [{ slug: 'pages', field: 'layout', appliesTo: () => true }] }
+  xp.pages = { collections: [{ slug: 'pages', pathOf: () => '/', findByPath: async () => null, copyHint: 'Copy in Pages' }] }
+  await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({
+    blockPageCollections: [{ slug: 'pages', label: 'Pages', editors: ['blocks', 'puck'] }],
+    pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: false, copyHint: 'Copy in Pages', copyUrl: '/control/collections/pages', copyLabel: 'Open Pages' }],
+  }) }))
+  expect(find).not.toHaveBeenCalled()
+})
+
+test('contentChecks is a server-computed boolean and never serializes contentOf', async () => {
+  const { props, payload } = setup()
+  const xp = payload.config.custom.xp as ExperimentsPluginOptions
+  xp.pages = { collections: [{ slug: 'pages', pathOf: () => '/', findByPath: async () => null, contentOf: doc => doc.layout }] }
+  await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
+  const { clientProps } = mocks.render.mock.calls[0]![0] as { clientProps: TestsSurfaceProps }
+  expect(clientProps.pageCollections).toEqual([{ slug: 'pages', label: 'Pages', contentChecks: true, copyUrl: '/control/collections/pages', copyLabel: 'Open Pages' }])
+})
+test('blocks-only collections are offered with Puck disabled', async () => {
+  const { props, payload, find } = setup({ puck: { enabled: false, collections: ['pages'] } })
+  const xp = payload.config.custom.xp as ExperimentsPluginOptions
+  xp.blocks = { collections: [{ slug: 'pages', field: 'layout', appliesTo: doc => doc.id === 1 }] }
+  await ExperimentsRootView({ ...props, params: { segments: ['new'] } })
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ clientProps: expect.objectContaining({ blockPageCollections: [
+    { slug: 'pages', label: 'Pages', editors: ['blocks'] },
+  ] }) }))
+  expect(find).not.toHaveBeenCalled()
+})
+
+test('serialises registered collection title fields and current user identity for the surface', async () => {
+  const { props, payload } = setup({ puck: { enabled: true, collections: [{ slug: 'articles', field: 'content' }] } })
+  payload.config.collections.push({ slug: 'untitled', admin: { useAsTitle: 'id' } } as never,
+    { slug: 'unset', admin: {} } as never)
+  await ExperimentsRootView({ ...props, params: { segments: ['experiments', 'new'] } })
+  const clientProps = (mocks.render.mock.calls[0] as unknown as [{ clientProps: TestsSurfaceProps }])[0].clientProps
+  expect(JSON.parse(JSON.stringify(clientProps))).toMatchObject({
+    collectionTitles: { pages: 'title', articles: 'heading' }, userId: 'manager', userCollection: 'editors',
+  })
+  expect(Object.keys(clientProps.collectionTitles!)).toEqual(['pages', 'articles'])
+})
+
+test.each([['home', []], ['goals', ['goals']]] as const)('%s alias redirects managers to its collection, preserving repeated query values', async (route, tail) => {
+  const manage = vi.fn(() => true)
+  const { props, req, findGlobal } = setup({ manage })
+  const collection = route === 'home' ? 'xp-experiments' : 'xp-metrics'
+  await expect(ExperimentsRootView({ ...props, params: { segments: ['experiments', ...tail] }, searchParams: { return: 'abc', filter: ['a', 'b'] } }))
+    .rejects.toThrow(`redirect:/control/collections/${collection}?return=abc&filter=a&filter=b`)
+  expect(manage).toHaveBeenCalledExactlyOnceWith({ req })
+  expect(findGlobal).not.toHaveBeenCalled()
+  expect(mocks.render).not.toHaveBeenCalled()
 })

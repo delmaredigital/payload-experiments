@@ -1,3 +1,4 @@
+import { Forbidden, sanitizeLocales, type PayloadRequest } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
 import { handlePreflight } from '../../src/endpoints/preflight.js'
 import { buildEndpoints } from '../../src/endpoints/index.js'
@@ -7,7 +8,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 import { defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import type { PreflightResult } from '../../src/types/endpoints.js'
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 function setup(kind: 'flag' | 'code' = 'code') {
   const options = sampleOptions()
@@ -19,6 +20,105 @@ function setup(kind: 'flag' | 'code' = 'code') {
   const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'one' } })
   return { options, payload, req }
 }
+
+const pausedAt = '2026-12-12T15:00:00.000Z'
+const actorId = 'opaque-staff-id'
+function pauseSetup(useAsTitle?: string) {
+  const fixture = setup()
+  Object.assign(fixture.payload.config, { admin: { user: 'staff' }, collections: [{ slug: 'staff', admin: { useAsTitle } }] })
+  Object.assign(fixture.payload.documents['xp-experiments']![0]!, { status: 'paused', pausedAt, pausedBy: actorId })
+  fixture.payload.documents.staff = [{ id: actorId, name: ' Morgan Lee ', email: 'morgan@example.test' }]
+  return fixture
+}
+
+test.each([
+  ['name', 'name', 'Morgan Lee'],
+  [undefined, 'email', 'morgan@example.test'],
+  ['id', 'email', 'morgan@example.test'],
+] as const)('preflight resolves the pause using useAsTitle=%s', async (useAsTitle, field, name) => {
+  const { options, payload, req } = pauseSetup(useAsTitle)
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const response = await handlePreflight(req, { options })
+  const answer = await response.json() as PreflightResult
+  expect(response.status).toBe(200)
+  expect(answer.pauseAttribution).toEqual({ name, pausedAt })
+  expect(JSON.stringify(answer)).not.toContain(actorId)
+  expect(readUser).toHaveBeenCalledExactlyOnceWith({ collection: 'staff', id: actorId, req, overrideAccess: false, depth: 0, select: { [field]: true }, disableErrors: true })
+  expect(payload.calls.filter(call => call.args.collection === 'staff')).toHaveLength(1)
+})
+
+test('preflight passes a numeric host ID to the collection read rules', async () => {
+  const { options, payload, req } = pauseSetup('name')
+  Object.assign(payload.db, { defaultIDType: 'number' })
+  // This host uses text experiment IDs and numeric user IDs.
+  Object.assign(payload, { collections: { 'xp-experiments': { customIDType: 'text' } } })
+  payload.documents['xp-experiments']![0]!.pausedBy = '42'
+  payload.documents.staff![0]!.id = 42
+  const answer = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(answer.pauseAttribution).toEqual({ name: 'Morgan Lee', pausedAt })
+  expect(payload.calls.find(call => call.args.collection === 'staff')?.args.id).toBe(42)
+})
+
+test('preflight skips the lookup on a same-pause revalidation and looks up a new pause', async () => {
+  const { options, payload } = pauseSetup('name')
+  const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'one' }, url: `https://example.test/preflight?seenPause=${encodeURIComponent(pausedAt)}` })
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const refresh = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(refresh.document).toMatchObject({ status: 'paused', pausedAt })
+  expect(refresh.pauseLookupSkipped).toBe(true)
+  expect(refresh).not.toHaveProperty('pauseAttribution')
+  expect(readUser).not.toHaveBeenCalled()
+
+  const newPause = '2026-12-13T15:00:00.000Z'
+  payload.documents['xp-experiments']![0]!.pausedAt = newPause
+  const next = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(next.pauseAttribution).toEqual({ name: 'Morgan Lee', pausedAt: newPause })
+  expect(readUser).toHaveBeenCalledOnce()
+})
+
+test.each(['refused', 'missing', 'field withheld'] as const)('preflight omits pause attribution when the user read is %s', async reason => {
+  const { options, payload, req } = pauseSetup('name')
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  if (reason === 'refused') readUser.mockRejectedValueOnce(new Forbidden())
+  if (reason === 'missing') payload.documents.staff = []
+  if (reason === 'field withheld') delete payload.documents.staff![0]!.name
+  const response = await handlePreflight(req, { options })
+  expect(response.status).toBe(200)
+  const answer = await response.json()
+  expect(answer).not.toHaveProperty('pauseAttribution')
+  expect(JSON.stringify(answer)).not.toContain(actorId)
+  expect(readUser).toHaveBeenCalledOnce()
+})
+
+test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('a %s test never attempts a host user read', async status => {
+  const { options, payload, req } = pauseSetup('name')
+  payload.documents['xp-experiments']![0]!.status = status
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const answer = await (await handlePreflight(req, { options })).json()
+  expect(answer).not.toHaveProperty('pauseAttribution')
+  expect(readUser).not.toHaveBeenCalled()
+  expect(payload.calls.some(call => call.args.collection === 'staff')).toBe(false)
+})
+
+test('one list request batches distinct paused actors by id and returns only readable names', async () => {
+  const { options, payload, req } = pauseSetup('name')
+  payload.documents.staff!.push({ id: 'missing-title', email: 'private@example.test' }, { id: 'running-actor', name: 'Do not look up' })
+  payload.documents['xp-experiments']!.push(
+    { id: 'two', status: 'paused', pausedAt, pausedBy: actorId },
+    { id: 'three', status: 'paused', pausedAt, pausedBy: 'missing-title' },
+    { id: 'four', status: 'running', pausedAt, pausedBy: 'running-actor' },
+  )
+  const route = buildEndpoints({ options }).find(route => route.path === '/xp/experiments/paused-by')!
+  const response = await route.handler(req)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  const attribution = { name: 'Morgan Lee', pausedAt }
+  expect(await response.json()).toEqual({ one: attribution, two: attribution })
+  expect(payload.calls.filter(call => call.args.collection === 'staff')).toEqual([{ method: 'find', args: {
+    collection: 'staff', req, overrideAccess: false, depth: 0, select: { name: true }, pagination: false, limit: 0,
+    where: { id: { in: [actorId, 'missing-title'] } },
+  } }])
+})
 test('GET preflight has the frozen shape, does not cache, and performs no writes', async () => {
   const { options, payload, req } = setup()
   const route = buildEndpoints({ options }).find(route => route.path === '/xp/experiments/:id/preflight')!
@@ -27,7 +127,7 @@ test('GET preflight has the frozen shape, does not cache, and performs no writes
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('no-store')
   const body = await response.json() as PreflightResult
-  expect(Object.keys(body).sort()).toEqual(['baseline', 'checks', 'estimate', 'placements', 'trafficPerDay'])
+  expect(Object.keys(body).sort()).toEqual(['baseline', 'checks', 'document', 'estimate', 'placements', 'trafficPerDay'])
   expect(body.checks.every(check => check.ok)).toBe(true)
   expect(body.baseline).toEqual({ metricId: 2, value: 0, days: 28 })
   expect(body.trafficPerDay).toBe(100)
@@ -136,9 +236,9 @@ function blockSetup() {
   Object.assign(experiment, { kind: 'block', arms: defaultArms('block'), exposurePolicy: 'render' })
   options.puck = { enabled: true, collections: ['pages'] }
   payload.documents.pages = [{ id: 10, title: 'Landing', slug: 'landing', _status: 'published', puckData: { content: [{
-    type: 'ExperimentSlot', props: { experiment: 'hero', control: [{}], variantA: [{}, {}] },
+    type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [{}, {}] },
   }] } }, { id: 11, title: 'Draft landing', slug: 'draft-only', _status: 'draft', puckData: { content: [{
-    type: 'ExperimentSlot', props: { experiment: 'hero', control: [{}], variantA: [] },
+    type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [] },
   }] } }]
   return { options, payload, req }
 }
@@ -156,13 +256,13 @@ test('block preflight resolves host URLs with publication state and carries ever
     { collection: 'pages', id: 11, title: 'Draft landing', detail: 'Draft', ok: false, url: '/page/11', editorUrl: '/editor/11?draft=true', slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } },
   ])
   expect(previewUrl.mock.calls).toEqual([[{ collection: 'pages', id: 10, title: 'Landing', published: true, slug: 'landing' }], [{ collection: 'pages', id: 11, title: 'Draft landing', published: false }]])
-  expect(editorUrl.mock.calls).toEqual([[{ collection: 'pages', id: 10, draft: false }], [{ collection: 'pages', id: 11, draft: true }]])
+  expect(editorUrl.mock.calls).toEqual([[expect.objectContaining({ collection: 'pages', id: 10, draft: false, editor: 'puck', doc: expect.objectContaining({ id: 10 }) })], [expect.objectContaining({ collection: 'pages', id: 11, draft: true, editor: 'puck', doc: expect.objectContaining({ id: 11 }) })]])
 })
 
 test('several slots on one page version share one host preview lookup', async () => {
   const { options, payload, req } = blockSetup()
   const page = (payload.documents.pages as Array<{ id: number; puckData: { content: unknown[] } }>).find(doc => doc.id === 10)!
-  page.puckData.content.push({ type: 'ExperimentSlot', props: { experiment: 'hero', control: [{}], variantA: [{}] } })
+  page.puckData.content.push({ type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [{}] } })
   const previewUrl = vi.fn(async ({ id }) => `/page/${id}`)
   options.admin = { previewUrl }
   const body = await (await handlePreflight(req, { options })).json() as PreflightResult
@@ -321,4 +421,103 @@ test('timed-out host callbacks retain their permits and remaining placements kee
   await vi.advanceTimersByTimeAsync(0)
   expect(previewUrl).toHaveBeenCalledTimes(8)
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test.each([false, true])('page preflight uses default-locale host adapters and metadata (localized: %s)', async localized => {
+  const { options, req: originalReq, payload } = setup()
+  if (localized) Object.assign(payload.config, { localization: { defaultLocale: 'en', fallback: true, localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr', fallbackLocale: ['en'] }] } })
+  const req = localized ? localizedPreflightRequest(originalReq, 'fr') : originalReq
+  const findByPath = vi.fn(async (path: string, hostReq: PayloadRequest) => {
+    if (localized) expect(hostReq).toMatchObject({ locale: 'en', fallbackLocale: 'en', user: req.user })
+    return { id: path === '/original' ? 1 : 2, published: true }
+  })
+  const other = vi.fn(async () => null)
+  options.pages = { collections: [{ slug: 'other', pathOf: () => null, findByPath: other }, { slug: 'pages', pathOf: doc => String(doc.path), findByPath }] }
+  options.admin = { previewUrl: vi.fn(({ title, slug }) => `/preview/${slug}?title=${title}`), editorUrl: vi.fn(({ doc, editor }) => `/edit/${editor}/${doc?.id}`) }
+  Object.assign(payload.config, { collections: [{ slug: 'pages', admin: { useAsTitle: 'title' } }] })
+  payload.documents.pages = [{ id: 1, title: 'Original', path: '/original', slug: 'original', _status: 'published' }, { id: 2, title: 'Version', path: '/version', slug: 'version', _status: 'published' }]
+  Object.assign(payload.documents['xp-experiments']![0]!, { kind: 'page', pageCollection: 'pages', exposurePolicy: 'pageview', arms: defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/version' : '/original' })) })
+  const response = await handlePreflight(req, { options })
+  const result = await response.json() as PreflightResult
+  expect(result.placements).toEqual([])
+  expect(result.pagePlacements).toEqual([
+    { arm: 'control', path: '/original', collection: 'pages', id: 1, title: 'Original', published: true, slug: 'original', url: '/preview/original?title=Original', editorUrl: '/edit/page/1' },
+    { arm: 'variantA', path: '/version', collection: 'pages', id: 2, title: 'Version', published: true, slug: 'version', url: '/preview/version?title=Version', editorUrl: '/edit/page/2' },
+  ])
+  expect(options.admin.editorUrl).toHaveBeenCalledWith({ collection: 'pages', id: 1, draft: false, editor: 'page', doc: payload.documents.pages[0] })
+  expect(options.admin.previewUrl).toHaveBeenCalledWith({ collection: 'pages', id: 1, title: 'Original', published: true, slug: 'original' })
+  expect(other).not.toHaveBeenCalled()
+  expect(payload.calls.filter(call => call.method === 'findByID').every(call => call.args.overrideAccess === false && (localized
+    ? (call.args.req as PayloadRequest).locale === 'en' && (call.args.req as PayloadRequest).fallbackLocale === 'en'
+    : call.args.req === req))).toBe(true)
+  if (localized) expect(req.locale).toBe('fr')
+})
+
+test('where-used and readiness exclude hidden placements and retain partial visibility', async () => {
+  const { options, payload, req } = blockSetup()
+  const make = (id: number, visibility: unknown) => ({ id, title: `Page ${id}`, _status: 'published', puckData: { content: [{
+    type: 'ExperimentSlot', props: { id: `slot-${id}`, experiment: { slug: 'hero' }, _visibility: visibility, control: [{}], variantA: [{}] },
+  }] } })
+  payload.documents.pages = [make(10, { hidden: true }), make(11, { hideOn: ['phone', 'tablet', 'desktop'] }), make(12, { hideOn: ['phone'] })]
+  const answer = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(answer.placements.map(place => place.id)).toEqual([12])
+  expect(answer.checks.find(check => check.code === 'no-placements')?.ok).toBe(true)
+  payload.documents.pages.pop()
+  const hiddenOnly = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(hiddenOnly.placements).toEqual([])
+  expect(hiddenOnly.checks).toContainEqual({ code: 'no-placements', ok: false })
+})
+
+
+test.each(['fr', 'xx', 'all', '', undefined])('preflight validates metadata locale %j without changing the all-language scan or checks', async requested => {
+  const { options, payload, req } = setup()
+  const experiment = payload.documents['xp-experiments']![0]!
+  Object.assign(experiment, { kind: 'block', arms: defaultArms('block'), exposurePolicy: 'render' })
+  options.puck = { enabled: true, collections: ['pages'] }
+  Object.assign(payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en', label: 'English' }, { code: 'fr', label: 'French' }] },
+    collections: [{ slug: 'pages', fields: [{ name: 'puckData', type: 'json', localized: true }, { name: 'title', type: 'text', localized: true }] }] })
+  const content = { content: [{ type: 'ExperimentSlot', props: { experiment: { slug: 'hero' }, control: [{}], variantA: [] } }] }
+  payload.documents.pages = [{ id: 10, _status: 'published', title: { en: 'Home', fr: 'Accueil' }, puckData: { en: content, fr: content } }]
+  const localizedReq = localizedPreflightRequest(req, requested)
+  const originalLocale = localizedReq.locale
+  const body = await (await handlePreflight(localizedReq, { options })).json() as PreflightResult
+  expect(body.checks.find(check => check.code === 'empty-slot')?.detail).toEqual([expect.objectContaining({ title: `${requested === 'fr' ? 'Accueil' : 'Home'} · All languages` })])
+  const { preflightData } = await import('../../src/transitions/preflightData.js')
+  Object.assign(req, { locale: 'en', fallbackLocale: 'en' })
+  expect(body).toEqual(await preflightData(req, { experimentId: 'one', options, placementLocale: requested === 'fr' ? 'fr' : 'en' }))
+  expect(localizedReq.locale).toBe(originalLocale)
+  expect(payload.calls.filter(call => call.args.collection === 'pages').every(call => call.args.locale === 'all' && call.args.fallbackLocale === false)).toBe(true)
+  expect(payload.calls.every(call => call.method === 'find')).toBe(true)
+  expect(payload.dbCalls).toEqual([])
+})
+
+
+// Match createPayloadRequest: sanitize URL locale/fallback, then extend a native Request.
+function localizedPreflightRequest(req: PayloadRequest, locale?: string): PayloadRequest {
+  const url = `https://example.test/api/xp/experiments/one/preflight${locale === undefined ? '' : `?locale=${locale}`}`
+  return Object.assign(new Request(url, { headers: { 'x-lane': 'rc7-fix13' } }), {
+    payload: req.payload, user: req.user, context: req.context, routeParams: req.routeParams, transactionID: req.transactionID,
+    ...sanitizeLocales({ locale: new URL(url).searchParams.get('locale')!, fallbackLocale: null, localization: req.payload.config.localization }),
+  }) as PayloadRequest
+}
+
+test('a metadata locale does not change the request given to host placement adapters', async () => {
+  const { req: originalReq, payload, options } = setup('flag')
+  Object.assign(payload.config, { localization: { defaultLocale: 'en', fallback: true, localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr', fallbackLocale: ['en'] }] } })
+  originalReq.transactionID = 'metadata-transaction'
+  const req = localizedPreflightRequest(originalReq, 'fr')
+  expect(req).toMatchObject({ locale: 'fr', fallbackLocale: ['en'] })
+  const placements = vi.fn(async ({ req: hostReq }: { req: PayloadRequest }) => {
+    expect(hostReq).toMatchObject({ locale: 'en', fallbackLocale: 'en', user: req.user, transactionID: req.transactionID })
+    expect(hostReq.headers.get('x-lane')).toBe('rc7-fix13')
+    expect(hostReq.url).toBe(req.url)
+    expect(hostReq.method).toBe('GET')
+    expect(hostReq.signal).toBe(req.signal)
+    return [{ arm: 'control', ok: true }, { arm: 'variantA', ok: true }]
+  })
+  options.flagPoints![0]!.placements = placements
+  const body = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(body.checks.every(check => check.ok)).toBe(true)
+  expect(placements).toHaveBeenCalledOnce()
+  expect(req).toMatchObject({ locale: 'fr', fallbackLocale: ['en'] })
 })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { CreateExperimentDrawer } from '../../../src/puck/editor/CreateExperimentDrawer.js'
+import { CreateExperimentDrawer, openCreateExperimentDrawer } from '../../../src/puck/editor/CreateExperimentDrawer.js'
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -13,13 +13,13 @@ const collision = { errors: [{ message: 'That slug is already in use.', data: { 
 function setup(body: unknown = { doc: { id: 42, slug: 'new-test' } }, status = 200) {
   const fetch = vi.fn().mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response(body, status))
   vi.stubGlobal('fetch', fetch)
-  const onCreate = vi.fn(), onClose = vi.fn()
+  const onCreate = vi.fn().mockReturnValue(true), onClose = vi.fn()
   render(<CreateExperimentDrawer initialName="Page title" onCreate={onCreate} onClose={onClose} />)
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Page title')
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New test' } })
   return { fetch, onCreate, onClose }
 }
-const create = () => fireEvent.click(screen.getByRole('button', { name: 'Test this block' }))
+const create = () => fireEvent.click(screen.getByRole('button', { name: 'Create a test' }))
 const expectedBody = {
   name: 'New test', slug: 'new-test', kind: 'block', unitType: 'visitor', exposurePolicy: 'render',
   arms: [{ key: 'control', kind: 'control', label: 'Original', weight: 50, slot: 'control' },
@@ -29,12 +29,12 @@ const expectedBody = {
 test('posts the exact complete draft body, without a slug input, and binds the result', async () => {
   const { fetch, onCreate, onClose } = setup()
   expect(screen.queryByLabelText('Slug')).toBeNull()
-  expect(screen.getByRole('heading', { name: 'Test this block' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Create a test' })).toBeTruthy()
   expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).toBe(screen.getByRole('heading').id)
   expect(screen.getByRole('dialog').tagName).toBe('DIALOG')
   expect(document.activeElement).toBe(screen.getByLabelText('Name'))
   expect(screen.getByLabelText('Name').classList.contains('xp-ui-input')).toBe(true)
-  expect(screen.getByRole('button', { name: 'Test this block' }).classList.contains('xp-ui-button--primary')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Create a test' }).classList.contains('xp-ui-button--primary')).toBe(true)
   expect(screen.getByRole('button', { name: 'Cancel' }).classList.contains('xp-ui-button--primary')).toBe(false)
   create()
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ id: 42, slug: 'new-test' }))
@@ -85,7 +85,7 @@ test.each(['network', 'json', 'malformed', 'lookup'])('%s failure stays in the d
 test('pending creation blocks repeated clicks and cancel', async () => {
   const { fetch } = setup()
   fetch.mockReset().mockReturnValue(new Promise(() => {}))
-  const button = screen.getByRole('button', { name: 'Test this block' })
+  const button = screen.getByRole('button', { name: 'Create a test' })
   fireEvent.click(button); fireEvent.click(button)
   expect(fetch).toHaveBeenCalledOnce()
   expect((screen.getByRole('button', { name: 'Creating…' }) as HTMLButtonElement).disabled).toBe(true)
@@ -105,4 +105,27 @@ test('a refusal without an inner field message uses generic copy', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe("Couldn't create the test. Try again.")
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(onCreate).not.toHaveBeenCalled()
+})
+
+test.each([false, true])('creation dialog keeps its host accent and theme (dark: %s)', async dark => {
+  const source = document.createElement('div')
+  if (dark) source.dataset.theme = 'dark'
+  source.style.setProperty('--xp-accent', '#1f3a68')
+  source.style.setProperty('--xp-accent-fg', '#ffffff')
+  document.body.append(source)
+  let drawer!: ReturnType<typeof openCreateExperimentDrawer>
+  await act(async () => { drawer = openCreateExperimentDrawer(source, { admin: '/manage', api: '/api' }, { initialName: 'Page', onCreate: vi.fn() }) })
+  const root = screen.getByRole('dialog').closest<HTMLElement>('.xp-slot-root')!
+  expect(root.style.getPropertyValue('--xp-accent')).toBe('#1f3a68')
+  expect(root.style.getPropertyValue('--xp-accent-fg')).toBe('#ffffff')
+  expect(root.matches("[data-theme='dark'] .xp-slot-root")).toBe(dark)
+  await act(async () => drawer.closeIfIdle())
+  source.remove()
+})
+
+test('a blank name explains the disabled create button', () => {
+  vi.stubGlobal('fetch', vi.fn())
+  render(<CreateExperimentDrawer onCreate={() => true} onClose={() => {}} />)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create a test' }).disabled).toBe(true)
+  expect(screen.getByText('Enter a name to create the test.')).toBeTruthy()
 })

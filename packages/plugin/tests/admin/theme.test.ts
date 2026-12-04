@@ -38,7 +38,7 @@ test('theme aliases resolve to installed Payload CSS declarations', () => {
 })
 
 test('only theme.css references Payload tokens directly', () => {
-  const direct = /--(?:color-|ramp-|field-|special-|font-|radius-|accessibility-|text-)/g
+  const direct = /--(?:color-|ramp-|field-|special-|font-|radius-|accessibility-|text-|spacing-|spacer-)/g
   const violations = filesUnder(src, /\.(css|ts|tsx)$/).filter(path => path !== themePath).flatMap(path =>
     [...readFileSync(path, 'utf8').matchAll(direct)].map(match => `${path}: ${match[0]}`))
   expect(violations).toEqual([])
@@ -48,7 +48,9 @@ test('only theme.css references Payload tokens directly', () => {
 test('Puck editor chrome uses scoped classes, tokens, and explicit reset-resistant controls', () => {
   const css = readFileSync(join(src, 'puck/editor/editor.css'), 'utf8')
   expect(css).not.toContain('!important')
-  const rules = css.replace(/^(?:\[data-theme='dark'\] \.xp-slot-root,\s*\.dark )?\.xp-slot-root\s*\{[^}]+\}/gm, '')
+  // Strips only the three generated token blocks (whole selector is exactly one of them); every other rule,
+  // including the [class*="_PuckFields"] chrome overrides, stays under the no-literal-colour check.
+  const rules = css.replace(/^(?:\[data-theme='dark'\] \.xp-slot-root,\s*\.dark |\[class\*="_PuckFields"\] )?\.xp-slot-root\s*\{[^}]+\}/gm, '')
   expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i)
   expect(references(css).every(name => name.startsWith('--xp-'))).toBe(true)
   const controls = css.match(/\.xp-slot-editor \.xp-ui-button,\s*\.xp-slot-editor \.xp-ui-tab,\s*\.xp-slot-editor \.xp-ui-input\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -62,7 +64,10 @@ test('Puck editor chrome uses scoped classes, tokens, and explicit reset-resista
   expect(css).toMatch(/\.xp-slot-editor \.xp-ui-dialog\s*\{[^}]*margin: auto;/)
   // The only inline chrome style is the explicitly validated host accent.
   expect(readFileSync(join(src, 'puck/editor/ExperimentSlotEditor.tsx'), 'utf8')).toContain('style={props.accent ? accentVariables(props.accent[mode])')
-  expect(readFileSync(join(src, 'puck/editor/CreateExperimentDrawer.tsx'), 'utf8')).not.toContain('style=')
+  const drawer = readFileSync(join(src, 'puck/editor/CreateExperimentDrawer.tsx'), 'utf8')
+  expect(drawer).not.toContain('style=')
+  expect(drawer).toContain("tokenRoot.className = 'xp-slot-root xp-slot-editor'")
+  expect(drawer).toContain('tokenRoot.style.cssText = source.style.cssText')
 })
 
 test('Puck iframe styles define every used token as a literal on the light and dark roots', () => {
@@ -83,7 +88,7 @@ test('Puck iframe styles define every used token as a literal on the light and d
 
 test('the design vocabulary is complete and mirrored by theme.ts', () => {
   const css = readFileSync(themePath, 'utf8')
-  const ts = readFileSync(join(src, 'admin/theme.ts'), 'utf8')
+  const ts = readFileSync(join(src, 'testSurface/theme.ts'), 'utf8')
   const names = ['bg', 'surface', 'surface-2', 'surface-3', 'border', 'border-strong', 'text', 'text-2', 'text-3',
     'accent', 'accent-text', 'accent-hover', 'accent-active', 'accent-subtle', 'accent-fg', 'focus', 'series-a', 'series-b', 'series-muted',
     'radius-control', 'radius-card', 'radius-chip', 'font', 'mono', 'text-display', 'text-title', 'text-body', 'text-small', 'motion',
@@ -170,4 +175,14 @@ test.each(['light', 'dark'] as const)('%s composited neutral text, inverse text 
   for (const bg of ['bg', 'surface']) expect(ratio('text-2', bg)).toBeGreaterThanOrEqual(4.5)
   for (const bg of ['accent', 'accent-hover', 'accent-active']) expect(ratio('accent-fg', bg)).toBeGreaterThanOrEqual(4.5)
   expect(ratio('focus', 'surface')).toBeGreaterThanOrEqual(3)
+})
+
+test.each(['light', 'dark'] as const)('%s disabled page rows have a visible dashed border at 3:1 against both row backgrounds', mode => {
+  const css = readFileSync(join(src, 'testSurface/surface/pagePicker/pagePicker.css'), 'utf8')
+  const rule = css.match(/\.xp-page-option\[aria-disabled='true'\] \{([^}]+)\}/)![1]!
+  expect(rule).toContain('border-style: dashed')
+  const { resolve } = themeTokens(mode)
+  const localBorder = rule.match(/border-color: ([^;]+);/)![1]!
+  const hex = (value: string) => resolve(value).replace(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/, (_, ...channels: string[]) => '#' + channels.slice(0, 3).map(v => Number(v).toString(16).padStart(2, '0')).join(''))
+  for (const background of ['surface', 'surface-2']) expect(contrast(hex(localBorder), hex(`var(--xp-${background})`))).toBeGreaterThanOrEqual(3)
 })

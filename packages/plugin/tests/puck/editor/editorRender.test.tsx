@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ExperimentSlotEditor, createExperimentSlotEditor } from '../../../src/puck/editor/ExperimentSlotEditor.js'
+// These rendering/selection scenarios use a known manager. Access loading and
+// denial use the real hook in permissions.test.tsx.
+const contentLanguages = vi.hoisted(() => ({ labels: undefined as string[] | undefined }))
+vi.mock('../../../src/puck/editor/editorSurface.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/puck/editor/editorSurface.js')>(),
+  useEditorSurface: () => ({ surface: { canManage: true, canReadResults: true, contentLanguageLabels: contentLanguages.labels } }),
+}))
 import type { EditorExperiment } from '../../../src/puck/editor/editor.model.js'
 
 const puck = vi.hoisted(() => ({ item: {
@@ -10,22 +17,31 @@ const puck = vi.hoisted(() => ({ item: {
     control: [{ type: 'Text', props: { id: 'source-id', text: 'Hello', nested: [{ type: 'Text', props: { id: 'nested-id', text: 'Nested' } }] } }],
     variantA: [], variantB: [], variantC: [],
   },
-}, dispatch: vi.fn(), getSelectorForId: vi.fn(), selectors: [] as unknown[], title: 'Welcome page', selected: true }))
+}, dispatch: vi.fn(), getSelectorForId: vi.fn(), selectors: [] as unknown[], title: 'Welcome page', dragging: false, selected: true as boolean | 'other' }))
+
+function selectedItem() {
+  return puck.selected === 'other' ? { type: 'Text', props: { id: 'other-block', control: [], variantA: [] } } : puck.selected ? puck.item : null
+}
 
 vi.mock('@puckeditor/core', async importOriginal => {
   // Puck's drag library references this browser API during module evaluation.
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   return {
   ...await importOriginal<typeof import('@puckeditor/core')>(),
+  FieldGroup: ({ children, label }: { children: import('react').ReactNode; label?: string }) => <div>{label}{children}</div>,
   createUsePuck: () => (selector: (state: unknown) => unknown) => {
-    const result = selector({ selectedItem: puck.selected ? puck.item : null, getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, appState: { data: { root: { props: { title: puck.title } } } } })
+    const result = selector({ selectedItem: selectedItem(), getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, getSelectorForId: puck.getSelectorForId,
+      config: { components: {} }, appState: { data: { root: { props: { title: puck.title } }, content: [] } } })
     puck.selectors.push(result)
     return result
   },
-  useGetPuck: () => () => ({ selectedItem: puck.item, getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, dispatch: puck.dispatch, getSelectorForId: puck.getSelectorForId }),
+  useGetPuck: () => () => ({ appState: { data: { root: { props: {} }, content: [puck.item] }, ui: { isDragging: puck.dragging } }, config: { components: {} }, selectedItem: selectedItem(), getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, dispatch: puck.dispatch, getSelectorForId: puck.getSelectorForId }),
   }
 })
 
+vi.mock('../../../src/puck/editor/sidebar.js', () => ({ TestSidebarField: () => null, useSidebarTargets: () => targets }))
+let targets: { test: HTMLElement; controls: HTMLElement; onChange: ReturnType<typeof vi.fn> } | undefined
+function showSidebar() { targets = { test: document.createElement('div'), controls: document.createElement('div'), onChange: vi.fn() }; document.body.append(targets.test, targets.controls) }
 type RenderProps = Parameters<typeof ExperimentSlotEditor.render>[0]
 const doc: EditorExperiment = {
   name: 'Example', status: 'running', arms: [
@@ -36,6 +52,7 @@ const doc: EditorExperiment = {
 }
 
 function props(overrides: Partial<RenderProps> = {}): RenderProps {
+  if ('experiment' in overrides) puck.item.props.experiment = overrides.experiment as never
   return { id: 'slot-1', experiment: { id: 1, slug: 'example' },
     control: vi.fn(() => <p>Original content</p>), variantA: vi.fn(() => <p>Variant content</p>),
     variantB: vi.fn(() => <p>B content</p>), variantC: vi.fn(() => <p>C content</p>),
@@ -45,15 +62,77 @@ function props(overrides: Partial<RenderProps> = {}): RenderProps {
 }
 
 beforeEach(() => {
+  contentLanguages.labels = undefined
+  window.history.replaceState(null, '', '/')
+  targets = undefined
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  puck.item.props.experiment = { id: 1, slug: 'example' }
   puck.dispatch.mockReset()
   puck.getSelectorForId.mockReset().mockReturnValue({ index: 2, zone: 'parent:content' })
   puck.selectors.length = 0
+  puck.dragging = false
   puck.selected = true
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => doc }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.endsWith('/preflight') ? { placements: [], checks: [] } : doc)))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); targets?.test.remove(); targets?.controls.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+test.each([false, 'other'] as const)('clicking non-interactive chrome selects this block with selection %s', async selection => {
+  puck.selected = selection
+  const Editor = ExperimentSlotEditor.render
+  const view = render(<Editor {...props()} />)
+  const title = await screen.findByRole('heading', { name: 'Example' })
+  const chrome = title.closest<HTMLElement>('.xp-slot-chrome')!
+  expect(chrome.dataset.selected).toBe('false')
+  for (const target of [title.closest('header')!, title, screen.getByText('Running'), chrome, screen.getByText('Changing this content mid-test mixes two versions in one result')]) {
+    puck.dispatch.mockClear()
+    fireEvent.click(target)
+    expect(puck.getSelectorForId).toHaveBeenLastCalledWith('slot-1')
+    expect(puck.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'setUi', ui: { itemSelector: { index: 2, zone: 'parent:content' } } })
+  }
+  puck.dragging = false
+  puck.selected = true
+  view.rerender(<Editor {...props()} />)
+  expect(chrome.dataset.selected).toBe('true')
+  // Content and the handle remain outside the registered no-drag chrome.
+  expect(chrome.hasAttribute('data-puck-overlay-portal')).toBe(true)
+  expect(screen.getByText('Original content').closest('[data-puck-overlay-portal]')).toBeNull()
+})
+
+test.each(['Enter', ' '])('focused chrome selects this block with %j and ignores other keys', key => {
+  puck.selected = false
+  const Editor = ExperimentSlotEditor.render
+  render(<Editor {...props({ experiment: null })} />)
+  const chrome = screen.getByLabelText('Select this test block')
+  chrome.focus()
+  expect(document.activeElement).toBe(chrome)
+  expect(fireEvent.keyDown(chrome, { key })).toBe(false)
+  expect(puck.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'setUi', ui: { itemSelector: { index: 2, zone: 'parent:content' } } })
+  puck.dispatch.mockClear()
+  fireEvent.keyDown(chrome, { key: 'ArrowRight' })
+  expect(puck.dispatch).not.toHaveBeenCalled()
+})
+
+test('missing selectors do not dispatch selection and native chrome controls keep their events', async () => {
+  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...doc, status: 'draft' }) } as Response)
+  puck.selected = 'other'
+  const Editor = ExperimentSlotEditor.render
+  render(<Editor {...props()} />)
+  const title = await screen.findByRole('heading', { name: 'Example' })
+  puck.getSelectorForId.mockReturnValue(undefined)
+  fireEvent.click(title)
+  expect(puck.dispatch).not.toHaveBeenCalled()
+  puck.getSelectorForId.mockReturnValue({ index: 2, zone: 'parent:content' })
+  const link = screen.getByRole('tab', { name: 'Original' })
+  const open = vi.fn((event: MouseEvent) => event.preventDefault())
+  link.addEventListener('click', open)
+  fireEvent.click(link)
+  expect(open).toHaveBeenCalledOnce()
+  const input = screen.getByRole('tab', { name: 'Original' })
+  fireEvent.click(input)
+  fireEvent.keyDown(input, { key: ' ' })
+  expect(puck.dispatch).not.toHaveBeenCalled()
+})
 
 test('renders only the selected group slot, switches tabs, and has primitive selectors', async () => {
   const input = props()
@@ -76,18 +155,19 @@ test('renders only the selected group slot, switches tabs, and has primitive sel
   expect(screen.getByRole('tab', { name: 'Original' }).getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Original' }))
   expect(puck.selectors.every(value => typeof value === 'boolean' || typeof value === 'string')).toBe(true)
-  expect(fetch).toHaveBeenCalledWith('/api/xp-experiments/1?depth=0', { credentials: 'include', signal: expect.any(AbortSignal) })
+  expect(fetch).toHaveBeenCalledWith('/api/xp-experiments/1?depth=0', { credentials: 'include', cache: 'no-store', signal: expect.any(AbortSignal) })
 })
 
-test.each(['running', 'draft'] as const)('%s: copy replaces the selected item at its actual zone with independently editable content', async status => {
-  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...doc, status }) } as Response)
+test.each(['stopped', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy replaces this block at its actual zone with selection $selection', async ({ status, selection }) => {
+  showSidebar()
+  puck.selected = selection as false | 'other'
+  vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
   const Editor = ExperimentSlotEditor.render
   render(<Editor {...props()} />)
   fireEvent.click(await screen.findByRole('tab', { name: 'New headline' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Options for New headline' }))
   fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))
   expect(puck.getSelectorForId).toHaveBeenCalledWith('slot-1')
-  expect(puck.dispatch).toHaveBeenCalledOnce()
+  await waitFor(() => expect(puck.dispatch).toHaveBeenCalledOnce())
   const action = puck.dispatch.mock.calls[0]![0]
   expect(action).toMatchObject({ type: 'replace', destinationIndex: 2, destinationZone: 'parent:content', data: {
     type: 'ExperimentSlot', props: { id: 'slot-1', experiment: { id: 1, slug: 'example' }, control: puck.item.props.control },
@@ -100,15 +180,15 @@ test.each(['running', 'draft'] as const)('%s: copy replaces the selected item at
   expect(puck.item.props.control[0]!.props.id).toBe('source-id')
 })
 
-test.each(['running', 'draft'] as const)('%s: copy is disabled for an empty Original', async status => {
-  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...doc, status }) } as Response)
+test.each(['stopped', 'draft'] as const)('%s: copy is disabled for an empty Original', async status => {
+  showSidebar()
+  vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
   const original = puck.item.props.control
   puck.item.props.control = []
   try {
     const Editor = ExperimentSlotEditor.render
     render(<Editor {...props()} />)
     fireEvent.click(await screen.findByRole('tab', { name: 'New headline' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Options for New headline' }))
     const copy = screen.getByRole('button', { name: 'Copy Original here' })
     expect((copy as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(copy)
@@ -126,22 +206,6 @@ test('never creates an observer or sends an exposure, even with xpExpose', async
   expect(observer).not.toHaveBeenCalled()
   expect(sendBeacon).not.toHaveBeenCalled()
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/xp/events'))).toBe(false)
-})
-
-test('unbound shows Original and create success binds the component experiment prop', async () => {
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ docs: [] }))).mockResolvedValueOnce(new Response(JSON.stringify({ doc: { id: 'created', slug: 'new-test' } })))
-  const Editor = ExperimentSlotEditor.render
-  render(<Editor {...props({ experiment: null })} />)
-  expect(screen.getByRole('status').textContent).toBe('Choose or create a test to show different versions.')
-  expect(screen.getAllByRole('tab')).toHaveLength(1)
-  expect(fetch).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Test this block' }))
-  expect(screen.getByLabelText('Name').closest('[data-puck-overlay-portal]')).toBeTruthy()
-  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Welcome page')
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New test' } })
-  fireEvent.click(screen.getAllByRole('button', { name: 'Test this block' })[1]!)
-  await waitFor(() => expect(puck.dispatch).toHaveBeenCalledOnce())
-  expect(puck.dispatch.mock.calls[0]![0].data.props.experiment).toEqual({ id: 'created', slug: 'new-test' })
 })
 
 test('new binding hides stale tabs, resets selection, and aborts the old load', async () => {
@@ -162,8 +226,13 @@ test('load errors retain Original and show a readable message', async () => {
   vi.mocked(fetch).mockRejectedValue(new Error('offline'))
   const Editor = ExperimentSlotEditor.render
   render(<Editor {...props()} />)
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("Couldn't load this test. Try selecting it again."))
+  await screen.findByText("Couldn't load this test. Try selecting it again.")
+  expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })).toBeTruthy()
   expect(screen.getByText('Original content')).toBeTruthy()
+  vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : doc))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByRole('heading', { name: 'Example' })
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })
 
 test('decided banner uses the stored winner label', async () => {
@@ -173,21 +242,21 @@ test('decided banner uses the stored winner label', async () => {
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Decided: New headline. Use 'Make it the content' on the test to finish."))
 })
 
-test.each(['running', 'draft'] as const)('%s: copy into a variant that already has content asks first and only replaces after confirmation', async status => {
-  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...doc, status }) } as Response)
+test.each(['stopped', 'draft'].flatMap(status => [false, 'other'].map(selection => ({ status, selection }))))('$status: copy confirms existing content with selection $selection', async ({ status, selection }) => {
+  showSidebar()
+  puck.selected = selection as false | 'other'
+  vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).endsWith('/preflight') ? { placements: [], checks: [] } : { ...doc, status }))
   const original = puck.item.props.variantA
   puck.item.props.variantA = [{ type: 'Text', props: { id: 'kept-id', text: 'Existing variant' } }] as never
   try {
     const Editor = ExperimentSlotEditor.render
     render(<Editor {...props()} />)
     fireEvent.click(await screen.findByRole('tab', { name: 'New headline' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Options for New headline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))
     expect(puck.dispatch).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toContain('New headline already has content.')
+    expect(screen.getByRole('dialog', { name: /Replace New headline in/ }).textContent).toContain('This replaces the content in New headline')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(puck.dispatch).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Options for New headline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
     expect(puck.dispatch).toHaveBeenCalledTimes(1)
@@ -226,10 +295,10 @@ test('empty slots have a labelled frame and filled slots have neither, even when
   const Editor = ExperimentSlotEditor.render
   const view = render(<Editor {...props()} />)
   fireEvent.click(await screen.findByRole('tab', { name: 'New headline' }))
-  expect(screen.getByText('Drop Variant A content here')).toBeTruthy()
+  expect(screen.getByText('Drop New headline content here')).toBeTruthy()
   expect(screen.getByRole('tabpanel').querySelector('.xp-slot-panel')!.classList.contains('xp-slot-panel-empty')).toBe(true)
   fireEvent.click(screen.getByRole('tab', { name: 'Original' }))
-  expect(screen.queryByText('Drop the original content here')).toBeNull()
+  expect(screen.queryByText('Drop Original content here')).toBeNull()
   expect(screen.getByRole('tabpanel').querySelector('.xp-slot-panel')!.classList.contains('xp-slot-panel-empty')).toBe(false)
   puck.selected = false
   view.rerender(<Editor {...props()} />)
@@ -238,7 +307,7 @@ test('empty slots have a labelled frame and filled slots have neither, even when
   puck.item.props.control = []
   try {
     view.rerender(<Editor {...props()} />)
-    expect(screen.getByText('Drop the original content here')).toBeTruthy()
+    expect(screen.getByText('Drop Original content here')).toBeTruthy()
   } finally { puck.item.props.control = control }
 })
 
@@ -253,105 +322,82 @@ test.each(['draft', 'stopped', 'running', 'decided', 'archived'] as const)('only
   expect(banner.classList.contains('xp-ui-banner')).toBe(true)
 })
 
-test.each(['running', 'draft'] as const)('%s: only the selected variant has a copy action', async status => {
-  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...doc, status }) } as Response)
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ...doc, status, arms: [
-    ...doc.arms, { key: 'variantB', label: 'Variant B', kind: 'variant' },
-  ] })))
-  const Editor = ExperimentSlotEditor.render
-  render(<Editor {...props()} />)
-  await screen.findByRole('tab', { name: 'Variant B' })
-  expect(screen.queryByRole('button', { name: 'Copy Original here' })).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: 'Variant B' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Options for Variant B' }))
-  expect(screen.getAllByRole('button', { name: 'Copy Original here' })).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Copy Original here' }))
-  expect(puck.dispatch.mock.calls[0]![0].data.props.variantB[0].props.text).toBe('Hello')
-})
-
-test.each([
-  ['draft', 'Set up the test', '/admin/experiments/1'],
-  ['running', 'View results', '/admin/experiments/1/results'],
-] as const)('%s binding opens %s in a new tab', async (status, label, href) => {
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ...doc, status })))
-  const Editor = ExperimentSlotEditor.render
-  render(<Editor {...props()} />)
-  const link = await screen.findByRole('link', { name: label })
-  expect(link.getAttribute('href')).toBe(href)
-  expect(link.getAttribute('target')).toBe('_blank')
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
-})
-
-test('a draft binding links to setup, a running binding links to results, and neither offers to create a test', async () => {
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ...doc, status: 'draft' })))
-  const Editor = ExperimentSlotEditor.render
-  const view = render(<Editor {...props()} />)
-  expect((await screen.findByRole('link', { name: 'Set up the test' })).getAttribute('href')).toBe('/admin/experiments/1')
-  expect(screen.queryByRole('button', { name: 'Test this block' })).toBeNull()
-  view.rerender(<Editor {...props({ experiment: { id: 2, slug: 'running' } })} />)
-  await screen.findByRole('tab', { name: 'New headline' })
-  expect(screen.queryByRole('link', { name: 'Set up the test' })).toBeNull()
-  expect(screen.getByRole('link', { name: 'View results' }).getAttribute('href')).toBe('/admin/experiments/2/results')
-  expect(screen.queryByRole('button', { name: 'Test this block' })).toBeNull()
-})
-
-test('unbound header names the registered block and marks it Not set up', () => {
+test('unbound header presents a setup state with one primary action', () => {
   const Editor = ExperimentSlotEditor.render
   render(<Editor {...props({ experiment: null })} />)
-  expect(screen.getByRole('heading', { name: 'Experiment block' })).toBeTruthy()
-  expect(screen.getByText('Not set up').classList.contains('xp-ui-status')).toBe(true)
-  expect(screen.getByRole('button', { name: 'Test this block' }).classList.contains('xp-ui-button--primary')).toBe(true)
+  expect(screen.getByRole('heading', { name: 'This Test block has no test yet.' })).toBeTruthy()
+  expect(screen.queryByText('Not set up')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Set up test' }).classList.contains('xp-ui-button--primary')).toBe(true)
 })
 
-test.each(['draft', 'running'] as const)('custom routes reach the bound %s fetch and link', async status => {
+test.each(['draft', 'running'] as const)('custom routes reach the bound %s fetch', async status => {
   vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ...doc, status })))
   const Editor = createExperimentSlotEditor({ routes: { api: '/content-api/', admin: '/manage/' } }).render
   render(<Editor {...props({ experiment: { id: 'id/with space', slug: 'example' } })} />)
-  const link = await screen.findByRole('link', { name: status === 'draft' ? 'Set up the test' : 'View results' })
+  await screen.findByRole('heading', { name: 'Example' })
   expect(fetch).toHaveBeenCalledWith('/content-api/xp-experiments/id%2Fwith%20space?depth=0', expect.objectContaining({ credentials: 'include' }))
-  expect(link.getAttribute('href')).toBe(`/manage/experiments/id%2Fwith%20space${status === 'draft' ? '' : '/results'}`)
-  expect(link.getAttribute('target')).toBe('_blank')
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
-  expect(link.classList.contains('xp-ui-button--secondary')).toBe(true)
 })
 
-test('custom API route reaches both drawer requests', async () => {
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ docs: [] })))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ doc: { id: 'new', slug: 'welcome-page' } })))
-  const Editor = createExperimentSlotEditor({ routes: { api: '/content-api/' } }).render
-  render(<Editor {...props({ experiment: null })} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Test this block' }))
-  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Test this block' }))
-  await waitFor(() => expect(puck.dispatch).toHaveBeenCalledOnce())
-  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
-    expect.stringMatching(/^\/content-api\/xp-experiments\?where\[slug\]\[in\]=welcome-page%2C/), '/content-api/xp-experiments',
-  ])
+test.each([0, 1, 2])('shared notice uses existing placement read: %s placements', async count => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/preflight')
+    ? { checks: [], placements: Array.from({ length: count }, (_, id) => ({ collection: 'pages', id, detail: 'Published' })) } : doc))))
+  const Editor = createExperimentSlotEditor({ routes: { api: '/content-api' } }).render
+  render(<Editor {...props()} />)
+  await screen.findByRole('tab', { name: 'New headline' })
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/content-api/xp/experiments/1/preflight', expect.objectContaining({ credentials: 'include', cache: 'no-store' })))
+  if (count > 0) {
+    const notice = await screen.findByText('This test is also used in another place. Changes here affect that test.')
+    expect(notice.closest('.xp-ui-banner')?.classList.contains('xp-ui-banner--info')).toBe(true)
+  } else expect(screen.queryByText('This test is also used in another place. Changes here affect that test.')).toBeNull()
 })
 
-test('the drawer opens in the chrome iframe document and focuses its name field', () => {
-  const iframe = document.createElement('iframe')
-  document.body.append(iframe)
-  const doc = iframe.contentDocument!
-  const prototype = Object.getPrototypeOf(doc.createElement('dialog')) as HTMLDialogElement
-  prototype.showModal = function () { this.setAttribute('open', '') }
-  prototype.close = function () { this.removeAttribute('open') }
-  const container = doc.createElement('div')
-  doc.body.append(container)
+test('the click that ends a drag cannot dispatch another selection after Puck clears drag state', async () => {
   const Editor = ExperimentSlotEditor.render
-  const view = render(<Editor {...props({ experiment: null })} />, { container, baseElement: doc.body })
-  try {
-    const frame = within(doc.body)
-    const trigger = frame.getByRole('button', { name: 'Test this block' })
-    trigger.focus()
-    fireEvent.click(trigger)
-    const dialog = frame.getByRole('dialog')
-    expect(dialog.ownerDocument).toBe(doc)
-    expect(doc.querySelector('dialog')).toBe(dialog)
-    expect(document.querySelector('dialog')).toBeNull()
-    expect(doc.activeElement).toBe(frame.getByLabelText('Name'))
-    fireEvent.click(frame.getByRole('button', { name: 'Cancel' }))
-    expect(frame.queryByRole('dialog')).toBeNull()
-    expect(doc.activeElement).toBe(trigger)
-  } finally { view.unmount(); iframe.remove() }
+  render(<Editor {...props({ experiment: null })} />)
+  const heading = screen.getByRole('heading', { name: 'This Test block has no test yet.' })
+  fireEvent.pointerDown(heading)
+  puck.dragging = true
+  fireEvent.pointerMove(heading)
+  fireEvent.pointerUp(heading)
+  puck.dragging = false
+  fireEvent.click(heading)
+  expect(puck.dispatch).not.toHaveBeenCalled()
+  fireEvent.pointerDown(heading)
+  fireEvent.pointerUp(heading)
+  fireEvent.click(heading)
+  expect(puck.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'setUi', ui: { itemSelector: { index: 2, zone: 'parent:content' } } })
+})
+
+test('bound header contains name, status, notices and plain tabs without action controls', async () => {
+  const Editor = ExperimentSlotEditor.render
+  render(<Editor {...props()} />)
+  const title = await screen.findByRole('heading', { name: 'Example' })
+  const chrome = within(title.closest<HTMLElement>('.xp-slot-chrome')!)
+  expect(chrome.getByText('Running')).toBeTruthy()
+  for (const name of [/Options/, /traffic/i, 'Split evenly', 'Configure test', /Start a new test/, /Remove the test/, 'Add variant', 'Add to the test', 'Delete its content', 'Refresh']) {
+    expect(chrome.queryByRole('button', { name })).toBeNull()
+  }
+  expect(chrome.queryByRole('spinbutton')).toBeNull()
+  expect(chrome.queryByRole('textbox')).toBeNull()
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Original', 'New headline'])
+  expect(document.querySelector('.xp-ui-tab-actions')).toBeNull()
+})
+
+
+test('canvas preflight uses the known content locale in the localized editor URL', async () => {
+  contentLanguages.labels = ['English', 'French']
+  window.history.replaceState(null, '', '/admin/collections/pages/1?locale=fr')
+  vi.mocked(fetch).mockImplementation(async url => Response.json(String(url).includes('/preflight') ? { placements: [], checks: [] } : doc))
+  const Editor = ExperimentSlotEditor.render
+  render(<Editor {...props()} />)
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/1/preflight?locale=fr', expect.objectContaining({ credentials: 'include', cache: 'no-store' })))
+})
+
+
+test('a single-language editor omits even an unrelated locale query parameter', async () => {
+  window.history.replaceState(null, '', '/admin/collections/pages/1?locale=fr')
+  const Editor = ExperimentSlotEditor.render
+  render(<Editor {...props()} />)
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/1/preflight', expect.anything()))
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/preflight?'))).toBe(false)
 })

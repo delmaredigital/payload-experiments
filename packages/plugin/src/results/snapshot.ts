@@ -12,6 +12,7 @@ const count: Check = value => number(value) && Number.isInteger(value) && (value
 const string: Check = value => typeof value === 'string'
 const boolean: Check = value => typeof value === 'boolean'
 const nullable = (check: Check): Check => value => value === null || check(value)
+const union = (...checks: Check[]): Check => value => checks.some(check => check(value))
 const list = (check: Check): Check => value => Array.isArray(value) && value.every(check)
 const oneOf = (...values: unknown[]): Check => value => values.includes(value)
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -36,7 +37,7 @@ const shape = object({
     bayesian: object({ ctw: probability, risk: number }),
   }),
   exposures: object({ total: count, perArm: record(count), excludedMultiArm: count, multiArmShare: probability,
-    armMismatch: count, identityConflictShare: probability, capped: record(count) }),
+    armMismatch: count, identityConflictShare: probability, capped: record(count) }, { cohortExits: count }),
   srm: object({ p: probability, flagged: boolean, expected: record(probability) }),
   metrics: list(object({
     metricId: id, name: string, kind: oneOf('binomial', 'count', 'revenue'), role: oneOf('primary', 'secondary', 'guardrail'), cupedApplied: boolean,
@@ -55,14 +56,22 @@ const shape = object({
     finding: string, action: nullable(string), headline: string, detail: string, recommendedArm: nullable(string),
   }, { guardrailLine: string }),
   contentChanges: list(object({ at: timestamp, doc: object({ collection: string, id }), by: nullable(id) })),
-}, { health: list(object({ code: oneOf('version-page-unavailable', 'version-page-unchecked'), path: string })) })
+}, { activeDays: count, goalFairnessNotice: string, health: list(union(
+  object({ code: oneOf('version-page-unavailable', 'version-page-unchecked'), path: string }),
+  object({ code: oneOf('goal-in-some-versions'), metricId: id, name: string }),
+  object({ code: oneOf('placement-unchecked'), detail: object({}, { collection: string, id, path: string }) }),
+  object({ code: oneOf('rapid-browser-events') }),
+  object({ code: oneOf('cohort-no-exposures') }),
+  object({ code: oneOf('paused-share'), pausedDays: number }),
+  object({ code: oneOf('schedule-population'), summary: string }),
+)) })
 
 /** Validate the frozen JSON shape and headline/rollout invariants before storage.
  * This also accepts the shared CORE-13/admin fixtures without any I/O.
  */
-export function validateSnapshot(value: unknown): asserts value is Snapshot {
+export function validateSnapshot(value: unknown): asserts value is SnapshotWithLegacyExposures {
   if (!shape(value)) throw new XpAnalysisError('snapshot-shape')
-  const snapshot = value as Snapshot
+  const snapshot = value as SnapshotWithLegacyExposures
   if ((snapshot.phaseKind === 'test' && snapshot.winnerArm !== null)
     || (snapshot.phaseKind === 'rollout' && (snapshot.winnerArm === null || !(snapshot.winnerArm in snapshot.exposures.perArm)))
     || snapshot.verdict.headline !== snapshot.verdict.finding + (snapshot.verdict.action ? ` ${snapshot.verdict.action}` : '')
@@ -71,8 +80,16 @@ export function validateSnapshot(value: unknown): asserts value is Snapshot {
   }
 }
 
+export type SnapshotWithLegacyExposures = Omit<Snapshot, 'exposures'> & {
+  exposures: Omit<Snapshot['exposures'], 'cohortExits'> & { cohortExits?: number }
+}
+
+export function withCohortExitDefault(snapshot: SnapshotWithLegacyExposures): Snapshot {
+  return { ...snapshot, exposures: { ...snapshot.exposures, cohortExits: snapshot.exposures.cohortExits ?? 0 } }
+}
+
 /** Assemble the already-computed snapshot at the pure/I/O boundary. */
-export function assembleSnapshot(snapshot: Snapshot): Snapshot {
+export function assembleSnapshot(snapshot: SnapshotWithLegacyExposures): Snapshot {
   validateSnapshot(snapshot)
-  return snapshot
+  return withCohortExitDefault(snapshot)
 }

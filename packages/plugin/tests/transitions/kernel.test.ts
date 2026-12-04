@@ -1,8 +1,8 @@
 import * as payloadHelpers from 'payload'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { withTransition, type TransitionScope } from '../../src/transitions/kernel.js'
-import { setPhaseEndedAt, writePhaseRecord, type PhaseRecord } from '../../src/transitions/phaseRecord.js'
-import { XpNoTransactionError } from '../../src/errors.js'
+import { readPhaseRecord, setPhaseEndedAt, writePhaseRecord, type PhaseRecord } from '../../src/transitions/phaseRecord.js'
+import { XpNoTransactionError, XpStartTransactionOpen } from '../../src/errors.js'
 import { createFakeExecutor, type FakeExecutorOptions } from '../_fakes/executor.js'
 import { fakePayload, type FakeTransactionOptions } from '../_fakes/payload.js'
 import { fakeReq } from '../_fakes/req.js'
@@ -10,7 +10,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 
 vi.mock('payload', async importOriginal => {
   const actual = await importOriginal<typeof import('payload')>()
-  return { ...actual, initTransaction: vi.fn(actual.initTransaction), commitTransaction: vi.fn(actual.commitTransaction), killTransaction: vi.fn(actual.killTransaction) }
+  return { ...actual, commitTransaction: vi.fn(actual.commitTransaction), killTransaction: vi.fn(actual.killTransaction) }
 })
 beforeEach(() => vi.clearAllMocks())
 
@@ -157,6 +157,7 @@ describe('ordered transition kernel', () => {
     expect(req.transactionID).toBe(borrowed ? session : undefined)
     expect(payloadHelpers.killTransaction).not.toHaveBeenCalled()
     expect(payload.dbCalls.map(call => call.method)).toEqual(borrowed ? [] : ['beginTransaction', 'commitTransaction'])
+    if (!borrowed) expect(payload.dbCalls[0]?.args).toEqual([{ isolationLevel: 'read committed' }])
   })
 
   test('joins a promised existing transaction without committing', async () => {
@@ -165,6 +166,20 @@ describe('ordered transition kernel', () => {
     req.transactionID = Promise.resolve(req.transactionID!)
     await withTransition(req, scope, async () => null)
     expect(payloadHelpers.commitTransaction).not.toHaveBeenCalled()
+  })
+
+  test('a transition requiring ownership refuses to borrow before touching the request or database', async () => {
+    const scope = { experimentId: 1, requireOwnedTransaction: true }
+    const { req, payload, executor } = fixture(scope, { borrowed: true })
+    const transactionID = req.transactionID
+    const transition = vi.fn(async () => null)
+    await expect(withTransition(req, scope, transition)).rejects.toBeInstanceOf(XpStartTransactionOpen)
+    expect(transition).not.toHaveBeenCalled()
+    expect(payloadHelpers.killTransaction).not.toHaveBeenCalled()
+    expect(payload.dbCalls).toEqual([])
+    expect(executor.calls).toEqual([])
+    expect(req.transactionID).toBe(transactionID)
+    expect(req.context).not.toHaveProperty('xpTransition')
   })
 
   test('passes exclusions to the real manifest builder', async () => {
@@ -253,9 +268,16 @@ test('phase record creation keeps the request and explicit privileged access', a
   const payload = fakePayload()
   const req = fakeReq({ payload })
   const record = { experiment: 4, phase: 2, phaseKind: 'test', startedAt: '2026-10-30T00:00:00Z', seed: 'seed|', arms: [], allocation: 50, targeting: [],
+    schedule: { timeZone: 'America/New_York', windows: [{ days: ['sat'], from: '09:00', to: '21:00' }] }, pauses: [], scheduleChanges: [],
     analysis: { sequentialTuningParameter: 5000 } } satisfies PhaseRecord
   expect(await writePhaseRecord(req, record)).toMatchObject(record)
   expect(payload.calls[0]!.args).toMatchObject({ collection: 'xp-phases', req, overrideAccess: true, data: record })
+  expect(await readPhaseRecord(req, 4, 2)).toMatchObject(record)
+})
+
+test('phase records created before scheduling read with empty pause and schedule histories', async () => {
+  const payload = fakePayload({ collections: { 'xp-phases': [{ id: 3, experiment: 4, phase: 2, pauses: null, scheduleChanges: null, schedule: null }] } })
+  await expect(readPhaseRecord(fakeReq({ payload }), 4, 2)).resolves.toMatchObject({ id: 3, pauses: [], scheduleChanges: [], schedule: undefined })
 })
 
 describe('setPhaseEndedAt', () => {

@@ -111,3 +111,15 @@ test('25,000 requested units and identities cross both ANY batch boundaries with
   const identities = await identityRows(exec, { anonymousIds: [...ids, ids[0]!] })
   expect(identities.sort((a, b) => a.anonymousId.localeCompare(b.anonymousId))).toEqual(selected.map((anonymousId, n) => ({ anonymousId, userId: String(n), verifiedAt: null, ownedAt: null })).sort((a, b) => a.anonymousId.localeCompare(b.anonymousId)))
 })
+
+test('age metadata is read from the reserved part of event attributes', async () => {
+  await insertEvents(exec, [
+    event({ type: 'conversion', eventName: 'age', value: 1, unitId: 'legacy', attributes: { unitAgeMs: 500, _xp: 500 } }),
+    event({ type: 'conversion', eventName: 'age', value: 1, unitId: 'unknown', attributes: { _xp: { unitAgeMs: null } } }),
+    event({ type: 'conversion', eventName: 'age', value: 1, unitId: 'known', attributes: { _xp: { unitAgeMs: 500 } } }),
+  ])
+  const query = { eventName: 'age', from: start, to: end }
+  const ages = await metricEventRows(exec, { ...query, readAge: true })
+  expect(ages.map(({ unitId, unitAgeMs }) => [unitId, unitAgeMs])).toEqual([['known', 500], ['legacy', undefined], ['unknown', undefined]])
+  expect((await metricEventRows(exec, query)).every(row => row.unitAgeMs === undefined)).toBe(true)
+})

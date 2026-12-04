@@ -46,6 +46,7 @@
       "holdout": 220
     },
     "excludedMultiArm": 0,
+    "cohortExits": 0,
     "multiArmShare": 0,
     "armMismatch": 0,
     "identityConflictShare": 0,
@@ -180,8 +181,8 @@
     "row": 9,
     "code": "keep-running",
     "finding": "No clear winner yet.",
-    "action": "Keep running about 7 days.",
-    "headline": "No clear winner yet. Keep running about 7 days.",
+    "action": "Keep running to the planned end date.",
+    "headline": "No clear winner yet. Keep running to the planned end date.",
     "detail": "The current results do not yet distinguish the tested versions.",
     "recommendedArm": null
   },

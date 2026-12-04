@@ -1,10 +1,34 @@
 import type { PayloadRequest } from 'payload'
+import { BLOCK_SLOTS } from '../blocks/model.js'
 import type { EndpointContext, SummaryResponse } from '../types/endpoints.js'
 import { checkStart, type StartExperiment } from '../transitions/checkStart.js'
+import type { BlockPlacement } from '../transitions/placements.js'
+import type { ArmSlot } from '../types/puck.js'
 import { loadStartInputsBatch } from '../transitions/preflightData.js'
 import { readSnapshots, resultsError } from './results.js'
 import { experimentId } from './routeId.js'
 import { sanitizeReadinessDetail } from './sanitizeReadinessDetail.js'
+import { currentRoundTiming } from '../db/snapshots.js'
+import { pooledExecutor } from '../db/executor.js'
+import { hasRoundTiming, publicRoundTiming } from '../schedule/roundTime.js'
+
+/** Use the batch scan's saved drafts. As in preflight, every matching block on
+ * a page in the affected language needs content before suggesting publication. */
+function draftReadySlots(placements: BlockPlacement[]) {
+  const location = (row: BlockPlacement) => JSON.stringify([row.collection, String(row.id), row.locale])
+  const filledInDraft = new Map<string, readonly ArmSlot[]>()
+  for (const row of placements) {
+    if (row.published) continue
+    const id = location(row)
+    const filled = filledInDraft.get(id) ?? BLOCK_SLOTS
+    filledInDraft.set(id, filled.filter(slot => row.slots[slot] > 0))
+  }
+  return BLOCK_SLOTS.filter(slot => {
+    const affected = placements.filter(row => row.published && !(row.slots[slot] > 0))
+    return affected.length > 0 && affected.every(row => filledInDraft.get(location(row))?.includes(slot))
+  })
+}
+
 export async function handleSummary<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   let ids: string[]
   try {
@@ -23,13 +47,26 @@ export async function handleSummary<TUser extends { id: string | number } = { id
   })
   const uniqueIds = [...new Set(requested.map(({ id }) => id))]
   const snapshots = uniqueIds.length ? await readSnapshots(req, uniqueIds, { per: 'experiment' }) : []
+  const timing = uniqueIds.length ? await currentRoundTiming(pooledExecutor(req.payload), uniqueIds) : []
   const response: SummaryResponse = Object.create(null)
   for (const { key, id } of requested) {
     const snapshot = snapshots.find(row => String(typeof row.experiment === 'object' ? row.experiment.id : row.experiment) === String(id))?.snapshot
     response[key] = snapshot ? { exposures: snapshot.exposures.total,
-      days: Math.max(0, (Date.parse(snapshot.window.to) - Date.parse(snapshot.window.from)) / 86_400_000),
+      days: snapshot.activeDays ?? Math.max(0, (Date.parse(snapshot.window.to) - Date.parse(snapshot.window.from)) / 86_400_000),
       verdict: { code: snapshot.verdict.code, headline: snapshot.verdict.headline },
-      ...(snapshot.health ? { health: snapshot.health.slice(0, 100).map(({ code, path }) => ({ code, path: path.slice(0, 128) })) } : {}) } : { exposures: 0, days: 0, verdict: null }
+      ...(snapshot.health ? { health: snapshot.health.slice(0, 100).map(item => {
+        switch (item.code) {
+          case 'placement-unchecked': return { code: item.code, detail: sanitizeReadinessDetail(item.code, item.detail) as typeof item.detail }
+          case 'goal-in-some-versions': return { code: item.code, metricId: item.metricId, name: item.name.slice(0, 128) }
+          case 'rapid-browser-events': return { code: item.code }
+          case 'cohort-no-exposures': return { code: item.code }
+          case 'paused-share': return { code: item.code, pausedDays: item.pausedDays }
+          case 'schedule-population': return { code: item.code, summary: item.summary.slice(0, 512) }
+          default: return { code: item.code, path: item.path.slice(0, 128) }
+        }
+      }) } : {}) } : { exposures: 0, days: 0, verdict: null }
+    const current = timing.find(row => String(row.experiment) === String(id))
+    if (current && hasRoundTiming(current)) response[key]!.timing = { phase: Number(current.phase), ...publicRoundTiming(current) }
   }
   try {
     if (uniqueIds.length && await options.access.manage({ req }) === true) {
@@ -46,7 +83,8 @@ export async function handleSummary<TUser extends { id: string | number } = { id
           response[key]!.ready = !!input && checks.every(check => check.ok)
           const next = checks.find(check => !check.ok && !check.warning)
           if (next) {
-            const detail = sanitizeReadinessDetail(next.code, next.detail)
+            const draftReady = next.code === 'empty-slot' && input?.placements ? draftReadySlots(input.placements) : undefined
+            const detail = sanitizeReadinessDetail(next.code, next.detail, draftReady)
             response[key]!.next = { code: next.code, ...(detail === undefined ? {} : { detail }) }
           }
         }

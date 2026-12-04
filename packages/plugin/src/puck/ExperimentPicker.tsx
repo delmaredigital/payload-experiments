@@ -1,12 +1,14 @@
 'use client'
 
+import { SelectControl } from '../ui/SelectControl.js'
 import { useEffect, useId, useState } from 'react'
 import { fetchAllDocs } from '../lib/fetchAllDocs.js'
 import type { ExperimentRef } from '../types/puck.js'
 import { usePuckRoutes } from './hostContext.js'
 import { pickerCopy } from './copy.js'
+import { displayStatus, statusLabel } from '../testSurface/labels.js'
 
-type ExperimentOption = ExperimentRef & { name: string; updatedAt?: string; status: keyof typeof pickerCopy.statuses }
+type ExperimentOption = ExperimentRef & { name: string; updatedAt?: string; startedAt?: string | null; status: keyof typeof pickerCopy.statuses }
 type LoadState = 'loading' | 'ready' | 'error' | 'forbidden'
 
 function isExperimentOption(value: unknown): value is ExperimentOption {
@@ -17,7 +19,8 @@ function isExperimentOption(value: unknown): value is ExperimentOption {
     typeof doc.status === 'string' && Object.hasOwn(pickerCopy.statuses, doc.status)
 }
 
-export function ExperimentPicker({ value, onChange }: {
+export function ExperimentPicker({ value, onChange, allowEmpty = true }: {
+  allowEmpty?: boolean
   value: ExperimentRef | null
   onChange: (value: ExperimentRef | null) => void
 }) {
@@ -37,7 +40,7 @@ export function ExperimentPicker({ value, onChange }: {
         })
         if (!active) return
         if (!response.ok) {
-          setState(response.status === 403 ? 'forbidden' : 'error')
+          setState(response.status === 401 || response.status === 403 ? 'forbidden' : 'error')
           return
         }
         setExperiments(response.docs.filter(isExperimentOption).sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0)))
@@ -54,22 +57,27 @@ export function ExperimentPicker({ value, onChange }: {
   const query = search.trim().toLocaleLowerCase('en-US')
   const visible = experiments.filter(doc => String(doc.id) === selected ||
     doc.name.toLocaleLowerCase('en-US').includes(query) || doc.slug.toLocaleLowerCase('en-US').includes(query))
+  if (state === 'loading') return <div className="xp-ui-field">
+    <span>{pickerCopy.label}</span><p role="status">{pickerCopy.loading}</p>
+  </div>
+  if (state === 'forbidden') return <div className="xp-ui-field">
+    <span>{pickerCopy.label}</span><p>{value ? pickerCopy.forbidden : pickerCopy.forbiddenUnbound}</p>
+  </div>
   return <div className="xp-ui-field">
     {experiments.length > 8 ? <div className="xp-ui-field">
       <label htmlFor={`${id}-search`}>{pickerCopy.search}</label>
       <input id={`${id}-search`} type="search" className="xp-ui-input" value={search}
         onChange={event => setSearch(event.currentTarget.value)} />
     </div> : null}
-    <label htmlFor={id}>{pickerCopy.label}</label>
-    <select id={id} className="xp-ui-input xp-ui-select" value={selected} disabled={state === 'loading'} /* stays enabled on error so a saved experiment can still be unbound */ onChange={event => {
+    <div className="xp-ui-field"><label id={`${id}-label`} htmlFor={id}>{pickerCopy.label}</label>
+    <SelectControl id={id} value={selected} onChange={event => {
       const experiment = experiments.find(doc => String(doc.id) === event.currentTarget.value)
-      onChange(experiment ? { id: experiment.id, slug: experiment.slug } : null)
+      if (experiment || allowEmpty) onChange(experiment ? { id: experiment.id, slug: experiment.slug } : null)
     }}>
-      <option value="">{pickerCopy.none}</option>
+      <option value="" disabled={!allowEmpty}>{allowEmpty ? pickerCopy.none : pickerCopy.choose}</option>
       {value && !experiments.some(doc => String(doc.id) === selected) ? <option value={selected}>{value.slug}</option> : null}
-      {visible.map(doc => <option key={doc.id} value={String(doc.id)}>{doc.name} · {pickerCopy.statuses[doc.status]}</option>)}
-    </select>
-    {state === 'loading' ? <div className="xp-ui-banner" role="status"><p>{pickerCopy.loading}</p></div> : null}
-    {state === 'error' || state === 'forbidden' ? <div className="xp-ui-banner xp-ui-banner--error" role="alert"><p>{pickerCopy[state]}</p></div> : null}
+      {visible.map(doc => <option key={doc.id} value={String(doc.id)}>{doc.name} · {statusLabel(displayStatus(doc))}</option>)}
+    </SelectControl></div>
+    {state === 'error' ? <div className="xp-ui-banner xp-ui-banner--error" role="alert"><p>{pickerCopy[state]}</p></div> : null}
   </div>
 }

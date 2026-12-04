@@ -10,16 +10,16 @@ export function files(directory: string): string[] {
     return entry.isDirectory() ? files(path) : [path]
   })
 }
-export const editorFiles = [...files(join(src, 'admin')), ...files(join(src, 'puck'))]
-export const copyPaths = [...files(join(src, 'admin/copy')).filter(file => file.endsWith('.ts')),
-  join(src, 'admin/labels.ts'), join(src, 'puck/copy.ts'), join(src, 'puck/editor/copy.ts')]
+export const editorFiles = [...files(join(src, 'admin')), ...files(join(src, 'puck')), ...files(join(src, 'testSurface'))]
+export const copyPaths = [...files(join(src, 'testSurface/copy')).filter(file => file.endsWith('.ts')),...files(join(src, 'admin/copy')).filter(file => file.endsWith('.ts')),
+  join(src, 'testSurface/labels.ts'), join(src, 'puck/nestedTestCopy.ts'), join(src, 'puck/copy.ts'), join(src, 'puck/editor/copy.ts'), join(src, 'goals/picker/copy.ts')]
 export const helperPaths = editorFiles.filter(file => file.endsWith('.ts') && !copyPaths.includes(file))
 
 const copyProperties = new Set(['message', 'label', 'title', 'headline', 'detail', 'hint'])
 const classNameHelpers = new Set(['className', 'classNames', 'clsx', 'cn', 'cx'])
 
 /** Returned literals, defaults, variable values, Error messages and authored copy properties in every helper. */
-export function helperStrings(source: string): string[] {
+export function helperStrings(source: string, path = ''): string[] {
   const file = ts.createSourceFile('copy.ts', source, ts.ScriptTarget.Latest, true)
   const result: string[] = []
   const seen = new Set<ts.Node>()
@@ -48,6 +48,10 @@ export function helperStrings(source: string): string[] {
   implementation(file)
   function literals(root: ts.Node, proseOnly = false) {
     function visit(node: ts.Node) {
+      // Only exclude the admin paths in this URL helper.
+      // Keep scanning its prose, and the same strings everywhere else.
+      if (path === join(src, 'testSurface/surfaceUrls.ts') && (ts.isStringLiteralLike(node) || ts.isTemplateHead(node))
+        && (node.text.startsWith('/collections/') || node.text === '/experiments/goals/new')) return
       // A helper's path default is a Payload field path, like the JSX path attribute.
       if (ts.isParameter(node.parent) && ts.isIdentifier(node.parent.name) && node.parent.name.text === 'path'
         && ts.isStringLiteralLike(node) && /^[\w.[\]]+$/.test(node.text)) return
@@ -56,7 +60,13 @@ export function helperStrings(source: string): string[] {
       // Equality operands are discriminants, including inside returned expressions.
       if (ts.isBinaryExpression(node) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(node.operatorToken.kind)) return
       // Inspect property values, never their identifier/string/computed keys.
-      if (ts.isPropertyAssignment(node)) { visit(node.initializer); return }
+      if (ts.isPropertyAssignment(node)) {
+        // exp-orch ADM-57 ruling: the integration name is developer metadata, never copy.
+        if ([join(src, 'puck/integration.ts'), join(src, 'puck/editor/integration.ts')].includes(path)
+          && ts.isIdentifier(node.name) && node.name.text === 'name'
+          && ts.isStringLiteral(node.initializer) && node.initializer.text === 'experiments') return
+        visit(node.initializer); return
+      }
       if (ts.isCallExpression(node)) {
         const name = ts.isIdentifier(node.expression) ? node.expression.text
           : ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : undefined

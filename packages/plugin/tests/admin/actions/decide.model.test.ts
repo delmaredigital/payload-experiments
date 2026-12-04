@@ -5,7 +5,7 @@ import T2 from '../../_fixtures/snapshots/T2.json'
 import T3 from '../../_fixtures/snapshots/T3.json'
 import T4 from '../../_fixtures/snapshots/T4.json'
 import T7 from '../../_fixtures/snapshots/T7.json'
-import { decideState } from '../../../src/admin/actions/decide.model.js'
+import { decideState } from '../../../src/testSurface/actions/decide.model.js'
 import { expectedConfirm } from '../../../src/transitions/confirmPhrases.js'
 
 const arms = [{ key: 'control' }, { key: 'variantA' }, { key: 'holdout' }]
@@ -22,8 +22,8 @@ test('prefills recommendation, labels options and excludes holdout', () => {
 test('no results, no recommendation, and a different choice explain the guard', () => {
   expect(state(null).reason).toBe('There are no results yet.')
   expect(state(null).prefill).toBeNull()
-  expect(state({ ...T7, verdict: { ...T7.verdict, recommendedArm: null } } as unknown as Snapshot).reason).toBe("The results don't recommend a group yet.")
-  expect(state(T7 as unknown as Snapshot, 'control').reason).toBe('You chose a different group than the results recommend.')
+  expect(state({ ...T7, verdict: { ...T7.verdict, recommendedArm: null } } as unknown as Snapshot).reason).toBe("The results don't recommend a version yet.")
+  expect(state(T7 as unknown as Snapshot, 'control').reason).toBe('You chose a different version than the results recommend.')
 })
 test.each([T1, T2, T3, T4])('row $verdict.row is guarded', fixture => {
   const snapshot = fixture as unknown as Snapshot

@@ -1,5 +1,5 @@
 import { expect, test, vi, beforeEach } from 'vitest'
-import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleArchive, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry } from '../../src/endpoints/transitions.js'
+import { handleStart, handleAllocate, handleAddMetric, handleStop, handlePause, handleResume, handleReschedule, handleCancelSchedule, handleDecide, handleReleaseHoldout, handleReleasePages, handleArchive, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry } from '../../src/endpoints/transitions.js'
 import * as starts from '../../src/transitions/start.js'
 import * as allocations from '../../src/transitions/allocate.js'
 import * as metrics from '../../src/transitions/addMetric.js'
@@ -62,6 +62,14 @@ test.each([{}, { allocation: 0 }, { allocation: 101 }, { allocation: 1.5 }, { al
 })
 test.each([{}, { metric: 2, role: 'primary' }, { metric: {}, role: 'secondary' }, { metric: '', role: 'guardrail' }])('addMetric validates %j', async body => {
   expect((await handleAddMetric(fakeReq({ body: JSON.stringify(body) }), { options: sampleOptions() })).status).toBe(400)
+})
+test('the Start endpoint rejects the server-only option', async () => {
+  const spy = vi.spyOn(starts, 'start')
+  const req = fakeReq({ body: '{"onlyIfNeverStarted":true}', routeParams: { id: '1' } })
+  const response = await handleStart(req, { options: sampleOptions() })
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({ errors: [{ code: 'invalid-body' }] })
+  expect(spy).not.toHaveBeenCalled()
 })
 test.each([handleStart, handleStop, handleMakeContent, handleReleasePages])('bodyless request is accepted and missing id returns 404', async handler => {
   expect((await handler(fakeReq(), { options: sampleOptions() })).status).toBe(404)
@@ -134,3 +142,31 @@ for (const row of [
     expect(spy).toHaveBeenCalledWith(req, { experimentId: '1', collection: 'pages', id })
   })
 }
+
+test.each([
+  [handlePause, { reason: 'x'.repeat(501) }],
+  [handlePause, { reason: 42 }],
+  [handleResume, { phase: -1 }],
+  [handleCancelSchedule, { extra: true }],
+  [handleReschedule, {}],
+  [handleReschedule, { endAt: 'invalid date' }],
+] as const)('schedule transition validates its request body', async (handler, value) => {
+  const response = await handler(fakeReq({ body: JSON.stringify(value), routeParams: { id: '1' } }))
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({ errors: [{ code: 'invalid-body' }] })
+})
+
+test.each([
+  [handlePause, {}, 'not-live', 409],
+  [handlePause, {}, 'not-pausable', 409],
+  [handleResume, {}, 'occupied-in-range', 409],
+  [handleReschedule, { endAt: null }, 'reschedule-past', 422],
+  [handleCancelSchedule, {}, 'schedule-started', 409],
+] as const)('schedule transition preserves %s refusal status and details', async (handler, value, code, status) => {
+  const detail = { field: 'schedule.endAt' }
+  const payload = fakePayload({ overrides: { find: vi.fn(async () => { throw new XpRefusal(code, 'Refused', detail, status) }) } })
+  const req = fakeReq({ payload, body: JSON.stringify(value), routeParams: { id: '1' } })
+  const response = await handler(req)
+  expect(response.status).toBe(status)
+  expect(await response.json()).toEqual({ errors: [{ code, message: 'Refused', detail }] })
+})

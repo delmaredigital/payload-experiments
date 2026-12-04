@@ -1,0 +1,255 @@
+'use client'
+import { COHORT_EDITOR } from '../../copy/cohorts.js'
+import { theme } from '../../theme.js'
+
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Button } from '../../../ui/Button.js'
+import { Select } from '../../../ui/Inputs.js'
+import type { DocId } from '../../../types/contracts.js'
+import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.js'
+import type { SurfaceProps } from '../contracts.js'
+import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
+import { relativeTime } from '../../format/date.js'
+import { roundProgress } from '../../format/roundProgress.js'
+import { useDateFormatter } from '../../format/useDateFormatter.js'
+import { TEST_PAGE } from '../../copy/testPage.js'
+import { LifecycleButton } from '../../actions/LifecycleAction.js'
+import { percentileTail } from '../../copy/metrics.js'
+import { API_MESSAGES } from '../../copy/common.js'
+import { armLabel } from '../../labels.js'
+import { PreviewLinks } from '../../PreviewLinks.js'
+import { actionablePreviewPages } from '../../previewLinks.model.js'
+import { VerdictHero } from '../../results/VerdictHero.js'
+import { StatTile } from '../../results/StatTile.js'
+import { DataTable, Swatch } from '../../results/DataTable.js'
+import { formatCount, formatCurrency, formatPercent } from '../../results/format.js'
+import { DataQualityPanel } from '../../results/DataQualityPanel.js'
+import { CiChart } from '../../results/CiChart.js'
+import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
+import { hasMissingRolloutWinner } from '../../results/snapshot.js'
+import { recommendation } from './recommendation.model.js'
+import { useResults } from './useResults.js'
+import { DecideDialog } from '../../actions/DecideDialog.js'
+import { Banner } from '../../../ui/Banner.js'
+import { displayStatus } from '../../labels.js'
+import { useScheduleClock } from '../../format/useScheduleClock.js'
+import { availableActions, type ActionDecision, type ActionId } from '../../actions/actions.model.js'
+import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
+import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
+import { notifyTestDocument } from '../watchTestDocument.js'
+
+export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; refresh: ReactNode; released: ReactNode; data?: ResultsResponse }
+type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
+
+export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+  // A different test owns an independent selection and action lifecycle.
+  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
+}
+
+function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+  const formatDate = useDateFormatter()
+  const results = useResults(id, surface, { documentVersion, documentPhase: liveDocument?.phase })
+  const { api, doc, round, phases, state, data } = results
+  const managerDoc = liveDocument ?? doc
+  const manage = surface.canManage && surface.canReadResults
+  const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
+  const [checks, setChecks] = useState<PreflightResult['checks']>([])
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [previewRefresh, setPreviewRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
+  const mounted = useRef(true)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [deciding, setDeciding] = useState<(DecisionRound & { results?: ResultsResponse }) | null>(null)
+  const previewId = useId()
+  const [releasing, setReleasing] = useState<{ phase?: number } | null>(null)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  useEffect(() => {
+    let active = true
+    setPlacements(null)
+    setChecks([])
+    setPreviewError(null)
+    if (manage) void api.preflight(id).then(result => {
+      if (!active) return
+      if (result.ok && result.data) { setPlacements(result.data.placements); setChecks(result.data.checks) }
+      else setPreviewError(result.ok ? API_MESSAGES.unreadable : result.message)
+    })
+    return () => { active = false }
+  }, [api, id, manage, previewRefresh])
+
+  async function recompute() {
+    if (!manage || inFlight.current) return
+    inFlight.current = true
+    setBusy(true)
+    setActionError(null)
+    try {
+      const result = await api.recompute(id)
+      if (!mounted.current) return
+      if (result.ok) {
+        results.reload()
+        onRecomputed?.()
+      }
+      else setActionError(result.message)
+      onChanged?.()
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  const phase = phases.find(phase => phase.phase === round)
+  const snapshot = data?.snapshot
+  const newestRound = defaultRound({ phases, status: 'running' })
+  const latestPhase = phases.find(phase => phase.phase === newestRound)
+  const decision = data?.decision ?? doc?.decision
+  const status = managerDoc?.status ?? data?.experiment?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
+  const startedAt = liveDocument?.startedAt ?? latestPhase?.startedAt
+  const now = useScheduleClock([{ status, startedAt, schedule: liveDocument?.schedule ?? latestPhase?.schedule }], surface.timeZone)
+  const currentStatus = displayStatus({ status, startedAt }, now)
+  // ADM-06b: an older round never inherits the live test's running status.
+  const lineStatus = !statusReadPending && currentStatus === 'running' && round === newestRound ? 'running' : 'stopped'
+  const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
+  const showingDecision = isDecidedTestRound && Boolean(data?.decisionSnapshot)
+  const shown = showingDecision ? data!.decisionSnapshot! : snapshot
+  const winner = phase?.arms.find(arm => arm.key === decision?.winnerArm)?.label ?? armLabel(decision?.winnerArm ?? 'control')
+  const control = phase?.arms.find(arm => arm.kind === 'control')
+    ?? phases.find(item => item.phase === decision?.phase)?.arms.find(arm => arm.kind === 'control')
+  const planned = phase?.plannedDurationDays ?? (phase?.phaseKind === 'test' && lineStatus === 'running' ? managerDoc?.analysis?.plannedDurationDays : undefined)
+  const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
+    lineStatus === 'running' || status === 'paused' && round === newestRound ? now : Date.parse(shown?.window.to ?? ''), undefined, phase)
+  const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
+  const card = shown ? verdictCard({
+    snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
+    controlLabel: control?.label, keepRunningAction: planLine,
+  }) : null
+  const placementLabels = usePlacementLabels({
+    details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
+    apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
+  })
+  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
+  // A late browser-activity warning can reach the same round after a decision.
+  const lateHealth = showingDecision && snapshot && shown && snapshot.phase === shown.phase
+    ? snapshot.health?.filter(item => (item.code === 'rapid-browser-events' || item.code === 'paused-share' || item.code === 'schedule-population')
+      && !shown.health?.some(existing => item.code === existing.code)) ?? [] : []
+  const qualitySnapshot = shown && lateHealth.length ? { ...shown, health: [...(shown.health ?? []), ...lateHealth] } : shown
+  const qualityItems = phase && qualitySnapshot ? dataQuality(qualitySnapshot, context) : []
+  const primary = phase?.metrics.find(metric => metric.role === 'primary')
+  // The endpoint decides the current round; historical rounds are read-only.
+  const lifecycle = managerDoc || data ? availableActions({ ...managerDoc, status, startedAt, now, kind: managerDoc?.kind ?? 'block', decision: managerDoc?.decision as ActionDecision,
+    canManage: surface.canManage, canReadResults: surface.canReadResults }) : []
+  const decisionRound = phase?.phaseKind === 'test' && round === newestRound && (liveDocument?.phase == null || liveDocument.phase === round)
+    ? phase : !phases.length && liveDocument?.phase != null ? { phase: liveDocument.phase } : null
+  const canRelease = lifecycle.some(action => action.id === 'release-pages')
+  function refreshDocument(transition?: { doc?: Record<string, unknown> }) {
+    if (transition && !onChanged) notifyTestDocument(surface.apiRoute, id)
+    results.reload()
+    onChanged?.(transition)
+  }
+  const roundActions: ResultsPageParts['roundActions'] = {}
+  for (const action of lifecycle) {
+    if (statusReadPending) break
+    if (action.id === 'decide' && (decisionRound || state !== 'loading')) roundActions.decide = <LifecycleButton key={action.id} action={action}
+      reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing} onClick={() => {
+        if (decisionRound) setDeciding({ ...decisionRound, results: data && round === decisionRound.phase && 'arms' in decisionRound && (state === 'ready' || state === 'empty') ? data : undefined })
+      }} />
+    if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton key={action.id} action={action}
+      disabled={busy || !!deciding} onClick={() => {
+        setActionError(null)
+        setReleasing({ phase: managerDoc?.phase })
+      }} />
+  }
+  const pages = manage && placements ? actionablePreviewPages(placements, doc?.flagPoint) : []
+  const editorUrls = [...new Set(pages.flatMap(page => page.editorUrl ? [page.editorUrl] : []))]
+  const editOnPage = editorUrls.length ? <Button size="sm" href={editorUrls.length === 1 ? editorUrls[0]! : `#${previewId}`}>{TEST_PAGE.editOnPage}</Button> : null
+  // A decided round displays the frozen snapshot used for the decision.
+  const refresh = manage && !showingDecision && currentStatus !== 'scheduled' ? <div className="xp-results-refresh">
+    <Button size="sm" busy={busy} disabled={!!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button>
+    {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt, undefined, formatDate))}</span> : null}
+  </div> : null
+  // Release details come only from the manager's own document, never the results response.
+  const releaseDecision = managerDoc?.decision as ActionDecision | undefined
+  const released = manage && releaseDecision?.pagesReleasedAt ? <PagesReleased decision={releaseDecision} apiRoute={surface.apiRoute} userId={surface.userId} userCollection={surface.userCollection} /> : null
+  const meta = <><div className="xp-round-meta">
+    {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || !!releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
+      {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
+    </div></>
+  const participation = phase?.cohortSummaries?.length ? <section aria-label={COHORT_EDITOR.whoTookPart} className="xp-results-block">
+    <h2>{COHORT_EDITOR.whoTookPart}</h2>
+    <ul>{phase.cohortSummaries.map((line, index) => <li key={index}>{line}</li>)}</ul>
+  </section> : null
+  const leader = shown?.verdict.recommendedArm
+  const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
+  const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
+    ? leadingComparison?.chanceToWin : undefined
+  const content = <div className="xp-results" style={{ color: theme.color.text }}>
+    {actionError ? <Banner tone="error">{actionError}</Banner> : null}
+    {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{refresh}{Object.values(roundActions)}</div>{released}</> : null}
+    {state === 'loading' ? <p role="status">{data ? C.refreshing : C.loading}</p>
+      : state === 'forbidden' ? <p role="alert">{C.forbidden}</p>
+      : state === 'missing' ? <p role="alert">{results.error}</p>
+      : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
+      : null}
+    {phase && shown ? <>
+      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound })}
+        guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
+        collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
+        browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
+        sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
+      {participation}
+      {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
+      <div className="xp-stat-tiles">
+        <StatTile label={C.people} value={formatCount(shown.exposures.total)} />
+        <StatTile label={C.days} value={progress.plannedDays === null ? formatCount(progress.day) : daysOfPlan(formatCount(progress.day), formatCount(progress.plannedDays))} />
+        {shown.method === 'bayesian' ? <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} /> : null}
+      </div>
+      {phase.metrics.filter(metric => metric.role === 'primary').map(metric => <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} leader={leader} />)}
+      {primary ? <details className="xp-results-panel xp-chart-details"><summary>{C.chart}</summary>
+        <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
+      </details> : null}
+      {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
+      {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
+        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
+      {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
+        <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
+    </> : <>{meta}{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
+    {placements && pages.length > 0 && (editorUrls.length !== 1 || pages.some(page => page.url)) ? <section id={previewId} className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks showEditLinks={editorUrls.length !== 1 || !renderPage} apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
+    {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
+    {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
+      onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
+  </div>
+  return <div className="xp-test-surface">
+    {renderPage ? renderPage({ children: content, roundActions, editOnPage, refresh, released, data }) : content}
+    {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} name={managerDoc?.name ?? data?.experiment?.name} phase={deciding.phase} arms={deciding.arms} results={deciding.results} checks={checks}
+      pending={statusReadPending} unavailable={!lifecycle.some(action => action.id === 'decide') || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
+      onClose={() => setDeciding(null)} onRefusal={() => refreshDocument()} onSuccess={onChanged ? doc => { setDeciding(null); refreshDocument({ doc }) } : undefined} /> : null}
+  </div>
+}
+
+function MetricTable({ metric, snapshot, phase, leader }: {
+  metric: import('../../../types/endpoints.js').PhaseSummary['metrics'][number]
+  snapshot: import('../../../types/snapshot.js').Snapshot
+  phase: import('../../../types/endpoints.js').PhaseSummary
+  leader?: string | null
+}) {
+  const rows = armRows({ snapshot, phase, metricId: metric.metricId })
+  const guardrail = snapshot.guardrails.find(item => item.metricId === metric.metricId)
+  const notices = [...new Set(rows.map(row => row.capped.notice).filter(Boolean))]
+  if (metric.kind === 'revenue' && !notices.length) {
+    const cap = snapshot.params.caps[metric.metricId]
+    if (cap?.resolvedCap === null || (!cap && metric.capNotice === 'no-history')) notices.push(C.noCap)
+    else if (cap?.type === 'percentile') notices.push(percentileCapHelp(percentileTail(cap.value)))
+    else {
+      const threshold = cap?.value ?? metric.resolvedCap
+      if (threshold != null) notices.push(revenueCapHelp(formatCurrency(threshold)))
+    }
+  }
+  return <section className="xp-results-block"><div className="xp-results-block-head">
+    <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}<span className="xp-tests-kind">{C.kinds[metric.kind]}</span>
+      {metric.role === 'guardrail' && guardrail ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : guardrail.status === 'ok' ? 'ok' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
+    </div></div>
+    <DataTable caption={metric.name} method={snapshot.method} metricKind={metric.kind} rows={rows} primary={metric.role === 'primary'} leader={leader} />
+    {notices.map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>)}
+  </section>
+}

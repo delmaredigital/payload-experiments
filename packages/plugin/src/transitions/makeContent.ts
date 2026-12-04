@@ -1,5 +1,13 @@
-import { createCreatedByField, createUpdatedByField, Forbidden, NotFound, ValidationError, Locked, commitTransaction, initTransaction, killTransaction, type PayloadRequest, type Field, type Block, type SanitizedCollectionConfig } from 'payload'
+import { requireCurrentRound } from './phaseRecord.js'
+import type { RoundBody } from '../types/endpoints.js'
+import { placementReader } from '../blocks/placementLocale.js'
+import { puckExperimentSlug } from '../puck/experimentSlug.js'
+import { puckVisibility, hiddenOnSizes, visibilitySizes } from '../puck/visibility.js'
+import { createCreatedByField, createUpdatedByField, Forbidden, NotFound, ValidationError, Locked, commitTransaction, killTransaction, type PayloadRequest, type Field, type Block, type SanitizedCollectionConfig } from 'payload'
+import { initTransitionTransaction } from '../db/adapter.js'
 import { latestDraftContent, publishedContent as readPublishedContent } from '../db/publishedContent.js'
+import { EXPERIMENT_BLOCK_SLUG, hostBlocks, slotBlocks } from '../blocks/model.js'
+import { findRegisteredBlocksField, freshBlockIds } from '../blocks/formState.js'
 import { contentBlocks, hasLocalizedFields } from './contentFields.js'
 import { safeError } from '../log.js'
 import { XpRefusal } from '../errors.js'
@@ -39,19 +47,27 @@ const isNotFound = (error: unknown) => contentFailureReason(error) === 'not-foun
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** Flatten selected slots in every content array, including nested selected slots. */
-function unwrap(value: unknown, slug: string, slot: string): unknown {
+function unwrap(value: unknown, slug: string, slot: string, visibility = puckVisibility(value)): unknown {
   if (Array.isArray(value)) return value.flatMap(node => {
+    if (object(node) && visibility.get(node)?.hidden) return [node]
     if (object(node) && node.type === 'ExperimentSlot' && object(node.props)) {
-      const ref = node.props.experiment
-      if ((typeof ref === 'string' ? ref : object(ref) ? ref.slug : undefined) === slug) {
+      if (puckExperimentSlug(node.props.experiment) === slug) {
         const content = node.props[slot]
         if (!Array.isArray(content)) throw new Error('The winning content slot is missing.')
-        return unwrap(content, slug, slot) as unknown[]
+        const selected = unwrap(content, slug, slot, visibility) as unknown[]
+        const hideOn = hiddenOnSizes(node.props._visibility)
+        return hideOn.length ? selected.map(child => {
+          if (!object(child) || !object(child.props)) return child
+          const current = object(child.props._visibility) ? child.props._visibility : {}
+          return { ...child, props: { ...child.props, _visibility: { ...current,
+            hideOn: visibilitySizes.filter(size => hideOn.includes(size) || hiddenOnSizes(current).includes(size)),
+          } } }
+        }) : selected
       }
     }
-    return [unwrap(node, slug, slot)]
+    return [unwrap(node, slug, slot, visibility)]
   })
-  if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrap(child, slug, slot)]))
+  if (object(value)) return visibility.get(value)?.hidden ? value : Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrap(child, slug, slot, visibility)]))
   return value
 }
 
@@ -166,13 +182,16 @@ async function fieldRefusal(fields: Field[], collection: SanitizedCollectionConf
  * experiment locks. Keep the manager's exact req/user, temporarily lending it a
  * fresh transaction; a denied host write must not kill the outer transaction.
  */
-async function hostTransaction(req: PayloadRequest, fn: () => Promise<void>): Promise<void> {
+export async function hostTransaction(req: PayloadRequest, experimentId: DocId, fn: () => Promise<void>): Promise<void> {
   const transactionID = req.transactionID
   const transition = req.context.xpTransition
+  const hadHeld = Object.hasOwn(req.context, 'xpHeldExperiments')
+  const held = req.context.xpHeldExperiments
+  req.context.xpHeldExperiments = [experimentId]
   delete req.transactionID
   delete req.context.xpTransition
   try {
-    if (!await initTransaction(req)) throw new Error('A content transaction could not be started.')
+    if (!await initTransitionTransaction(req)) throw new Error('A content transaction could not be started.')
     await fn()
     const xid = await currentTxid(txExecutor(req))
     await commitTransaction(req)
@@ -182,17 +201,20 @@ async function hostTransaction(req: PayloadRequest, fn: () => Promise<void>): Pr
     throw error
   } finally {
     req.transactionID = transactionID
+    if (hadHeld) req.context.xpHeldExperiments = held
+    else delete req.context.xpHeldExperiments
     if (transition === undefined) delete req.context.xpTransition
     else req.context.xpTransition = transition
   }
 }
 
-export async function makeContent<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options }: { experimentId: DocId; options: ResolvedOptions<TUser> }) {
+export async function makeContent<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options, phase: expectedPhase }: RoundBody & { experimentId: DocId; options: ResolvedOptions<TUser> }) {
   const before = await readExperiment(req, experimentId)
   const { result } = await withTransition(req, { experimentId, layerId: relationshipId(before.layer),
     flagPointId: before.kind === 'flag' ? before.flagPoint : undefined, bump: false,
   }, async ({ exec }) => {
     const current = await readExperiment(req, experimentId)
+    requireCurrentRound(expectedPhase, current.phase)
     if (current.status !== 'decided' || !['block', 'flag', 'page'].includes(current.kind)) refuse('invalid-status')
     const decision = current.decision as Record<string, unknown> | undefined
     const winner = current.arms.find(arm => arm.key === decision?.winnerArm && arm.kind !== 'holdout')
@@ -212,7 +234,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
       if (retainDismissed(collection, id)) return
       let missing = false
       try {
-        await hostTransaction(req, async () => {
+        await hostTransaction(req, experimentId, async () => {
           try { await fn() }
           catch (error) {
             if (missingOk && isNotFound(error)) {
@@ -220,7 +242,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
               // Roll back any remaining writes, then check the row while still
               // detached from the outer transition and its privileged context.
               await killTransaction(req)
-              if (!await initTransaction(req)) throw new Error('A content transaction could not be started.')
+              if (!await initTransitionTransaction(req)) throw new Error('A content transaction could not be started.')
               missing = !await readPublishedContent(req, collection, id)
             }
             throw error
@@ -241,14 +263,15 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
       }
     }
     if (current.kind === 'block') {
-      if (!winner.slot) refuse('invalid-winner')
-      const registrations = puckCollections(options)
+      if (winner.key === 'holdout') refuse('invalid-winner')
+      const winnerSlot = winner.key
+      const registrations = [...puckCollections(options), ...options.blocks?.collections ?? []]
       const scanned: BlockPlacement[] = []
       for (const registration of registrations) {
         const transactionID = req.transactionID
         delete req.transactionID
         try {
-          scanned.push(...await scanBlockPlacements(req, { slug: current.slug, puckCollections: [registration] }))
+          scanned.push(...await scanBlockPlacements(req, { slug: current.slug, puckCollections: puckCollections(options).filter(r => r === registration), blocksCollections: (options.blocks?.collections ?? []).filter(r => r === registration) }))
         } catch (error) {
           // A collection made unreadable since the last attempt still has
           // retained placements to report below. Never sacrifice the outer tx.
@@ -279,7 +302,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
           let detail: ContentReportReason = isNotFound(error) ? 'forbidden' : contentFailureReason(error)
           if (isNotFound(error)) {
             try {
-              await hostTransaction(req, async () => { missing = !await readPublishedContent(req, collection, id) })
+              await hostTransaction(req, experimentId, async () => { missing = !await readPublishedContent(req, collection, id) })
             } catch (checkError) {
               missing = false
               detail = 'update-failed'
@@ -294,7 +317,7 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
       for (const [key, { collection, id }] of placements) {
         if (skipped.has(key)) continue
         await attempt(collection, id, async () => {
-          const field = registrations.find(entry => entry.slug === collection)?.field
+          let field = registrations.find(entry => entry.slug === collection)?.field
           if (!field) throw new Error('This content collection is no longer configured.')
           const config = req.payload.config.collections.find(config => config.slug === collection)
           if (!config) throw new Error('This content collection is no longer configured.')
@@ -303,10 +326,23 @@ export async function makeContent<TUser extends { id: DocId }>(req: PayloadReque
           const drafts = Boolean(config?.versions && config.versions.drafts)
           const published = await readPublishedContent(req, collection, id)
           if (!published) throw new NotFound()
+          const editor = placementReader(req, collection, options).read(published, 'all-locales').editor
+          const blockRegistration = options.blocks?.collections.find(r => r.slug === collection)
+          const contentField = editor === 'blocks' ? blockRegistration?.field : field
+          if (!contentField) throw new Error('This content field is no longer configured.')
+          field = contentField
+          const transform = (value: unknown) => editor === 'blocks' ? !hostBlocks(value).some(block => block.blockType === (blockRegistration?.blockSlug ?? EXPERIMENT_BLOCK_SLUG) && block.experiment === current.slug) ? value : hostBlocks(value).flatMap(block => {
+            if (block.blockType !== (blockRegistration?.blockSlug ?? EXPERIMENT_BLOCK_SLUG) || block.experiment !== current.slug) return [block]
+            const rows = Array.isArray(block.slots) ? block.slots : []
+            if (!rows.some(row => row?.slot === winnerSlot)) throw new Error('The winning content slot is missing.')
+            const registered = findRegisteredBlocksField(config?.fields ?? [], field!)
+            if (!registered) throw new Error('This content field is no longer configured.')
+            return slotBlocks(freshBlockIds([block], registered.field, req.payload.config)[0]!, winnerSlot)
+          }) : unwrap(value, current.slug, winnerSlot)
           const draft = drafts ? await latestDraftContent(req, collection, id) ?? published : published
           const draftValue = draft[field] ?? null
-          const draftContent = unwrap(draftValue, current.slug, winner.slot!)
-          const publishedContent = unwrap(published[field], current.slug, winner.slot!)
+          const draftContent = transform(draftValue)
+          const publishedContent = transform(published[field])
           const changedDraft = JSON.stringify(draftContent) !== JSON.stringify(draftValue)
           const changedPublished = JSON.stringify(publishedContent) !== JSON.stringify(published[field])
           if (!changedDraft && !changedPublished) return

@@ -30,8 +30,8 @@ function setup({ status = 'running', field = 'puckData', bound = true } = {}) {
   } })
   const req = executor.withSession({ payload })
   req.user = { id: 5 } as typeof req.user
-  const previousDoc = { id: 1, [field]: { content: [slot('Old', bound ? 'hero' : null)] } }
-  const doc = { id: 1, [field]: { content: [slot('New', bound ? 'hero' : null)] } }
+  const previousDoc = { id: 1, [field]: { content: [slot('Old', bound ? { slug: 'hero' } : null)] } }
+  const doc = { id: 1, [field]: { content: [slot('New', bound ? { slug: 'hero' } : null)] } }
   const args = { req, doc, previousDoc, collection: { slug: 'pages', fields: [] } } as unknown as Parameters<CollectionAfterChangeHook>[0]
   Object.assign(payload.db, { findOne: vi.fn(async () => structuredClone(args.doc)) })
   return { executor, payload, args, state }
@@ -62,7 +62,7 @@ test.each(['draft', 'stopped', 'decided', 'archived'])('%s experiments get no ma
 test('unchanged content, property reordering, and edits outside slots do nothing', async () => {
   const { args, executor, payload } = setup()
   args.doc = { ...structuredClone(args.previousDoc), title: 'New title', updatedAt: 'now' }
-  args.doc.puckData.content[0].props = { variantA: [], control: [{ props: { text: 'Old' }, type: 'Text' }], experiment: 'hero', id: 'slot' }
+  args.doc.puckData.content[0].props = { variantA: [], control: [{ props: { text: 'Old' }, type: 'Text' }], experiment: { slug: 'hero' }, id: 'slot' }
   await recordContentChange(args)
   expect(executor.calls.some(call => call.text.includes('FROM') || call.text.startsWith('UPDATE'))).toBe(false)
   expect(payload.calls).toEqual([])
@@ -471,4 +471,93 @@ test('host helper without capture ignores the raw row\'s locale map on an unchan
   Object.assign(payload.db, { findOne: read })
   await recordContentChange(args)
   expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(0)
+})
+
+test.each([true, false])('Experiment-block audit compares stored slot rows, independently of afterRead projection (changed=%s)', async changed => {
+  const { args, executor, payload } = setup()
+  const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  options.puck = { enabled: false, collections: [] }
+  options.blocks = { collections: [{ slug: 'pages', field: 'layout' }] }
+  const make = (text: string) => ({ id: 1, _status: 'published', layout: [{ id: 'wrapper', blockType: 'xpExperiment', experiment: 'hero', slots: [
+    { id: 'control', slot: 'control', blocks: [{ id: 'text', blockType: 'text', text }] },
+  ] }] })
+  const storedBefore = make('Old'), storedAfter = make(changed ? 'New' : 'Old')
+  args.doc = make('afterRead hides what is stored')
+  args.previousDoc = make('another projection')
+  const read = await publishedBaseline(args, storedBefore)
+  read.mockResolvedValue(storedAfter)
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(changed ? 1 : 0)
+  expect(payload.calls).toEqual([])
+})
+
+test('changes inside a fully hidden Puck ancestor are not changes to a place the running test appears', async () => {
+  const { args, executor } = setup()
+  for (const doc of [args.previousDoc, args.doc]) doc.puckData = { content: [{ type: 'Container', props: {
+    id: 'hidden', _visibility: { hidden: true }, children: doc.puckData.content,
+  } }] }
+  await recordContentChange(args)
+  expect(executor.calls.some(call => call.text.startsWith('UPDATE'))).toBe(false)
+})
+
+test('editing a plain-string Puck slot records no experimental content change', async () => {
+  const { args, executor } = setup()
+  args.previousDoc.puckData.content = [slot('Old', 'hero')]
+  args.doc.puckData.content = [slot('New', 'hero')]
+  await recordContentChange(args)
+  expect(executor.calls.some(call => call.text.includes('pg_advisory_xact_lock') || call.text.startsWith('UPDATE'))).toBe(false)
+})
+
+test('raw localized audit baselines flatten predicates and detect a non-default language edit', async () => {
+  const { args, executor, payload } = setup()
+  Object.assign(payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }], fallback: true } })
+  payload.config.collections = [{ slug: 'pages', fields: [{ name: 'editor', type: 'text', localized: true }, { name: 'puckData', type: 'json', localized: true }] }] as never
+  const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  options.blocks = { collections: [{ slug: 'pages', field: 'layout', appliesTo: doc => { expect(doc.editor).toBe('puck'); return false } }] }
+  const previous = { id: 1, editor: { en: 'puck', fr: 'puck' }, puckData: { en: { content: [] }, fr: { content: [slot('Old')] } } }
+  const current = { ...previous, puckData: { ...previous.puckData, fr: { content: [slot('New')] } } }
+  args.doc._status = 'published'
+  await publishedBaseline(args, previous)
+  vi.mocked(payload.db.findOne).mockResolvedValue(current as never)
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('localized arm-select content outside registered editors still records non-default language changes', async () => {
+  const { args, executor, payload } = setup()
+  const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  options.puck = { enabled: false, collections: [] }
+  Object.assign(payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }], fallback: true },
+    collections: [{ slug: 'pages', fields: [{ name: 'content', type: 'json', localized: true }] }] })
+  const previous = { id: 1, content: { en: [], fr: [{ experimentArm: { experiment: 'exp', arm: 'control' }, text: 'Old' }] } }
+  const current = { ...previous, content: { ...previous.content, fr: [{ experimentArm: { experiment: 'exp', arm: 'control' }, text: 'New' }] } }
+  args.doc._status = 'published'
+  await publishedBaseline(args, previous)
+  vi.mocked(payload.db.findOne).mockResolvedValue(current as never)
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('page audit adapters receive locale views and bind a changed non-default path', async () => {
+  const { args, executor, payload } = setup({ bound: false })
+  Object.assign(payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }] },
+    collections: [{ slug: 'pages', fields: [{ name: 'slug', type: 'text', localized: true }, { name: 'content', type: 'text', localized: true }] }] })
+  const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
+  const contentOf = vi.fn((doc: Record<string, unknown>) => { expect(typeof doc.content).toBe('string'); return doc.content })
+  const pathOf = vi.fn((doc: Record<string, unknown>) => { expect(typeof doc.slug).toBe('string'); return `/${doc.slug}` })
+  options.pages = { collections: [{ slug: 'pages', contentOf, pathOf, findByPath: async () => null }] }
+  const previous = { id: 1, _status: 'published', slug: { en: 'english', fr: 'francais' }, content: { en: 'Same', fr: 'Old' } }
+  const current = { ...previous, content: { en: 'Same', fr: 'New' } }
+  args.doc._status = 'published'
+  await publishedBaseline(args, previous)
+  vi.mocked(payload.db.findOne).mockResolvedValue(current as never)
+  const query = vi.mocked(executor.query).getMockImplementation()! as typeof executor.query
+  vi.mocked(executor.query).mockImplementation(async <R>(text: string, params?: unknown[]) => {
+    if (text.includes(' AS arms')) return { rows: [{ id: 'exp', arms: [{ pageTarget: '/francais' }] }] as R[], rowCount: 1 }
+    return query<R>(text, params)
+  })
+  await recordContentChange(args)
+  expect(contentOf.mock.calls.map(([doc]) => doc.content)).toEqual(['Same', 'Same', 'Old', 'New'])
+  expect(pathOf.mock.calls.map(([doc]) => doc.slug)).toEqual(['francais', 'francais'])
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
 })

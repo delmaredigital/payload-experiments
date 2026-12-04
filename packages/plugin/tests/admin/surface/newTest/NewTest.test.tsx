@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import '../../../_helpers/popover.js'
+import { changeField, openSelect } from '../../../_helpers/select.js'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { SurfaceProps } from '../../../../src/admin/surface/contracts.js'
-import type { TestsSurfaceProps } from '../../../../src/types/surface.js'
+vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
+import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
+import { PAGE_COPY } from '../../../../src/testSurface/copy/pages.js'
+import type { BlockPageCollection } from '../../../../src/types/surface.js'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
 
 const push = vi.hoisted(() => vi.fn())
@@ -11,8 +15,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 const surface: SurfaceProps = {
   adminRoute: '/control', apiRoute: '/data', canManage: true, canReadResults: true, isAdmin: false,
   flagPoints: [{ id: 'welcome', label: 'Welcome message', description: 'The greeting people see.', params: {}, defaultParams: {}, effectiveDefaults: {} }],
-  metricSources: [], attributeKeys: {}, descriptions: { block: 'Our page content.', setting: 'Our site choices.' },
+  metricSources: [], attributeKeys: {}, admin: { descriptions: { block: 'Our page content.', setting: 'Our site choices.' } },
 }
+const pages: BlockPageCollection = { slug: 'pages', label: 'Pages', editors: ['puck'] }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 function settingStep() {
   fireEvent.click(screen.getByRole('button', { name: /A setting/ }))
@@ -25,36 +30,68 @@ test('offers only configured cards with host descriptions, and a useful empty st
   expect(screen.queryByRole('button', { name: /A block on a page/ })).toBeNull()
   expect(screen.getByText('Our site choices.')).toBeTruthy()
   expect(screen.queryByText('A document')).toBeNull()
-  view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} pages={[]} />)
+  view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} blockPageCollections={[pages]} />)
   expect(screen.getByRole('button', { name: /A block on a page/ })).toBeTruthy()
   expect(screen.getByText('Our page content.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /A setting/ })).toBeNull()
   view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} />)
   expect(screen.getByText('A developer needs to set up pages or settings before you can create a test.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-  expect(push).toHaveBeenCalledWith('/control/experiments')
+  expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
 })
-test('block hand-off groups page links, marks a full list, and never creates anything', () => {
-  const fetch = vi.fn()
-  vi.stubGlobal('fetch', fetch)
-  const pages: NonNullable<TestsSurfaceProps['pages']> = Array.from({ length: 50 }, (_, id) => ({ id, collection: 'pages', collectionLabel: 'Pages', title: `Page ${id}`, editorUrl: `/editor/${id}` }))
-  pages.push({ id: 'story', collection: 'stories', collectionLabel: 'Stories', title: 'Story', editorUrl: '/stories/story' })
-  render(<NewTest surface={surface} pages={pages} />)
+test('single-editor page types show only their own steps and link to the editor', async () => {
+  const fetcher = vi.fn(async (url: string) => response({ docs: url.includes('stories')
+    ? [{ id: 'story', title: 'Story', address: '/story', editor: 'blocks', editorUrl: '/stories/story', status: 'draft' }]
+    : [{ id: 1, title: 'Welcome', address: '/welcome', editor: 'puck', editorUrl: '/editor/1', status: 'published' }],
+  hasNextPage: false }))
+  vi.stubGlobal('fetch', fetcher)
+  const { container } = render(<NewTest surface={surface} blockPageCollections={[pages, { slug: 'stories', label: 'Stories', editors: ['blocks'] }]} />)
+  expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
-  expect(screen.getByText('Open the page, add an Experiment block where you want the test, and choose Test this block.')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Pages' })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Stories' })).toBeTruthy()
-  expect(screen.getAllByRole('link', { name: 'Open' })).toHaveLength(51)
-  expect(screen.getAllByRole('link', { name: 'Open' })[0]!.getAttribute('href')).toBe('/editor/0')
-  expect(screen.getAllByText('Showing the 50 most recently edited.')).toHaveLength(1)
-  expect(fetch).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  const help = container.querySelector<HTMLElement>('.xp-new-test-help')!
+  expect(Array.from(help.querySelectorAll('p'), paragraph => paragraph.textContent)).toEqual([
+    'Open the page you want to test, then follow these steps in the editor.',
+  ])
+  expect(within(help).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    'Add a Test block to the page.', 'Choose Set up test in the sidebar.',
+  ])
+  expect((await screen.findByRole('link', { name: /Welcome.*welcome/ })).getAttribute('href')).toBe('/editor/1')
+  expect(fetcher).toHaveBeenCalledOnce()
+  changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })
+  expect((await screen.findByRole('link', { name: /Story.*story/ })).getAttribute('href')).toBe('/stories/story')
+  expect(help.textContent).toBe("Open the page you want to test, then choose 'Test a block on this page' to pick the block to test.")
+  expect(within(help).queryByRole('list')).toBeNull()
+  expect(screen.queryByRole('link', { name: /Welcome/ })).toBeNull()
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    '/data/xp/pages?collection=pages&page=1&mode=block', '/data/xp/pages?collection=stories&page=1&mode=block',
+  ])
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
 })
-test('an empty page hand-off explains there are no pages', () => {
-  render(<NewTest surface={surface} pages={[]} />)
+test('mixed-editor page types label both sets of steps with the picker’s editor names', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ docs: [], hasNextPage: false })))
+  const { container } = render(<NewTest surface={surface} blockPageCollections={[{ ...pages, editors: ['puck', 'blocks'] }]} />)
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
-  expect(screen.getByText('There are no pages yet.')).toBeTruthy()
+  await screen.findByText(PAGE_COPY.empty)
+
+  const help = container.querySelector<HTMLElement>('.xp-new-test-help')!
+  const instructions = within(help)
+  const intro = instructions.getByText('Open the page you want to test, then follow the steps for its editor.')
+  const puckLabelText = `Pages marked ${PAGE_COPY.puckEditor}:`
+  const blocksLabelText = `Pages marked ${PAGE_COPY.blocksEditor}:`
+  const puckLabel = instructions.getByText(puckLabelText, { selector: 'p' })
+  const blocksLabel = instructions.getByText(blocksLabelText, { selector: 'p' })
+  const steps = instructions.getByRole('list', { name: puckLabelText })
+  const blocksStep = instructions.getByRole('group', { name: blocksLabelText })
+  expect([...help.children]).toEqual([intro, puckLabel, steps, blocksLabel, blocksStep])
+  expect(steps.getAttribute('aria-labelledby')).toBe(puckLabel.id)
+  expect(blocksStep.getAttribute('aria-labelledby')).toBe(blocksLabel.id)
+  expect(blocksStep.textContent).toBe("Choose 'Test a block on this page' to pick the block to test.")
+  expect(steps.tagName).toBe('OL')
+  expect(within(steps).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    'Add a Test block to the page.', 'Choose Set up test in the sidebar.',
+  ])
 })
 test('setting defaults to visitors, names from the setting, preserves answers on Back, and creates a complete body', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response({ doc: { id: 12, slug: 'a-warmer-welcome' } }))
@@ -68,8 +105,8 @@ test('setting defaults to visitors, names from the setting, preserves answers on
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(screen.queryByText('Advanced')).toBeNull()
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Welcome message')
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'A warmer welcome' } })
-  fireEvent.change(screen.getByLabelText('Why are you testing this? (optional)'), { target: { value: 'More people will respond.' } })
+  changeField(screen.getByLabelText('Name'), { target: { value: 'A warmer welcome' } })
+  changeField(screen.getByLabelText('Why are you testing this? (optional)'), { target: { value: 'More people will respond.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect((screen.getByRole('radio', { name: /Welcome message/ }) as HTMLInputElement).checked).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -90,9 +127,11 @@ test.each([8, 'group-uuid'])('Advanced preserves the API layer id %s and signed-
   fireEvent.click(screen.getByRole('radio', { name: 'Signed-in users' }))
   const details = screen.getByText('Advanced').closest('details')!
   details.open = true; fireEvent(details, new Event('toggle'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }))
   await screen.findByRole('option', { name: 'Homepage tests' })
   expect(fetch.mock.calls[0]![0]).toBe('/data/xp-layers?depth=0&limit=100&page=1')
-  fireEvent.change(screen.getByLabelText('Put this test in a group (optional)'), { target: { value: '0' } })
+  changeField(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }), { target: { value: '0' } })
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(push).toHaveBeenCalledWith('/experiments/uuid'))
@@ -105,9 +144,11 @@ test('a selected group can be cleared and is then omitted', async () => {
   render(<NewTest surface={surface} />); settingStep()
   const details = screen.getByText('Advanced').closest('details')!
   details.open = true; fireEvent(details, new Event('toggle'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }))
   await screen.findByRole('option', { name: 'Group' })
-  const picker = screen.getByLabelText('Put this test in a group (optional)')
-  fireEvent.change(picker, { target: { value: '0' } }); fireEvent.change(picker, { target: { value: '' } })
+  const picker = screen.getByRole('combobox', { name: 'Put this test in a group (optional)' })
+  changeField(picker, { target: { value: '0' } }); changeField(picker, { target: { value: '' } })
   fireEvent.click(screen.getByRole('button', { name: 'Next' })); fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(push).toHaveBeenCalled())
   expect(JSON.parse(fetch.mock.calls[2]![1].body)).not.toHaveProperty('layer')
@@ -127,7 +168,7 @@ test('pending creation disables the controls and blocks a double submit', () => 
   vi.stubGlobal('fetch', fetch)
   render(<NewTest surface={surface} />); nameStep()
   const create = screen.getByRole('button', { name: 'Create' })
-  fireEvent.click(create); fireEvent.submit(create.closest('form')!)
+  fireEvent.click(create); fireEvent.submit((create as HTMLButtonElement).form!)
   expect(fetch).toHaveBeenCalledOnce()
   expect((screen.getByRole('button', { name: 'Creating…' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true)
@@ -171,7 +212,54 @@ test('Advanced lists all 150 layers across two pages', async () => {
   settingStep()
   const details = screen.getByText('Advanced').closest('details')!
   details.open = true; fireEvent(details, new Event('toggle'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }))
   await screen.findByRole('option', { name: 'Group 149' })
   expect(screen.getAllByRole('option')).toHaveLength(151)
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+test('whole-page card is conditional and shows the host example', () => {
+  const view = render(<NewTest surface={surface} />)
+  expect(screen.queryByRole('button', { name: /A whole page/ })).toBeNull()
+  view.rerender(<NewTest surface={{ ...surface, pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: true }], admin: { descriptions: { page: 'Try a new welcome page.' } } }} />)
+  const card = screen.getByRole('button', { name: /^A whole page/ })
+  expect(card.querySelector('span')?.textContent).toBe('Try a new welcome page.')
+  expect(card.querySelectorAll('span')).toHaveLength(1)
+  expect(screen.queryByText('Show different versions of a whole page at the same address, and see which one works better.')).toBeNull()
+  expect(screen.getByText('Try a new welcome page.')).toBeTruthy()
+})
+test('returning from Setting never carries a hidden layer into page creation', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(response({ docs: [{ id: 8, name: 'Signed-in group' }] }))
+    .mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response({ doc: { id: 1, slug: 'welcome-message' } })).mockResolvedValue(response({}))
+  vi.stubGlobal('fetch', fetcher)
+  render(<NewTest surface={{ ...surface, pageCollections: [{ slug: 'pages', label: 'Pages', contentChecks: true }] }} />)
+  settingStep()
+  const details = screen.getByText('Advanced').closest('details')!
+  details.open = true; fireEvent(details, new Event('toggle'))
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }) as HTMLButtonElement).disabled).toBe(false))
+  openSelect(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }))
+  await screen.findByRole('option', { name: 'Signed-in group' })
+  changeField(screen.getByRole('combobox', { name: 'Put this test in a group (optional)' }), { target: { value: '0' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  fireEvent.click(screen.getByRole('button', { name: /A whole page/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+  const body = JSON.parse(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')![1].body)
+  expect(body).not.toHaveProperty('layer')
+  expect(body).toMatchObject({ kind: 'page', unitType: 'visitor', exposurePolicy: 'pageview' })
+})
+
+test('the chosen kind can be changed and Back precedes the primary action', () => {
+  render(<NewTest surface={surface} />)
+  settingStep()
+  expect(screen.getByText('A setting', { selector: '.xp-tests-kind' })).toBeTruthy()
+  const back = screen.getByRole('button', { name: 'Back' })
+  const next = screen.getByRole('button', { name: 'Next' })
+  expect(back.parentElement).toBe(next.parentElement)
+  expect(back.nextElementSibling).toBe(next)
+  fireEvent.click(next)
+  expect(back.parentElement).toBe(screen.getByRole('button', { name: 'Create' }).parentElement)
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
 })

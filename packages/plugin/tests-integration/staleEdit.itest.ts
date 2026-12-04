@@ -89,7 +89,7 @@ test('concurrent access-checked PATCHes with one baseline keep only the winning 
     expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1)
     expect(outcomes[0]!.status).toBe('fulfilled')
     expect(outcomes[1]).toMatchObject({ status: 'rejected', reason: { code: 'stale-edit', status: 409,
-      message: 'Someone else changed this test. Reload to see their changes.' } })
+      message: 'This test changed. Read the latest settings and try again.' } })
     const stored = await harness.payload.findByID({ collection: 'xp-experiments', id: doc.id, req: await request(), overrideAccess: false })
     expect(stored.arms.find((arm: Record<string, unknown>) => arm.key === 'variantA')?.label).toBe('Winning label')
     expect(stored.arms.some((arm: Record<string, unknown>) => arm.label === 'Losing label')).toBe(false)

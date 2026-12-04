@@ -1,14 +1,17 @@
+import { puckExperimentSlug } from '../puck/experimentSlug.js'
+import { puckVisibility } from '../puck/visibility.js'
 import type { Data } from '@puckeditor/core'
 import type { Assignments, RenderedExposure } from '../types/assignments.js'
-import { manifestOf, suppressExposure } from './context.js'
+import { suppressExposure } from './context.js'
 
 export function resolveExperimentData<TData extends Data>(puckData: TData, assignments: Assignments): { data: TData; rendered: RenderedExposure[] } {
+  const visibility = puckVisibility(puckData)
   const rendered = new Map<string, RenderedExposure>()
   const slots = ['control', 'variantA', 'variantB', 'variantC']
-  const manifest = manifestOf(assignments)
   function walk(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(walk)
+    if (Array.isArray(value)) return value.map(walk).filter(item => item !== undefined)
     if (!value || typeof value !== 'object') return value
+    if (visibility.get(value)?.hidden) return undefined
     const node = value as Record<string, unknown>
     if (node.type !== 'ExperimentSlot') return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, walk(item)]))
     const props = node.props && typeof node.props === 'object' ? node.props as Record<string, unknown> : {}
@@ -17,13 +20,10 @@ export function resolveExperimentData<TData extends Data>(puckData: TData, assig
     delete clean.xpSlot
     delete clean.xpArm
     delete clean.xpExpose
-    const ref = props.experiment as { slug?: unknown } | null | undefined
-    const slug = typeof ref?.slug === 'string' ? ref.slug : undefined
+    const slug = puckExperimentSlug(props.experiment)
     const assignment = slug && Object.hasOwn(assignments.bySlug, slug) ? assignments.bySlug[slug] : undefined
-    const experiment = manifest?.experiments.find(e => e.slug === slug)
-    const arm = experiment?.arms.find(a => a.key === assignment?.arm)
     const archived = slug && Object.hasOwn(assignments.archivedWinners, slug) ? assignments.archivedWinners[slug] : undefined
-    const selected = assignment ? (assignment.arm === 'holdout' ? 'control' : arm?.slot ?? assignment.arm) : archived ?? 'control'
+    const selected = assignment ? (assignment.arm === 'holdout' ? 'control' : assignment.arm) : archived ?? 'control'
     const slot = slots.includes(selected) ? selected : 'control'
     clean.xpSlot = slot
     if (assignment) {

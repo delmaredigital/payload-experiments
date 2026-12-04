@@ -18,6 +18,7 @@ import type { Assignments, ExperimentsProxyRuntimeOptions, ExperimentsServerRunt
 import type { ManifestLoader } from '../src/runtime/loaders.js'
 import type { ExperimentsProxyResult } from '../src/proxy/resolve.js'
 import type { ArmIssue } from '../src/collections/experiments/armInvariants.js'
+import * as blocks from '../src/exports/blocks.js'
 import * as index from '../src/exports/index.js'
 import * as runtimeProxy from '../src/exports/runtimeProxy.js'
 import * as runtimeServer from '../src/exports/runtimeServer.js'
@@ -39,16 +40,17 @@ import { decideGuard } from '../src/results/decideGuard.js'
 import { contentChangesHook } from '../src/hooks/contentChanges.js'
 
 const exportsByEntry = [
-  [index, ['createExperimentsPlugin', 'defineFlagPoint', 'defineMetricSource', 'createArmSelectField', 'contentDone']],
-  [runtimeProxy, ['defineExperimentsProxyRuntime', 'createPostgresManifestLoader', 'createHttpManifestLoader']],
+  [blocks, ['controlOnlyBlocks', 'segmentExperimentBlocks', 'EXPERIMENT_BLOCK_SLUG']],
+  [index, ['xpGoalField', 'createExperimentBlock', 'EXPERIMENT_BLOCK_SLUG', 'createExperimentsPlugin', 'isValidTimeZone', 'defineFlagPoint', 'defineMetricSource', 'createArmSelectField', 'contentDone']],
+  [runtimeProxy, ['defineExperimentsProxyRuntime', 'createPostgresManifestLoader', 'createHttpManifestLoader', 'createPostgresCohortLookup']],
   [runtimeServer, ['defineExperimentsServerRuntime']],
   [proxy, ['resolveExperiments', 'applyExperiments', 'createExperimentProxy']],
-  [rsc, ['getAssignments', 'resolveExperimentData', 'recordExposures', 'getFlagPoint', 'linkIdentity', 'trackConversion', 'eraseUser', 'runResults', 'recordContentChange', 'captureContentBaseline', 'experimentSitemapFilter', 'experimentMetadata', 'toClientAssignments', 'compileManifest']],
-  [client, ['ExperimentsProvider', 'useFlagPoint', 'useExperiment', 'ExperimentPageview', 'trackConversionBeacon', 'MAX_EVENTS_PER_BODY', 'DEFAULT_MAX_BODY_BYTES']],
-  [adminClient, ['XP_IF_UPDATED_AT_HEADER', 'TestsDashboardCards', 'TestsNavLink', 'TestsSurface', 'MetricSourceSelect', 'LayerUsage', 'ArmSelectField']],
-  [adminRsc, ['ExperimentsRootView', 'CollectionListRedirect', 'CollectionEditRedirect', 'TestsNavLinkServer']],
-  [puck, ['ExperimentSlot', 'createExperimentSlot', 'createExperimentSlotField', 'EXPERIMENT_SLOT_TYPE']],
-  [puckEditor, ['ExperimentSlotEditor', 'createExperimentSlotEditor', 'deriveAccent', 'experimentOutlinePlugin']],
+  [rsc, ['resolveExperimentBlocks', 'getAssignments', 'resolveExperimentData', 'recordExposures', 'getFlagPoint', 'linkIdentity', 'trackConversion', 'eraseUser', 'runResults', 'startExperiment', 'recordContentChange', 'captureContentBaseline', 'experimentSitemapFilter', 'experimentMetadata', 'toClientAssignments', 'compileManifest', 'pageKindSeoContract']],
+  [client, ['ExperimentGroup', 'ExperimentsProvider', 'useFlagPoint', 'useExperiment', 'ExperimentPageview', 'trackConversionBeacon', 'MAX_EVENTS_PER_BODY', 'DEFAULT_MAX_BODY_BYTES']],
+  [adminClient, ['XpGoalField', 'TestBlockField', 'BlockStatusField', 'BlockSlotRowLabel', 'CopyOriginalField', 'wrapExperimentBlock', 'syncExperimentSlots', 'copyOriginalIntoVersion', 'unwrapExperimentBlock', 'findRegisteredBlocksField', 'XP_IF_UPDATED_AT_HEADER', 'TestsDashboardCards', 'TestsNavLink', 'TestsSurface', 'MetricSourceSelect', 'LayerUsage', 'ArmSelectField', 'PlacementStatus']],
+  [adminRsc, ['ExperimentsRootView', 'TestsCollectionListView', 'GoalsCollectionListView', 'GoalEditRedirect', 'CollectionListRedirect', 'CollectionEditRedirect', 'TestsNavLinkServer']],
+  [puck, ['xpGoalPuckField', 'ExperimentSlot', 'createExperimentSlot', 'createExperimentSlotField', 'EXPERIMENT_SLOT_TYPE', 'experimentsPuck']],
+  [puckEditor, ['xpGoalPuckEditorField', 'ExperimentSlotEditor', 'createExperimentSlotEditor', 'deriveAccent', 'experimentOutlinePlugin', 'experimentsPuckEditor']],
 ] as const
 
 test('root barrel keeps public types and excludes internal contracts and the Puck Slot peer type', () => {
@@ -75,19 +77,21 @@ test.each(exportsByEntry)('entry exports every contracted value (%j)', (barrel, 
   expect(Object.keys(barrel).sort()).toEqual([...names].sort())
   for (const [name, value] of Object.entries(barrel)) {
     const expectedType = name.endsWith('_BYTES') || name === 'MAX_EVENTS_PER_BODY' ? 'number'
-      : name === 'EXPERIMENT_SLOT_TYPE' || name === 'XP_IF_UPDATED_AT_HEADER' ? 'string'
+      : name === 'EXPERIMENT_BLOCK_SLUG' || name === 'EXPERIMENT_SLOT_TYPE' || name === 'XP_IF_UPDATED_AT_HEADER' ? 'string'
       : name === 'ExperimentSlot' || name === 'ExperimentSlotEditor' ? 'object' : 'function'
     expect(typeof value, name).toBe(expectedType)
   }
 })
 
 test('every route resolves a handler', () => {
-  expect(ROUTES).toHaveLength(18)
+  expect(ROUTES).toHaveLength(34)
+  expect(ROUTES).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/cohort-sources', access: 'manage' }))
+  expect(ROUTES).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/experiments/paused-by', access: 'manage' }))
   for (const route of ROUTES) expect(typeof route.handler, route.path).toBe('function')
 })
 
-test('editability table has exactly the five statuses', () => {
-  expect(Object.keys(EDITABLE_BY_STATUS).sort()).toEqual(['archived', 'decided', 'draft', 'running', 'stopped'])
+test('editability table has exactly the six statuses', () => {
+  expect(Object.keys(EDITABLE_BY_STATUS).sort()).toEqual(['archived', 'decided', 'draft', 'paused', 'running', 'stopped'])
   for (const fields of Object.values(EDITABLE_BY_STATUS)) expect(Array.isArray(fields)).toBe(true)
 })
 

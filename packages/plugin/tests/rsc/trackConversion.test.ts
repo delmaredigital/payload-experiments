@@ -14,7 +14,7 @@ function fixture() {
   const execute = vi.fn().mockResolvedValue({ rows: [{ id: 1 }] })
   const error = vi.fn()
   const warn = vi.fn()
-  const runtime = { proxyRuntime: { secrets: ['secret'], cookie: { name: 'xp_id' } },
+  const runtime = { proxyRuntime: { secrets: ['secret'], cookie: { name: 'xp_id', maxAgeDays: 365 } },
     getPayload: vi.fn().mockResolvedValue({ db: { drizzle: { execute } }, logger: { error, warn } } as unknown as Payload),
     getUser: vi.fn().mockResolvedValue(null), userIdOf: (user: { id: string | number }) => String(user.id),
   } as unknown as ExperimentsServerRuntime
@@ -26,15 +26,26 @@ test('duplicate signed cookies attribute conversions to the last visitor', async
   const cookie = `xp_id=${encodeUnitCookie('first', ['secret'])}; xp_id=${encodeUnitCookie('last', ['secret'])}`
   await trackConversion(runtime, { eventName: 'event', idempotencyKey: 'key', headers: new Headers({ cookie }) })
   const params = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params
-  expect(params[4]).toBe('last')
-  expect(params[5]).toBe('visitor')
+  expect(params.slice(0, 2)).toEqual(['last', 'visitor'])
 })
 
 test('signed cookie writes visitor conversion with server namespace and user attribution', async () => {
   const { runtime, execute } = fixture()
   await trackConversion(runtime, { eventName: 'donation', idempotencyKey: 'receipt', value: 10, userId: 'user', headers: new Headers({ cookie: `other=x; xp_id=${encodeUnitCookie('visitor', ['secret'])}` }) })
-  const query = JSON.stringify(execute.mock.calls)
-  for (const value of ['visitor', 'user', 'donation', 'conversion:s:receipt']) expect(query).toContain(value)
+  expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toEqual([
+    'visitor', 'visitor', 'user', 'donation', 10, expect.any(String), expect.stringMatching(/^conversion:s2:[\da-f]{64}$/),
+    'conversion:s:receipt', 'donation',
+  ])
+})
+
+test('scoped keys distinguish event and idempotency key boundaries', async () => {
+  const { runtime, execute } = fixture()
+  const headers = new Headers()
+  await trackConversion(runtime, { eventName: 'order:paid', idempotencyKey: '1', userId: 'user', headers })
+  await trackConversion(runtime, { eventName: 'order', idempotencyKey: 'paid:1', userId: 'user', headers })
+  const dialect = new PgDialect()
+  const keys = execute.mock.calls.map(([statement]) => dialect.sqlToQuery(statement).params[6])
+  expect(new Set(keys).size).toBe(2)
 })
 
 test.each(['visitor', encodeUnitCookie('visitor', ['wrong'])])('unsigned or tampered cookie is ignored (%s)', async cookie => {
@@ -46,10 +57,7 @@ test.each(['visitor', encodeUnitCookie('visitor', ['wrong'])])('unsigned or tamp
 test('explicit user-only conversions default to value 1', async () => {
   const { runtime, execute } = fixture()
   await trackConversion(runtime, { eventName: 'event', idempotencyKey: 'key', userId: 'user' })
-  const query = JSON.stringify(execute.mock.calls)
-  expect(query).toContain('conversion:s:key')
-  expect(query).toContain('user')
-  expect(query).not.toContain('visitor')
+  expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params.slice(0, 5)).toEqual(['user', 'user', 'user', 'event', 1])
 })
 
 test('resolves user through the host adapter', async () => {
@@ -127,7 +135,8 @@ test.each([false, true])('getUser failure logs and preserves visitor attribution
   expect(error).toHaveBeenCalledExactlyOnceWith({ err: safeError(userError) }, 'Experiments: trackConversion getUser failed')
   expect(execute).toHaveBeenCalledOnce()
   expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toEqual([
-    'conversion', null, null, null, 'visitor', 'visitor', null, 'event', 1, expect.any(String), null, null, 'conversion:s:key',
+    'visitor', 'visitor', null, 'event', 1, expect.any(String), expect.stringMatching(/^conversion:s2:[\da-f]{64}$/),
+    'conversion:s:key', 'event',
   ])
 })
 

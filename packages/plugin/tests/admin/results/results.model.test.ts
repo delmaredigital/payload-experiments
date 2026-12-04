@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest'
 import {
   armRows, cappedCell, collectingLine, dataQuality, defaultRound, guardrailChips,
-  powerLine, rolloutLine, roundOptions, verdictCard, verdictLabel,
-} from '../../../src/admin/results/results.model.js'
-import { RESULTS_COPY } from '../../../src/admin/copy/results.js'
-import { formatCI } from '../../../src/admin/results/format.js'
+  powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard, verdictLabel,
+} from '../../../src/testSurface/results/results.model.js'
+import { RESULTS_COPY } from '../../../src/testSurface/copy/results.js'
+import { formatCI } from '../../../src/testSurface/results/format.js'
+import { createDateFormatter } from '../../../src/testSurface/format/date.js'
+import { roundProgress } from '../../../src/testSurface/format/roundProgress.js'
 import { fixture, fixtures, legacyFixture, makeSnapshot, phaseFor, revenueSnapshot } from './fixtures.js'
 
 test.each(Object.keys(fixtures))('%s keeps the server headline verbatim', name => {
@@ -57,7 +59,7 @@ test.each(Object.keys(fixtures))('%s rows keep round order and stored labels; ho
   const holdout = rows.find(row => row.key === 'holdout')!
   expect(holdout.baseline).toBe(snapshot.phaseKind === 'rollout' ? 'Holdout · baseline' : 'Measured, not compared')
   expect(holdout).not.toHaveProperty('comparison')
-  if (snapshot.phaseKind === 'test') expect(rows.find(row => row.key === 'control')?.baseline).toBe('Original')
+  if (snapshot.phaseKind === 'test') expect(rows.find(row => row.key === 'control')?.baseline).toBe('Original form')
   else {
     const winner = rows.find(row => row.key !== 'holdout')!
     expect(winner).not.toHaveProperty('baseline')
@@ -106,29 +108,72 @@ test('rollout collecting counts retain the frozen minimum and include the holdou
   snapshot.metrics[0]!.perArm.find(group => group.arm === 'holdout')!.converters = 20
   expect(collectingLine(input, { phase })).toBe('360 of 1,000 people, 20 of 150 conversions')
 })
+const planned = 'Keep running to the planned end (Dec 11, 2026).'
+const formatDate = createDateFormatter('America/New_York')
+const startedAt = '2026-11-14T00:30:00Z' // Nov 13 at 7:30 p.m. in New York.
+
 test.each([
-  [null, RESULTS_COPY.plannedEnd], [0, RESULTS_COPY.plannedEnd], [0.25, RESULTS_COPY.plannedEnd],
-  [1, 'About 1 more day.'], [1.01, 'About 2 more days.'], [5, 'About 5 more days.'],
-  [12.4, 'About 13 more days.'], [90, 'About 90 more days.'], [90.01, RESULTS_COPY.infeasible], [120, RESULTS_COPY.infeasible],
-] as const)('collecting power days %s mirrors server copy', (daysRemaining, expected) => {
+  ['2026-11-14T00:45:00Z', 1, 28],
+  ['2026-12-05T00:45:00Z', 22, 7],
+  ['2026-12-12T00:30:00Z', 28, 0],
+  ['2026-12-20T00:30:00Z', 28, 0],
+] as const)('the evening start produces Day %s from the same plan', (now, day, daysToGo) => {
+  const progress = roundProgress(startedAt, 28, Date.parse(now))
+  expect(progress).toMatchObject({ day, plannedDays: 28, daysToGo })
+  expect(formatDate(progress.end)).toBe('Dec 11, 2026')
+})
+
+test.each([
+  [null, ''], [0, ''], [6, ''], [7, ''],
+  [7.01, ' At this traffic, a clear answer needs about 8 more days.'],
+  [45, ' At this traffic, a clear answer needs about 45 more days.'],
+  [90, ' At this traffic, a clear answer needs about 90 more days.'],
+] as const)('a %s-day estimate only adds guidance when it exceeds the time left', (daysRemaining, extra) => {
   const snapshot = fixture('T4')
   snapshot.power.daysRemaining = daysRemaining
-  expect(powerLine({ snapshot, phaseKind: 'test', status: 'running' })).toBe(expected)
+  const progress = roundProgress(startedAt, 28, Date.parse('2026-12-05T00:45:00Z'))
+  const planLine = runningPlanLine(snapshot, progress, formatDate)
+  expect(planLine).toBe(planned + extra)
+  expect(powerLine({ snapshot, phaseKind: 'test', status: 'running' }, planLine)).toBe(planLine)
 })
+
+test('inconclusive legacy snapshots use the current plan and historical results only show the finding', () => {
+  const snapshot = legacyFixture('T9')
+  snapshot.verdict.headline = 'No clear winner yet. Keep running about 45 days.'
+  const card = { snapshot, isDecidedTestRound: false, winnerLabel: '' }
+  expect(verdictCard({ ...card, keepRunningAction: planned })).toHaveProperty('headline', `No clear winner yet. ${planned}`)
+  expect(verdictCard({ ...card, keepRunningAction: null })).toHaveProperty('headline', 'No clear winner yet.')
+  expect(runningPlanLine(snapshot, roundProgress(undefined, 28, Date.now()), formatDate)).toBe(RESULTS_COPY.plannedEnd)
+})
+
+test.each(['T4', 'T9'])('a test past the plan gives the end in the past tense for %s and can still estimate time', name => {
+  const snapshot = fixture(name)
+  snapshot.power.daysRemaining = 1
+  const progress = roundProgress(startedAt, 28, Date.parse('2026-12-20T00:30:00Z'))
+  expect(runningPlanLine(snapshot, progress, formatDate))
+    .toBe('The planned end was Dec 11, 2026. At this traffic, a clear answer needs about 1 more day.')
+})
+
+test('infeasible verdicts keep their own action in place of the plan', () => {
+  const snapshot = fixture('T9-infeasible')
+  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '', keepRunningAction: planned }))
+    .toHaveProperty('headline', snapshot.verdict.headline)
+})
+
 test('collecting power uses the server infeasible flag even without a days estimate', () => {
   const snapshot = fixture('T4')
   snapshot.power = { ...fixture('T9-infeasible').power, daysRemaining: null }
-  expect(powerLine({ snapshot, phaseKind: 'test', status: 'running' })).toBe(RESULTS_COPY.infeasible)
+  expect(powerLine({ snapshot, phaseKind: 'test', status: 'running' }, planned)).toBe(RESULTS_COPY.infeasible)
 })
 test.each(Object.keys(fixtures))('%s only renders lines appropriate to its verdict and round', name => {
   const snapshot = fixture(name)
   const input = { snapshot, phaseKind: snapshot.phaseKind, status: name === 'T4-stopped' ? 'stopped' as const : snapshot.phaseKind === 'rollout' ? 'decided' as const : 'running' as const }
-  expect(powerLine(input) !== null).toBe(name === 'T4')
+  expect(powerLine(input, planned) !== null).toBe(name === 'T4')
   expect(collectingLine(input) !== null).toBe(name === 'R2')
 })
 test.each(['draft', 'stopped', 'decided', 'archived'] as const)('collecting test power is absent when %s', status => {
   const snapshot = fixture('T4')
-  expect(powerLine({ snapshot, phaseKind: 'test', status })).toBeNull()
+  expect(powerLine({ snapshot, phaseKind: 'test', status }, planned)).toBeNull()
 })
 test('a decided test round never offers power or collecting; a decided rollout can still collect', () => {
   const snapshot = fixture('T4')
@@ -136,7 +181,7 @@ test('a decided test round never offers power or collecting; a decided rollout c
   const rollout = fixture('R2')
   expect(collectingLine({ snapshot: rollout, phaseKind: 'rollout', status: 'decided' }, { minExposuresPerArm: 1000 }))
     .toBe('360 of 1,000 people, 144 of 150 conversions')
-  expect(powerLine({ snapshot, phaseKind: 'rollout', status: 'running' })).toBeNull()
+  expect(powerLine({ snapshot, phaseKind: 'rollout', status: 'running' }, planned)).toBeNull()
 })
 test.each(['R1', 'R2', 'R3'])('%s rollout is winner vs holdout with a shipping label and no Decide wording', name => {
   const snapshot = fixture(name)
@@ -216,6 +261,17 @@ test('layer notice needs layer membership and a shortfall; holdout does not trig
   expect(dataQuality(snapshot, { inLayer: true, layerSlices: 50, allocation: 50 })).toEqual([])
   expect(dataQuality(snapshot, { inLayer: true, layerSlices: 49, allocation: 50 }).map(item => item.id)).toEqual(['layer'])
 })
+test('rapid browser activity appears as a data quality warning', () => {
+  const snapshot = fixture('T7')
+  snapshot.health = [{ code: 'rapid-browser-events' }]
+  expect(dataQuality(snapshot)).toEqual([{
+    id: 'rapid-browser-events',
+    message: RESULTS_COPY.rapidBrowserEvents,
+    nextStep: RESULTS_COPY.rapidBrowserEventsNext,
+  }])
+  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '' }))
+    .toHaveProperty('headline', snapshot.verdict.headline)
+})
 test('SRM shares use only the expected groups, excluding other exposure counts and totals', () => {
   const snapshot = fixture('T2')
   snapshot.srm.expected = { control: 0.5, variantA: 0.5 }
@@ -260,3 +316,18 @@ test('decided page health names the available discard action', () => {
   expect(dataQuality(snapshot, { status: 'decided' }).find(item => item.id === 'version-page-unchecked:/other')?.nextStep)
     .toBe("Couldn't check whether /other is published. Check that it is still published, or discard the winner.")
 })
+
+
+test('unchecked placement health uses the readiness warning and keeps placement rows distinct', () => {
+  const snapshot = makeSnapshot({ health: [
+    { code: 'placement-unchecked', detail: { collection: 'pages', id: 7, path: '/page' } },
+    { code: 'placement-unchecked', detail: { collection: 'pages', id: 8 } },
+  ] })
+  const rows = dataQuality(snapshot).filter(row => row.id.startsWith('placement-unchecked:'))
+  expect(rows.map(row => row.message)).toEqual([
+    "/page couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.",
+    "This page couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.",
+  ])
+  expect(rows.map(row => row.nextStep)).toEqual(['Open /page', 'Open the page'])
+  expect(new Set(rows.map(row => row.id)).size).toBe(2)
+}, 5_000) // Measured <1 ms locally; cap exceeds 3×.

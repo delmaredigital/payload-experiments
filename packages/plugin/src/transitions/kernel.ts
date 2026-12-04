@@ -1,9 +1,11 @@
-import { commitTransaction, initTransaction, killTransaction, type PayloadRequest } from 'payload'
-import { pooledExecutor, txExecutor, type Executor } from '../db/executor.js'
+import { commitTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { assertReadCommitted, initTransitionTransaction } from '../db/adapter.js'
+import { pooledExecutor, setTransitionTimeout, txExecutor, type Executor } from '../db/executor.js'
 import { lockTransitionScope } from '../db/locks.js'
 import { currentTxid, txidStatus } from '../db/txid.js'
 import { contentChangeSavepoint } from '../db/appends.js'
-import { XpRefusal } from '../errors.js'
+import { isPageBusy } from '../db/pageBusy.js'
+import { XpRefusal, XpStartTransactionOpen } from '../errors.js'
 import { buildAndStoreManifest } from '../manifest/compile.js'
 import type { DocId } from '../types/contracts.js'
 
@@ -15,6 +17,12 @@ export interface TransitionScope {
   bump?: boolean
   /** Best-effort content audit only; a borrowed transaction must never be killed here. */
   audit?: boolean
+  /** Trusted system transitions must commit their own transactions. */
+  requireOwnedTransaction?: boolean
+  /** Limit statement time for a scheduled stop run by results. */
+  deadline?: number
+  /** Guard an ordinary access-checked edit without bypassing the collection's lock hook. */
+  edit?: boolean
   excludeIds?: DocId[]
 }
 
@@ -34,15 +42,20 @@ export async function withTransition<T>(
   scope: TransitionScope,
   fn: (ctx: { exec: Executor; req: PayloadRequest }) => Promise<T>,
 ): Promise<{ result: T; revision?: number }> {
+  if (scope.requireOwnedTransaction && req.transactionID != null) {
+    throw new XpStartTransactionOpen()
+  }
   const hadTransition = Object.prototype.hasOwnProperty.call(req.context, 'xpTransition')
   const previousTransition = req.context.xpTransition
   let borrowedAudit = scope.audit === true && req.transactionID != null
   try {
-    const owns = await initTransaction(req)
+    const owns = await initTransitionTransaction(req, scope.deadline)
     borrowedAudit = scope.audit === true && !owns
     const exec = txExecutor(req)
-    req.context.xpTransition = true
     const work = async () => {
+      if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
+      if (!owns) await assertReadCommitted(req)
+      if (!scope.edit) req.context.xpTransition = true
       await lockTransitionScope(exec, scope)
       return fn({ exec, req })
     }
@@ -54,9 +67,11 @@ export async function withTransition<T>(
       }
       result = audit.result
     } else result = await work()
+    if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
     const revision = scope.bump === false ? undefined
       : (await buildAndStoreManifest(req, { excludeIds: scope.excludeIds })).revision
     if (owns) {
+      if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
       const xid = await currentTxid(exec)
       await commitTransaction(req)
       const status = await txidStatus(pooledExecutor(req.payload), xid)
@@ -67,6 +82,7 @@ export async function withTransition<T>(
     return revision === undefined ? { result } : { result, revision }
   } catch (error) {
     if (!borrowedAudit) await killTransaction(req)
+    if (!scope.audit && isPageBusy(error)) throw new XpRefusal('page-busy', "One of this test's pages is being saved right now. Try again in a moment.", undefined, 409, { cause: error })
     throw error
   } finally {
     if (hadTransition) req.context.xpTransition = previousTransition

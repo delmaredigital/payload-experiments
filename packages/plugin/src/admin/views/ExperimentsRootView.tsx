@@ -1,17 +1,11 @@
-import { accentStyles } from '../../ui/accent.js'
 import type { AdminViewServerProps } from 'payload'
 import { formatAdminURL } from 'payload/shared'
 import { notFound, redirect } from 'next/navigation.js'
-import { RenderServerComponent } from '@payloadcms/ui/elements/RenderServerComponent'
-import { serializeAttributeKeys, serializeFlagPoints, serializeMetricSources } from '../../collections/serialize.js'
-import { puckCollections } from '../../options.js'
 import { xpOptionsFromReq } from '../../options/fromReq.js'
-import type { ExperimentsAccess } from '../../types/contracts.js'
-import type { FlagDefault } from '../../types/manifest.js'
-import type { TestsRoute, TestsSurfaceProps } from '../../types/surface.js'
-import { XP_TESTS_SURFACE } from '../paths.js'
-import { SURFACE_COPY } from '../copy/surface.js'
-import { routeAccess } from './access.model.js'
+import type { TestsRoute } from '../../types/surface.js'
+import { surfaceUrls } from '../../testSurface/surfaceUrls.js'
+import { buildSurfaceProps } from './buildSurfaceProps.js'
+import { renderTestsSurface } from './renderTestsSurface.js'
 
 export async function ExperimentsRootView({ initPageResult, params, searchParams }: Pick<AdminViewServerProps, 'initPageResult' | 'params' | 'searchParams'>) {
   const { req } = initPageResult
@@ -26,6 +20,7 @@ export async function ExperimentsRootView({ initPageResult, params, searchParams
   else if (tail.length === 1 && tail[0] === 'goals') route = 'goals'
   else if (tail.length === 2 && tail[0] === 'goals') { route = tail[1] === 'new' ? 'goalNew' : 'goal'; if (route === 'goal') id = tail[1] }
   else if (tail.length === 1) { route = 'test'; id = tail[0] }
+  else if (tail.length === 2 && tail[0] === 'by-slug') { route = 'test'; id = tail[1] }
   else if (tail.length === 2 && tail[1] === 'results') { route = 'results'; id = tail[0] }
   else return notFound()
 
@@ -41,61 +36,17 @@ export async function ExperimentsRootView({ initPageResult, params, searchParams
     return redirect(formatAdminURL({ adminRoute,
       path: `${login}?redirect=${encodeURIComponent(currentPath)}` }))
   }
-  // Keep the server export importable in plain Node; Next loads the CSS-bearing client boundary when this view renders.
-  const { RootViewMessage } = await import('../components/RootViewMessage.js')
-  const options = xpOptionsFromReq(req)
-  async function permits(access: ExperimentsAccess): Promise<boolean> {
-    try { return await access({ req }) === true } catch { return false }
+  if (route === 'home' || route === 'goals') {
+    let canManage = false
+    try { canManage = await xpOptionsFromReq(req).access.manage({ req }) === true } catch { /* Deny failed access checks. */ }
+    if (!canManage) return renderTestsSurface(req, null)
+    return redirect(route === 'home' ? surfaceUrls.home(adminRoute, await searchParams) : surfaceUrls.goals(adminRoute, await searchParams))
   }
-  const canManage = await permits(options.access.manage)
-  const isAdmin = options.access.admin ? await permits(options.access.admin) : false
-  const canReadResults = options.access.readResults ? await permits(options.access.readResults) : canManage
-  if (routeAccess({ route, hasUser: true, canManage, canReadResults }) !== 'ok') {
-    return <RootViewMessage>{SURFACE_COPY.noAccess}</RootViewMessage>
+  const clientProps = await buildSurfaceProps({ req, route, id, searchParams })
+  if (clientProps?.canManage && id && tail[0] === 'by-slug') {
+    const result = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 1, where: { slug: { equals: id } } })
+    if (!result.docs[0]) return notFound()
+    clientProps.id = String(result.docs[0].id)
   }
-
-  const flagPoints = serializeFlagPoints(options)
-  // xp-state is manager-readable only. Results-only readers do not edit settings.
-  if (canManage && flagPoints.length) {
-    const state = await req.payload.findGlobal({ slug: 'xp-state', req, overrideAccess: false, depth: 0 })
-    const defaults = state.flagDefaults as Record<string, FlagDefault> | undefined
-    for (const point of flagPoints) point.effectiveDefaults = defaults?.[point.id]?.params ?? point.defaultParams
-  }
-  const registrations = puckCollections(options)
-  const pages = route === 'new' && canManage && options.puck?.enabled && registrations.length ? (await Promise.all(registrations.map(async ({ slug: collection }) => {
-    try {
-      const config = req.payload.config.collections.find(item => item.slug === collection)
-      const useAsTitle = config?.admin.useAsTitle ?? 'id'
-      const label = config?.labels.plural
-      // Keep /rsc dependency-safe: translations is not a declared runtime dependency,
-      // so a per-language label picks the request language, then English, then any string.
-      const byLanguage: Record<string, unknown> = label && typeof label === 'object' ? label : {}
-      const collectionLabel = typeof label === 'string' ? label
-        : [byLanguage[req.i18n?.language ?? 'en'], byLanguage.en, ...Object.values(byLanguage)].find((value): value is string => typeof value === 'string') ?? collection
-      const result = await req.payload.find({ collection, req, overrideAccess: false, depth: 0,
-        limit: 50, sort: '-updatedAt', draft: true, select: { [useAsTitle]: true } })
-      return result.docs.map(doc => {
-        const id = doc.id
-        const customUrl = options.admin?.editorUrl?.({ collection, id, draft: true })
-        const title = doc[useAsTitle]
-        return { collection, collectionLabel, id, title: typeof title === 'string' || typeof title === 'number' ? String(title) : String(id),
-          editorUrl: typeof customUrl === 'string' ? customUrl : formatAdminURL({ adminRoute, path: `/collections/${collection}/${encodeURIComponent(String(id))}` }) }
-      })
-    } catch { return [] }
-  }))).flat() : undefined
-  const descriptions = options.admin?.descriptions
-  const returnToTest = (await searchParams)?.return
-  const clientProps: TestsSurfaceProps = {
-    ...(typeof returnToTest === 'string' && /^[\w-]+$/.test(returnToTest) ? { returnToTest } : {}),
-    route, ...(id === undefined ? {} : { id }), adminRoute, apiRoute: req.payload.config.routes.api,
-    canManage, canReadResults, isAdmin, flagPoints, ...(pages === undefined ? {} : { pages }),
-    attributeKeys: serializeAttributeKeys(options), metricSources: serializeMetricSources(options),
-    ...(descriptions ? { admin: { descriptions: { ...descriptions } } } : {}),
-  }
-  function TestsSurfaceFallback() {
-    return <RootViewMessage alert>{SURFACE_COPY.notInstalled}</RootViewMessage>
-  }
-  const css = accentStyles(options.theme?.accent)
-  const surface = RenderServerComponent({ Component: XP_TESTS_SURFACE, Fallback: TestsSurfaceFallback, importMap: req.payload.importMap, clientProps })
-  return css ? <><style>{css}</style>{surface}</> : surface
+  return renderTestsSurface(req, clientProps)
 }

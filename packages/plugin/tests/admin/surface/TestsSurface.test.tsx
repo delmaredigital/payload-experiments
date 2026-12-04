@@ -4,26 +4,28 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
-import { props as testProps } from './readiness/fixtures.js'
+import { preflight, props as testProps } from './readiness/fixtures.js'
 
 const hook = vi.hoisted(() => vi.fn())
-vi.mock('@payloadcms/ui', () => ({ Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
+vi.mock('@payloadcms/ui', () => ({ useStepNav: () => ({ setStepNav: () => {} }), useLocale: () => ({}), Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('../../../src/admin/surface/useTestDocument.js', () => ({ useTestDocument: hook }))
-vi.mock('../../../src/admin/surface/results/ResultsBody.js', () => ({ ResultsBody: ({ renderPage }: import('../../../src/admin/surface/results/ResultsBody.js').ResultsPageParts & { renderPage?: (parts: import('../../../src/admin/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => renderPage ? renderPage({ children: <p>Results body</p>, actions: null, released: null }) : <p>Results body</p> }))
-vi.mock('../../../src/admin/surface/readiness/parts.js', () => ({ readinessParts: {
+vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: hook }))
+vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: ({ renderPage }: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts & { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => renderPage ? renderPage({ children: <p>Results body</p>, roundActions: {}, editOnPage: null, refresh: null, released: null }) : <p>Results body</p> }))
+vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   Banner: () => null, SaveStatus: () => null,
   sectionDone: () => ({ what: false, versions: false, win: false, who: true, length: false, advanced: true }),
 } }))
 beforeEach(() => {
   hook.mockReturnValue(testProps({ id: '123' }).test)
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ docs: [], totalDocs: 0 }))))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('/xp/pages?')
+    ? { docs: [{ id: 2, title: 'Welcome', path: '/welcome', published: true, editorUrl: '/editor/2' }], hasNextPage: false }
+    : { docs: [], totalDocs: 0 }))))
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 const props: TestsSurfaceProps = {
   route: 'home', id: '123', adminRoute: '/control', apiRoute: '/data', canManage: true, canReadResults: true,
   isAdmin: true, flagPoints: [], attributeKeys: {}, metricSources: [], admin: { descriptions: { setting: 'Site choices.' } },
-  pages: [{ collection: 'pages', collectionLabel: 'Pages', id: 2, title: 'Welcome', editorUrl: '/editor/2' }],
+  blockPageCollections: [{ slug: 'pages', label: 'Pages', editors: ['puck'] }],
 }
 test.each(['/control', '/'])('dispatches real home / new / test / results pages inside one shared main at %s', async adminRoute => {
   const root = adminRoute === '/' ? '' : adminRoute
@@ -44,18 +46,17 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
       expect(within(crumbs).queryByRole('link')).toBeNull()
       expect(within(crumbs).getByText('Tests').hasAttribute('href')).toBe(false)
       expect(await within(main).findByText('Create a test to learn what works.')).toBeTruthy()
-      expect(within(header).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe(`${root}/experiments/goals`)
+      expect(within(header).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe(`${root}/collections/xp-metrics`)
     } else {
-      expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe(`${root}/experiments`)
+      expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe(`${root}/collections/xp-experiments`)
       if (route === 'new') {
         expect(within(main).getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
         fireEvent.click(within(main).getByRole('button', { name: /A block on a page/ }))
-        expect(within(main).getByText('Welcome')).toBeTruthy()
-        expect(within(main).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/editor/2')
+        expect((await within(main).findByRole('link', { name: /Welcome/ })).getAttribute('href')).toBe('/editor/2')
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
         else expect(within(main).queryByLabelText('Test name')).toBeNull()
-        expect(hook).toHaveBeenCalledWith('123', { apiRoute: '/data' })
+        expect(hook).toHaveBeenCalledWith('123', { apiRoute: '/data', contentLocale: undefined, ...(route === 'test' ? { enabled: true, onDocument: undefined, onPreflight: undefined, requestPreflight: undefined } : {}) })
         if (route === 'results') expect(within(main).getByText('Results body')).toBeTruthy()
         else expect(within(main).getByRole('region', { name: /What you're testing/ })).toBeTruthy()
       }
@@ -67,14 +68,23 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
   }
 })
 
-test('results-only readers retain the shared main and the Tests breadcrumb link', () => {
+test('results-only readers retain the shared main and an unlinked Tests breadcrumb', () => {
   render(<TestsSurface {...props} route="results" canManage={false} />)
   expect(screen.getAllByRole('main')).toHaveLength(1)
   expect(within(screen.getByRole('main')).getByText('Results body')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe('/control/experiments')
+  expect(screen.queryByRole('link', { name: 'Tests' })).toBeNull()
+  expect(screen.getByText('Tests').hasAttribute('href')).toBe(false)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
   expect(hook).not.toHaveBeenCalled()
+})
+
+test('the test page header shows the pausing manager from preflight', () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const p = testProps({ status: 'paused', pausedAt }, { preflight: { ...preflight(), pauseAttribution: { name: 'Morgan Lee', pausedAt } } })
+  hook.mockReturnValue(p.test)
+  render(<TestsSurface {...props} route="test" />)
+  expect(screen.getByText('Paused by Morgan Lee on Dec 12').closest('header')).toBeTruthy()
 })
 
 test.each(['test', 'results'] as const)('%s has a single fallback title until the test name loads, and resets for another test', async route => {

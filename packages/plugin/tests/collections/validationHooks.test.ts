@@ -20,6 +20,13 @@ const arms = () => [
 ]
 const hooks = [createDefaults, flagControlParams, lockHook]
 
+test('block validate derives the same slots as create', async () => {
+  const { req } = setup()
+  const data = { kind: 'block', arms: arms() }
+  const result = await invoke(lockHook, { data, originalDoc: {}, operation: 'validate', req })
+  expect(result.arms.map((arm: { slot: string }) => arm.slot)).toEqual(['control', 'variantA'])
+})
+
 test.each(hooks)('%s handles create-validate exactly like create, without writes', async hook => {
   const { payload, req } = setup()
   const data = { kind: 'flag', flagPoint: 'card', status: 'running', phase: 12, arms: arms() }
@@ -38,7 +45,7 @@ test.each([undefined, null, {}])('create-validate supplies arms and duration wit
   expect(payload.calls).toEqual([])
 })
 
-test.each(hooks.flatMap(hook => ['draft', 'stopped', 'running', 'decided', 'archived'].map(status => ({ hook, status }))))(
+test.each(hooks.flatMap(hook => ['draft', 'stopped', 'running', 'paused', 'decided', 'archived'].map(status => ({ hook, status }))))(
   '$hook handles $status update-validate exactly like update, without writes', async ({ hook, status }) => {
     const { payload, req } = setup()
     // Zero is also an existing id: never decide based on truthiness or incoming data.id.

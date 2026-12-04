@@ -68,7 +68,7 @@ for (const original of ['/', '/original']) {
 }
 
 test('a signed version URL gets noindex even when route params name the Original', async () => {
-  trustedContext('/variant/?search=yes', 'GET', true, ['old'])
+  trustedContext('/variant/?search=yes', 'GET', true, [secrets[1]!])
   expect(await experimentMetadata(runtime(manifest([page()])).rt, '/original')).toEqual({ robots: { index: false }, alternates: { canonical: '/original' } })
 })
 test('an archived version URL canonicalises to the winner without noindexing the Original', async () => {

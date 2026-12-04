@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
-import type { SectionProps, TestDocApi } from '../../../../src/admin/surface/contracts.js'
-import type { TestDocument } from '../../../../src/admin/surface/testDocument.model.js'
+import type { SectionProps, TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
+import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import type { PreflightResult } from '../../../../src/types/endpoints.js'
 
 export const doc: TestDocument = {
@@ -13,7 +13,7 @@ export const preflight = (checks: PreflightResult['checks'] = []): PreflightResu
 export function props(document: Partial<TestDocument> = {}, test: Partial<TestDocApi> = {}): SectionProps {
   return {
     test: { doc: { ...doc, ...document }, preflight: preflight(), preflightError: null, preflightPending: false, hasUnsaved: false, stale: false, saving: 'idle', loadState: 'ready', errors: {},
-      stage: vi.fn(), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}), ...test },
+      chosenPages: {}, trackDraft: vi.fn(), choosePage: vi.fn(async () => {}), stage: vi.fn(() => true), commit: vi.fn(async () => {}), reload: vi.fn(async () => {}), refreshPreflight: vi.fn(async () => {}), ...test },
     surface: { apiRoute: '/custom-api', adminRoute: '/admin', canManage: true, canReadResults: false, isAdmin: true, flagPoints: [], metricSources: [], attributeKeys: {} },
   }
 }

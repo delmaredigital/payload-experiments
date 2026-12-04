@@ -3,6 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import * as paths from '../../src/admin/paths.js'
 const admin = [
+  ['XP_GOAL_FIELD', 'XpGoalField', 'goals/XpGoalField'],
+  ['XP_TEST_BLOCK', 'TestBlockField', 'blocks/TestBlockField'],
+  ['XP_BLOCK_STATUS', 'BlockStatusField', 'blocks/BlockPanel'],
+  ['XP_BLOCK_ROW_LABEL', 'BlockSlotRowLabel', 'blocks/BlockPanel'],
+  ['XP_COPY_ORIGINAL', 'CopyOriginalField', 'blocks/BlockPanel'],
+  ['XP_PLACEMENT_STATUS', 'PlacementStatus', 'PlacementStatus'],
   ['XP_TESTS_NAV_CLIENT', 'TestsNavLink', 'TestsNavLink'],
   ['XP_TESTS_SURFACE', 'TestsSurface', 'surface/TestsSurface'],
   ['XP_TESTS_DASHBOARD_CARDS', 'TestsDashboardCards', 'TestsDashboardCards'],
@@ -26,12 +32,15 @@ const retiredFiles = [
   'admin/results/ResultsView.tsx',
 ]
 const views = [
+  ['XP_TESTS_COLLECTION_LIST', 'TestsCollectionListView'],
+  ['XP_GOALS_COLLECTION_LIST', 'GoalsCollectionListView'],
+  ['XP_GOAL_EDIT_REDIRECT', 'GoalEditRedirect'],
   ['XP_TESTS_NAV_LINK', 'TestsNavLinkServer'],
   ['XP_TESTS_VIEW', 'ExperimentsRootView'], ['XP_TESTS_LIST_REDIRECT', 'CollectionListRedirect'], ['XP_TEST_EDIT_REDIRECT', 'CollectionEditRedirect'],
 ] as const
 const files = [
   'admin/surface/newTest/NewTest.tsx', 'admin/surface/ResultsRoute.tsx',
-  ...admin.map(([, , file]) => `admin/${file}.tsx`),
+  ...new Set(admin.map(([, , file]) => `admin/${file}.tsx`)),
   'client/ExperimentsProvider.tsx', 'client/useFlagPoint.ts', 'client/useExperiment.ts', 'client/ExperimentPageview.tsx', 'client/trackConversionBeacon.ts',
   'puck/ExperimentSlot.tsx', 'puck/experimentSlotField.ts', 'puck/editor/ExperimentSlotEditor.tsx', 'fields/armSelect.ts',
 ]
@@ -56,6 +65,6 @@ test('one import-map constant for every admin component', () => {
   for (const [constant, name] of admin) expect(paths[constant]).toBe(`@delmaredigital/payload-experiments/admin/client#${name}`)
 })
 
-test.each(retiredFiles)('%s is retired', file => {
+test.each(retiredFiles.flatMap(file => [file, file.replace(/^admin\//, 'testSurface/')]))('%s is retired', file => {
   expect(existsSync(new URL(`../../src/${file}`, import.meta.url))).toBe(false)
 })

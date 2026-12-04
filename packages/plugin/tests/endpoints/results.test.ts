@@ -22,19 +22,63 @@ const snap = (id: number, round: number, computedAt: string) => ({ id, experimen
 test('returns phase summaries and null snapshot before first run, passes req and access posture', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
   vi.mocked(newestSnapshotIds).mockResolvedValue([])
-  const payload = fakePayload({ collections: { 'xp-phases': [phase(1)] } })
+  const payload = fakePayload({ collections: { 'xp-phases': [{ ...phase(1), analysis: { plannedDurationDays: 28 } }] } })
   const req = fakeReq({ payload, routeParams: { id: 'exp' }, url: 'http://localhost/results' })
   const response = await handleResults(req, { options })
   expect(response.headers.get('cache-control')).toBe('no-store')
-  expect(await response.json()).toMatchObject({ phases: [{ phase: 1, arms: [{ label: 'Original' }, { label: 'Short form' }], metrics: [{ capNotice: 'no-history' }] }], snapshot: null })
+  expect(await response.json()).toMatchObject({ phases: [{ phase: 1, plannedDurationDays: 28, arms: [{ label: 'Original' }, { label: 'Short form' }], metrics: [{ capNotice: 'no-history' }] }], snapshot: null })
   expect(payload.calls.every(call => call.args.overrideAccess === false && call.args.req === req)).toBe(true)
+})
+
+test('clickGoal comes only from each frozen source, even when live goals have changed source', async () => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const frozen = phase(1)
+  const payload = fakePayload({ collections: {
+    'xp-phases': [{ ...frozen, metricDefinitions: [
+      { ...frozen.metricDefinitions[0], metricId: 'was-click', source: 'click:hero-cta' },
+      { ...frozen.metricDefinitions[0], metricId: 'now-click', role: 'secondary', source: 'events:signup' },
+    ] }],
+    'xp-metrics': [
+      { id: 'was-click', source: 'events:signup' },
+      { id: 'now-click', source: 'click:hero-cta' },
+    ],
+  } })
+  const response = await handleResults(fakeReq({ payload, routeParams: { id: 'exp' } }), { options })
+  const body = await response.json()
+  expect(body.phases[0].metrics[0]).toMatchObject({ metricId: 'was-click', clickGoal: true, browserWritable: true })
+  expect(body.phases[0].metrics[1]).not.toHaveProperty('clickGoal')
+  expect(body.phases[0].metrics.every((metric: Record<string, unknown>) => !Object.hasOwn(metric, 'source'))).toBe(true)
+  expect(payload.calls.some(call => call.args.collection === 'xp-metrics')).toBe(false)
+})
+
+test('retains round goal reporting provenance and recognizes current browser-written sources', async () => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const configs = [
+    { source: 'events:previous', browserWritable: true },
+    { source: 'events:signup', browserWritable: false },
+    { source: 'binomial' },
+  ]
+  const payload = fakePayload({ collections: { 'xp-phases': configs.map((definition, index) => {
+    const record = phase(index + 1)
+    return { ...record, metricDefinitions: [{ ...record.metricDefinitions[0], ...definition }] }
+  }) } })
+  const response = await handleResults(fakeReq({ payload, routeParams: { id: 'exp' } }), { options })
+  const body = await response.json()
+  expect(body.phases.map((round: { metrics: Array<{ browserWritable?: true }> }) => round.metrics[0]?.browserWritable))
+    .toEqual([true, true, undefined])
 })
 
 test('decided defaults to decision round, retains decision snapshot and offers selected round series', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'decided', snapshotId: 1, winnerArm: 'variantA' })
   vi.mocked(newestSnapshotIds).mockResolvedValue([2, 3])
+  const decision = snap(1, 1, '2026-10-02T00:00:00Z')
+  decision.snapshot.exposures = { ...decision.snapshot.exposures, cohortExits: 2 }
+  const latest = snap(2, 1, '2026-10-03T00:00:00Z')
+  const { cohortExits: _legacyMissing, ...legacyExposures } = latest.snapshot.exposures
   const payload = fakePayload({ collections: { 'xp-phases': [phase(1), phase(2, 'rollout')], 'xp-results-snapshots': [
-    snap(1, 1, '2026-10-02T00:00:00Z'), snap(2, 1, '2026-10-03T00:00:00Z'), snap(3, 2, '2026-10-04T00:00:00Z'),
+    decision, { ...latest, snapshot: { ...latest.snapshot, exposures: legacyExposures } }, snap(3, 2, '2026-10-04T00:00:00Z'),
   ] } })
   const invoke = (query = '') => handleResults(fakeReq({ payload, routeParams: { id: 'exp' }, url: `http://localhost/results${query}` }), { options })
   const response = await (await invoke()).json()
@@ -42,6 +86,8 @@ test('decided defaults to decision round, retains decision snapshot and offers s
   expect(response.snapshot.computedAt).toBe('2026-10-03T00:00:00Z')
   expect(response.decisionSnapshot.computedAt).toBe('2026-10-02T00:00:00Z')
   expect(response.decision).toEqual({ phase: 1, winnerArm: 'variantA' })
+  expect(response.snapshot.exposures.cohortExits).toBe(0)
+  expect(response.decisionSnapshot.exposures.cohortExits).toBe(2)
   const snapshotReads = payload.calls.filter(call => call.args.collection === 'xp-results-snapshots')
   expect(snapshotReads).toHaveLength(1)
   expect(snapshotReads[0]!.args).toMatchObject({ limit: 3, where: { id: { in: [2, 3, 1] } } })
@@ -149,4 +195,26 @@ test.each(['', 'abc', '-1', '0', '1.2', '9007199254740992'])('ill-typed phase=%s
 test('unknown experiment returns 404', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue(null)
   expect((await handleResults(fakeReq({ routeParams: { id: 'missing' } }), { options })).status).toBe(404)
+})
+
+test.each([true, false])('results describe the audience from its frozen rule and source round (manager %s)', async manage => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Checkout', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const source = phase(2)
+  const payload = fakePayload({ collections: {
+    'xp-experiments': [{ id: 'source', name: 'Earlier signup', arms: [{ key: 'variantA', label: 'Current label' }] }],
+    'xp-phases': [
+      { ...phase(1), targeting: [{ kind: 'cohort', experiment: 'source', phase: 2, arms: ['variantA'],
+        goal: { metricId: 'primary', completed: true }, include: true, key: 'private-membership-key' }] },
+      { ...source, id: 7, experiment: 'source' },
+      { ...phase(3), id: 8, experiment: 'source', arms: [{ key: 'variantA', label: 'Newer label' }] },
+    ],
+  } })
+  const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'exp' } })
+  const response = await handleResults(req, { options: { ...options, access: { ...options.access, manage: () => manage } } })
+  const body = await response.json()
+  expect(body.phases[0].cohortSummaries).toEqual([`People who saw Short form in ${manage ? 'Earlier signup' : 'an earlier test'} (round 2) and completed Signup`])
+  expect(JSON.stringify(body)).not.toContain('private-membership-key')
+  expect(payload.calls.every(call => call.args.overrideAccess === false && call.args.req === req)).toBe(true)
+  expect(payload.calls.some(call => call.args.collection === 'xp-experiments')).toBe(manage)
 })

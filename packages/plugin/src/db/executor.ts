@@ -4,9 +4,17 @@ import type { Payload, PayloadRequest } from 'payload'
 import { XpNoTransactionError } from '../errors.js'
 import { normalise, scanParameters } from './pgExecutor.js'
 import type { Executor } from './pgExecutor.js'
+import { ResultsBudgetError } from './pgExecutor.js'
 
 export type { Executor } from './pgExecutor.js'
 export { pgPoolExecutor, ownConnection, withStatementTimeout, raceDeadline, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS } from './pgExecutor.js'
+
+/** Bound statements in an owned results transition without racing a write or commit. */
+export async function setTransitionTimeout(exec: Executor, deadline: number): Promise<void> {
+  const remaining = Math.floor(deadline - Date.now())
+  if (remaining <= 0) throw new ResultsBudgetError()
+  await exec.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)])
+}
 
 type Database = { execute(query: ReturnType<typeof sql.raw>): Promise<unknown> }
 type PostgresDatabase = Pick<PostgresAdapter, 'schemaName' | 'drizzle' | 'sessions'>
@@ -25,14 +33,21 @@ function bind(text: string, params: unknown[]) {
   return sql.join(chunks, sql.raw(''))
 }
 
-export function txExecutor(req: PayloadRequest): Executor & { schemaName?: string } {
+type TransactionRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
+
+export async function transactionSession(req: TransactionRequest) {
+  const id = await req.transactionID
+  const session = id == null ? undefined : req.payload.db.sessions?.[id]
+  if (!session) throw new XpNoTransactionError()
+  return session
+}
+
+export function txExecutor(req: TransactionRequest): Executor & { schemaName?: string } {
   const db = req.payload.db as PostgresDatabase
   return {
     schemaName: db.schemaName,
     async query<R>(text: string, params: unknown[] = []) {
-      const id = await req.transactionID
-      const session = id == null ? undefined : db.sessions?.[id]
-      if (!session) throw new XpNoTransactionError()
+      const session = await transactionSession(req)
       return normalise<R>(await (session.db as Database).execute(bind(text, params)))
     },
   }

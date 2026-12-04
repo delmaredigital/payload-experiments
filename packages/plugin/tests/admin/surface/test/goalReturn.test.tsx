@@ -4,12 +4,12 @@ import type { ComponentProps } from 'react'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { XP_IF_UPDATED_AT_HEADER } from '../../../../src/constants.js'
-import { GoalSection } from '../../../../src/admin/surface/test/GoalSection.js'
-import { useTestDocument } from '../../../../src/admin/surface/useTestDocument.js'
-import type { TestDocument } from '../../../../src/admin/surface/testDocument.model.js'
+import { GoalSection } from '../../../../src/testSurface/surface/test/GoalSection.js'
+import { useTestDocument } from '../../../../src/testSurface/surface/useTestDocument.js'
+import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import { doc, preflight, props } from '../readiness/fixtures.js'
 
-vi.mock('@payloadcms/ui', () => ({ Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
+vi.mock('@payloadcms/ui', () => ({ useStepNav: () => ({ setStepNav: () => {} }), useLocale: () => ({}), Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 const surface = props().surface
 function TestGoal() {
@@ -79,7 +79,7 @@ test('a failed save also clears the goal param and does not reapply it on remoun
   expectCleared()
   view.unmount()
   render(<StrictMode><TestGoal /></StrictMode>)
-  await screen.findByRole('combobox', { name: 'Goal' })
+  await screen.findByRole('combobox', { name: 'Main goal' })
   await act(async () => {})
   expect(patches()).toHaveLength(1)
 })
@@ -90,9 +90,6 @@ test('only the main goal opens return mode; guardrail and supporting pickers nev
   const returnLinks = screen.getAllByRole('link').filter(link => link.getAttribute('href')?.includes('?return='))
   expect(returnLinks).toHaveLength(1)
   expect(returnLinks[0]!.textContent).toBe('Manage goals')
-  expect(returnLinks[0]!.closest('.xp-ui-field-label')?.querySelector('label')?.textContent).toBe('Goal')
-  for (const label of ['Must not get worse (optional)', 'Also keep an eye on (optional)']) {
-    expect(within(screen.getByRole('group', { name: label })).queryAllByRole('link')
-      .filter(link => link.getAttribute('href')?.includes('?return='))).toHaveLength(0)
-  }
+  expect(returnLinks[0]!.closest('.xp-ui-field-label')?.querySelector('label')?.textContent).toBe('Main goal')
+  expect(screen.getByText('Other goals · 2').closest('details')?.querySelectorAll('a')).toHaveLength(0)
 })

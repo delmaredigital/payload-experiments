@@ -16,7 +16,7 @@ const contextKeys = new Set(['experimentId', 'snapshotId', 'metricId', 'flagPoin
 const callbackAllowList = [
   { file: 'src/endpoints/events.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
   { file: 'src/server/recordExposures.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
-  { file: 'src/server/trackConversion.ts', parameter: 'message', owner: 'insertEvents', reason: 'Fixed dropped-event text.' },
+  { file: 'src/server/trackConversion.ts', parameter: 'message', owner: 'insertServerConversion', reason: 'Fixed dropped-event text.' },
   { file: 'src/hooks/hostHook.ts', parameter: 'name', owner: 'neverThrow', reason: 'Plugin hook label supplied by contentChanges.ts.' },
   { file: 'src/hooks/hostHook.ts', parameter: 'name', owner: 'neverThrowBefore', reason: 'Plugin baseline hook label supplied by contentChanges.ts.' },
   { file: 'src/client/beacon.ts', parameter: 'message', owner: 'warnOnce', reason: 'Existing client string-only diagnostics; no error objects.' },
@@ -197,7 +197,7 @@ function scan(text: string, file: string): Violation[] {
         if (name === 'error') report(property, 'log-context-key')
       } else if (name === 'msg') {
         if (!ts.isStringLiteralLike(unwrap(initializer))) report(property, 'log-message-literal')
-      } else if (!name || !contextKeys.has(name)) {
+      } else if ((!name || !contextKeys.has(name)) && !(file === 'src/endpoints/events.ts' && name === 'droppedRequests')) {
         // Rule 3 preserves this exact string-only manifest callback, including reason.
         if (!(file === 'src/manifest/compile.ts' && name === 'reason' && ts.isIdentifier(initializer) && allowedParameter(initializer))) report(property, 'log-context-key')
       } else if (!contextValue(initializer)) {
@@ -389,6 +389,12 @@ describe('logging source boundary', () => {
     expect(scan('payload.logger.warn({ slug, reason }, "Omitted")', 'src/manifest/compile.ts').length).toBeGreaterThan(0)
     expect(scan('function insertEvents(exec, rows, log = console.error) {}', 'src/db/events.ts')).toEqual([])
     expect(scan('function other(exec, rows, log = console.error) {}', 'src/db/events.ts').length).toBeGreaterThan(0)
+  })
+
+  test('only the browser events endpoint can log aggregate request drops', () => {
+    const text = 'payload.logger.warn({ droppedRequests: drops.count }, "Origin check")'
+    expect(scan(text, 'src/endpoints/events.ts')).toEqual([])
+    expect(scan(text, 'src/example.ts')).toHaveLength(1)
   })
 })
 

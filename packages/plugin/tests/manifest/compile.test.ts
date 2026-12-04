@@ -35,6 +35,17 @@ describe('pure manifest compiler', () => {
     expect(manifest.experiments[0]).toMatchObject({ phase: 2, phaseKind: 'test', seed: 'frozen|', coverage: 0.4, targeting: [], deferrable: false })
     expect(manifest.experiments[0]!.arms).toEqual(phase().arms.map(({ label: _label, ...arm }) => arm))
   })
+  test('compiled block slots and archived winners use the frozen version keys', () => {
+    const legacy = phase()
+    legacy.arms[0]!.slot = undefined
+    legacy.arms[1]!.slot = 'variantB'
+    legacy.arms[3]!.slot = 'control'
+    const running = experiment({ currentPhase: legacy })
+    const archived = experiment({ id: 2, slug: 'archived', status: 'archived', currentPhase: legacy, decision: { winnerArm: 'variantA' } })
+    const manifest = compileManifest(inputs([running, archived]), 1)
+    expect(manifest.experiments[0]!.arms.map(arm => arm.slot)).toEqual(['control', 'variantA', 'variantB', undefined])
+    expect(manifest.archivedWinners).toEqual({ archived: 'variantA' })
+  })
   test('layer slices provide allocation and force coverage 1', () => {
     const layered = experiment({ layer: { slug: 'marketing' }, layerSlices: [2, 4, 9] })
     expect(compileManifest(inputs([layered]), 1).experiments[0]).toMatchObject({ coverage: 1, layer: { slug: 'marketing', slices: [2, 4, 9] } })
@@ -114,7 +125,7 @@ describe('pure manifest compiler', () => {
     const keys = { age: { type: 'number' }, source: { type: 'string' }, loggedIn: { type: 'boolean' } } as const
     const targeting = compileManifest(inputs([e]), 1, { attributeKeys: keys }).experiments[0]!.targeting
     expect(targeting.map(rule => rule.type)).toEqual(['number', 'string', 'boolean'])
-    expect(e.currentPhase!.targeting.every(rule => rule.type === undefined)).toBe(true)
+    expect(e.currentPhase!.targeting.every(rule => rule.kind !== 'cohort' && rule.type === undefined)).toBe(true)
     e.currentPhase!.targeting = targeting
     const retyped = { age: { type: 'string' } } as const
     for (const attributeKeys of [undefined, keys, retyped, {}]) {
@@ -208,4 +219,44 @@ test('excluding deleted experiment routing keeps its shipped flag default unless
   const source = inputs([experiment({ status: 'archived', decision: { winnerArm: 'variantA' } })], { excludeIds: [1], flagDefaults: defaults })
   expect(compileManifest(source, 1)).toMatchObject({ experiments: [], archivedWinners: {}, archivedPages: {}, flagDefaults: defaults })
   expect(compileManifest({ ...source, pruneFlagDefaultIds: [1] }, 1).flagDefaults).toEqual({})
+})
+
+
+test.each(['running', 'decided', 'rollout'] as const)('loads and stamps frozen cohort rules for %s entries in phase order', async kind => {
+  const targeting: ManifestPhase['targeting'] = [
+    { kind: 'cohort', key: 'open', experiment: '7', phase: 1, arms: ['variantA'], include: false },
+    { attribute: 'loggedIn', op: 'eq', type: 'boolean', value: true },
+    { kind: 'cohort', key: 'ended', experiment: '8', phase: 2, arms: ['variantA'], include: true },
+  ]
+  const current = phase({ targeting, ...(kind === 'rollout' ? { phaseKind: 'rollout', phase: 2 } : {}) })
+  const doc = experiment({ status: kind === 'running' ? 'running' : 'decided',
+    ...(kind === 'running' ? {} : { decision: { winnerArm: 'variantA' } }) })
+  const find = vi.fn()
+    .mockResolvedValueOnce({ docs: [doc] })
+    .mockResolvedValueOnce({ docs: [current] })
+  if (kind === 'rollout') find.mockResolvedValueOnce({ docs: [phase({ targeting })] })
+  find.mockResolvedValueOnce({ docs: [
+    { experiment: 7, phase: 1, endedAt: null },
+    { experiment: 8, phase: 2, endedAt: '2026-12-04T12:00:00Z' },
+  ] })
+  const req = { payload: { find, findGlobal: vi.fn(async () => ({})) } } as unknown as PayloadRequest
+  const loaded = await loadManifestInputs(req)
+  expect(find).toHaveBeenLastCalledWith(expect.objectContaining({ collection: 'xp-phases', req, overrideAccess: true }))
+  const onInvalid = vi.fn()
+  expect(compileManifest(loaded, 1, { onInvalid }).experiments).toMatchObject([{
+    targeting: [targeting[1]], cohorts: [
+      { key: 'open', include: false, sourceClosedAt: null },
+      { key: 'ended', include: true, sourceClosedAt: '2026-12-05T12:00:00.000Z' },
+    ],
+  }])
+  expect(onInvalid).not.toHaveBeenCalled()
+})
+
+test('archived routing ignores targeting, so a cohort-targeted test still serves its winner to everyone', () => {
+  const onInvalid = vi.fn()
+  const doc = experiment({ status: 'archived', decision: { winnerArm: 'variantA' }, currentPhase: phase({ targeting: [
+    { kind: 'cohort', key: 'key', experiment: '7', phase: 1, arms: ['variantA'], include: true },
+  ] }) })
+  expect(compileManifest(inputs([doc]), 1, { onInvalid }).archivedWinners).toEqual({ [doc.slug]: 'variantA' })
+  expect(onInvalid).not.toHaveBeenCalled()
 })

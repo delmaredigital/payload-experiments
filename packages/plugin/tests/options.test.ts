@@ -8,10 +8,10 @@ test('resolves access, events and puck defaults without mutating the input', () 
   const input: ExperimentsPluginOptions = sampleOptions()
   const options = resolveOptions(input)
   expect(options.access).toEqual({ manage: input.access.manage, admin: input.access.manage, readResults: input.access.manage, readIdentities: input.access.manage })
-  expect(options.events).toEqual({ retentionDays: 180, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, dimensions: [] })
+  expect(options.events).toEqual({ rateLimit: false, retentionDays: 180, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, dimensions: [] })
   expect(options.puck).toEqual({ enabled: false, collections: [] })
   expect(input.access.admin).toBeUndefined()
-  expect(input.events).toBeUndefined()
+  expect(input.events).toEqual({ rateLimit: false })
   expect(input.puck).toBeUndefined()
   expect(options.flagPoints).not.toBe(input.flagPoints)
   expect(options.attributeKeys).not.toBe(input.attributeKeys)
@@ -34,8 +34,8 @@ test('preserves overrides and defaults identities to admin', () => {
 })
 
 test('optional registrations default to empty containers', () => {
-  const { runtime, access } = sampleOptions()
-  expect(resolveOptions({ runtime, access })).toMatchObject({ flagPoints: [], metricSources: [], eventSources: [], attributeKeys: {} })
+  const { runtime, access, events } = sampleOptions()
+  expect(resolveOptions({ runtime, access, events })).toMatchObject({ flagPoints: [], metricSources: [], eventSources: [], attributeKeys: {} })
 })
 
 test.each([undefined, null, true, 'yes', {}])('requires a manage function (%j)', manage => {
@@ -94,9 +94,9 @@ test.each([{ country: { type: 'object' } }, { country: { type: 'string', values:
 
 test.each(['maxBodyBytes', 'retentionDays'] as const)('validates events.%s', key => {
   for (const value of [NaN, Infinity, -Infinity, -1, 0, 1.5]) {
-    expect(() => resolveOptions({ ...sampleOptions(), events: { [key]: value } })).toThrow(`events.${key} must be a finite positive integer`)
+    expect(() => resolveOptions({ ...sampleOptions(), events: { rateLimit: false, [key]: value } })).toThrow(`events.${key} must be a finite positive integer`)
   }
-  expect(resolveOptions({ ...sampleOptions(), events: { [key]: 1 } }).events?.[key]).toBe(1)
+  expect(resolveOptions({ ...sampleOptions(), events: { rateLimit: false, [key]: 1 } }).events?.[key]).toBe(1)
 })
 
 test('puck defaults enabled to true when collections are registered', () => {
@@ -117,7 +117,7 @@ test('normalises mixed collection forms once without mutating registrations', ()
 
 test('copies configured dimension names without mutating the host options', () => {
   const dimensions = ['registrationSource', 'loggedIn']
-  const options = resolveOptions({ ...sampleOptions(), events: { dimensions } })
+  const options = resolveOptions({ ...sampleOptions(), events: { rateLimit: false, dimensions } })
   expect(options.events?.dimensions).toEqual(dimensions)
   expect(options.events?.dimensions).not.toBe(dimensions)
 })

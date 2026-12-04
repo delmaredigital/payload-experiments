@@ -9,7 +9,9 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### stats
 
-### plugin
+#### Changed
+
+- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
 ## [0.20.0-next.1] - 2026-11-04
 
@@ -37,6 +39,429 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
+
+## [0.5.0] - 2026-12-04
+
+### plugin
+
+#### BREAKING
+
+1. Run `payload migrate:create` in the host app and apply the migration with `payload migrate`. The migration makes these schema changes.
+
+   - Adds `paused` to the experiment and experiment-version status enums. Adds pause fields (`pausedAt`, `pausedBy`, `pauseReason`), schedule fields (`schedule.startAt`, `schedule.endAt`, `schedule.timeZone`), and claim bounds (`claimFrom`, `claimTo`) to experiments and their versions.
+   - Adds schedule-window tables (`xp_experiments_schedule_windows`, `_xp_experiments_v_version_schedule_windows`) and round JSON columns (`pauses`, `schedule`, `schedule_changes` on `xp_phases`).
+   - Adds `kind`, `sourceExperiment`, `sourcePhase`, `goalMetric`, `goalCompleted`, and `include` to targeting rows and their versions, plus the `xp_experiments_targeting_arms` and `_xp_experiments_v_version_targeting_arms` tables for selected versions. Adds the targeting enums, defaults existing rules to `attribute`, and makes `attribute`, `op`, and `value` nullable for cohort rows.
+   - Adds `xp_cohorts` for audience build state and `xp_cohort_members` for membership and entry/exit timestamps, with the cohort state enum, indexes, and Payload's locked-document relationships for both collections.
+
+   Migration impact: required for every host.
+
+2. Set `timeZone` to an IANA time zone such as `America/New_York` in `createExperimentsPlugin` if you use schedules. Migration impact: plugin configuration for hosts using schedules.
+3. Set `cohorts: { proxyLookup: true }` in `createExperimentsPlugin` and `lookupCohorts: createPostgresCohortLookup({ pool })` in `defineExperimentsProxyRuntime` if you use audiences from earlier tests. Migration impact: plugin and proxy configuration for hosts using earlier-test audiences.
+
+[Full upgrade instructions](https://plugins.delmaredigital.com/docs/experiments/upgrading)
+
+#### Added
+
+- **Pause** a live test with an optional reason. Everyone sees the Original while the test is paused, and the test records no exposures. **Resume** continues the same round with the same assignments and results. Paused tests keep their claim on the place they run. Migration impact: the pause status and fields in the upgrade above.
+
+- **Schedule** a test to start at a future date and time, and optionally set an end date. The test starts and stops serving versions at the configured times. After the end date, the next results run marks a running test stopped and records the scheduled end time. A paused test that reaches its end date is stopped when you choose **Resume**. Use **Change end date** to adjust or remove the end date, or **Cancel schedule** before the test goes live to put it back exactly as it was: Draft if it had never run, otherwise Stopped with its previous round. Migration impact: the schedule and round history fields in the upgrade above.
+
+- **Recurring hours** let a test run on selected days and times in its time zone, including overnight. The windows are strict. Outside them, everyone sees the Original and the test records no exposures. Migration impact: the schedule-window tables in the upgrade above.
+
+- Tests can share a page path, flag point, or traffic group when their overall date ranges do not overlap. Conflict checks use the overall start and end dates even when recurring hours differ. Existing claims use the round's start date and have no scheduled end. Migration impact: the claim bounds in the upgrade above.
+
+- Planned duration, results progress, and time-to-answer estimates count active days. Results exclude exposures from inactive time. A conversion during inactive time can still count if it follows a prior exposure, falls within its attribution window, and occurs before the round ends. Results show `paused-share` when manual pauses exceed 25% of elapsed round time and `schedule-population` to describe visitors covered by recurring hours. Existing snapshots remain readable. Migration impact: the round timing fields in the upgrade above.
+
+- Under **Who takes part**, use **Add people from an earlier test** to include or exclude people who saw selected versions in a specific round, optionally filtering by whether they completed a goal. Eligible rules can use a live source and refresh through the results cron. Rules for people who didn't complete a goal wait until 24 hours after the earlier round ends. Setup shows an estimated audience size when available. Round dates read in the site's time zone; people who can't read the earlier test's results see only **Latest round**. If Start needs more time, choose **Build the audience** and then start the test. Results report people who left the audience after exposure (`snapshot.exposures.cohortExits`). They see the Original afterward and stay in the results. Migration impact: the audience schema and opt-in configuration in the upgrade above.
+
+- The proxy batches earlier-test audience checks into one Postgres lookup when needed, including linked identities across devices. A missing, failed, or timed-out lookup serves the Original without recording exposures for the affected tests. The signed `xp_c` cookie caches membership answers for closed source rounds for up to 24 hours, is limited to 1 KB, and is bound to the visitor and user IDs. Migration impact: wire `lookupCohorts` as described above when using earlier-test audiences.
+
+- The management API adds `POST <apiRoute>/xp/experiments/:id/{pause,resume,reschedule,cancel-schedule,build-cohorts}` and `GET <apiRoute>/xp/cohort-sources`. The package root exports `isValidTimeZone`, `CohortRule`, and `FrozenCohortRule`. `/runtime/proxy` exports `createPostgresCohortLookup` and `CohortLookup`. Migration impact: update API allowlists or rate-limit rules if your host applies them. Update exhaustive handling of `Status`, `RefusalCode`, and `SnapshotHealth` if you use these types.
+
+- The `cohort-no-exposures` health item flags a running audience-targeted test that has zero exposures after an hour of active time and points to the proxy wiring. Migration impact: none beyond the audience setup above.
+
+#### Changed
+
+- The README opens with links to the documentation site and an animated example of the editor, and npm's homepage link points to the docs. Migration impact: none.
+
+## [0.4.1] - 2026-12-04
+
+### stats
+
+### plugin
+
+#### Fixed
+
+- The test panel in the page editor no longer logs a React key warning. Migration impact: none.
+
+#### Security
+
+- The workspace lockfile now pins patched versions of transitive build and test dependencies (cross-spawn, dompurify, esbuild, minimatch, next, undici, uuid). None of them ship in the published packages, so hosts have nothing to do. Migration impact: none.
+
+## [0.4.0] - 2026-12-03
+
+### stats
+
+### plugin
+
+First stable release. A/B testing for Payload CMS and Next.js that runs in your own app and Postgres database, with no outside service: test a block on a page (in Puck or a Payload blocks field), a whole page against another page, or a setting. Editors set up, run and decide tests in the Tests admin; goals cover outcomes such as signups and named clicks on buttons and links; the Puck Test block creates a test and shows its setup and results in the editor. The release candidate sections below record each change.
+
+- Fixed: admin dates read in American order (Dec 3, 2026) and in the viewer's own time zone; a test started in the evening no longer shows the next day. Migration impact: update host tests and screenshots that match plugin date strings.
+
+- Fixed: the new-test wizard labels its steps by editor when a page type supports both the Puck editor and the page editor. For page types that use only the page editor, the wizard says to open the page before choosing a block. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: status, readiness, validation, copy and block messages use the test's own control label instead of always saying "the Original". Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: the running results verdict gives the planned end and explains when current traffic may require more time. Repeated recommendations were removed. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: the Days tile and Tests list count the start day as Day 1 and cap the count at the planned duration. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: Results show Chance to win only for Bayesian analyses. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: the Puck **Configure test** drawer shows which versions have content on the canvas, including before the page is saved. Migration impact: none.
+
+#### Added
+
+- The results endpoint's `phases[]` entries include `plannedDurationDays` for test rounds. Migration impact: none.
+
+## [0.4.0-rc.11] - 2026-12-03
+
+### plugin
+
+- Changed: running-test actions are ordered **Decide**, **Add a goal**, **Let more people in**, and **Stop** in the test list, setup, results, and Puck sidebar. Decide is primary, and Stop is destructive and last. Results puts **Back to setup**, **Edit on page** when available, and **Refresh results** in the header, with the last update time. The running-test list counts the start day as Day 1. Migration impact: none.
+
+- Changed: Tests, the new-test wizard, setup, results, Goals, and both goal forms have consistent breadcrumbs and browser tab titles. The wizard keeps the selected test kind in view with a **Change** link and puts **Back** beside the next action. Migration impact: none.
+
+- Changed: locked sections explain the lock once and hide controls that cannot be used, such as adding, splitting, or removing versions. Locked values stay readable. The goal section still explains how to add a goal while a test runs, and the flag point explains when it was set. Setup shows human-readable advanced values, the planned end date in place of locked duration guidance, a clearer page link, and the current setting value. At 100% participation it says everyone who matches the audience takes part. Migration impact: none.
+
+- Changed: setup, confirmations, and results verdicts, comparisons, and recommendations use the control version's saved label. Setup, results, and goal usage share the labels **Main goal**, **Also tracked**, and **Must not get worse**. Migration impact: update host tests and screenshots that match plugin UI strings or exact accessible names.
+
+- Changed: **Decide** asks for a **Winning version** with the placeholder **Choose a version** and labels the optional note **Decision note (optional)**. It warns when there are no exposures or no results snapshot, and **Decide anyway** lets the editor confirm the choice. **Add a goal** explains whether there are no goals or every goal is already attached, and offers **Create a goal** with a return link to the test. Migration impact: none.
+
+- Fixed: comboboxes have a single accessible name, version articles use their visible labels, and open dialogs make the page behind them inert, including the sticky test action bar. Migration impact: none.
+
+- Added: search the Goals list by name, open a goal by its name, and use its row menu for available actions such as deleting an unused goal. **Measured by** shows friendly source labels, including host-registered events, on both goal forms. Goal dropdowns use the same comboboxes as test setup. Migration impact: tests that use native select helpers on goal forms should choose an option from the combobox instead.
+
+- Changed: existing goals autosave and show save status. **New goal** derives **Short name** from **Name** until you edit it yourself and uses **Create goal** to submit. **Count results for (days)** takes whole days and preserves existing fractional-day windows until edited. Revenue goals always use a percentile or fixed cap, with the largest 1% limited by default. **Don't limit** appears only on goals that may be uncapped. Results explain the cap configured for the round. Migration impact: `attributionWindowHours` still stores hours and cap fields retain their stored types. No schema migration is needed.
+
+- Changed: the Puck sidebar hides **Copy [version] here** and **Split evenly** when versions are locked, shows one running notice, and gives **More**, **Collecting**, and **Refresh** a shared row. The block's display label is **Test block**. Migration impact: the block slug and Puck type key stay the same.
+
+- Recommended: upgrade to payload-puck 0.12.6 to fix the 0.12.5 dark-mode regression that made the Outline, Audit, and History panels hard to read in the Payload admin. Migration impact: update the host's payload-puck dependency if you use it. This is a recommendation and adds no peer requirement.
+
+## [0.4.0-rc.10] - 2026-12-02
+
+### plugin
+
+- Changed: manage test actions from setup, results, or a row menu in All tests. Stopped tests have their own group, and archive and delete confirmations explain what happens to visitors, content, and results. Starting the first round or a new round always asks for confirmation and shows any readiness warnings. Irreversible actions use the destructive confirmation style. Admin and Puck confirmations share keyboard focus and refusal handling. Migration impact: none. See BREAKING if you mount `TestsSurface` directly.
+
+- Added: whole-page tests can copy the Original into a draft for a version. Omit `pages.collections[].copy` or set it to `false` for manual setup. Set it to `true` for inferred addresses backed by a unique text field, or pass `{ overrides(doc, { req, path, suffix }) }` to customize fields for the proposed address. The callback can run more than once and must be read-only. Return `null` for manual setup. The manual wizard uses numbered steps in place of `copyHint`. `copyUrl` and `copyLabel` still customize the manual link. Migration impact: none. Enabling copying is opt-in and needs no schema migration.
+
+- Added: `GET <apiRoute>/xp/experiments/:id/duplicate-original?arm=<key>` returns a `CopyPagePlan` with `title`, `path`, `phase`, `updatedAt`, `originalId`, and `originalUpdatedAt`. `POST` to the same route sends that plan plus `arm` and requires `x-xp-if-updated-at` to equal the plan's `updatedAt`. The response is `CopyPageResult` with `{ doc, copy: { id, title, path, editorUrl } }`. Both types are exported from the package root. The routes require `access.manage` and use the editor's collection access. Migration impact: none.
+
+- Added: `GET <apiRoute>/xp/experiments/:id/version` requires `access.manage` and returns `{ updatedAt, status, phase }`. A visible, active test page polls it about every five seconds for changes from other browsers. Tabs in the same browser notify one another after plugin saves and actions. If you apply WAF or rate-limit rules to `/api/xp/*`, allow the version route and its polling cadence on your configured API route. Migration impact: none.
+
+- Added: `GET <apiRoute>/xp/pages` supports `mode=block` for registered Payload blocks and Puck collections. New test uses the same searchable, paged picker for block and whole-page choices. Lists use the latest readable drafts where supported, keep the published address for whole-page selection, and sort by `-updatedAt` with `-id` as a tie-breaker or as the sole sort for collections without timestamps. `PagesResult` adds optional `totalDocs`, `pagingCounter`, and `pageLimitReached`. Its `PageRow` adds optional `address`, `draftAddress`, `status`, `updatedAt`, `editor`, and `editorUrl`. Exact `path` lookups retain the basic row shape and can now find readable drafts. Migration impact: none. Custom pickers can consume the new fields and should expect the new list order.
+
+- Changed: `POST <apiRoute>/xp/experiments/:id/add-metric` accepts optional `phase` in `AddMetricBody`. It returns HTTP `409` with code `round-changed` if the reviewed or initially read round changes before the write. Migration impact: custom clients should refresh the test before retrying a round conflict. Existing request bodies remain valid.
+
+- Changed: `GET <apiRoute>/xp/editor-surface` can return `copyEnabled: true` for opted-in `pageCollections` entries. Whole-page preflight can identify a readable draft-only page at a conventional address even when the host lookup only returns published pages. Migration impact: none.
+
+- Fixed: the test page preserves unfinished edits during live updates and rechecks readiness when you return after editing a linked page. Quick successive edits in the same tab save in order. If a saved value changes while you edit it, choose **Save my edit** or **Use saved value**. Migration impact: none.
+
+- Fixed: a throwing host `admin.editorUrl` callback falls back to the collection editor for the affected picker row. Migration impact: none.
+
+- Fixed: the Puck sidebar rechecks readiness after a successful page save, publish, or unpublish notice. Use payload-puck 0.12.5 or later for immediate refresh. While a placement notice is visible and the editor tab is active, checks continue about every four seconds. Migration impact: none. Older supported Puck versions refresh on the next check.
+
+### BREAKING
+
+- Changed: `RefusalCode` gains `copy-unavailable`, `copy-not-enabled`, `copy-no-access`, `copy-unique-field`, `copy-orphaned`, and `transaction-lost`. These additions also flow through `ErrorEnvelope` and the `code` on the refused branch of `StartExperimentResult`. Migration impact: update exhaustive TypeScript switches and records over these unions. No schema change is needed.
+
+- Changed: `/admin/client`'s `TestsSurface` accepts `blockPageCollections` in place of the `pages` prop. The new prop describes collections with `{ slug, label, editors }`, where each editor is `puck` or `blocks`. The picker loads rows through `/xp/pages`. Migration impact: if you mount `TestsSurface` directly and supply `pages`, pass collection metadata as `blockPageCollections`. The plugin's registered views already supply it.
+
+## [0.4.0-rc.9] - 2026-12-02
+
+### plugin
+
+- Added: results warn when the share of visitors taking a browser-reported action within seconds of arrival differs substantially across versions. Page design or automated traffic can contribute. Valid pre-rc.9 IDs count as returning visitors, including after the proxy upgrades their cookies. The warning leaves counts and verdicts unchanged. Migration impact: timing uses the existing event attributes field. See BREAKING for readers of `SnapshotHealth`.
+
+- Added: setup, readiness, and results explain when the primary goal is reported by visitors' browsers. Preflight can return `browserWritablePrimaryId`, and results can mark a round's `metrics[]` entries with `browserWritable: true`. Migration impact: none. These fields are optional, and neither needs a schema change.
+
+- Changed: visitor cookies carry signed issue and renewal times. Until the cutoff, the proxy upgrades a valid older cookie without changing its visitor ID. The proxy renews active cookies without changing the ID, and the server checks expiry against the signed renewal time. Migration impact: see BREAKING for the cookie settings and rollout steps.
+
+- Changed: a new visitor ID is issued before the first eligible document request or App Router client-side navigation renders, including a refresh after consent. Bots, HEAD requests, marked prefetches, and other subresource requests leave issuance capacity unused. When issuance is refused, visitor tests serve the Original without an exposure. Signed-in visitors without a visitor cookie keep their user-test assignments and can send browser events for those tests using their verified account. Migration impact: see BREAKING for the limiter and Next.js configuration.
+
+- Changed: browser event requests use Fetch Metadata when present and fall back to the configured public origin when an older client supplies `Origin` or `Referer`. Same-origin requests work on preview and alternate domains. Origin refusals produce a rate-limited server warning with a drop count. An invalid `events.origin` is rejected. Startup warns if `events.origin` is omitted and Payload's `serverURL` provides no usable origin. Migration impact: see BREAKING for origin configuration. No schema change is needed.
+
+- Changed: the test page keeps the saved status current while you work, including when you return to the tab. The test page and Puck keep unfinished edits during refreshes. If a saved value changed, you can choose to save your edit or use the saved value. Traffic percentages for all versions are submitted in one save. You can copy or discard edits to fields that become locked. Start waits for unfinished edits, and Stop stays available for a running test. A collection PATCH refusal with code `stale-edit` now says “This test changed. Read the latest settings and try again.” Puck shows “This test changed. Check the saved settings and try again.” Preflight's optional `document` field reports the saved `status`, `phase`, and `updatedAt` used for the check. The `start`, `stop`, `allocate`, `decide`, `archive` (including discard winner), `release-holdout`, `release-pages`, and `make-content` REST actions accept an optional `phase` and return HTTP `409` with code `round-changed` if the saved round has changed. The package root exports `RoundBody` for this request field. Migration impact: match refusals by code if your client compares message text. Clients can opt into round checks. No schema change is needed.
+
+- Changed: traffic-split guidance names automated traffic as a possible cause of a sample-ratio mismatch. Migration impact: none.
+
+- Fixed: `trackConversion` scopes the idempotency key to the event name. Migration impact: see BREAKING for the writer rollout.
+
+### BREAKING
+
+- Changed: the plugin and proxy require explicit rate-limit decisions for browser events and visitor ID issuance. Migration impact: set `events.rateLimit` in `createExperimentsPlugin` and `rateLimitUnit` in `defineExperimentsProxyRuntime`. Limit events by the verified `unitId` and `unitType`, with a higher cap by trusted client address sized for shared networks. Limit issuance by trusted client address. Pass `false` for an option only if an upstream control limits those requests. If a limiter fails, its requests are refused until it recovers. Hosts adopting the [Postgres helper](https://plugins.delmaredigital.com/docs/experiments/installation#rate-limit-browser-traffic) must create its table in a host migration and schedule cleanup. The plugin schema needs no migration.
+
+- Changed: every experiment signing secret, including previous rotation keys, must be at least 32 characters. Migration impact: replace shorter keys in your host configuration. Visitors whose cookies were signed with a removed key receive new IDs on their next eligible navigation when issuance is allowed.
+
+- Changed: browser events must be served on the page's origin. Migration impact: serve the events route on each page's origin and preserve `Sec-Fetch-Site`, `Origin`, and `Referer`. Set `events.origin` or Payload's `serverURL` to a public HTTP(S) origin without a path for clients without Fetch Metadata. Behind a reverse proxy, configure the forwarded host and protocol to reflect the browser-facing origin. No schema migration is needed.
+
+- Changed: the proxy enrolls eligible visitors on App Router client-side navigation as well as full page loads. Migration impact: set `skipProxyUrlNormalize: true` in Next.js to preserve the navigation headers. Without it, visitors following in-site links or continuing after consent without a full page load wait until the next full page load to enroll. Disable full prefetch on covered routes, including `prefetch={true}`, `router.prefetch` with full kind, and dynamic prefetch on hover. Full prefetch can issue an ID and record an exposure for a `render` test before the visitor opens the page. A server action redirect or a Pages Router data request leaves issuance to the next eligible page request. No schema migration is needed.
+
+- Changed: the visitor cookie lifetime is capped at 400 days and defaults to 365. Migration impact: set `cookie.maxAgeDays` to at most 400 in `defineExperimentsProxyRuntime` if you override it. Use matching cookie settings in the proxy and event handler. Lowering the lifetime can expire timed cookies issued or last renewed at least that long ago. At 00:00 UTC on January 7, 2028, pre-rc.9 visitor IDs expire in both legacy and upgraded cookies. Those visitors get a new ID on their next eligible navigation when issuance is allowed. `cookie.legacyCutoff` can move the date earlier. Plan around the cutoff if you have active tests with pre-rc.9 visitors.
+
+- Changed: a previous-release proxy rejects the new visitor cookie and can issue a second ID during a mixed deployment, rollback, or deployment pinning such as Vercel Skew Protection. Migration impact: deploy proxies and event handlers together. Adopt the release before starting tests, stop active tests for the upgrade, or disable deployment pinning during the rollout. No data backfill is needed.
+
+- Changed: `trackConversion` requires a coordinated writer rollout. Migration impact: drain older `trackConversion` writers before upgraded writers use the same event table. Retained rows still deduplicate same-event retries. No schema change or backfill is needed.
+
+- Changed: `SnapshotHealth` and `RefusalCode` gain `rapid-browser-events` and `round-changed`, respectively. Migration impact: update exhaustive TypeScript switches and records over these unions. No schema change is needed.
+
+## [0.4.0-rc.8] - 2026-12-01
+
+### plugin
+
+- Added: preflight responses can include `contentLocales` (selected content language and configured labels), `placements[].localeCodes` (codes for the grouped placement), and `placements[].partlyFilledSlots` (versions filled in only some of a draft’s blocks). Migration impact: none.
+
+- Added: when the Tests summary reports `next.code: "empty-slot"`, `next.detail.missing` lists the versions missing content on published pages. The optional `next.detail.draftReady` lists which of those versions have content in every affected block in the matching saved drafts. The Tests home cards use this to tell editors when to publish. Migration impact: none.
+
+- Added: deploy and seed scripts can start a test by ID or slug with `startExperiment` from `/rsc`. It runs the same readiness checks as the Start button. Pass `onlyIfNeverStarted: true` to require a draft with no prior round. A failed check returns `first-start-only` with typed `detail: { status, phase }` from the read under the experiment lock. By default, a stopped test can start a new round with a fresh seed. On success it returns the new round number, committed manifest revision, and any revenue-cap warnings. The warnings use the same `{ metricId, message }` shape as the Start endpoint's `detail`. `StartExperimentResult`, `StartExperimentFirstStartDetail`, and `StartExperimentWarning` are exported from the package root. Call Start after committing the script's own transaction. An open transaction on the supplied request returns the `transaction-open` refusal. A thrown `commit-unverified` error means Start may have committed. Read the test's current status before retrying. Migration impact: none.
+
+- Fixed: experiment transitions and test deletion use the same lock when callers capitalize a UUID or add leading zeros to a serial ID. Plugin-owned transitions, including `startExperiment` and Make Content writes, explicitly use PostgreSQL `READ COMMITTED` so reads after a lock wait see the preceding commit. Migration impact: see BREAKING for the host configuration requirement.
+
+- Fixed: when a content-change audit encounters unsupported isolation, it logs the reason once per transaction and skips the marker. With an unsupported isolation level, operations that require a supported level raise a public `500` error with a plain message for editors. This includes saves that hit a placement guard's isolation check before the audit runs. The server log includes the configuration fix. Migration impact: see BREAKING for the host isolation requirements.
+
+- Changed: the plugin is developed and tested against payload-puck 0.12.2. With 0.12.2 or later, a refused paste of a test into another test's version shows "A test can't go inside another test's version." in every case; 0.12.1 showed payload-puck's generic text for a direct paste. Migration impact: none. The development dependency update adds no host peer requirement.
+
+- Fixed: the Puck sidebar uses the page you’re editing to tell you which versions need content, what is still unsaved, and when a saved draft is ready to publish. In payload-puck's built-in editor, saving or publishing refreshes that guidance. The Tests home cards name the versions that need content, and readiness adds language codes when language names are the same. Migration impact: none.
+
+- Fixed: for block tests, saves and version restores always set the stored content slot of the Original and each variant from its version key and ignore any submitted slot. A draft or stopped block test submitted with a mismatched slot is now corrected automatically (previously refused with `slot-required`). Older tests with missing or mismatched slots can start when their pages are ready, and the next test write repairs storage. Running tests still refuse changes to locked settings. Migration impact: none.
+
+- Fixed: if a test can no longer be deleted, the dialog explains how to archive it. The list or test page shows its current status when you close the dialog. If the check before deletion finds that someone already deleted the test, the dialog says so and the tests list removes the row when you close it. A bulk REST delete skips ineligible tests without reporting an error for each skipped test. Migration impact: see BREAKING for single-delete clients. No schema or configuration changes are needed.
+
+### BREAKING
+
+- Changed: the app requires the host's default PostgreSQL transaction to use `READ COMMITTED` or `READ UNCOMMITTED`, which PostgreSQL implements as `READ COMMITTED`. It refuses to start with other levels. Migration impact: set `transactionOptions.isolationLevel` to `'read committed'` in your Postgres adapter configuration or remove the isolation override if the database default is supported. Use a supported level for per-call host transactions that run a test transition, create or delete tests (including bulk delete), save, publish, restore, or delete pages or other content subject to placement guards, delete goals, or change a goal's short name or source. These operations need to see changes committed while they wait for locks. No schema migration is needed.
+
+- Fixed: when a manager deletes a running, stopped, or decided test by ID, the REST API now returns HTTP `409` with `errors[].code` set to `invalid-status`. In rc.7 this returned `403`. Migration impact: update clients that handle the old status to handle this conflict and direct the manager to archive the test before deleting it. Keep `403` handling for permission failures. Local API callers can check the error's `status` and `code` for the same refusal. No schema or configuration changes are needed.
+
+## [0.4.0-rc.7] - 2026-11-20
+
+### plugin
+
+- Added: managers can delete draft and archived tests from the test page or tests list. The confirmation checks the site right now across published placements and all served locales, counts each published page once across affected locales, lists version changes and routed page addresses, and counts pages the manager cannot open without revealing their details. Unreadable pages are explained after the list, and scanning stops when the request is aborted. Titles and paths use the selected admin content language, or the configured default when the language is absent or invalid. Paths come from the page path adapter; preview callbacks are not used. A persistent live region announces the check result; a stalled check times out after 15 seconds and still allows deletion. Archived Experiment blocks explain the available manual content steps instead of offering an unavailable action. The advisory route is `GET <apiRoute>/xp/experiments/:id/delete-impact` and requires manage access. Its response type, `DeleteImpactResult`, is exported from the package root. Migration impact: none.
+
+- Added: the response types `PlacementStatusResult` and its nested `PageTestStatus` (`POST <apiRoute>/xp/placements/status`), and `PagesResult` (`GET <apiRoute>/xp/pages`), are exported from the package root. Migration impact: none.
+
+- Changed: the plugin is tested against payload-puck 0.12.1. Migration impact: none; this updates the development dependency only and adds no host peer requirement.
+
+- Changed: you can't drag or insert a test straight into another test's version. With payload-puck 0.12.1 or later, which adds block copy/paste, you can't paste a test or a container holding a test there. If a test gets inside a version another way (for example, inside a container that was dragged in), the editor shows a notice and the server checks it when publishing or starting either test. A fully hidden inner test shows a notice explaining that nothing is blocked now; showing it again makes the rule apply. Migration impact: a page that already has a test inside another test's version keeps working and can be edited and published while it stays published, even while a test is running. Newly adding such a placement, or publishing such a page again after unpublishing it, is refused until the inner test is moved out. Neither test can be started until then. For host developers, readiness (preflight) adds a `nested-tests` check and Start adds the `nested-tests` refusal code; their details include `outerSlug` and `innerSlug`, and `PlacementStatusResult.slugs` entries gain optional `discarded?: boolean` to identify a discarded winner; all are additive. Draft saves and autosave remain available. Fully hidden tests do not count for publishing or Start; paste still refuses them because they can be shown again later. No schema or configuration changes.
+
+- Changed: `PreflightResult.placements[]` gained optional `locales`, `allLocales` and `slotCount` fields. On localized sites, rows are grouped by page, publication state and language set, with separate rows when languages differ in readiness, titles or links. Binding, Preview and Edit on page labels show Published or Draft and the affected languages. Controls in multi-row lists include their row label in the accessible name; single-row control names are unchanged. Version content lists each editor URL once, with the union of its publication states and languages (All languages when it covers every configured language). Matching readiness findings are grouped by page and affected languages, using the current admin content language's title when available, then the default language's; different findings stay separate. Admin preflight reads send the selected content locale for metadata only; the neutral Puck editor sends it when available in its editing URL, otherwise it sends none. These reads do not change the all-language scan or readiness: readiness uses the default-locale request, as Start does, so the label locale does not change host adapter calls, preview inputs or whole-page metadata reads; absent or invalid codes use the configured default. Every content language is still checked. Migration impact: on localized sites, hosts that count rows as placement occurrences must read `slotCount` instead; a grouped row can represent multiple occurrences. No schema or configuration changes are needed. On every site, including single-language sites, end-to-end tests selecting controls by exact accessible name must use the row label in multi-row lists: `Preview Original` becomes `Preview Original: Home`, and `Open the page` becomes `Open the page: Landing (Published)`. Single-row names are unchanged.
+
+- Changed: `@payloadcms/translations` is a regular dependency installed with the plugin. Hosts do not need to add a dependency, change configuration or run a migration. Migration impact: none.
+
+- Changed: Puck Experiment blocks whose `experiment` prop is a plain string are now treated as unbound by Start, guards and bindings. Migration impact: hosts with hand-built string data must rewrite it to `{ id, slug }` to retain running-test guard protection and have Start find placements. The plugin's editor never wrote strings and visitors were never served them; sites using only the editor are unaffected.
+
+- Changed: plugin dropdowns now use a select-only combobox (a button with a listbox) in place of a native `<select>`. `aria-selected` marks the saved option; the keyboard-active option is a separate state. Hosts whose end-to-end tests use `selectOption` or read `select.value` must instead open the combobox and choose an option by role/name, and read the button text or the saved option's `aria-selected` state. Values, menus and unavailable options stay readable in light and dark themes, including narrow sidebars and modal drawers. Menus support keyboard navigation and long labels. The Puck configuration entry needs no additional stylesheet imports. Migration impact: update affected end-to-end tests; no schema or configuration changes.
+
+- Changed: Experiment block version cards fit narrow sidebars with the name as the heading, Traffic beside it with a percent suffix, and compact Copy and Remove actions on one row. Original uses just the name and Traffic row; save feedback and the open-version marker remain visible. Leftover content uses the same compact cards and keeps its content actions together. Migration impact: none.
+
+- Changed: Add variant and Split evenly appear together as matching secondary buttons. Migration impact: none.
+
+- Changed: trying to edit locked version fields or use the unavailable Split evenly button brings the lock notice into view, announces the reason once per attempt burst, and highlights it for two seconds with reduced-motion support. Running, decided, archived, other lock reasons and permission notices use the same notice box. Locked holdouts have no empty action row. Migration impact: none.
+
+- Fixed: first publishing a localized page from another language checks and records its stored test blocks; single-language sites were unaffected. Migration impact: none; localized sites need no schema or configuration changes.
+
+- Fixed: Start and Decide find test blocks in every content language; single-language sites were unaffected. Migration impact: none; localized sites need no schema or configuration changes.
+
+- Fixed: page guards protect localized published block placements across languages; single-language sites were unaffected. Migration impact: none; localized sites need no schema or configuration changes.
+
+- Fixed: host editor callbacks receive per-language documents when checking localized placements; single-language sites were unaffected. Migration impact: none; localized sites need no schema or configuration changes.
+
+- Fixed: whole-page tests protect localized slug paths against renaming and unpublishing; single-language sites were unaffected. Migration impact: none; localized sites need no schema or configuration changes.
+
+- Fixed: archived blocks offer Unwrap when Original is already served, including an empty winning variant, and explain that Unwrap keeps the content visitors see; editor-side checks now treat a slot as bound to a test exactly when visitors are served it. Migration impact: none.
+
+- Fixed: version cards open through an accessible marker button or a click on the card background. Focusing or editing fields keeps the current canvas and Outline version open. Migration impact: none.
+
+- Fixed: version field errors use the full card width and identify the affected input. Saved feedback has reserved space so saving does not change the card height. Numeric inputs align with the writing direction. Migration impact: none.
+
+- Fixed: the sidebar Test heading leaves space between the test name and status, wraps long names, and gives notice boxes compact padding and readable wrapping. Migration impact: none.
+
+- Fixed: locked version fields look read-only and remain focusable instead of appearing editable in rc.6. Migration impact: none.
+
+- Fixed: disconnecting a client no longer cancels placement checks during page saves or transitions. Read-only delete-impact scans still stop when their request is canceled. Migration impact: none.
+
+## [0.4.0-rc.6] - 2026-11-18
+
+### plugin
+
+- Fixed: A version edit that finishes after someone else changed the test now says so, instead of showing an outdated lock message, and saves nothing. Migration impact: none.
+
+- Fixed: retrying Remove after a version disappears explains that the test changed and leaves traffic unchanged. Traffic, Add variant and Add for leftover content also explain when the test changed and save nothing. Split and Add errors clear when the test status changes; Add errors also clear when the test reaches the version limit. Migration impact: none.
+
+- Fixed: errors when saving version changes remain visible when a test starts elsewhere. Remove errors appear once in the open dialog, even if the version has disappeared, and clear when it closes. Switching tests hides the previous test’s errors immediately. Migration impact: none.
+
+- Fixed: a refused Traffic value stays visible with its error; Escape cancels a pending name change before its save starts. Generated test names are capped at 200 characters. Use a different test is available when a test fails to load. New test and Add goal use styled dropdowns, and unavailable controls have consistent disabled styling. Migration impact: none.
+
+- Fixed: shared dropdown widths keep their chevrons aligned with the control. Saving Traffic keeps versions removed by someone else from reappearing; successful splits clear Traffic errors, and errors when saving version changes clear when their control closes, disappears or changes tests. Migration impact: none.
+
+- Added: fully hidden Puck Experiment blocks and blocks inside other hidden blocks no longer count as places a test appears. Hiding the last published place of a running test is refused. Editor notices explain hiding on all screens or only certain screen sizes; hiding on only some screen sizes still counts visitors. Visitors do not see fully hidden blocks or count as having seen them. This change applies only to Puck. Migration impact: none.
+
+- Fixed: a deleted test can be repaired with Set up test while retaining the block’s content. Stopped tests offer Start a new round. Migration impact: none.
+
+- Fixed: version names stay consistent across tabs, sidebar controls and block guidance, including a renamed first version. New first versions default to Original. Migration impact: none.
+
+- Fixed: What counts as a win uses a styled Goal dropdown and one optional list with one role per other goal: Don’t track, Watch, or Must not get worse. Choosing the main goal clears its other role. The admin page and editor drawer show the same form. Migration impact: none.
+
+- Fixed: the Outline follows the open version tab for Experiment blocks with or without a test, including leftover content. During a drag, the Outline waits until the drag ends before following a newly opened version tab. If the Outline cannot safely show just the open version, it shows all versions so content stays reachable. Migration impact: none.
+
+- Fixed: Experiment blocks with no test offer one-click Set up test, creating a named draft from versions that have content, attaching it to the block and opening Configure test. The sidebar also offers Use an existing test. Loading or inserting a block never creates a test. Migration impact: none.
+
+- Fixed: the sidebar shows Test, per-version controls and collapsed More groups. Names show save feedback when you leave the field or press Enter; Escape cancels the edit, and version headers and tabs stay in step. Use a different test lets you create or choose another test. Stop or delete the block to stop testing; rules about where a test can appear are unchanged. Migration impact: none.
+
+- Fixed: Experiment block headers show the test name, status, notices and plain version tabs. Version and test controls live in the sidebar. Migration impact: none.
+
+## [0.4.0-rc.5] - 2026-11-14
+
+### plugin
+
+- Fixed: editor placement notices and setup blockers respect test status, preserve blockers on other pages, and recognize custom editor URLs. Shared placement refreshes retain settled values, deduplicate reads and throttle focus refreshes. Confirmations explain settled blockers and read failures, showing no pending-check copy; Advanced includes its blocking sentence. Running tests permit deleting leftover page content while retaining the last-placement removal guard.
+  Migration impact: none.
+
+- Fixed: unsaved-page guidance explains saving and publishing before Start, then clears after an in-place save or publish. Visible notices check placements about every four seconds through one shared editor timer. Temporary read failures, including a placements-failed readiness detail, recover automatically after 4, 8 and 16 seconds, then every 30 seconds while the tab is visible. Readiness answers retain their own guidance; missing tests or pages, expired sessions, access refusals, invalid requests (400) and unavailable features (501) have no Retry or automatic polling; conflicts (409) and rate limits (429) use the temporary-failure backoff. Pending refreshes preserve the settled display and prevent Start, including in page creation and results. Checks stop when the notice clears, the tab is hidden or the notice unmounts.
+  Migration impact: none.
+
+- Fixed: signed-out (401) reads now show “Your session has expired. Sign in again.” in the editor and on the admin page. In rc.4 the editor showed the no-access sentence and the admin page showed a load failure with Try again. A failed test read in the editor now offers Retry; other access behaviour is unchanged from rc.4.
+  Migration impact: none.
+
+- Fixed: when the first readiness check fails (5xx, 400 or 501), the admin test page opens and shows the failure on the readiness line. In rc.4 the whole page showed “Couldn't load this test.” with Try again.
+  Migration impact: none.
+
+- Added: selecting an Experiment block shows Test, Versions and Actions in the sidebar, sharing the block controls and state. Draft Start and running Stop use the drawer transitions; Decide stays in the drawer. No host wiring or migration is needed.
+
+- Fixed: every version tab has a visible Options menu. Remove version confirms how many blocks it deletes from this page and explains shared-test impact. Existing draft/stopped manager access is preserved.
+  Migration impact: none.
+
+- Fixed: editor actions explain empty Original content, a missing test name, unavailable audience choices, in-progress version writes and placement checks, and loading/failed test reads. Retry now reloads a failed test read. Setup validation and readiness failures keep a visible reason above Start; refused transitions in the sidebar and readiness bar release their saving state and immediately check readiness again, with a 15-second timeout on readiness reads and Start guarded against stale readiness. Readiness alone determines Start blockers. Start and Restart refusal alerts clear only when a readiness answer without a temporary read failure displays a blocker on that surface, on another transition attempt, a test status change or unmount; ready answers and failed checks, including a placements-failed answer followed by a ready retry, retain the alert. Other transition refusals remain visible through readiness polls until another attempt, dialog close or test status change. The sidebar shows this page’s placement notice together with remaining named blockers, using the footer’s three-item list and remaining count; failed placement discovery never masquerades as an unsaved page. Whole-page click-goal warnings name pages rather than a block.
+  Migration impact: none.
+
+- Fixed: the Puck Outline follows the open version in a bound Experiment block, including empty versions and leftover content. For blocks with no test, populated versions and the open empty version remain visible. Hidden rows cannot receive drops. Unexpected Outline markup reveals all versions so content stays reachable; version switches wait until a drag ends. Version guidance remains in the block and sidebar.
+  Migration impact: none.
+
+- Fixed: tests created from a block retain its populated versions and labels with an even split. Every version with page content keeps its tab, even while test version details are unavailable. Content outside an existing test has a marked tab, with draft-only Add to the test and confirmed Delete its content actions.
+  Migration impact: none.
+
+- Fixed: setup blockers have danger marks, card borders and error lines; completed steps have success checks. The footer lists what must change before Start, and outside click goals appear once as named warnings.
+  Migration impact: none.
+
+## [0.4.0-rc.4] - 2026-11-13
+
+### plugin
+
+- Fixed: page editors without test access see a calm access line, page-owned version tabs and removal confirmation, with a read-only Test field. Permission-dependent actions stay hidden until access is known, and the sidebar waits quietly for its list read. Unbound blocks name access to tests generally; bound 404 reads preserve page-owned tabs with a calm unavailable sentence. Results-only readers see a results-access sentence and can open Configure as a results reader; a missing test always shows unavailable with no Configure. Unbound results-only readers see that they cannot set up tests. Failed editor-controls reads on bound and unbound blocks show a quiet recovery line and Retry. Management actions are hidden. Detach permits denied or missing status reads and leaves the final placement check to the page save; network/server failures remain retryable.
+  Migration impact: none.
+
+- Fixed: publish, version restore that writes the main row (including restoring a draft as unpublished), unpublish, trash and delete protect a running block test's last published placement. All earlier page and live-publish transaction guards remain. Saves and registered-page deletes reuse existing experiment discovery; only deletes outside page registrations use indexed slug discovery. Removal is allowed if a published copy remains in any language of any document, unlike Start, which requires a placement in the starting request's language. The search reads all languages once per collection. Restored content clears only matching claims. Bulk changes that remove every published copy deterministically refuse every removing page; changes leaving a copy outside the change allow all removals. A page failing for another reason gets conservative guidance to stop the test or change the pages one at a time, without a retry promise. Nested writes that roll back their own guarded request end only their own frame; per-document bulk rollback and commit retain the selection until the bulk operation ends. Later writes use their own operation identity. The entry hook is put first at init; a preceding hook added later retains ordinary draft/autosave policy and falls back to per-page claims for bulk selection. Version restores with broken entry order are checked conservatively as main-row writes, including when a preceding hook replaces the request inside a parent draft save. The persistent restore marker can conservatively refuse later draft saves sharing that context. Bulk transaction completion detaches shared operation tracking, so an operation-level failure cannot leave a live async scope; the exact request retains selection and policy for later documents. Stale unscoped restores cannot consume another operation’s rollback cleanup.
+  Migration impact: no schema migration. Experiment-registered collections with effective `versions.drafts.localizeStatus` (localization and `experimental.localizeStatus` also enabled) are now refused at init; use a shared publication status. Page-only registrations also require this because their unpublish/restore guards read scalar status. Running last-placement removals require transactions; draft/stopped removals without transactions retain their earlier behaviour and cannot serialize with concurrent Start. The earlier refusal to publish a running/decided block without a transaction still applies. A failed later validation/hook can conservatively refuse another page in the same bulk change; changing pages one at a time applies the usual last-copy rule.
+
+- Added: Configure test in the Puck canvas and sidebar opens shared setup and results in a right drawer with zero host wiring. The private, uncached `/xp/editor-surface` endpoint returns the requesting user's admin surface configuration. Version labels summarize canvas versions; shares remain editable. Saves and transitions refresh bound blocks without reloading the page.
+  Migration impact: none.
+- Fixed: test block headers can initiate dragging, non-interactive chrome selects once, controls stay isolated, and running-test detach checks fresh placements before offering and confirming removal.
+  Migration impact: none.
+
+## [0.4.0-rc.3] - 2026-11-07
+
+### plugin
+
+- Fixed: Puck publish refusals name the invalid click goal and its block in the Save Failed dialog, while preserving Payload's field-level errors.
+  Migration impact: none.
+- Fixed: Advanced on the goal form and the test page now opens in the same update as the error that needs it.
+  Migration impact: none.
+- Fixed: A duplicate short name on a non-click goal now points to the Short name field, not to Advanced.
+  Migration impact: none.
+- Changed: README rewritten for the people who install and use it; full reference kept in REFERENCE.md until the docs site.
+  Migration impact: none.
+
+## [0.4.0-rc.2] - 2026-11-07
+
+### plugin
+
+- Changed: choosing a page in the new-test wizard and in a test's Versions now uses one searchable field that shows the chosen page.
+  Migration impact: none.
+- Changed: Tests and Goals appear as a regular "Tests" nav group, the first named group, visible to managers only. The nav highlights on the Tests home and Goals page; on deeper test pages the surface breadcrumbs show where you are.
+  Import-map keys changed: added `@delmaredigital/payload-experiments/admin/rsc#TestsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalEditRedirect`; no longer referenced: `@delmaredigital/payload-experiments/admin/rsc#CollectionListRedirect`, `@delmaredigital/payload-experiments/admin/rsc#TestsNavLinkServer`, `@delmaredigital/payload-experiments/admin/client#TestsNavLink`, `@delmaredigital/payload-experiments/admin/client#TestsDashboardCards`. Hosts must regenerate their import map; without regeneration, Payload falls back to its raw `DefaultListView` table at both collection URLs, and `/collections/xp-metrics/create` and `/collections/xp-metrics/<id>` show Payload's raw Goal form. The old exports remain until 0.5.0.
+  Migration impact: none; regenerate the import map; generated types reorder only. Host `migrate:create` diffs by name, so this collection-order change is a no-op.
+- Fixed: Copy the Original, and other version changes in the block panel, failed when a version or any block on the page held an empty list.
+  Migration impact: none.
+- Changed: Unwrap follows the test's status, with draft deletion, stopped-test confirmation, and specific error text when a change fails.
+  Migration impact: none.
+- Fixed: click-goal field layout in the admin and contrast in the page editor's field sidebar when the admin is in dark mode. Sidebar styling keys off Puck's field-panel class, checked by a test against the installed Puck.
+  Migration impact: none.
+- Fixed: Publishing a Puck page whose components name a click goal that does not exist is now refused, with the component's location and "No click goal has this name yet. Create it with "+ New click goal"." Draft saves are still allowed, matching Payload block fields. The check runs for managers (`access.manage`); a malformed goal name is refused for everyone. On a Puck collection without drafts every save is checked.
+  Migration impact: none in code. A page that already names an undefined click goal cannot be published by a manager until the goal is created or the name is removed.
+- Fixed: Start and Decide on a stopped block test whose Experiment block was removed from its page are refused with "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page." (new refusal code `placement-removed`). Archive still works.
+  Migration impact: none. Hosts that switch over refusal codes gain `placement-removed`.
+- Fixed: REST errors from the tests collection keep their refusal `code` for every refusal, not only `stale-edit`, so the admin shows the specific message (for example deleting a test that is no longer a draft, `invalid-status`, 409).
+  Migration impact: none.
+- Corrected (0.4.0-rc.1 entry): `admin.editorUrl` now receives a required `editor` argument (`'puck' | 'blocks' | 'page'`) as well as `doc`. A host that types its own `editorUrl` function, or calls it in tests, must accept or pass `editor`. The rc.1 entry said "Migration impact: none"; that was wrong.
+  Migration impact: TypeScript hosts update the `editorUrl` signature and any direct callers; runtime behaviour is unchanged.
+
+## [0.4.0-rc.1] - 2026-11-05
+
+### plugin
+
+- Changed: `TestsSurfaceProps` accepts optional `collectionTitles`, `userId` and `userCollection` so plugin pages no longer depend on Payload UI. Migration impact: none; the root view fills these props.
+- Added: the Goals page creates click goals with "A click on the page", with their short name under Advanced. Migration impact: none.
+- Added: goal pickers group defined goals found on the test's page under "On this test's page", with a note explaining that linked-document and code goals are not listed. Migration impact: none.
+- Added: `xpGoalField()` has a manager picker with inline "+ New click goal" creation and a warning for undefined keys. Migration impact: new importMap component key (`XpGoalField`). Run `payload generate:importmap`.
+- Added: `xpGoalPuckEditorField()` from `/puck/editor` provides the click-goal picker and inline creation for the Puck sidebar. Migration impact: use it in editor configs, with `xpGoalPuckField()` from `/puck` in render configs; no database change.
+- Added: each results round with a click primary goal explains that clicks show interest and suggests adding the desired outcome as another goal. Migration impact: none.
+- Added: manager-only `GET /xp/pages` accepts an optional `path` query to resolve a page's title and document link. Migration impact: none.
+- Added: readiness, add-goal warnings and results name and link page and block placements when they can be resolved. Migration impact: none.
+- Changed: `PhaseSummary.metrics[]` gains optional `clickGoal: true`, derived from the round's frozen goal definition. Migration impact: readers may adopt the optional marker; no database change.
+- Added: `experimentsPuck()` and `experimentsPuckEditor()` bundle the test block, its sidebar category and the outline plugin into one object per side for payload-puck 0.10.3's `integrations`; the separate pieces stay exported. Migration impact: none; hosts opt in by passing the objects to `integrations`.
+- Added: click goals (`click:<short-name>`), delegated client click beacons, defined-key validation and published-content fairness checks at Start, add-goal and results runs. Click goals may be primary or guardrail goals. Migration impact: no plugin database change; render `data-xp-goal` on the host's interactive elements when adopting click goals.
+- Added: `xpGoalField()` from the package root and `xpGoalPuckField()` from `/puck` mark interactive content with click-goal keys. Migration impact: hosts adopting the Payload field add one nullable text column per table using `xpGoal`, including version tables, with `payload migrate:create`; the Puck prop adds no column.
+- Added: `AddMetricWarning`, `AddMetricResult` and `ClickKeysResult` types from the package root, and manager-only `GET /xp/experiments/:id/click-keys`. Migration impact: no database change; hosts may adopt the typed response and key discovery endpoint.
+- Changed: `/client` assignments support optional `clickGoalsArmed`, supplied by `toClientAssignments` from `/rsc`. Migration impact: no database change; hosts constructing client assignments may adopt the optional field.
+- Changed: `onInit` refuses host `metricSources` ids starting with the reserved `click:` prefix. Migration impact: rename any registered source using that prefix before upgrading.
+- Changed: `ReadinessCode` and `RefusalCode` gain `goal-in-some-versions` and `placement-unchecked`. Migration impact: update exhaustive switches and records over these unions; no database change.
+- Changed: `Snapshot` gains optional `goalFairnessNotice`, and `PreflightResult` gains optional `goalNotes`. Migration impact: readers may display the notices; no database change.
+- Changed: add-metric responses always include `warnings` (`goal-in-some-versions`, `goal-added-mid-test` and `placement-unchecked`); the add-goal dialog displays them, and asymmetric guardrail click goals are refused with `goal-in-some-versions`. Migration impact: handle warnings and the new refusal when calling add-metric; no database change.
+- Changed: the Goals "Measured by" list (`serializeMetricSources`) offers "A click on the page". Migration impact: no database change; hosts can adopt click goals without registering a metric source.
+- Changed: publishing with an undefined `xpGoal` key is refused by field validation, as are draft saves when the collection validates drafts (`versions.drafts.validate`). Migration impact: define the click goal before publishing content that uses its key (or saving a validated draft); no plugin database change.
+- Changed: clicks before a goal was added mid-test are excluded from that goal's results for every version. Migration impact: no database change; historical clicks before the add do not contribute to the newly added goal.
+- Added: an "A whole page" test card that walks through choosing the Original and a page for each version, a page picker on whole-page tests, and step-by-step copy instructions (or the host's `copyHint`). Migration impact: none.
+- Added: "A block on a page" lists pages edited with a `blocks` field too. Migration impact: none.
+- Added: "Test a block on this page" for `blocks` collections, and the Experiment block's status line, version labels, "Copy the Original into this version", version sync, and Unwrap. Migration impact: no database columns; new importMap component keys (`TestBlockField`, `BlockStatusField`, `BlockSlotRowLabel`, `CopyOriginalField`). Run `payload generate:importmap`.
+- Added: Experiment blocks for registered Payload blocks fields, with Original/version rendering, viewport groups, draft wrapping and winner replacement in published content and drafts. Migration impact: hosts adopting `createExperimentBlock` add the Experiment block and slots tables, their version tables, and the live/version `slot` enum types (`enum_<coll>_blocks_<slug>_slots_slot` and its `_v` counterpart) with `payload migrate:create`.
+- Added: the package root exports `createExperimentBlock`, and `/blocks` exports `controlOnlyBlocks`, `segmentExperimentBlocks` and `EXPERIMENT_BLOCK_SLUG` for host blocks fields. Migration impact: import `createExperimentBlock` from the package root and the helpers from `/blocks`; no additional database change.
+- Added: `resolveExperimentBlocks` from `/rsc` resolves versions and rendered exposures for host block rendering. Migration impact: wire the resolver into the host renderer; no database change.
+- Added: `ExperimentGroup` from `/client` provides viewport exposure groups. Migration impact: wrap resolved viewport groups in the host renderer; no database change.
+- Added: manager-only `POST /xp/blocks/wrap` wraps a block in the latest draft, respects document locks and caps requests at 16 KiB. Migration impact: none.
+- Added: form-state helpers `wrapExperimentBlock`, `syncExperimentSlots`, `copyOriginalIntoVersion`, `unwrapExperimentBlock` and `findRegisteredBlocksField` from `/admin/client`. Copy helpers take field config to refresh only array and blocks row ids. Migration impact: pass the registered field and global block config when adopting the helpers; no database change.
+- Changed: `onInit` refuses registered blocks fields without the Experiment block or nested in a named group, array or tab. Migration impact: register a top-level blocks field through rows, collapsibles or unnamed tabs, and add the Experiment block before booting.
+- Changed: Start refuses `placement-unpublished` for Experiment blocks and Puck slots found only on drafts; `empty-slot` checks published rows only. Migration impact: publish placement pages before starting existing Puck tests; no database change.
+- Changed: saves on every registered `pages`, `blocks` and `puck` collection take a guard read and locks, and can refuse `page-busy` or `interacting-tests`. Migration impact: retry busy saves and finish interacting tests before publishing; no database change.
+- Changed: deciding a stopped page test refuses `page-target-unpublished` for an unpublished Original or winner page; losing variants do not block the decision, and lookup errors propagate. Migration impact: publish routed pages before deciding; no database change.
+- Added: frozen placement documents and guards against whole-page tests interacting with block or Puck tests, including bounded, retryable saves. The placement guard is installed on every `pages`, `blocks` and `puck` collection. Migration impact: nullable `xp_phases.placement_docs`; run `payload migrate:create` and `payload generate:importmap` (still required by the status field above).
+- Changed: results health preserves page and goal checks together, including `placement-unchecked` rows with placement identifiers when content cannot be read. `Snapshot.health` and `SummaryResponse.health` are unions; TypeScript readers of `.path` must narrow the health row first. Migration impact: no database change; update affected TypeScript readers.
+- Added: whole-page content checks and copying guidance per page collection, `admin.descriptions.page`, and page collection selection on tests. Identical versions warn; versions at the same address are refused. Migration impact: nullable `xp_experiments.page_collection` and `_xp_experiments_v.version_page_collection`; run `payload migrate:create`.
+- Added: manager-only page browsing and page/test status endpoints, preserving published addresses while drafts are edited. Page registrations get a sidebar status field; page and blocks registrations get composed content-change auditing. Migration impact: hosts with `pages` run `payload generate:importmap`; auditing adds no columns.
+- Added: `pageKindSeoContract` from `/rsc` to test host metadata and sitemap wiring. Migration impact: none.
+- Added: permanent retirement of deleted test short names; new tests choose an unused suffix. Migration impact: nullable `xp_state.retired_slugs`; run `payload migrate:create`.
+- Changed: legacy page tests resolve one collection from the Original (or the sole registration), then use it for every version. Migration impact: none; register `pageCollection` explicitly when several collections share an address.
+- Changed: Puck consumers share the document-editor `appliesTo` rule, and `admin.editorUrl` receives `editor` and `doc`. Migration impact: none. (see 0.4.0-rc.2: corrected)
+
+### BREAKING
+
+- `onInit` refuses a registered blocks field that lacks the Experiment block or sits inside a named group, array or tab, and refuses host `metricSources` ids starting with the reserved `click:` prefix. Fix the registration, or rename the source, before booting.
+- Saves on every registered `pages`, `blocks` and `puck` collection take a guard read and advisory locks, and can be refused `page-busy` (retry) or `interacting-tests` (finish the other test first).
+- Start refuses `placement-unpublished` for Experiment blocks and Puck slots found only on drafts, so an existing Puck test whose slot is only on a draft can't start until its page is published.
+- Deciding a stopped page test refuses an unpublished Original or winner page (`page-target-unpublished`).
+- TypeScript: `Snapshot.health` and `SummaryResponse.health` are unions (narrow before reading `.path`); `ReadinessCode` and `RefusalCode` gain `goal-in-some-versions` and `placement-unchecked` (exhaustive switches add them); add-metric responses always carry `warnings`.
+- Migration impact: four nullable plugin columns, no backfill: `xp_experiments.page_collection` and its version counterpart `_xp_experiments_v.version_page_collection`, `xp_phases.placement_docs` and `xp_state.retired_slugs`; run `payload migrate:create`. Hosts adopting `createExperimentBlock` also add, per blocks field, the Experiment block and slots tables, their `_v` version tables and the live/version `slot` enum types; hosts adopting `xpGoalField()` add one nullable text column per table using it, version tables included (`xpGoalPuckField()` adds none). Run `payload generate:importmap` for the new component keys `PlacementStatus`, `TestBlockField`, `BlockStatusField`, `BlockSlotRowLabel`, `CopyOriginalField` and `XpGoalField` (all `@delmaredigital/payload-experiments/admin/client`).
 
 ## [0.3.0-rc.4] - 2026-11-04
 

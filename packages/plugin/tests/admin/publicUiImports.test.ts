@@ -13,7 +13,7 @@ function checkSource(file: string, text: string): string[] {
   const violations: string[] = []
   function check(specifier: string, typeOnly = false) {
     // Registered server components need the public Node-ESM-safe renderer, without the client UI barrel.
-    if (['ExperimentsRootView', 'TestsNavLinkServer'].some(name =>
+    if (['ExperimentsRootView', 'TestsNavLinkServer', 'renderTestsSurface'].some(name =>
       file === fileURLToPath(new URL(`../../src/admin/views/${name}.tsx`, import.meta.url)))
       && specifier === '@payloadcms/ui/elements/RenderServerComponent') return
     if (specifier.startsWith('@payloadcms/ui') && !['@payloadcms/ui', '@payloadcms/ui/shared'].includes(specifier)
@@ -70,6 +70,14 @@ test('the server renderer exception applies only to the registered server compon
   const text = "import { RenderServerComponent } from '@payloadcms/ui/elements/RenderServerComponent'"
   expect(checkSource(fileURLToPath(new URL('../../src/admin/views/ExperimentsRootView.tsx', import.meta.url)), text)).toEqual([])
   expect(checkSource(fileURLToPath(new URL('../../src/admin/views/TestsNavLinkServer.tsx', import.meta.url)), text)).toEqual([])
+  expect(checkSource(fileURLToPath(new URL('../../src/admin/views/renderTestsSurface.tsx', import.meta.url)), text)).toEqual([])
   expect(checkSource('src/admin/surface/TestsSurface.tsx', text)).toHaveLength(1)
   expect(checkSource('src/admin/views/AnotherView.tsx', text)).toHaveLength(1)
+})
+
+test('UI and server views cannot value-import the Payload server module', () => {
+  const text = "import { createPayloadRequest } from 'payload'"
+  for (const file of ['../../src/client/client.tsx', '../../src/admin/views/renderCollectionList.ts', '../../src/admin/views/renderTestsSurface.tsx']) {
+    expect(checkSource(fileURLToPath(new URL(file, import.meta.url)), text)).toHaveLength(1)
+  }
 })

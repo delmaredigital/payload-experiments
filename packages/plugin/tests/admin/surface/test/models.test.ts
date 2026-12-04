@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { defaultArms } from '../../../../src/admin/arms/arms.model.js'
-import { balanceWeight, durationSuggestion, exposureOptions, orderedVersions, trafficShares } from '../../../../src/admin/surface/test/testPage.model.js'
-import { placementLine, slotReady } from '../../../../src/admin/surface/pageBlock/pageBlock.model.js'
-import * as copy from '../../../../src/admin/copy/testPage.js'
+import { defaultArms } from '../../../../src/testSurface/arms/arms.model.js'
+import { balanceWeight, durationSuggestion, exposureOptions, orderedVersions, trafficShares } from '../../../../src/testSurface/surface/test/testPage.model.js'
+import { placementLine, slotReady } from '../../../../src/testSurface/surface/pageBlock/pageBlock.model.js'
+import * as copy from '../../../../src/testSurface/copy/testPage.js'
 import type { PreflightResult } from '../../../../src/types/endpoints.js'
 
 const placements: PreflightResult['placements'] = [{ collection: 'pages', id: 1, title: 'Welcome', detail: 'Published', ok: true,
@@ -20,8 +20,8 @@ test('traffic shares normalise finite non-negative weights without changing the 
   expect(orderedVersions([...arms].reverse()).map(row => [row.arm.key, row.index])).toEqual([['control', 1], ['variantA', 0]])
 })
 test('placement lines use the page title and publication detail', () => {
-  expect(placementLine(placements[0]!)).toBe('On: Welcome (Published)')
-  expect(placementLine({ ...placements[0]!, detail: 'Draft' })).toBe('On: Welcome (Draft)')
+  expect(placementLine(placements[0]!)).toBe('Page: Welcome')
+  expect(placementLine({ ...placements[0]!, detail: 'Draft' })).toBe('Page: Welcome')
 })
 test('content readiness is per placement and slot; a holdout uses the Original', () => {
   const arms = defaultArms('block')
