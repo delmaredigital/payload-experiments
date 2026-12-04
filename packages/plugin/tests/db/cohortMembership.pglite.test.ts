@@ -1,6 +1,8 @@
+import type { Pool } from 'pg'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { lookupCohortMembership } from '../../src/db/cohortMembership.js'
 import { assign } from '../../src/runtime/assign.js'
+import { createPostgresCohortLookup } from '../../src/runtime/cohortLookup.js'
 import { createPgliteDb } from '../_helpers/pglite.js'
 import { experiment, manifest } from '../rsc/helpers.js'
 
@@ -50,3 +52,30 @@ test('any linked identity that saw the source arm counts for both include and ex
   expect(bySlug.hero?.arm).toBe('variantA')
   expect(bySlug.exclude).toMatchObject({ arm: 'control', exposable: false })
 }, 60_000)
+
+test('the simple lookup round-trips an opaque user id and leaves the session timeout unchanged', async () => {
+  const key = '0123456789abcdef'
+  const userId = "person'\\$$é"
+  await fixture.client.query(`INSERT INTO xp_cohort_members (cohort_key, unit_id, built_at, entered_at)
+    VALUES ($1, $2, now(), now())`, [key, userId])
+  const query = vi.fn((sql: string) => fixture.client.exec(sql))
+  const connect = async () => ({ query, release: vi.fn() })
+  const lookup = createPostgresCohortLookup({ pool: { connect } as unknown as Pool })
+  const timeoutBefore = await fixture.client.query('SHOW statement_timeout')
+  await expect(lookup({ keys: [key], userId })).resolves.toEqual(new Set([key]))
+  expect(query).toHaveBeenCalledOnce()
+  expect(query.mock.calls[0]![0]).not.toContain(userId)
+  expect(await fixture.client.query('SHOW statement_timeout')).toEqual(timeoutBefore)
+}, 5_000)
+
+test('a simple query abort with SQLSTATE 57014 restores the session statement timeout', async () => {
+  const timeoutBefore = await fixture.client.query('SHOW statement_timeout')
+  // PGlite does not interrupt pg_sleep on statement_timeout. Raise the same
+  // SQLSTATE to exercise rollback; the Postgres integration test times out a real lookup.
+  await expect(fixture.client.exec(`SET LOCAL statement_timeout = 150;
+    DO $$ BEGIN
+      IF current_setting('statement_timeout') <> '150ms' THEN RAISE EXCEPTION 'Local timeout not applied'; END IF;
+      RAISE SQLSTATE '57014';
+    END $$`)).rejects.toMatchObject({ code: '57014' })
+  expect(await fixture.client.query('SHOW statement_timeout')).toEqual(timeoutBefore)
+}, 5_000)

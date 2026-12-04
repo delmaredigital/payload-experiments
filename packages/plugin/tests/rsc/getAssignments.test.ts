@@ -397,16 +397,18 @@ test('Payload load failure with malformed manifest returns empty non-exposable a
 test.each(['signed', 'recompute', 'deferred'] as const)('cohort lookup follows the %s assignment path', async path => {
   trustedContext()
   requestState.headers.set('cookie', `xp_id=${encodeUnitCookie('visitor', secrets)}`)
-  const rule = { key: 'audience', include: true, sourceClosedAt: null }
+  const rule = { key: '0123456789abcdef', include: true, sourceClosedAt: null }
+  const userKey = 'fedcba9876543210'
   const m = manifest([experiment({ cohorts: [rule] }), experiment({ slug: 'user-test', unitType: 'user',
-    cohorts: [{ ...rule, key: 'user-audience' }] })])
+    cohorts: [{ ...rule, key: userKey }] })])
   const { rt, payload } = runtime(m, {}, { getUser: async () => ({ id: 'account' }) })
-  const query = vi.fn(async () => ({ rows: [{ cohort_key: 'audience' }, { cohort_key: 'user-audience' }] }))
+  const query = vi.fn(async (_text: string) => [{ command: 'SET', rows: [] },
+    { command: 'SELECT', rows: [{ cohort_key: rule.key }, { cohort_key: userKey }] }])
   Object.assign(payload, { db: { pool: { connect: async () => ({ query, release: vi.fn() }) } } })
   if (path !== 'recompute') {
     const userId = path === 'signed' ? 'account' : undefined
     const a = assign(m, { visitorId: 'visitor', userId }, {}, {
-      now: new Date(), cohorts: new Map([['audience', true], ['user-audience', true]]),
+      now: new Date(), cohorts: new Map([[rule.key, true], [userKey, true]]),
     })
     header(a, m)
   }
@@ -414,9 +416,7 @@ test.each(['signed', 'recompute', 'deferred'] as const)('cohort lookup follows t
   expect(result.bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
   expect(result.bySlug['user-test']).toMatchObject({ arm: 'variantA', exposable: true })
   if (path === 'signed') expect(query).not.toHaveBeenCalled()
-  else expect(query).toHaveBeenNthCalledWith(3, expect.objectContaining({
-    values: [['audience', 'user-audience'], 'visitor', 'account'],
-  }))
+  else expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`ARRAY['${rule.key}', '${userKey}']`))
 })
 
 test('keeps the signed page arm when server user resolution changes cohort membership', async () => {

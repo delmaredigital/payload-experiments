@@ -90,7 +90,7 @@ test('all copy exports and label maps use user language', async () => {
   for (const code of ['not-found', 'commit-unverified', 'not-implemented', 'forbidden', 'other']) checkStrings(refusalMessage(code, 422))
 })
 const armKeys = { control: 'Original', variantA: 'Variant A', variantB: 'Variant B', variantC: 'Variant C', holdout: 'Holdout' } satisfies Record<ArmKey, string>
-const statuses = { draft: 'Draft', running: 'Running', paused: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' } satisfies Record<Status, string>
+const statuses = { draft: 'Draft', running: 'Running', paused: 'Paused', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' } satisfies Record<Status, string>
 const verdicts = {
   unavailable: 'Results unavailable', 'data-problem': 'Check the data', 'guardrail-failing': 'An important outcome got worse',
   collecting: 'Collecting results', 'original-better': 'Control is better', 'worse-none-better': 'No better option',
@@ -101,6 +101,7 @@ const kinds = { block: 'Block on a page', page: 'Whole page', flag: 'Setting in 
 test('labels cover the type vocabulary', () => {
   for (const key of Object.keys(armKeys) as ArmKey[]) { expect(labels.armLabel(key, 'Stored')).toBe(armKeys[key]); checkStrings(labels.armLabel(key)) }
   for (const status of Object.keys(statuses) as Status[]) expect(labels.statusLabel(status)).toBe(statuses[status])
+  expect(labels.statusLabel('scheduled')).toBe('Scheduled')
   for (const code of Object.keys(verdicts) as VerdictCode[]) expect(labels.verdictCodeLabel(code, 'Control')).toBe(verdicts[code])
   for (const kind of Object.keys(kinds) as ExperimentKind[]) expect(labels.kindLabel(kind)).toBe(kinds[kind])
   expect(labels.phaseKindLabel('test')).toBe('during the test')
@@ -110,7 +111,8 @@ test('labels cover the type vocabulary', () => {
   expect(labels.armLabel('toString')).toBe('toString')
 })
 test('status tooltips are verbatim', () => {
-  expect({ ...STATUS_TOOLTIPS, stopped: STATUS_TOOLTIPS.stopped() }).toEqual({ draft: 'Draft', running: 'Running', stopped: 'Stopped — everyone sees the Original',
+  expect({ ...STATUS_TOOLTIPS, stopped: STATUS_TOOLTIPS.stopped() }).toEqual({ draft: 'Draft', scheduled: 'Scheduled', running: 'Running',
+    paused: 'Paused — everyone sees the Original', stopped: 'Stopped — everyone sees the Original',
     decided: 'Decided — everyone sees the winner', decidedWithHoldout: 'Decided — everyone sees the winner, except the holdout', archived: 'Archived' })
 })
 

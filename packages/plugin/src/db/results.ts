@@ -74,7 +74,7 @@ export async function rolloutExposureRows(exec: Executor, { experimentId, respec
       cutoff += ` AND (event.${q(c.phase)} <> $${phaseParam} OR ${filter})`
     }
   }
-  const { rows } = await exec.query<RolloutExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.phase)} AS "phase", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)} event WHERE ${q(c.experimentId)} = $1 AND ${q(c.type)} = $2${cutoff} ORDER BY ${q(c.ts)}, ${q(c.unitId)}, ${q(c.phase)}`, params)
+  const { rows } = await exec.query<RolloutExposureRow>(`SELECT ${q(c.unitId)} AS "unitId", ${q(c.phase)} AS "phase", ${epochMs} AS "ts" FROM ${qualifiedTable(exec, TABLES.events)}${respectPhaseEnds || now ? ' event' : ''} WHERE ${q(c.experimentId)} = $1 AND ${q(c.type)} = $2${cutoff} ORDER BY ${q(c.ts)}, ${q(c.unitId)}, ${q(c.phase)}`, params)
   return rows.map(row => ({ unitId: row.unitId, phase: Number(row.phase), ts: Number(row.ts) }))
 }
 

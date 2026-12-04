@@ -30,14 +30,18 @@ function logSessionLookupError(payload: PayloadRequest['payload'], error: unknow
   try { payload.logger.error({ err: safeError(error) }, 'Experiments: events session lookup failed') } catch { /* Logging must never affect the request. */ }
 }
 
-function countDrops(payload: PayloadRequest['payload'], counts: DropCounts, now: number, count: number, field: string, message: string): void {
+function countDrop(payload: PayloadRequest['payload'], counts: DropCounts, now: number): void {
   const drops = counts.get(payload) ?? { count: 0, nextLogAt: 0 }
   counts.set(payload, drops)
-  drops.count += count
+  drops.count += 1
   if (now < drops.nextLogAt) return
   drops.nextLogAt = now + 60_000
   try {
-    payload.logger.warn({ [field]: drops.count }, message)
+    if (counts === originDrops) {
+      payload.logger.warn({ droppedRequests: drops.count }, 'Experiments: browser event requests dropped by origin check')
+    } else {
+      payload.logger.warn({ droppedRequests: drops.count }, 'Experiments: browser event requests with exposures dropped for inactive or unavailable tests')
+    }
     drops.count = 0
   } catch { /* Logging must never affect the request. */ }
 }
@@ -51,7 +55,7 @@ function isExposure(event: unknown): event is { type: 'exposure'; experiment: st
 
 export async function handleEvents<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
   const runtime = options.runtime, proxy = runtime.proxyRuntime
-  const clock = proxy.now ?? (() => new Date())
+  const clock = proxy.now ?? (() => new Date(Date.now()))
   const receipt = clock()
   const receivedAt = receipt.getTime()
   const unitCookie = readSignedUnit(req.headers, proxy, receivedAt)
@@ -62,7 +66,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     const request = new NextRequest(req.url ?? 'https://xp.invalid/', { headers: req.headers, method: req.method })
     const { allowed, source } = eventRequestContext(request, options.events?.origin ?? publicEventOrigin(req.payload.config?.serverURL))
     if (!allowed) {
-      countDrops(req.payload, originDrops, receivedAt, 1, 'droppedRequests', 'Experiments: browser event requests dropped by origin check')
+      countDrop(req.payload, originDrops, receivedAt)
       return accepted()
     }
     // API paths bypass the proxy: re-check consent even when a stale signed cookie exists.
@@ -114,7 +118,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     const manifest = committed ?? cached
     const validatedAt = clock()
     const sessionUnknown = sessionUnresolved || requestUnit?.sessionUnknown === true
-    const inactive = new Set<string>()
+    let droppedInactiveExposure = false
     const cohortEntries = new Set<(typeof manifest.experiments)[number]>()
     const eligibleEvents = events.filter(event => {
       if (!isExposure(event)) return true
@@ -123,11 +127,10 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
         if (entry.cohorts?.length && event.phase === entry.phase && event.policy === entry.exposurePolicy) cohortEntries.add(entry)
         return true
       }
-      inactive.add(JSON.stringify([event.experiment, event.phase]))
+      droppedInactiveExposure = true
       return false
     })
-    if (inactive.size) countDrops(req.payload, inactiveDrops, receivedAt, inactive.size, 'droppedExposures',
-      'Experiments: browser exposures dropped for inactive or unavailable tests')
+    if (droppedInactiveExposure) countDrop(req.payload, inactiveDrops, receivedAt)
     const ids = { visitorId, userId }
     const keysToResolve = cohortEntries.size ? cohortKeysToResolve({ ...manifest, experiments: [...cohortEntries] },
       ids, attributes, { now: validatedAt, sessionUnknown }) : []

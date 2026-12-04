@@ -990,7 +990,7 @@ test.each([false, true])('make-content host publish with expanded links records 
   f.executor.query = async <R>(sql: string, params?: unknown[]) => {
     const result = await query<R>(sql, params)
     if (sql.includes("current_setting('lock_timeout')")) return { rows: [{ timeout: '5s' }] as R[], rowCount: 1 }
-    if (sql.includes("= 'running'")) return { rows: [{ id: 8, phase: 1 }] as R[], rowCount: 1 }
+    if (sql.includes(`"status" IN ('running', 'paused')`)) return { rows: [{ id: 8, phase: 1 }] as R[], rowCount: 1 }
     return result
   }
   const update = f.payload.update.bind(f.payload)

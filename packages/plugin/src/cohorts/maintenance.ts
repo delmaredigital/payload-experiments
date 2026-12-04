@@ -30,7 +30,7 @@ export async function refreshCohorts(payload: Payload, { budgetMs, now = new Dat
         }))
       } catch (error) {
         if (isCohortTimeout(error) || error instanceof XpRefusal && error.code === 'cohort-build-timeout') break
-        payload.logger.warn({ err: safeError(error), cohortKey: key }, 'Experiment audience refresh failed')
+        payload.logger.warn({ err: safeError(error) }, 'Experiment audience refresh failed')
       }
     }
   } catch (error) {

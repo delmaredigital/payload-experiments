@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { STATUS_LABELS, displayStatus } from '../testSurface/labels.js'
+import { STATUS_LABELS, displayStatus } from '../labels/status.js'
 import './ui.css'
 export const statusLabels = { ...STATUS_LABELS, ready: 'Ready', 'needs-attention': 'Needs attention' } as const
 export type UIStatus = keyof typeof statusLabels

@@ -10,10 +10,17 @@ const directory = new URL('../_fixtures/snapshots/', import.meta.url)
 const names = readdirSync(directory).filter(name => name.endsWith('.json'))
 const fixture = (name: string): Snapshot => JSON.parse(readFileSync(new URL(name, directory), 'utf8'))
 
-test.each(names)('shared %s validates and gets a default cohort exit count', name => {
+test.each(names)('shared %s validates and gets a default cohort exit count when read as a legacy snapshot', name => {
   const value = fixture(name)
+  const { cohortExits, ...legacyExposures } = value.exposures
+  expect(cohortExits).toBe(0)
   expect(() => validateSnapshot(value)).not.toThrow()
-  expect(assembleSnapshot(value)).toEqual({ ...value, exposures: { ...value.exposures, cohortExits: 0 } })
+  expect(assembleSnapshot({ ...value, exposures: legacyExposures })).toEqual(value)
+})
+
+test('the no-exposures cohort diagnostic satisfies the persisted health contract', () => {
+  const snapshot = { ...fixture('T7.json'), health: [{ code: 'cohort-no-exposures' }] }
+  expect(() => validateSnapshot(snapshot)).not.toThrow()
 })
 
 test('missing fields, non-finite moments and missing rollout winner are rejected', () => {

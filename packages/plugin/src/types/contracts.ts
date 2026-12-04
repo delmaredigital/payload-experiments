@@ -12,7 +12,7 @@ export interface PreviewPlacement {
 export type Attributes = Record<string, string | number | boolean>
 export type ExposurePolicy = 'render' | 'viewport' | 'pageview' | 'manual'
 export type ExperimentKind = 'block' | 'page' | 'flag' | 'code'
-export type Status = 'draft' | 'running' | 'paused' | 'stopped' | 'decided' | 'archived'
+export type { Status } from './status.js'
 export type UnitType = 'visitor' | 'user'
 import type { ArmKey } from './armKey.js'
 export type { ArmKey }
