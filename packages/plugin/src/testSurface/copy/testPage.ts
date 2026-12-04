@@ -2,6 +2,8 @@ import type { ExperimentKind } from '../../types/contracts.js'
 import { GOAL_ROLES } from './metrics.js'
 import { API_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
+import { scheduleWindowsCopy } from './schedule.js'
+import type { ScheduleWindow } from '../../schedule/types.js'
 
 export const TEST_PAGE = {
   noAudienceRules: 'No audience choices are available here. Everyone eligible takes part; leave this section as it is.',
@@ -45,13 +47,19 @@ export const TEST_PAGE = {
   targetingValue: (attribute: string) => `Value for ${attribute}`,
   attribute: 'Attribute', comparison: 'Comparison', value: 'Value', yes: 'Yes', no: 'No',
   reach: 'About how many people will see this per day?', reachHelp: 'A rough number is fine. It only sets the suggested length.',
-  duration: 'Planned length (days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
+  duration: 'Planned length (days)', activeDuration: 'Planned length (active days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
   chooseGoalSuggestion: 'Choose a goal to get a suggestion.', required: '(required)',
   apply: 'Apply', infeasible: 'This may need more people than are available.',
 } as const
 
-export const suggestedWeeks = (weeks: number) => `Suggested: about ${Math.round(weeks * 10) / 10} weeks`
-export const weeksHint = (days: number) => `About ${Math.round(days / 7 * 10) / 10} weeks`
+const weeksLabel = (weeks: number, weekends: boolean) => {
+  const count = weekends ? Math.ceil(weeks) : Math.round(weeks * 10) / 10
+  return `${count} ${weekends ? 'weekend' : 'week'}${count === 1 ? '' : 's'}`
+}
+export const suggestedWeeks = (weeks: number, weekends = false) => `Suggested: about ${weeksLabel(weeks, weekends)}`
+export const scheduledEstimateCopy = (weeks: number, weekends: boolean, windows: ScheduleWindow[], zone: string, at: Date) =>
+  `Runs ${scheduleWindowsCopy(windows, zone, at)}. About ${weeksLabel(weeks, weekends)} to reach a reliable answer.`
+export const weeksHint = (days: number, daysPerWeek = 7, weekends = false) => `About ${weeksLabel(days / daysPerWeek, weekends)}`
 export const NUMBER_COMPARISONS = { eq: 'is', neq: 'is not', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' } as const
 
 export const placementCount = (count: number) => ` (placed ${count} times)`

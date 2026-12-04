@@ -67,6 +67,7 @@ export const shippingTitle = (winner: string) => `Since shipping ${winner}`
 export const keepRunningTo = (date: string) => `Keep running to the planned end (${date}).`
 export const pastPlannedEnd = (date: string) => `The planned end was ${date}.`
 export const moreDays = (days: string) => `At this traffic, a clear answer needs about ${days} more ${days === '1' ? 'day' : 'days'}.`
+export const moreWeekends = (weekends: string) => `At this traffic, a clear answer needs about ${weekends} more ${weekends === '1' ? 'weekend' : 'weekends'}.`
 export const collectingCopy = (n: string, minimum: string, conversions: string, conversionMinimum: string) =>
   `${n} of ${minimum} people, ${conversions} of ${conversionMinimum} conversions`
 export const uncappedTotal = (total: string) => `Total ${total} (not capped)`

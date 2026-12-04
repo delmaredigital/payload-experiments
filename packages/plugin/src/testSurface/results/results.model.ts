@@ -2,13 +2,14 @@ import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
 import { isLongDuration } from '../../results/verdict.js'
-import type { DateFormatter } from '../format/date.js'
+import { createDateFormatter, type DateFormatter } from '../format/date.js'
+import { pausedShareCopy, schedulePopulationCopy } from '../copy/schedule.js'
 import type { roundProgress } from '../format/roundProgress.js'
 import { READINESS_COPY, placementUncheckedCopy, versionPageUnavailableCopy, versionPageUncheckedCopy } from '../copy/readiness.js'
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
   RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
-  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
+  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
@@ -124,12 +125,14 @@ export function guardrailChips(snapshot: DisplaySnapshot) {
 interface RoundLineInput { snapshot: DisplaySnapshot; phaseKind: Snapshot['phaseKind']; status: Status }
 
 export function runningPlanLine(snapshot: DisplaySnapshot, progress: ReturnType<typeof roundProgress>, formatDate: DateFormatter): string {
-  const date = progress.end === null ? null : formatDate(progress.end)
+  const date = progress.end === null ? null : (progress.timeZone ? createDateFormatter(progress.timeZone) : formatDate)(progress.end)
   const planned = date === null ? RESULTS_COPY.plannedEnd
     : progress.daysToGo === 0 ? pastPlannedEnd(date) : keepRunningTo(date)
   const days = snapshot.power.daysRemaining
-  return days !== null && progress.daysToGo !== null && days > progress.daysToGo
-    ? `${planned} ${moreDays(formatCount(Math.ceil(days)))}` : planned
+  if (days === null || progress.daysToGo === null || days <= progress.daysToGo) return planned
+  const extra = progress.daysPerWeekend && days > 1
+    ? moreWeekends(formatCount(Math.ceil(days / progress.daysPerWeekend))) : moreDays(formatCount(Math.ceil(days)))
+  return `${planned} ${extra}`
 }
 
 export function powerLine({ snapshot, phaseKind, status }: RoundLineInput, planned: string | null): string | null {
@@ -166,13 +169,18 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
 
 export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
-  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => item.code === 'rapid-browser-events' ? {
-    id: item.code, message: RESULTS_COPY.rapidBrowserEvents, nextStep: RESULTS_COPY.rapidBrowserEventsNext,
-  } : ({
-    id: item.code === 'placement-unchecked' ? `${item.code}:${JSON.stringify(item.detail)}` : `${item.code}:${'path' in item ? item.path : item.metricId}`, message: item.code === 'placement-unchecked' ? placementUncheckedCopy(ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'This page') : item.code === 'goal-in-some-versions' ? `${item.name} now appears in some versions but not all, so this result is no longer a fair comparison. Add it to every version, or remove it.` : READINESS_COPY.needsAttention,
-    ...(item.code === 'placement-unchecked' ? { href: ctx.placementLabels?.get(placementDetailKey(item.detail))?.href } : {}),
-    nextStep: item.code === 'placement-unchecked' ? `Open ${ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'the page'}` : item.code === 'goal-in-some-versions' ? 'Edit the versions' : item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),
-  }))
+  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => {
+    if (item.code === 'paused-share') return { id: item.code, message: pausedShareCopy(item.pausedDays), nextStep: '' }
+    if (item.code === 'schedule-population') return { id: item.code, message: schedulePopulationCopy(item.summary), nextStep: '' }
+    if (item.code === 'rapid-browser-events') return {
+      id: item.code, message: RESULTS_COPY.rapidBrowserEvents, nextStep: RESULTS_COPY.rapidBrowserEventsNext,
+    }
+    return {
+      id: item.code === 'placement-unchecked' ? `${item.code}:${JSON.stringify(item.detail)}` : `${item.code}:${'path' in item ? item.path : item.metricId}`, message: item.code === 'placement-unchecked' ? placementUncheckedCopy(ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'This page') : item.code === 'goal-in-some-versions' ? `${item.name} now appears in some versions but not all, so this result is no longer a fair comparison. Add it to every version, or remove it.` : READINESS_COPY.needsAttention,
+      ...(item.code === 'placement-unchecked' ? { href: ctx.placementLabels?.get(placementDetailKey(item.detail))?.href } : {}),
+      nextStep: item.code === 'placement-unchecked' ? `Open ${ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'the page'}` : item.code === 'goal-in-some-versions' ? 'Edit the versions' : item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),
+    }
+  })
   const srmTotal = Object.keys(snapshot.srm.expected).reduce((total, key) => total + (snapshot.exposures.perArm[key] ?? 0), 0)
   if (snapshot.srm.flagged) items.push({
     id: 'srm', message: srmP(formatProbability(snapshot.srm.p)), nextStep: RESULTS_COPY.srm,

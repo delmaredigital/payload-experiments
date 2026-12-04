@@ -61,6 +61,26 @@ test('injected estimate receives enrolled traffic, method, primary moments and p
   expect(result!.estimate).toEqual({ weeks: 3, plannedDurationDays: 21, sequentialTuningParameter: 1050, feasible: true })
   expect(estimate).toHaveBeenCalledTimes(2)
 })
+test('Review estimates weekly traffic from the union of active hours and saves active days', async () => {
+  const { options, req, payload } = setup()
+  const estimate = vi.fn((_input: PowerWeeksInput) => ({ weeks: [], sampleSizeAndRuntime: { primary: { weeks: 3, users: 525 } } }))
+  options.timeZone = 'America/New_York'
+  payload.documents['xp-experiments']![0]!.schedule = { windows: [
+    { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], from: '09:00', to: '21:00' },
+    { days: ['sat'], from: '12:00', to: '15:00' },
+  ] }
+  const result = await preflightData(req, { experimentId: 1, options }, { now, estimate })
+  expect(result!.scheduleTimeZone).toBe('America/New_York')
+  expect(estimate.mock.calls[0]![0].usersPerWeek).toBeCloseTo(175)
+  expect(result!.estimate).toMatchObject({ weeks: 3, plannedDurationDays: 21, sequentialTuningParameter: 525 })
+
+  payload.documents['xp-experiments']![0]!.schedule = { timeZone: 'America/New_York', windows: [
+    { days: ['sat', 'sun'], from: '09:00', to: '21:00' },
+  ] }
+  const weekend = await preflightData(req, { experimentId: 1, options }, { now, estimate })
+  expect(estimate.mock.calls[2]![0].usersPerWeek).toBeCloseTo(50)
+  expect(weekend!.estimate).toMatchObject({ weeks: 3, plannedDurationDays: 6, sequentialTuningParameter: 150 })
+})
 test('unsaved duration is estimated once, then final tuning matches the returned prefill', async () => {
   const { options, req, payload } = setup()
   payload.documents['xp-experiments']![0]!.analysis = { reachPerDay: 100 }

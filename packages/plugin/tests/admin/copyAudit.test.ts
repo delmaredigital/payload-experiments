@@ -113,6 +113,9 @@ const samples: Record<string, unknown[][]> = {
   metricUnavailable: ['source-failed', 'source-unavailable', 'unit-type-unavailable', 'non-finite-values', 'non-finite-covariates', 'budget', 'not-supplied', 'analysis-failed', 'secret-value'].map(reason => ['Example', reason]),
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
   runningCopy: [['Example', 100, 2], ['Example', 100, 1], ['Example', 100, 0], [null, null, null]],
+  scheduleWindowsCopy: [[[{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }], 'America/New_York', new Date('2026-12-19')]],
+  scheduledEstimateCopy: [[6, true, [{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }], 'America/New_York', new Date('2026-12-19')]],
+  pausedShareCopy: [[1], [2.6]],
 }
 function strings(value: unknown, name = '', skipAdvanced = false): string[] {
   // Identity, not filename or export-name matching: no other object is exempt.

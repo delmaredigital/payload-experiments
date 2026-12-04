@@ -7,6 +7,7 @@ import type { AnalysisPhase, FrozenMetric } from '../results/analyse.js'
 import { withStatementTimeout, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS, type Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
+import type { RoundTiming } from '../schedule/types.js'
 
 export interface ResultsPhase extends AnalysisPhase {
   arms: Array<AnalysisPhase['arms'][number] & Pick<Arm, 'pageTarget'>>
@@ -71,7 +72,8 @@ export async function resultsCandidates(exec: Executor, { cutoff, experimentId }
     jsonb_build_object('experiment', p.${q(p.experimentId)}, 'phase', p.${q(p.phase)}, 'phaseKind', p.${q(p.phaseKind)},
       'startedAt', p.${q(p.startedAt)}, 'endedAt', p.${q(p.endedAt)}, 'seed', p.${q(p.seed)},
       'arms', p.${q(p.arms)}, 'allocation', p.${q(p.allocation)}, 'metricDefinitions', p.${q(p.metricDefinitions)},
-      'analysis', p.${q(p.analysis)}, 'contentChanges', p.${q(p.contentChanges)}) AS "phase",
+      'analysis', p.${q(p.analysis)}, 'contentChanges', p.${q(p.contentChanges)},
+      'schedule', p.${q(p.schedule)}, 'pauses', p.${q(p.pauses)}) AS "phase",
     e.${q(e.slug)} AS "slug",
     (SELECT t.${q(p.placementDocs)} FROM ${phases} t WHERE t.${q(p.experimentId)} = p.${q(p.experimentId)} AND t.${q(p.phaseKind)} = 'test' AND t.${q(p.phase)} <= p.${q(p.phase)} ORDER BY t.${q(p.phase)} DESC LIMIT 1) AS "testPlacementDocs",
     e.${q(e.pageCollection)} AS "pageCollection", e.${q(e.kind)} AS "kind", e.${q(e.phase)} AS "currentPhase", e.${q(e.unitType)} AS "unitType", e.${q(e.status)} AS "status", e.${q(e.decisionWinnerArm)} AS "winnerArm",
@@ -134,6 +136,18 @@ export async function newestSnapshotIds(exec: Executor, ids: DocId[], per: 'phas
   const placeholders = ids.map(id => { params.push(id); return `$${params.length}` })
   const { rows } = await exec.query<{ id: DocId }>(`SELECT DISTINCT ON (${partition}) ${q(c.id)} AS "id" FROM ${qualifiedTable(exec, TABLES.resultsSnapshots)} WHERE ${q(c.experimentId)} IN (${placeholders.join(', ')}) ORDER BY ${partition}, ${q(c.computedAt)} DESC, ${q(c.id)} DESC`, params)
   return rows.map(row => row.id)
+}
+
+/** Current timing for the bounded results summary, even before the first snapshot. */
+export async function currentRoundTiming(exec: Executor, ids: DocId[]) {
+  if (!ids.length) return []
+  const p = COLUMNS.phases, e = COLUMNS.experiments
+  const { rows } = await exec.query<RoundTiming & { experiment: DocId; phase: number }>(`SELECT p.${q(p.experimentId)} AS "experiment", p.${q(p.phase)} AS "phase", p.${q(p.schedule)} AS "schedule", p.${q(p.pauses)} AS "pauses"
+    FROM ${qualifiedTable(exec, TABLES.phases)} p JOIN ${qualifiedTable(exec, TABLES.experiments)} e
+      ON e.${q(e.id)} = p.${q(p.experimentId)} AND e.${q(e.phase)} = p.${q(p.phase)}
+    WHERE p.${q(p.experimentId)} IN (${ids.map((_, index) => `$${index + 1}`).join(', ')}) AND p.${q(p.endedAt)} IS NULL
+      AND (p.${q(p.schedule)} IS NOT NULL OR p.${q(p.pauses)} <> '[]'::jsonb)`, ids)
+  return rows
 }
 
 type ResultsMetadata = { name: string | null; kind: ExperimentKind; status: Status; snapshotId: DocId | null; winnerArm: string | null }

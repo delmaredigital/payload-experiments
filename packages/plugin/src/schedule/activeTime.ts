@@ -2,6 +2,7 @@ import type { ActiveSpec, PauseInterval, ScheduleWindow, Weekday } from './types
 
 type DateRange = { from: Date; to: Date }
 type Span = { from: number; to: number }
+type Pauses = readonly (PauseInterval | Pick<PauseInterval, 'from' | 'to'>)[]
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -151,16 +152,16 @@ function scheduledSpans(spec: ActiveSpec, span: Span): Span[] {
   return merge(intervals)
 }
 
-function inactiveSpans(spec: ActiveSpec, pauses: PauseInterval[], range: Span): Span[] {
+function inactiveSpans(spec: ActiveSpec, pauses: Pauses, range: Span): Span[] {
   const scheduled = scheduledSpans(spec, intersect(range, parseSpan(spec)))
   return merge([...complement(scheduled, range), ...pauses.map(pause => intersect(range, parseSpan(pause)))])
 }
 
-export function inactiveIntervals(spec: ActiveSpec, pauses: PauseInterval[], range: DateRange): DateRange[] {
+export function inactiveIntervals(spec: ActiveSpec, pauses: Pauses, range: DateRange): DateRange[] {
   return inactiveSpans(spec, pauses, datesToSpan(range)).map(({ from, to }) => ({ from: new Date(from), to: new Date(to) }))
 }
 
-export function activeDays(spec: ActiveSpec, pauses: PauseInterval[], range: DateRange): number {
+function activeLocalDates(spec: ActiveSpec, pauses: Pauses, range: DateRange): Span[] {
   const span = datesToSpan(range)
   const active = complement(inactiveSpans(spec, pauses, span), span)
   const days: Span[] = []
@@ -170,7 +171,46 @@ export function activeDays(spec: ActiveSpec, pauses: PauseInterval[], range: Dat
       days.push({ from: startOfDay(from + offset), to: startOfDay(to - 1 + offset) + DAY })
     }
   }
-  return merge(days).reduce((count, { from, to }) => count + (to - from) / DAY, 0)
+  return merge(days)
+}
+
+export function activeDays(spec: ActiveSpec, pauses: Pauses, range: DateRange): number {
+  return activeLocalDates(spec, pauses, range).reduce((count, { from, to }) => count + (to - from) / DAY, 0)
+}
+
+function localDateSpans(timeZone: string, date: number) {
+  return [...offsetSpans(formatterFor(timeZone), { from: date - DAY, to: date + 2 * DAY })]
+    .map(segment => intersect(segment, { from: date - segment.offset, to: date + DAY - segment.offset }))
+    .filter(span => span.from < span.to)
+}
+
+export function localDayStart(timeZone: string, now: Date): Date {
+  const date = startOfDay(+now + offsetAt(formatterFor(timeZone), +now))
+  return new Date(localDateSpans(timeZone, date)[0]!.from)
+}
+
+/** An instant on the final active date, for display in the schedule's zone. */
+export function activeDayDate(spec: ActiveSpec, pauses: Pauses, range: DateRange, day: number): number | null {
+  for (const { from, to } of activeLocalDates(spec, pauses, range)) {
+    const days = (to - from) / DAY
+    if (day <= days) return localDateSpans(spec.tz, from + (day - 1) * DAY)[0]!.from
+    day -= days
+  }
+  return null
+}
+
+/** Nominal recurring week in wall time, merging overlaps and overnight tails. */
+export function activeWeek(windows: ScheduleWindow[]) {
+  if (!windows.length) return { hours: 168, days: 7, weekendsOnly: false }
+  const monday = 4 * DAY
+  const week = { from: monday, to: monday + WEEK }
+  const spans = merge(windowSpans(windows, week, 0))
+  return {
+    hours: spans.reduce((total, span) => total + (span.to - span.from) / (60 * MINUTE), 0),
+    days: merge(spans.map(({ from, to }) => ({ from: startOfDay(from), to: startOfDay(to - 1) + DAY })))
+      .reduce((total, span) => total + (span.to - span.from) / DAY, 0),
+    weekendsOnly: spans.length > 0 && spans.every(span => span.from >= monday + 5 * DAY),
+  }
 }
 
 export function nextActiveChange(spec: ActiveSpec, now: Date): { at: Date; active: boolean } | null {

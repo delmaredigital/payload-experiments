@@ -35,12 +35,14 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
   const analysisPhase = phase.phaseKind === 'rollout' ? { ...phase, arms: phase.arms.map(arm => ({ ...arm,
     weight: arm.kind === 'holdout' ? candidate.testArms.at(-1)!.weight : 100 - candidate.testArms.at(-1)!.weight,
   })) } : phase
-  const to = new Date(Math.min(+now, phase.endedAt == null ? Infinity : timestampMs(phase.endedAt)))
-  const query = { experimentId: phase.experiment, phase: phase.phase, endedAt: to }
+  const to = new Date(Math.min(+now, phase.endedAt == null ? Infinity : timestampMs(phase.endedAt),
+    phase.schedule?.endAt ? timestampMs(phase.schedule.endAt) : Infinity))
+  const query = { experimentId: phase.experiment, phase: phase.phase, startedAt: phase.startedAt, endedAt: to,
+    schedule: phase.schedule, pauses: phase.pauses }
   const exposed = firstExposures(await phaseExposureRows(exec, query), { endedAt: to })
   let units = exposed.units
   if (phase.phaseKind === 'rollout') {
-    const eligible = rolloutAnalysisUnits({ exposuresAllPhases: await rolloutExposureRows(exec, { ...query, respectPhaseEnds: true }), rolloutPhase: phase.phase,
+    const eligible = rolloutAnalysisUnits({ exposuresAllPhases: await rolloutExposureRows(exec, { experimentId: phase.experiment, respectPhaseEnds: true, now: to }), rolloutPhase: phase.phase,
       seed: phase.seed, testWeights: candidate.testArms.map(arm => arm.weight),
       coverage: candidate.layerSlug ? 1 : phase.allocation / 100,
       ...(candidate.layerSlug && candidate.layerSlices?.length ? { layer: { slug: candidate.layerSlug, slices: candidate.layerSlices } } : {}),
@@ -194,7 +196,7 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
       controlLabel: candidate.testArms.find(arm => arm.kind === 'control')?.label,
     } : {}),
   })
-  if (rapidActivity) snapshot.health = [{ code: 'rapid-browser-events' }]
+  if (rapidActivity) (snapshot.health ??= []).push({ code: 'rapid-browser-events' })
   return snapshot
 }
 
@@ -240,6 +242,7 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
   // grouping keeps each experiment's phases together with that priority.
   const experiments = new Map<DocId, ResultsCandidate[]>()
   for (const candidate of candidates) {
+    if (timestampMs(candidate.phase.startedAt) > +now) continue
     const id = candidate.phase.experiment
     // A scheduled round can still be canceled and must have no results before go-live.
     if (failedStops.has(String(id)) || timestampMs(candidate.phase.startedAt) > started) continue
@@ -295,8 +298,9 @@ export async function runResults(payload: Payload, { budgetMs = 20_000, experime
           const unjudged = previous.filter(row => row.code === 'goal-in-some-versions'
             && content && content.unchecked.length > 0
             && clicks.some(metric => metric.metricId === row.metricId && !asymmetricGoal(content, metric.source, arms)))
-          const activity = snapshot.health?.filter(row => row.code === 'rapid-browser-events') ?? []
-          snapshot.health = mergePageHealth(unjudged, [...health, ...goals, ...unchecked, ...activity])
+          const roundHealth = snapshot.health?.filter(row => row.code !== 'placement-unchecked' && row.code !== 'goal-in-some-versions'
+            && row.code !== 'version-page-unchecked' && row.code !== 'version-page-unavailable') ?? []
+          snapshot.health = mergePageHealth(unjudged, [...health, ...goals, ...unchecked, ...roundHealth])
           if (content?.skipped && current.kind === 'block') snapshot.goalFairnessNotice = LEGACY_FAIRNESS
           else delete snapshot.goalFairnessNotice
         }

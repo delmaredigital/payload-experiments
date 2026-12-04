@@ -8,6 +8,7 @@ import { pooledExecutor } from '../db/executor.js'
 import { routeId } from './routeId.js'
 import { isClickSource } from '../goals/key.js'
 import { browserWritableMetric } from '../events/writable.js'
+import { publicRoundTiming } from '../schedule/roundTime.js'
 
 const headers = { 'Cache-Control': 'no-store' }
 export function resultsError(status: number, code: RefusalCode, message: string): Response {
@@ -41,6 +42,7 @@ export async function handleResults<TUser extends { id: string | number } = { id
   const records = (docs as unknown as ResultsPhase[]).sort((a, b) => a.phase - b.phase)
   const phases: PhaseSummary[] = records.map(record => ({ phase: record.phase, phaseKind: record.phaseKind,
     startedAt: String(record.startedAt), endedAt: record.endedAt == null ? null : String(record.endedAt),
+    ...publicRoundTiming(record),
     ...(record.phaseKind === 'test' && record.analysis?.plannedDurationDays != null
       ? { plannedDurationDays: record.analysis.plannedDurationDays } : {}),
     arms: record.arms.map(({ key, label, kind }) => ({ key, label, kind })),

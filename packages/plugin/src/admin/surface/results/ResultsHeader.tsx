@@ -17,7 +17,8 @@ import { availableActions, actionGroupLabel } from '../../../testSurface/actions
 import type { ActionDecision, ExperimentAction } from '../../../testSurface/actions/actions.model.js'
 import { LifecycleButton, LifecycleDialog } from '../../../testSurface/actions/LifecycleAction.js'
 import { DeleteTestAction } from '../../../testSurface/surface/test/DeleteTest.js'
-import { READINESS, daysRemaining, displayDate, blockingSteps, pageReadinessContext } from '../../../testSurface/surface/readiness/readiness.model.js'
+import { READINESS, testProgress, displayDate, blockingSteps, pageReadinessContext } from '../../../testSurface/surface/readiness/readiness.model.js'
+import type { SummaryResponse } from '../../../types/endpoints.js'
 import { READINESS_COPY as R, runningCopy, stoppedCopy, decidedCopy } from '../../../testSurface/copy/readiness.js'
 import { useDateFormatter } from '../../../testSurface/format/useDateFormatter.js'
 import { RESULTS_COPY as C } from '../../../testSurface/copy/results.js'
@@ -29,14 +30,15 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const formatDate = useDateFormatter()
   const doc = test.doc!
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
-  const [audience, setAudience] = useState<{ phase?: number; people: number }>()
-  const people = audience?.phase === doc.phase ? audience?.people ?? null : null
+  const [audience, setAudience] = useState<{ phase?: number; summary: SummaryResponse[string] }>()
+  const summary = audience?.phase === doc.phase ? audience?.summary : undefined
+  const progress = doc.status === 'running' ? testProgress(doc, Date.now(), summary?.timing) : null
   useEffect(() => {
     let active = true
     if (surface.canReadResults && doc.status === 'running') {
       void createApi(surface.apiRoute).summary([doc.id]).then(result => {
-        const count = result.ok ? result.data?.[doc.id]?.exposures : undefined
-        if (active && typeof count === 'number' && Number.isFinite(count)) setAudience({ phase: doc.phase, people: count })
+        const next = result.ok ? result.data?.[doc.id] : undefined
+        if (active && next && Number.isFinite(next.exposures)) setAudience({ phase: doc.phase, summary: next })
       }).catch(() => { /* Retain the last successful summary while refreshing. */ })
     }
     return () => { active = false }
@@ -48,7 +50,7 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const blockers = blockingSteps(test.preflight, pageReadinessContext(doc, test.preflight, surface))
   const ready = readyToStart(test)
   const startReason = test.preflightError ?? blockers[0]?.sentence ?? (!ready ? R.checking : undefined)
-  const sentence = test.statusReadPending ? R.checking : doc.status === 'running' ? runningCopy(displayDate(doc.startedAt, formatDate), people, daysRemaining(doc, Date.now()))
+  const sentence = test.statusReadPending ? R.checking : progress ? runningCopy(displayDate(doc.startedAt, formatDate), summary?.exposures ?? null, progress.daysToGo, progress.weekendsToGo)
     : doc.status === 'stopped' ? stoppedCopy(displayDate(doc.stoppedAt, formatDate))
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt, formatDate), winner) : doc.status === 'archived' ? R.archived : null
   const testURL = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}` })

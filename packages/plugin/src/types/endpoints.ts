@@ -4,6 +4,7 @@ import type { ArmSlot } from './puck.js'
 import type { ReadinessCode } from '../transitions/checkStart.js'
 export type { ReadinessCode } from '../transitions/checkStart.js'
 import type { Snapshot, VerdictCode } from './snapshot.js'
+import type { RoundTiming } from '../schedule/types.js'
 export type ArmIssueCode = 'weights-total' | 'control-count' | 'control-first' | 'holdout-last' | 'holdout-count' | 'variant-count' | 'duplicate-key' | 'duplicate-slot' | 'slot-required' | 'invalid-key'
 /** Content-report dismiss/restore refusals (CORE-44). */
 export type ContentEntryRefusal = 'not-decided' | 'entry-not-found' | 'entry-ok' | 'entry-dismissed' | 'entry-not-dismissed'
@@ -48,10 +49,11 @@ export type PreflightResult = {
   placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; localeCodes?: string[]; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; partlyFilledSlots?: ArmSlot[]; ok: boolean; detail?: string }>
   baseline: { metricId: DocId; value: number; days: 28 } | null
   trafficPerDay: number | null
+  scheduleTimeZone?: string
   estimate: { weeks: number; plannedDurationDays: number; sequentialTuningParameter: number; feasible: boolean } | null
 }
 export type PreviewTokenResult = { token: string }
-export interface PhaseSummary {
+export interface PhaseSummary extends RoundTiming {
   phase: number; phaseKind: 'test' | 'rollout'; startedAt: string; endedAt: string | null
   plannedDurationDays?: number
   arms: Array<{ key: string; label: string; kind: ArmKind }>
@@ -61,7 +63,7 @@ export type ResultsResponse = {
   /** Filled by the results endpoint from CORE-48: what a results reader may see about the test. */
   experiment?: { name: string; kind: ExperimentKind; status: Status }
   phases: PhaseSummary[]; snapshot: Snapshot | null; decisionSnapshot?: Snapshot; decision?: { phase: number; winnerArm: string }; series?: Array<{ computedAt: string; metricId: DocId; arm: string; lift: number; ci: [number | null, number | null] }> }
-export type SummaryResponse = Record<DocId, { ready?: boolean; next?: { code: ReadinessCode; detail?: unknown }; health?: import('./snapshot.js').SnapshotHealth[]; exposures: number; days: number; verdict: { code: VerdictCode; headline: string } | null }>
+export type SummaryResponse = Record<DocId, { ready?: boolean; next?: { code: ReadinessCode; detail?: unknown }; health?: import('./snapshot.js').SnapshotHealth[]; timing?: RoundTiming & { phase: number }; exposures: number; days: number; verdict: { code: VerdictCode; headline: string } | null }>
 // Client conversion value is accepted on the wire; the server stores 1 for client conversions.
 export type EventBody = { events: Array<{ type: 'exposure'; experiment: string; phase: number; arm: string; policy: ExposurePolicy } | { type: 'conversion'; eventName: string; value?: number; idempotencyKey: string; attributes?: Record<string, string | number | boolean> }> }
 export type AccessKind = 'manage' | 'readResults' | 'surface' | 'manifestKey' | 'browserEvents'

@@ -18,6 +18,10 @@ import { assembleSnapshot, jsonInterval } from './snapshot.js'
 import { exposureSrm } from './srm.js'
 import { computeVerdict, verdictGroupLabel } from './verdict.js'
 import type { VerdictInput } from './verdict.js'
+import type { RoundTiming } from '../schedule/types.js'
+import { DAY_MS, hasRoundTiming, roundActiveSpec } from '../schedule/roundTime.js'
+import { activeDays } from '../schedule/activeTime.js'
+import { timeHealth } from './health.js'
 
 export interface FrozenMetric {
   metricId: DocId
@@ -37,7 +41,7 @@ export interface FrozenMetric {
  * settings are read by analysis. Rollout arms carry weights {100-h,h} and include
  * only the shipped arm and holdout; units have already passed rolloutAnalysisUnits.
  */
-export interface AnalysisPhase {
+export interface AnalysisPhase extends RoundTiming {
   experiment: DocId
   phase: number
   phaseKind: 'test' | 'rollout'
@@ -126,8 +130,13 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
   }
   const from = timestampMs(phase.startedAt)
   const now = timestampMs(input.now)
-  const to = Math.min(now, phase.endedAt == null ? now : timestampMs(phase.endedAt))
+  const to = Math.min(now, phase.endedAt == null ? now : timestampMs(phase.endedAt),
+    phase.schedule?.endAt ? timestampMs(phase.schedule.endAt) : Infinity)
   if (to < from) throw new XpAnalysisError('window-before-start')
+  const range = { from: new Date(from), to: new Date(to) }
+  const activeDayCount = hasRoundTiming(phase) ? activeDays(roundActiveSpec(phase), phase.pauses ?? [], range) : undefined
+  const elapsedActiveDays = activeDayCount ?? (to - from) / DAY_MS
+  const health = timeHealth(phase, range)
   const byArm = new Map(phase.arms.map(arm => [arm.key as string, [] as string[]]))
   for (const [id, unit] of units) {
     const ids = byArm.get(unit.arm)
@@ -285,7 +294,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
     exposures: { perArm: phase.arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind, n: perArm[arm.key]! })),
       minExposuresPerArm: analysis.minExposuresPerArm, multiArmShare: exposures.multiArmShare },
     srm, guardrails: verdictGuardrails, power,
-    plannedDurationPassed: to - from >= analysis.plannedDurationDays * 86_400_000,
+    plannedDurationPassed: elapsedActiveDays >= analysis.plannedDurationDays,
     originalLabel: verdictGroupLabel('control', input.controlLabel ?? phase.arms.find(arm => arm.kind === 'control')?.label),
     controlArm: baselineArm.key,
   }
@@ -294,7 +303,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
   let verdict = computeVerdict(verdictInput)
   if (input.status === 'running' && !rollout && (verdict.row === 4 || verdict.row === 9) && primaryStatistics) {
     power = remainingPower({ baseline: primaryStatistics.get(baselineArm.key)!,
-      variants: compared.map(arm => primaryStatistics!.get(arm.key)!), elapsedDays: (to - from) / 86_400_000,
+      variants: compared.map(arm => primaryStatistics!.get(arm.key)!), elapsedDays: elapsedActiveDays,
       alpha: alphaAdjusted, method: analysis.method, prior, sequentialTuningParameter })
     verdict = computeVerdict({ ...verdictInput, power })
   }
@@ -302,6 +311,7 @@ export function analysePhase(input: AnalysePhaseInput): Snapshot {
     computedAt: new Date(now).toISOString(), window: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
     method: analysis.method, alpha, alphaAdjusted, k, winnerArm: winner?.key ?? null,
     minExposuresPerArm: analysis.minExposuresPerArm, params, exposures, srm, metrics, guardrails, power, verdict,
+    ...(activeDayCount === undefined ? {} : { activeDays: activeDayCount }), ...(health.length ? { health } : {}),
     contentChanges: (phase.contentChanges ?? []).map(change => ({ ...change, doc: { ...change.doc } })),
   })
 }
