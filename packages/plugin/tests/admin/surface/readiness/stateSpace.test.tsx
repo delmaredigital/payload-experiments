@@ -39,7 +39,7 @@ const failed = "Couldn't check readiness. Try again."
 const discoveryFailed = "Couldn't check where this test is used. Try again."
 const otherPage = "The block you're testing is only on a draft of Checkout. Publish the page before you start."
 const page = { collection: 'pages', id: 'here' }
-const statuses: Status[] = ['draft', 'running', 'stopped', 'decided', 'archived']
+const statuses = ['draft', 'running', 'stopped', 'decided', 'archived'] as const satisfies readonly Status[]
 const pages = ['unsaved', 'saved draft', 'published', 'another page only'] as const
 const surfaces = ['chrome', 'sidebar', 'drawer', 'admin'] as const
 const histories = ['none', 'blocker', 'ready', 'failed', 'blocker then answer', 'ready then answer', 'failed then answer'] as const
@@ -67,7 +67,7 @@ const flagOutcomes = [
   { name: 'flag not-found', status: 200, message: missingPage, retry: false, detail: 'not-found' },
 ] as const
 
-type Row = { surface: typeof surfaces[number]; status: Status; pageState: typeof pages[number]; outcome: typeof outcomes[number]; pending: boolean; history: typeof histories[number] }
+type Row = { surface: typeof surfaces[number]; status: typeof statuses[number]; pageState: typeof pages[number]; outcome: typeof outcomes[number]; pending: boolean; history: typeof histories[number] }
 const rows: Row[] = []
 let omitted = 0
 for (const surface of surfaces) for (const status of statuses) for (const pageState of pages) for (const outcome of outcomes) for (const pending of [false, true]) for (const history of histories) {

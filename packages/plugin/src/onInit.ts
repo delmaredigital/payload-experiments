@@ -1,4 +1,4 @@
-import { puckCollections } from './options.js'
+import { isValidTimeZone, puckCollections } from './options.js'
 import { pageGuardEnterOperation } from './hooks/pageGuard.js'
 import { findRegisteredBlocksField } from './blocks/formState.js'
 import { EXPERIMENT_BLOCK_SLUG } from './blocks/model.js'
@@ -25,6 +25,9 @@ function registeredPaths(fields: readonly Field[], name: string, parent: string[
 
 export function createOnInit<TUser extends { id: string | number }>(options: ResolvedOptions<TUser>): NonNullable<Config['onInit']> {
   return async payload => {
+    if (options.timeZone !== undefined && !isValidTimeZone(options.timeZone)) {
+      throw new Error('Experiments timeZone must be an IANA time zone')
+    }
     const rateLimit = options.events?.rateLimit
     if (rateLimit !== false && typeof rateLimit !== 'function') {
       throw new Error('Experiments requires events.rateLimit to be a client-address rate limiter, or false if you rate-limit the events route upstream.')

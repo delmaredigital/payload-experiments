@@ -1,6 +1,7 @@
 import type { PayloadRequest } from 'payload'
 import type { Arm, DocId, TargetingRule } from '../types/contracts.js'
 import type { AllocationChange, ContentChange } from '../db/appends.js'
+import type { ExperimentSchedule, PauseInterval } from '../schedule/types.js'
 import { XpRefusal } from '../errors.js'
 
 /** Check the round after acquiring the experiment lock and before writing. */
@@ -25,6 +26,9 @@ export interface PhaseRecord {
   analysis?: Record<string, unknown> & { sequentialTuningParameter?: number | null }
   placementDocs?: import('../db/placements.js').PlacementDoc[] | null
   contentChanges?: ContentChange[]
+  pauses: PauseInterval[]
+  schedule?: ExperimentSchedule
+  scheduleChanges: Array<{ at: string; from: string | null; to: string | null; by: string }>
 }
 
 export async function readPhaseRecord(req: PayloadRequest, experimentId: DocId, phase: number): Promise<PhaseRecord & { id: DocId }> {
@@ -32,16 +36,17 @@ export async function readPhaseRecord(req: PayloadRequest, experimentId: DocId, 
   const { docs } = await req.payload.find({ collection: 'xp-phases', req, overrideAccess: true, depth: 0, limit: 1,
     where: { and: [{ experiment: { equals: experimentId } }, { phase: { equals: phase } }] } })
   if (!docs[0]) throw new XpRefusal('not-found', 'The phase record was not found.', { experimentId, phase }, 404)
-  return docs[0] as unknown as PhaseRecord & { id: DocId }
+  const record = docs[0] as unknown as PhaseRecord & { id: DocId }
+  return { ...record, pauses: record.pauses ?? [], schedule: record.schedule ?? undefined, scheduleChanges: record.scheduleChanges ?? [] }
 }
 
 /** Caller holds the experiment lock and passes the kernel's transaction req. */
-export async function writePhaseRecord(req: PayloadRequest, record: PhaseRecord & {
+export async function writePhaseRecord(req: PayloadRequest, record: Omit<PhaseRecord, 'pauses' | 'scheduleChanges'> & Partial<Pick<PhaseRecord, 'pauses' | 'scheduleChanges'>> & {
   analysis: Record<string, unknown> & { sequentialTuningParameter: number }
 }) {
   // §7.8: transition endpoints' writes to plugin collections.
   return req.payload.create({
-    collection: 'xp-phases', data: record, req,
+    collection: 'xp-phases', data: { ...record, pauses: record.pauses ?? [], scheduleChanges: record.scheduleChanges ?? [] }, req,
     overrideAccess: true,
   })
 }

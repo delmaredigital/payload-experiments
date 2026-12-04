@@ -4,12 +4,12 @@ import { STATUS_TOOLTIPS } from '../../src/admin/copy/status.js'
 import type { Status } from '../../src/types/contracts.js'
 
 const cases = {
-  draft: ['Draft', 'neutral'], running: ['Running', 'success'], stopped: ['Stopped', 'warning'],
+  draft: ['Draft', 'neutral'], running: ['Running', 'success'], paused: ['Running', 'success'], stopped: ['Stopped', 'warning'],
   decided: ['Decided', 'info'], archived: ['Archived', 'muted'],
 } as const satisfies Record<Status, readonly [string, string]>
 for (const status of Object.keys(cases) as Status[]) test(status, () => {
   expect(statusPill({ status })).toEqual({ label: cases[status][0], tone: cases[status][1],
-    tooltip: status === 'stopped' ? 'Stopped — everyone sees the Original' : STATUS_TOOLTIPS[status] })
+    tooltip: status === 'stopped' ? 'Stopped — everyone sees the Original' : status === 'paused' ? 'Running' : STATUS_TOOLTIPS[status] })
 })
 test('a stopped test uses its saved control label', () => {
   const { tooltip } = statusPill({ status: 'stopped', arms: [{ key: 'control', label: 'Control' }] })

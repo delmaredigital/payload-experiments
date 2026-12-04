@@ -37,6 +37,17 @@ test('host onInit runs before plugin checks, with the same payload', async () =>
   expect(payload.dbCalls.map(call => call.method)).toEqual(['beginTransaction', 'rollbackTransaction'])
 })
 
+test('onInit accepts an optional IANA time zone and rejects invalid configured zones', async () => {
+  const payload = fakePayload()
+  Object.assign(payload.db, { packageName: '@payloadcms/db-postgres' })
+  const host = { secret: 'test', db: {} as Config['db'] }
+  const valid = await createExperimentsPlugin({ ...sampleOptions(), timeZone: 'America/New_York' })(host)
+  const invalid = await createExperimentsPlugin({ ...sampleOptions(), timeZone: 'Mars/Olympus_Mons' })(host)
+  expect(valid.custom?.xp.timeZone).toBe('America/New_York')
+  await expect(valid.onInit!(payload)).resolves.toBeUndefined()
+  await expect(invalid.onInit!(payload)).rejects.toThrow('Experiments timeZone must be an IANA time zone')
+})
+
 test('appends contentChangesHook to listed collections while preserving existing hooks', async () => {
   const previous = vi.fn()
   const beforeChange = vi.fn()

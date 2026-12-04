@@ -5,15 +5,16 @@ import type { EditableField } from '../../src/types/admin.js'
 
 // Spec §5.1: weights are contained in arms; running metric additions use a transition.
 const table = {
-  draft: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy'],
-  stopped: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy'],
-  running: ['name', 'hypothesis'], decided: ['name', 'hypothesis'], archived: [],
+  draft: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'schedule'],
+  stopped: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy', 'schedule'],
+  running: ['name', 'hypothesis'], paused: ['name', 'hypothesis'], decided: ['name', 'hypothesis'], archived: [],
 } satisfies Record<Status, readonly EditableField[]>
-const fields = ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy',
+const fields = ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'schedule',
   'slug', 'kind', 'unitType', 'layer', 'status', 'seed', 'phase', 'layerSlices', 'decision', 'startedAt', 'endedAt', 'decidedAt', 'createdAt', 'updatedAt']
 const reasons = {
   draft: "Can't be changed in this state.", stopped: "Can't be changed in this state.",
   running: 'Locked while the test is running. Stop the test to change this.',
+  paused: "Can't be changed in this state.",
   decided: 'Locked after the decision.', archived: "Archived tests can't be changed.",
 }
 for (const status of Object.keys(table) as Status[]) for (const field of fields) test(`${status}: ${field}`, () => {

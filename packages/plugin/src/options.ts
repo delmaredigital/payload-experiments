@@ -3,6 +3,8 @@ import { DEFAULT_MAX_BODY_BYTES } from './constants.js'
 import { publicEventOrigin } from './events/request.js'
 import type { ExperimentsPluginOptions, ResolvedOptions } from './types/contracts.js'
 
+export { isValidTimeZone } from './schedule/activeTime.js'
+
 const normalisedCollections = new WeakMap<NonNullable<ExperimentsPluginOptions['puck']>['collections'], Array<{ slug: string; field: string }>>()
 
 /** Resolve once per registration list; every consumer shares the same field defaults. */

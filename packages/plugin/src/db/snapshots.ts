@@ -25,7 +25,7 @@ export interface ResultsCandidate {
   currentPhase?: number
   winnerArm?: string | null
   unitType: UnitType
-  status: 'running' | 'stopped' | 'decided' | 'archived'
+  status: Exclude<Status, 'draft'>
   latestComputedAt: string | null
   testArms: Array<{ key: string; weight: number; kind?: string; label?: string; pageTarget?: string }>
   layerSlug: string | null

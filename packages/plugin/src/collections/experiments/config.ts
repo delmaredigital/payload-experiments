@@ -1,6 +1,10 @@
 import type { CollectionConfig, Field, FieldAccess } from 'payload'
+import { date } from 'payload/shared'
 import type { Arm, ExperimentKind, ResolvedOptions } from '../../types/contracts.js'
 import { SURFACE_COPY } from '../../testSurface/copy/surface.js'
+import { SCHEDULE_VALIDATION } from '../../testSurface/copy/testPage.js'
+import { isValidTimeZone } from '../../schedule/activeTime.js'
+import type { Weekday } from '../../schedule/types.js'
 import * as paths from '../../admin/paths.js'
 import { managedAccess } from '../access.js'
 import { serializeAttributeKeys, serializeFlagPoints } from '../serialize.js'
@@ -18,6 +22,8 @@ type TargetingRow = { id?: string | number; attribute?: string; op?: string; val
 type ValidationContext = { data?: { kind?: unknown; status?: unknown; exposurePolicy?: unknown }; siblingData?: TargetingRow }
 const targetingValue = (rule: TargetingRow) => rule.op === 'in' || rule.op === 'nin' ? readListValue(rule.value) : rule.value
 const positiveInteger = (value: number | null | undefined) => (value != null && Number.isInteger(value) && value > 0) || 'Enter a positive whole number.'
+const weekdays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const validClockTime = (value: unknown) => typeof value === 'string' && value.length === 5 && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) || SCHEDULE_VALIDATION.clockTime
 
 export function experimentsCollection(options: ResolvedOptions): CollectionConfig {
   const flagPoints = serializeFlagPoints(options)
@@ -55,7 +61,7 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
       }],
     },
     fields: [
-      { name: 'status', type: 'select', defaultValue: 'draft', required: true, options: ['draft', 'running', 'stopped', 'decided', 'archived'], admin: { position: 'sidebar', readOnly: true } },
+      { name: 'status', type: 'select', defaultValue: 'draft', required: true, options: ['draft', 'running', 'paused', 'stopped', 'decided', 'archived'], admin: { position: 'sidebar', readOnly: true } },
       { type: 'tabs', tabs: [
         { label: 'What', fields: [
           { name: 'name', type: 'text', required: true },
@@ -144,10 +150,33 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
           ] },
         ] },
       ] },
+      { name: 'schedule', type: 'group', hooks: { beforeValidate: [({ value }) => {
+        // Give Payload a group object to traverse when a PATCH clears the schedule.
+        return value === null ? { startAt: null, endAt: null, timeZone: null, windows: [] } : value
+      }] }, fields: [
+        { name: 'startAt', type: 'date' },
+        { name: 'endAt', type: 'date', validate: async (value, context) => {
+          const valid = await date(value, context)
+          const start = (context.siblingData as { startAt?: string | Date } | undefined)?.startAt
+          return valid === true && value && start && new Date(value).getTime() <= new Date(start).getTime()
+            ? SCHEDULE_VALIDATION.endAt : valid
+        } },
+        { name: 'timeZone', type: 'text',
+          hooks: { beforeValidate: [({ operation, value }) => operation === 'create' && value === undefined ? options.timeZone : value] },
+          validate: (value: string | null | undefined) => value == null || value === '' || isValidTimeZone(value) || SCHEDULE_VALIDATION.timeZone },
+        { name: 'windows', type: 'array', fields: [
+          { name: 'days', type: 'json', required: true,
+            validate: value => Array.isArray(value) && value.length > 0 && value.every(day => weekdays.includes(day as Weekday)) || SCHEDULE_VALIDATION.days },
+          { name: 'from', type: 'text', required: true, validate: validClockTime },
+          { name: 'to', type: 'text', required: true, validate: validClockTime },
+        ] },
+      ] },
       { name: 'layerSlices', type: 'json', admin: { hidden: true } },
       { name: 'phase', type: 'number', defaultValue: 0, admin: { hidden: true } },
       { name: 'seed', type: 'text', admin: { hidden: true } },
-      ...['startedAt', 'stoppedAt', 'decidedAt', 'archivedAt'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
+      ...['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
+      { name: 'pausedBy', type: 'text', admin: { hidden: true } },
+      { name: 'pauseReason', type: 'textarea', maxLength: 500, admin: { hidden: true } },
       { name: 'decision', type: 'group', admin: { hidden: true }, fields: [
         { name: 'winnerArm', type: 'text' }, { name: 'verdictCode', type: 'text' }, { name: 'note', type: 'textarea' },
         // The frozen options contract has no auth collection or host config at factory time.

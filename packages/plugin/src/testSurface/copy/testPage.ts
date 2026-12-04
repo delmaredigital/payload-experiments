@@ -80,6 +80,7 @@ export const DELETE_TEST = {
 
 export function deleteStatusCopy(status: string, kind?: ExperimentKind): string {
   switch (status) {
+    case 'paused': // 0.5 T3/T8 refines
     case 'running': return DELETE_TEST.archiveFirst
     case 'stopped': return DELETE_TEST.archiveFirst
     case 'decided':
@@ -88,3 +89,10 @@ export function deleteStatusCopy(status: string, kind?: ExperimentKind): string 
     default: return API_MESSAGES.deleteInvalidStatus
   }
 }
+
+export const SCHEDULE_VALIDATION = {
+  endAt: 'Choose an end date and time after the start.',
+  timeZone: 'Enter an IANA time zone, such as America/New_York.',
+  days: 'Choose at least one day of the week.',
+  clockTime: 'Enter a time in HH:MM format using a 24-hour clock.',
+} as const

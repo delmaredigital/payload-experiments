@@ -1,4 +1,5 @@
 export { createExperimentsPlugin } from '../plugin.js'
+export { isValidTimeZone } from '../options.js'
 export { defineFlagPoint, defineMetricSource } from '../define.js'
 export { contentDone } from '../contentDone.js'
 export { createArmSelectField } from '../fields/armSelect.js'

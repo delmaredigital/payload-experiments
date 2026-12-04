@@ -23,6 +23,7 @@ export function tabsFor(experiment?: Pick<EditorExperiment, 'arms'> | null): Arr
 export function bannerFor(status?: Status | null, winner: string = editorCopy.labels.control, original: string = editorCopy.labels.control, decision?: EditorExperiment['decision']): string {
   switch (status) {
     case 'draft': case 'stopped': return editorCopy.draft(original)
+    case 'paused': // 0.5 T3/T8 refines
     case 'running': return editorCopy.running
     case 'decided': return editorCopy.decided(winner)
     case 'archived': return decision?.winnerArm && !decision.discardedAt

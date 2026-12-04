@@ -11,8 +11,8 @@ import { EDITABLE_BY_STATUS } from './editability.js'
 import { defaultArms } from './armInvariants.js'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-const relationships = new Set(['layer', 'metrics.primary', 'metrics.secondary', 'metrics.guardrails', 'decision.decidedBy', 'decision.pagesReleasedBy', 'decision.snapshotId'])
-const dates = new Set(['startedAt', 'stoppedAt', 'decidedAt', 'archivedAt', 'decision.discardedAt', 'decision.holdoutReleasedAt', 'decision.pagesReleasedAt'])
+const relationships = new Set(['layer', 'metrics.primary', 'metrics.secondary', 'metrics.guardrails', 'pausedBy', 'decision.decidedBy', 'decision.pagesReleasedBy', 'decision.snapshotId'])
+const dates = new Set(['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt', 'schedule.startAt', 'schedule.endAt', 'decision.discardedAt', 'decision.holdoutReleasedAt', 'decision.pagesReleasedAt'])
 
 /** Schema-aware: JSON retains its own ids and date-like strings. */
 function normalize(value: unknown, path: string, json = false): unknown {
@@ -28,17 +28,23 @@ function normalize(value: unknown, path: string, json = false): unknown {
     const date = new Date(value as string | Date)
     if (!Number.isNaN(date.valueOf())) return date.toISOString()
   }
-  if (Array.isArray(value)) return value.map(item => {
-    if (!json && ['arms', 'targeting'].includes(path) && isObject(item)) {
-      const { id: _rowId, ...row } = item
-      return normalize(row, path)
-    }
-    return normalize(item, path, json)
-  })
-  if (isObject(value)) return Object.fromEntries(Object.keys(value).sort().flatMap(key => {
-    const nested = normalize(value[key], `${path}.${key}`, json)
-    return nested === undefined ? [] : [[key, nested]]
-  }))
+  if (Array.isArray(value)) {
+    if (path === 'schedule.windows' && !value.length) return undefined
+    return value.map(item => {
+      if (!json && ['arms', 'targeting', 'schedule.windows'].includes(path) && isObject(item)) {
+        const { id: _rowId, ...row } = item
+        return normalize(row, path)
+      }
+      return normalize(item, path, json)
+    })
+  }
+  if (isObject(value)) {
+    const entries = Object.keys(value).sort().flatMap(key => {
+      const nested = normalize(value[key], `${path}.${key}`, json)
+      return nested === undefined ? [] : [[key, nested]]
+    })
+    return path === 'schedule' && !entries.length ? undefined : Object.fromEntries(entries)
+  }
   return value
 }
 
@@ -79,7 +85,7 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
     // Timestamps are Payload's: a client-sent value is never stored.
     delete result.createdAt
     delete result.updatedAt
-    for (const field of ['seed', 'layerSlices', 'startedAt', 'stoppedAt', 'decidedAt', 'archivedAt', 'decision']) result[field] = undefined
+    for (const field of ['seed', 'layerSlices', 'startedAt', 'stoppedAt', 'pausedAt', 'pausedBy', 'pauseReason', 'decidedAt', 'archivedAt', 'decision']) result[field] = undefined
     if (!data.arms || (Array.isArray(data.arms) && data.arms.length === 0)) {
       result.arms = defaultArms(data.kind)
     }
@@ -111,7 +117,7 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
   if ('createdAt' in data) data.createdAt = originalDoc.createdAt
   for (const [field, value] of Object.entries(data)) {
     if (field === 'updatedAt' || field === 'createdAt') continue
-    if (['analysis', 'metrics', 'decision'].includes(field) && isObject(value)) {
+    if (['analysis', 'metrics', 'decision', 'schedule'].includes(field) && isObject(value)) {
       for (const [key, nested] of Object.entries(value)) await check(`${field}.${key}`, nested, originalDoc[field]?.[key])
     } else {
       await check(field, value, field === 'arms' ? canonicalArms : originalDoc[field])

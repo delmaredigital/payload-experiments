@@ -47,6 +47,12 @@ test('missing summaries and null verdicts stay in Running without a health claim
   expect(groupTests(docs, summaries).map(group => group.tests.map(doc => doc.id))).toEqual([[], ['missing', 'null'], [], [], [], [], []])
   for (const doc of docs) expect(homeCard(doc, summaries[doc.id as 'null'], '/admin', context).health).toBeUndefined()
 })
+
+test('paused tests use the running group until pause has its own group', () => {
+  const doc = testDoc('paused', 'paused')
+  expect(groupTests([doc], {}).find(group => group.key === 'running')?.tests).toEqual([doc])
+})
+
 test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('root admin card URL for %s has no double slash', status => {
   expect(homeCard(testDoc('x/y', status), undefined, '/', context).href).toBe(`/experiments/x%2Fy${['running', 'stopped', 'decided', 'archived'].includes(status) ? '/results' : ''}`)
 })

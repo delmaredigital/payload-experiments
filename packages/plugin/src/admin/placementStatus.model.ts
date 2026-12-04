@@ -12,6 +12,7 @@ export function pageStatusCopy(test: PageTestStatus): string | null {
         : `Visitors to ${test.originalPath === '/' ? 'the homepage (/)' : test.originalPath} see ${control}.`
       return `This page is ${test.armLabel} in the stopped test ${test.name}. ${visitors}`
     }
+    case 'paused': // 0.5 T3/T8 refines
     case 'running': return `This page is the ${test.armLabel} of a running test: ${test.name}.`
     case 'decided': return `This page is ${test.armLabel} of a decided test; ${test.rollout ? `most visitors see ${winner}; a holdout still sees ${controlVersionName(test.controlLabel ?? (test.role === 'original' ? test.armLabel : undefined))}` : `visitors see ${winner}`}.`
     case 'archived': return test.winner

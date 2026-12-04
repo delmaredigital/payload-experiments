@@ -90,7 +90,7 @@ test('all copy exports and label maps use user language', async () => {
   for (const code of ['not-found', 'commit-unverified', 'not-implemented', 'forbidden', 'other']) checkStrings(refusalMessage(code, 422))
 })
 const armKeys = { control: 'Original', variantA: 'Variant A', variantB: 'Variant B', variantC: 'Variant C', holdout: 'Holdout' } satisfies Record<ArmKey, string>
-const statuses = { draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' } satisfies Record<Status, string>
+const statuses = { draft: 'Draft', running: 'Running', paused: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' } satisfies Record<Status, string>
 const verdicts = {
   unavailable: 'Results unavailable', 'data-problem': 'Check the data', 'guardrail-failing': 'An important outcome got worse',
   collecting: 'Collecting results', 'original-better': 'Control is better', 'worse-none-better': 'No better option',

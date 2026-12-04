@@ -47,7 +47,7 @@ export async function readExperiment(url: string, signal?: AbortSignal): Promise
     !Array.isArray(value.arms) || !value.arms.length || value.arms.some(arm => !arm || typeof arm !== 'object' ||
       !Object.hasOwn(editorCopy.labels, arm.key) && arm.key !== 'holdout' || !['control', 'variant', 'holdout'].includes(arm.kind) ||
       typeof arm.label !== 'string' || typeof arm.weight !== 'number' || !Number.isFinite(arm.weight))) throw new ArmWriteError(editorCopy.writeUnreadable)
-  if (!['draft', 'stopped', 'running', 'decided', 'archived'].includes(value.status)) throw new ArmWriteError(editorCopy.lockedGeneric)
+  if (!['draft', 'stopped', 'running', 'paused', 'decided', 'archived'].includes(value.status)) throw new ArmWriteError(editorCopy.lockedGeneric)
   return value
 }
 
@@ -58,7 +58,9 @@ export async function writeArms(url: string, transform: (arms: Arm[]) => Arm[], 
   // A later cache read can supersede this baseline before this GET finishes.
   if (accepted.updatedAt !== fresh.updatedAt) throw new ArmWriteError(editorCopy.staleEdit)
   if (draftOnly && fresh.status !== 'draft') throw new ArmWriteError(editorCopy.draftOnly)
-  if (fresh.status !== 'draft' && fresh.status !== 'stopped') throw new ArmWriteError(editorCopy.locked[fresh.status])
+  if (fresh.status !== 'draft' && fresh.status !== 'stopped') {
+    throw new ArmWriteError(editorCopy.locked[fresh.status === 'paused' ? 'running' : fresh.status]) // 0.5 T3/T8 refines
+  }
   if (!fresh.updatedAt || !Array.isArray(fresh.arms)) throw new ArmWriteError(editorCopy.writeUnreadable)
   const arms = withSlotsFor(transform(fresh.arms), 'block')
   const issue = checkArms(arms, 'block')[0]

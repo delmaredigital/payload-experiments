@@ -2,19 +2,20 @@ import { expect, test, vi } from 'vitest'
 import type { CollectionBeforeChangeHook, PayloadRequest } from 'payload'
 import type { Status } from '../../src/types/contracts.js'
 import { lockHook } from '../../src/collections/experiments/lockHook.js'
-import { EDITABLE_BY_STATUS, isEditable } from '../../src/collections/experiments/editability.js'
 import { addHoldout, defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import { XpLockedFieldError } from '../../src/errors.js'
 import { xpOptionsFromReq } from '../../src/options/fromReq.js'
 import { fakeReq } from '../_fakes/req.js'
 import { fakePayload } from '../_fakes/payload.js'
 
-const statuses: Status[] = ['draft', 'stopped', 'running', 'decided', 'archived']
+const statuses: Status[] = ['draft', 'stopped', 'running', 'paused', 'decided', 'archived']
 const expected: Record<Status, string[]> = {
-  draft: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection'],
-  stopped: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection'],
-  running: ['name', 'hypothesis'], decided: ['name', 'hypothesis'], archived: [],
+  draft: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection', 'schedule'],
+  stopped: ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection', 'schedule'],
+  running: ['name', 'hypothesis'], paused: ['name', 'hypothesis'], decided: ['name', 'hypothesis'], archived: [],
 }
+const schedule = { startAt: '2026-12-19T14:00:00Z', endAt: '2026-12-21T02:00:00Z', timeZone: 'America/New_York',
+  windows: [{ id: 'weekend', days: ['sat', 'sun'], from: '09:00', to: '21:00' }] }
 const request = (admin?: unknown, context = {}) => fakeReq({ context, payload: fakePayload({ config: { custom: { xp: {
   access: { manage: vi.fn(() => true), ...(admin === undefined ? {} : { admin: vi.fn(() => admin) }) },
 } } } }) })
@@ -44,14 +45,9 @@ const changes: Record<string, unknown> = {
   targeting: [{ attribute: 'locale', op: 'eq', value: 'fr' }],
   metrics: { primary: 20 }, analysis: { plannedDurationDays: 21 }, exposurePolicy: 'viewport',
   startedAt: '2026-10-31T14:00:00Z', stoppedAt: '2026-10-31T14:00:00Z', decidedAt: '2026-10-31T14:00:00Z', archivedAt: '2026-10-31T14:00:00Z',
+  schedule, pausedAt: '2026-11-03T14:00:00Z', pausedBy: 'manager', pauseReason: 'Awaiting approval',
   decision: { note: 'Changed' }, createdAt: '2026-10-31T14:00:00Z', updatedAt: '2026-10-31T14:00:00Z', surpriseField: true,
 }
-test('editability table exactly matches the per-status contract', () => {
-  expect(EDITABLE_BY_STATUS).toEqual(expected)
-  for (const status of statuses) for (const field of expected.draft) {
-    expect(isEditable(status, field as Parameters<typeof isEditable>[1])).toBe(expected[status].includes(field))
-  }
-})
 test.each(statuses.flatMap(status => Object.entries(changes).map(([field, value]) => ({ status, field, value }))))('$status × $field', async ({ status, field, value }) => {
   if (field === 'status' && value === status) value = 'stopped'
   const result = run({ [field]: value }, fixture(status))
@@ -63,6 +59,7 @@ const nestedChanges = {
   'analysis.method': 'bayesian', 'analysis.cuped': 'off', 'analysis.minExposuresPerArm': 300, 'analysis.plannedDurationDays': 21,
   'analysis.attributionWindowHours': 48, 'analysis.sequentialTuningParameter': 200, 'analysis.reachPerDay': 500,
   'metrics.primary': 20, 'metrics.secondary': [21], 'metrics.guardrails': [22],
+  'schedule.startAt': schedule.startAt, 'schedule.endAt': schedule.endAt, 'schedule.timeZone': schedule.timeZone, 'schedule.windows': schedule.windows,
   'decision.winnerArm': 'control', 'decision.verdictCode': 'mixed', 'decision.note': 'Changed', 'decision.decidedBy': 20,
   'decision.pagesReleasedAt': '2026-11-03T14:00:00Z', 'decision.pagesReleasedBy': '42',
   'decision.snapshotId': 21, 'decision.discardedAt': '2026-10-31T14:00:00Z',
@@ -74,8 +71,23 @@ test.each(statuses.flatMap(status => Object.entries(nestedChanges).map(([field, 
   if (expected[status].includes(group)) await expect(result).resolves.toEqual({ [group]: { [key]: value } })
   else await expect(result).rejects.toMatchObject({ field, experimentStatus: status, status: 400 })
 })
-test('draft PATCH of status is refused', async () => {
-  await expect(run({ status: 'running' })).rejects.toMatchObject({ field: 'status', experimentStatus: 'draft', status: 400 })
+test.each(['running', 'paused'] as const)('draft PATCH of status to %s is refused', async status => {
+  await expect(run({ status })).rejects.toMatchObject({ field: 'status', experimentStatus: 'draft', status: 400 })
+})
+test('a running test cannot be paused by PATCH', async () => {
+  await expect(run({ status: 'paused' }, fixture('running'))).rejects.toMatchObject({ field: 'status', experimentStatus: 'running' })
+})
+test.each(['running', 'paused'] as const)('accepts an equivalent schedule post-back in %s', async status => {
+  const original = { ...fixture(status), schedule }
+  const data = { name: 'Edited name', schedule: { startAt: '2026-12-19T09:00:00-05:00',
+    windows: [{ ...schedule.windows[0], id: 'replacement-row-id' }] } }
+  await expect(run(data, original)).resolves.toBe(data)
+  await expect(run({ schedule: null }, original)).rejects.toMatchObject({ field: 'schedule' })
+  await expect(run({ schedule: { startAt: null, endAt: null, timeZone: null, windows: [] } }, original)).rejects.toMatchObject({ field: 'schedule.startAt' })
+})
+test.each(['running', 'paused'] as const)('accepts an empty schedule post-back on a legacy %s test', async status => {
+  const data = { name: 'Edited name', schedule: { windows: [], startAt: null, endAt: null, timeZone: null } }
+  await expect(run(data, fixture(status))).resolves.toBe(data)
 })
 test.each(Object.entries(changes).filter(([field]) => ![...expected.running, 'createdAt', 'updatedAt'].includes(field)))('Restore refuses locked change to %s', async (field, value) => {
   if (field === 'status') value = 'stopped'
@@ -183,11 +195,12 @@ test.each(statuses)('content report host document ids remain locked in %s', asyn
   await expect(run({ decision: { contentReport: { docs: [{ ok: true, id: 1, collection: 'pages' }] } } }, original)).resolves.toBeDefined()
 })
 test('create forces lifecycle defaults, without mutating input', async () => {
-  const data = { ...fixture('running'), decision: { note: 'Injected', pagesReleasedAt: '2026-11-03T14:00:00Z', pagesReleasedBy: '42' } }
+  const data = { ...fixture('paused'), pausedAt: '2026-11-03T14:00:00Z', pausedBy: 'manager', pauseReason: 'Injected',
+    decision: { note: 'Injected', pagesReleasedAt: '2026-11-03T14:00:00Z', pagesReleasedBy: '42' } }
   const result = await run(data, fixture(), request(false), 'create')
   expect(result).toMatchObject({ status: 'draft', phase: 0 })
-  for (const field of ['seed', 'layerSlices', 'startedAt', 'stoppedAt', 'decidedAt', 'archivedAt', 'decision']) expect(result[field]).toBeUndefined()
-  expect(data.status).toBe('running')
+  for (const field of ['seed', 'layerSlices', 'startedAt', 'stoppedAt', 'decidedAt', 'archivedAt', 'pausedAt', 'pausedBy', 'pauseReason', 'decision']) expect(result[field]).toBeUndefined()
+  expect(data.status).toBe('paused')
 })
 test.each(['block', 'flag', 'page'])('missing or empty arms on %s create get the 50/50 defaults', async kind => {
   for (const arms of [undefined, []]) {

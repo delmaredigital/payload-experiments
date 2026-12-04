@@ -12,7 +12,7 @@ export interface PreviewPlacement {
 export type Attributes = Record<string, string | number | boolean>
 export type ExposurePolicy = 'render' | 'viewport' | 'pageview' | 'manual'
 export type ExperimentKind = 'block' | 'page' | 'flag' | 'code'
-export type Status = 'draft' | 'running' | 'stopped' | 'decided' | 'archived'
+export type Status = 'draft' | 'running' | 'paused' | 'stopped' | 'decided' | 'archived'
 export type UnitType = 'visitor' | 'user'
 import type { ArmKey } from './armKey.js'
 export type { ArmKey }
@@ -60,6 +60,8 @@ export interface ExperimentsPageCollection {
 export interface ExperimentsPluginOptions<TUser extends { id: string | number } = { id: string | number }> {
   runtime: ExperimentsServerRuntime<TUser>
   access: { manage: ExperimentsAccess; admin?: ExperimentsAccess; readResults?: ExperimentsAccess; readIdentities?: ExperimentsAccess }
+  /** Default IANA time zone for experiment schedules. */
+  timeZone?: string
   theme?: { accent?: string }
   admin?: {
     editorUrl?: (args: { collection: string; id: DocId; draft?: boolean; editor: 'puck' | 'blocks' | 'page'; doc?: Record<string, unknown> }) => string

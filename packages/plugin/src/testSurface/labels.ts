@@ -5,6 +5,7 @@ import { ARM_LABELS } from '../labels/arms.js'
 export { ARM_LABELS }
 export const STATUS_LABELS = {
   draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived',
+  paused: 'Running', // 0.5 T3/T8 refines
 } satisfies Record<Status, string>
 export const PHASE_KIND_LABELS = { test: 'during the test', rollout: 'after shipping' } as const
 export const KIND_LABELS = {

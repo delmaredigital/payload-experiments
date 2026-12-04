@@ -40,8 +40,9 @@ export function groupTests(tests: readonly HomeTest[], summaries: SummaryRespons
     if (!test.name.toLocaleLowerCase('en-US').includes(query)) continue
     const summary = summaries[test.id]
     const health = healthDot(test, summary)
-    const group = test.status === 'running' && (health === 'red' || health === 'amber') ? 'attention'
-      : test.status === 'draft' && summary?.ready === true ? 'ready' : test.status
+    const status = test.status === 'paused' ? 'running' : test.status // 0.5 T3/T8 refines
+    const group = status === 'running' && (health === 'red' || health === 'amber') ? 'attention'
+      : status === 'draft' && summary?.ready === true ? 'ready' : status
     ;(groups.get(group) ?? groups.get('draft')!).tests.push(test)
   }
   return [...groups.values()]

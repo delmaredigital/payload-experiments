@@ -1,7 +1,7 @@
 import * as payloadHelpers from 'payload'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { withTransition, type TransitionScope } from '../../src/transitions/kernel.js'
-import { setPhaseEndedAt, writePhaseRecord, type PhaseRecord } from '../../src/transitions/phaseRecord.js'
+import { readPhaseRecord, setPhaseEndedAt, writePhaseRecord, type PhaseRecord } from '../../src/transitions/phaseRecord.js'
 import { XpNoTransactionError, XpStartTransactionOpen } from '../../src/errors.js'
 import { createFakeExecutor, type FakeExecutorOptions } from '../_fakes/executor.js'
 import { fakePayload, type FakeTransactionOptions } from '../_fakes/payload.js'
@@ -268,9 +268,16 @@ test('phase record creation keeps the request and explicit privileged access', a
   const payload = fakePayload()
   const req = fakeReq({ payload })
   const record = { experiment: 4, phase: 2, phaseKind: 'test', startedAt: '2026-10-30T00:00:00Z', seed: 'seed|', arms: [], allocation: 50, targeting: [],
+    schedule: { timeZone: 'America/New_York', windows: [{ days: ['sat'], from: '09:00', to: '21:00' }] }, pauses: [], scheduleChanges: [],
     analysis: { sequentialTuningParameter: 5000 } } satisfies PhaseRecord
   expect(await writePhaseRecord(req, record)).toMatchObject(record)
   expect(payload.calls[0]!.args).toMatchObject({ collection: 'xp-phases', req, overrideAccess: true, data: record })
+  expect(await readPhaseRecord(req, 4, 2)).toMatchObject(record)
+})
+
+test('phase records created before scheduling read with empty pause and schedule histories', async () => {
+  const payload = fakePayload({ collections: { 'xp-phases': [{ id: 3, experiment: 4, phase: 2, pauses: null, scheduleChanges: null, schedule: null }] } })
+  await expect(readPhaseRecord(fakeReq({ payload }), 4, 2)).resolves.toMatchObject({ id: 3, pauses: [], scheduleChanges: [], schedule: undefined })
 })
 
 describe('setPhaseEndedAt', () => {

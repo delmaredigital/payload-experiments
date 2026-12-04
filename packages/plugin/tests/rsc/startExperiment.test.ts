@@ -36,7 +36,7 @@ test('passes the first-start option to the core and returns a typed detail', asy
   const result = await startExperiment(payload, { experiment: { id: 'uuid' }, onlyIfNeverStarted: true })
   expect(result).toEqual({ status: 'refused', code: 'first-start-only', message, detail })
   if (result.status !== 'refused' || result.code !== 'first-start-only') throw new Error('Expected first-start-only refusal')
-  expectTypeOf(result.detail).toEqualTypeOf<{ status: 'draft' | 'running' | 'stopped' | 'decided' | 'archived'; phase: number }>()
+  expectTypeOf(result.detail).toEqualTypeOf<{ status: 'draft' | 'running' | 'paused' | 'stopped' | 'decided' | 'archived'; phase: number }>()
   expect(core).toHaveBeenCalledWith(expect.objectContaining({ user: null }), { experimentId: 'uuid', options, system: true, onlyIfNeverStarted: true })
 })
 

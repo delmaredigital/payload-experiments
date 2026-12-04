@@ -182,7 +182,8 @@ async function analyseCandidate(exec: Executor, candidate: ResultsCandidate, opt
       if (error instanceof ResultsBudgetError || Date.now() >= deadline) throw new ResultsBudgetError()
     }
   }
-  const status = phase.endedAt != null || candidate.status === 'archived' ? 'stopped' : candidate.status
+  const currentStatus = candidate.status === 'paused' ? 'running' : candidate.status // 0.5 T3/T8 refines
+  const status = phase.endedAt != null || currentStatus === 'archived' ? 'stopped' : currentStatus
   const snapshot = analysePhase({ phase: analysisPhase, now, units, metricData, status,
     onMetricError: (error, metricId) => logger.error({ err: safeError(error), experimentId: phase.experiment, metricId }, 'Experiment metric analysis failed'),
     excludedMultiArm: exposed.excludedMultiArm, armMismatch: await armMismatchCount(exec, query),

@@ -38,7 +38,7 @@ test('all collection identities, storage flags and version settings', () => {
 })
 
 test('frozen JSON fields, uniques and compound indexes', () => {
-  for (const name of ['arms', 'allocation', 'allocationChanges', 'targeting', 'metricDefinitions', 'analysis', 'contentChanges']) expect(field(bySlug('xp-phases').fields, name, 'json')).toBeDefined()
+  for (const name of ['arms', 'allocation', 'allocationChanges', 'targeting', 'metricDefinitions', 'analysis', 'contentChanges', 'pauses', 'schedule', 'scheduleChanges']) expect(field(bySlug('xp-phases').fields, name, 'json')).toBeDefined()
   for (const [slug, name] of [['xp-events', 'dedupeKey'], ['xp-identities', 'anonymousId'], ['xp-layers', 'slug']] as const) expect(field(bySlug(slug).fields, name, 'text').unique).toBe(true)
   expect(field(bySlug('xp-events').fields, 'dedupeKey', 'text').index).toBe(true)
   expect(bySlug('xp-events').indexes).toEqual([{ fields: ['experiment', 'phase', 'type', 'ts'] }, { fields: ['unitId', 'experiment'] }, { fields: ['type', 'eventName', 'ts'] }, { fields: ['experiment', 'type', 'ts'] }])
@@ -47,6 +47,36 @@ test('frozen JSON fields, uniques and compound indexes', () => {
   expect(bySlug('xp-events').hooks).toBeUndefined()
   expect(bySlug('xp-results-snapshots').indexes).toEqual([{ fields: ['experiment', 'computedAt'] }])
   expect(field(bySlug('xp-events').fields, 'userId', 'text').required).not.toBe(true)
+})
+
+test('schedule fields accept optional bounds, weekdays and overnight clock times', async () => {
+  expect(field(experiments.fields, 'status', 'select').options).toContain('paused')
+  expect(field(experiments.fields, 'pausedAt', 'date').admin?.hidden).toBe(true)
+  expect(field(experiments.fields, 'pausedBy', 'text').admin?.hidden).toBe(true)
+  expect(field(experiments.fields, 'pauseReason', 'textarea').maxLength).toBe(500)
+  const config = buildCollections({ ...options, timeZone: 'America/New_York' }).collections.find(collection => collection.slug === 'xp-experiments')!
+  const scheduleGroup = field(config.fields, 'schedule', 'group')
+  if (!('name' in scheduleGroup)) throw new Error('Missing named schedule group')
+  expect(invoke(scheduleGroup.hooks?.beforeValidate?.[0], { value: null })).toEqual({ startAt: null, endAt: null, timeZone: null, windows: [] })
+  const schedule = scheduleGroup.fields
+  const timeZone = field(schedule, 'timeZone', 'text')
+  expect(invoke(timeZone.hooks?.beforeValidate?.[0], { operation: 'create' })).toBe('America/New_York')
+  expect(invoke(timeZone.hooks?.beforeValidate?.[0], { operation: 'update' })).toBeUndefined()
+  expect(validate(timeZone.validate, undefined)).toBe(true)
+  expect(validate(timeZone.validate, 'Mars/Olympus_Mons')).toBeTypeOf('string')
+  const windows = field(schedule, 'windows', 'array').fields
+  const days = field(windows, 'days', 'json').validate
+  expect(validate(days, ['sat', 'sun'])).toBe(true)
+  expect(validate(days, [])).toBeTypeOf('string')
+  expect(validate(days, ['weekend'])).toBeTypeOf('string')
+  expect(validate(field(windows, 'from', 'text').validate, '22:00')).toBe(true)
+  expect(validate(field(windows, 'to', 'text').validate, '02:00')).toBe(true)
+  expect(validate(field(windows, 'to', 'text').validate, '24:00')).toBeTypeOf('string')
+  const endAt = field(schedule, 'endAt', 'date').validate
+  const context = { req: fakeReq(), siblingData: { startAt: '2026-12-19T14:00:00Z' } }
+  expect(await validate(endAt, undefined, context)).toBe(true)
+  expect(await validate(endAt, '2026-12-19T14:00:00Z', context)).toBeTypeOf('string')
+  expect(await validate(endAt, '2026-12-19T15:00:00Z', context)).toBe(true)
 })
 
 test('single parent relationships allow SET NULL on deletion', () => {

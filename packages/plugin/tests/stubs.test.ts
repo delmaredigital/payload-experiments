@@ -41,7 +41,7 @@ import { contentChangesHook } from '../src/hooks/contentChanges.js'
 
 const exportsByEntry = [
   [blocks, ['controlOnlyBlocks', 'segmentExperimentBlocks', 'EXPERIMENT_BLOCK_SLUG']],
-  [index, ['xpGoalField', 'createExperimentBlock', 'EXPERIMENT_BLOCK_SLUG', 'createExperimentsPlugin', 'defineFlagPoint', 'defineMetricSource', 'createArmSelectField', 'contentDone']],
+  [index, ['xpGoalField', 'createExperimentBlock', 'EXPERIMENT_BLOCK_SLUG', 'createExperimentsPlugin', 'isValidTimeZone', 'defineFlagPoint', 'defineMetricSource', 'createArmSelectField', 'contentDone']],
   [runtimeProxy, ['defineExperimentsProxyRuntime', 'createPostgresManifestLoader', 'createHttpManifestLoader']],
   [runtimeServer, ['defineExperimentsServerRuntime']],
   [proxy, ['resolveExperiments', 'applyExperiments', 'createExperimentProxy']],
@@ -88,8 +88,8 @@ test('every route resolves a handler', () => {
   for (const route of ROUTES) expect(typeof route.handler, route.path).toBe('function')
 })
 
-test('editability table has exactly the five statuses', () => {
-  expect(Object.keys(EDITABLE_BY_STATUS).sort()).toEqual(['archived', 'decided', 'draft', 'running', 'stopped'])
+test('editability table has exactly the six statuses', () => {
+  expect(Object.keys(EDITABLE_BY_STATUS).sort()).toEqual(['archived', 'decided', 'draft', 'paused', 'running', 'stopped'])
   for (const fields of Object.values(EDITABLE_BY_STATUS)) expect(Array.isArray(fields)).toBe(true)
 })
 
