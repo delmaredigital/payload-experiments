@@ -60,7 +60,7 @@ test('single-editor page types show only their own steps and link to the editor'
   expect(fetcher).toHaveBeenCalledOnce()
   changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })
   expect((await screen.findByRole('link', { name: /Story.*story/ })).getAttribute('href')).toBe('/stories/story')
-  expect(help.textContent).toBe("Choose 'Test a block on this page' to pick the block to test.")
+  expect(help.textContent).toBe("Open the page you want to test, then choose 'Test a block on this page' to pick the block to test.")
   expect(within(help).queryByRole('list')).toBeNull()
   expect(screen.queryByRole('link', { name: /Welcome/ })).toBeNull()
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
@@ -78,13 +78,16 @@ test('mixed-editor page types label both sets of steps with the picker’s edito
   const help = container.querySelector<HTMLElement>('.xp-new-test-help')!
   const instructions = within(help)
   const intro = instructions.getByText('Open the page you want to test, then follow the steps for its editor.')
-  const puckLabel = instructions.getByText(PAGE_COPY.puckEditor, { selector: 'strong' }).parentElement!
-  const blocksLabel = instructions.getByText(PAGE_COPY.blocksEditor, { selector: 'strong' }).parentElement!
-  const steps = instructions.getByRole('list')
-  const blocksStep = instructions.getByText("Choose 'Test a block on this page' to pick the block to test.")
+  const puckLabelText = `Pages marked ${PAGE_COPY.puckEditor}:`
+  const blocksLabelText = `Pages marked ${PAGE_COPY.blocksEditor}:`
+  const puckLabel = instructions.getByText(puckLabelText, { selector: 'p' })
+  const blocksLabel = instructions.getByText(blocksLabelText, { selector: 'p' })
+  const steps = instructions.getByRole('list', { name: puckLabelText })
+  const blocksStep = instructions.getByRole('group', { name: blocksLabelText })
   expect([...help.children]).toEqual([intro, puckLabel, steps, blocksLabel, blocksStep])
-  expect(puckLabel.textContent).toBe(`Pages marked ${PAGE_COPY.puckEditor}:`)
-  expect(blocksLabel.textContent).toBe(`Pages marked ${PAGE_COPY.blocksEditor}:`)
+  expect(steps.getAttribute('aria-labelledby')).toBe(puckLabel.id)
+  expect(blocksStep.getAttribute('aria-labelledby')).toBe(blocksLabel.id)
+  expect(blocksStep.textContent).toBe("Choose 'Test a block on this page' to pick the block to test.")
   expect(steps.tagName).toBe('OL')
   expect(within(steps).getAllByRole('listitem').map(item => item.textContent)).toEqual([
     'Add a Test block to the page.', 'Choose Set up test in the sidebar.',
