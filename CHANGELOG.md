@@ -11,6 +11,35 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.0] - 2026-12-03
+
+### stats
+
+### plugin
+
+Editors can set up whole-page tests with searchable page pickers and optional draft copies of the Original, or test content in a Payload blocks field or Puck. The Tests admin brings setup, readiness, results, and test actions together. Goals have searchable management, named clicks on buttons and links, and roles for the main goal, additional outcomes, and guardrails. The Puck Test block can create or attach a test and open setup and results in the editor. This release also improves localized placement checks, keeps unsaved edits during live updates, and warns about unusually fast browser-reported events. [rc.1](#040-rc1---2026-11-05), [rc.4](#040-rc4---2026-11-13), [rc.6](#040-rc6---2026-11-18), [rc.7](#040-rc7---2026-11-20), [rc.9](#040-rc9---2026-12-02), [rc.10](#040-rc10---2026-12-02), [rc.11](#040-rc11---2026-12-03)
+
+### BREAKING
+
+Apply the steps for the releases you cross. For versions older than 0.3, start with the [earlier upgrade steps](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-040).
+
+- Generate and apply the migration for four nullable fields (`xp_experiments.page_collection`, `_xp_experiments_v.version_page_collection`, `xp_phases.placement_docs`, and `xp_state.retired_slugs`), include new block tables or `xpGoalField()` columns if you adopt them, and run `payload generate:importmap`. [rc.1](#040-rc1---2026-11-05), [rc.2](#040-rc2---2026-11-07)
+- Register blocks fields at the top level (rows, collapsibles, and unnamed tabs are supported), include the Experiment block, and rename host metric source IDs that start with `click:`. [rc.1](#040-rc1---2026-11-05)
+- Retry registered content saves on `page-busy` and finish the other test on `interacting-tests`. Publish block placements before Start and publish the Original and winner before deciding a stopped whole-page test. Define or remove undefined click-goal keys before publishing affected content. [rc.1](#040-rc1---2026-11-05), [rc.2](#040-rc2---2026-11-07)
+- Narrow `Snapshot.health` and `SummaryResponse.health` before reading `.path`, handle add-metric `warnings`, cover `goal-in-some-versions`, `placement-unchecked`, and `placement-removed` in exhaustive code handling, and accept or pass the required `editor` argument to `admin.editorUrl`. [rc.1](#040-rc1---2026-11-05), [rc.2](#040-rc2---2026-11-07)
+- Use a shared publication status for registered collections and keep transactions enabled for guarded writes, including removals of the last published block placement. [rc.4](#040-rc4---2026-11-13)
+- Move nested Test blocks outside other test versions before starting either test. Rewrite hand-built Puck bindings from strings to `{ id, slug }` and count localized placement occurrences with `slotCount`. [rc.7](#040-rc7---2026-11-20)
+- Set default and guarded per-call PostgreSQL transactions to `READ COMMITTED` or its PostgreSQL equivalent `READ UNCOMMITTED`. Handle `409 invalid-status` on ineligible single-test deletes, direct managers to archive first, and keep `403` handling for permission failures. [rc.8](#040-rc8---2026-12-01)
+- Configure `events.rateLimit` and `rateLimitUnit`, or set an option to `false` if you limit those requests upstream. If adopting the Postgres helper, migrate its table and schedule cleanup. Replace signing keys shorter than 32 characters, including previous rotation keys. [rc.9](#040-rc9---2026-12-02)
+- Serve browser events on the page's origin, preserve `Sec-Fetch-Site`, `Origin`, and `Referer`, set the public origin in `events.origin` or Payload's `serverURL`, and forward the browser-facing host and protocol through any reverse proxy. [rc.9](#040-rc9---2026-12-02)
+- Set Next.js `skipProxyUrlNormalize: true` and disable full prefetch on covered routes. Match cookie settings on the proxy and event handler, cap `cookie.maxAgeDays` at 400, and plan around the default cutoff for pre-rc.9 IDs on January 7, 2028 at 00:00 UTC. [rc.9](#040-rc9---2026-12-02)
+- Deploy proxies and event handlers together, plan around mixed versions if tests are running, and drain older `trackConversion` writers before upgraded writers use the same event table. [rc.9](#040-rc9---2026-12-02)
+- Update exhaustive `SnapshotHealth` handling for `rapid-browser-events` and `RefusalCode` handling for `round-changed` and the new copy and transaction refusals. Handle round conflicts by refreshing before a retry. [rc.9](#040-rc9---2026-12-02), [rc.10](#040-rc10---2026-12-02)
+- Pass `blockPageCollections` in place of `pages` if you mount `TestsSurface` directly, and allow the test version route and its five-second polling cadence if you filter or rate-limit plugin routes upstream. [rc.10](#040-rc10---2026-12-02)
+- Update host tests and screenshots that match UI strings or accessible names, and use combobox options in tests that used native select helpers. [rc.7](#040-rc7---2026-11-20), [rc.11](#040-rc11---2026-12-03)
+
+### Fixed
+
 - Fixed: admin dates read in American order (Dec 3, 2026) and in the viewer's own time zone; a test started in the evening no longer shows the next day. Migration impact: update host tests and screenshots that match plugin date strings.
 
 - Fixed: the new-test wizard labels its steps by editor when a page type supports both the Puck editor and the page editor. For page types that use only the page editor, the wizard says to open the page before choosing a block. Migration impact: update host tests and screenshots that match plugin UI strings.
