@@ -2,7 +2,9 @@
 
 A/B testing for Payload CMS and Next.js, from the content you already manage. Test a block on a page, a whole page against another page, or a setting your developer makes testable. Pick a goal, including click goals you name and attach to buttons and links, then compare the Original with your new versions. Results appear in the admin: they count only people who actually saw the content, warn when traffic looks wrong, and check guardrail goals (goals you don't want to hurt). You pick a winner and can make it permanent. Your data stays in your own Postgres database. There is no vendor.
 
-![A Test block in the Puck editor with Original and Variant A tabs, and the test's status, actions and traffic split in the sidebar](https://plugins.delmaredigital.com/images/experiments/editor-test-block.png)
+**Documentation:** [plugins.delmaredigital.com/docs/experiments](https://plugins.delmaredigital.com/docs/experiments) · [Quick start](https://plugins.delmaredigital.com/docs/experiments/quick-start) · [Installation](https://plugins.delmaredigital.com/docs/experiments/installation)
+
+![A Test block in the Puck editor switching between the Original and Variant A, with the test's status, actions and traffic split in the sidebar](https://plugins.delmaredigital.com/images/experiments/switch-versions.gif)
 
 ## Install
 
@@ -257,7 +259,7 @@ A session refresh or an account's verified-email flag is not proof here.
 
 ### Erasing a user
 
-When you erase a user, call `eraseUser(payload, { userId })` from `/rsc` so their test data goes too; see the [full reference](https://github.com/delmaredigital/payload-experiments/blob/main/packages/plugin/REFERENCE.md#server-components-rsc).
+When you erase a user, call `eraseUser(payload, { userId })` from `/rsc` so their test data goes too; see [`eraseUser`](https://plugins.delmaredigital.com/docs/experiments/reference/server#eraseuser).
 
 ### Puck (optional)
 
@@ -406,11 +408,11 @@ Callbacks receive `{ req }` and return a boolean or a promise of one.
 | `readResults` | Read results | `manage` |
 | `readIdentities` | Read identity links | `admin` |
 
-## Full reference (until the docs site)
+## Full reference
 
-The longer option-by-option reference from before this rewrite is in [REFERENCE.md](https://github.com/delmaredigital/payload-experiments/blob/main/packages/plugin/REFERENCE.md) until the documentation site exists.
+Every option, export and endpoint is documented at [plugins.delmaredigital.com/docs/experiments](https://plugins.delmaredigital.com/docs/experiments), starting with [plugin options](https://plugins.delmaredigital.com/docs/experiments/reference/plugin-options).
 
 ## License
 
 [MIT](https://github.com/delmaredigital/payload-experiments/blob/main/LICENSE).
-See the [statistics engine README](https://github.com/delmaredigital/payload-experiments/blob/main/packages/stats/README.md) for the methods behind the results.
+See the [statistics engine documentation](https://plugins.delmaredigital.com/docs/experiments/stats-package) for the methods behind the results.

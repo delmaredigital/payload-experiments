@@ -11,6 +11,26 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.2] - 2026-12-04
+
+### stats
+
+Released separately as 0.1.1, below.
+
+### plugin
+
+#### Changed
+
+- The README opens with links to the documentation site and an animated example of the editor, and npm's homepage link points to the docs. Migration impact: none.
+
+## [0.1.1] - 2026-12-04
+
+### stats
+
+#### Changed
+
+- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
 ## [0.4.1] - 2026-12-04
 
 ### stats

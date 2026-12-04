@@ -2,7 +2,9 @@
 
 No-code A/B testing for [Payload CMS](https://payloadcms.com) and Next.js, with statistics inside the admin and no vendor.
 
-![A Test block in the Puck editor with Original and Variant A tabs, and the test's status, actions and traffic split in the sidebar](https://plugins.delmaredigital.com/images/experiments/editor-test-block.png)
+**Documentation:** [plugins.delmaredigital.com/docs/experiments](https://plugins.delmaredigital.com/docs/experiments) · [Quick start](https://plugins.delmaredigital.com/docs/experiments/quick-start) · [Installation](https://plugins.delmaredigital.com/docs/experiments/installation)
+
+![A Test block in the Puck editor switching between the Original and Variant A, with the test's status, actions and traffic split in the sidebar](https://plugins.delmaredigital.com/images/experiments/switch-versions.gif)
 
 | Package | npm | What it is |
 |---|---|---|

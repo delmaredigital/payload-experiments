@@ -1,6 +1,6 @@
 {
   "name": "@delmaredigital/payload-experiments",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "No-code A/B testing for Payload CMS and Next.js: block, page and flag experiments with holdouts, layers, exposure logging and honest statistics inside the admin — no vendor",
   "type": "module",
   "license": "MIT",
@@ -115,7 +115,7 @@
     "directory": "packages/plugin"
   },
   "bugs": { "url": "https://github.com/delmaredigital/payload-experiments/issues" },
-  "homepage": "https://delmaredigital.com/developers",
+  "homepage": "https://plugins.delmaredigital.com/docs/experiments",
   "devDependencies": {
     "@delmaredigital/payload-puck": "0.12.5",
     "payload": "^3.90.2",

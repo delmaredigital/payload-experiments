@@ -1,6 +1,6 @@
 {
   "name": "@delmaredigital/experiments-stats",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Experiment statistics engine: deterministic assignment, frequentist and Bayesian inference, sequential testing, CUPED, SRM and power — a TypeScript port of GrowthBook's gbstats",
   "type": "module",
   "license": "MIT",
@@ -31,5 +31,5 @@
     "url": "git+https://github.com/delmaredigital/payload-experiments.git",
     "directory": "packages/stats"
   },
-  "homepage": "https://delmaredigital.com/developers"
+  "homepage": "https://plugins.delmaredigital.com/docs/experiments/stats-package"
 }

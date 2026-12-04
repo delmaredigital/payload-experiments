@@ -1,5 +1,7 @@
 # @delmaredigital/experiments-stats
 
+**Documentation:** [plugins.delmaredigital.com/docs/experiments/stats-package](https://plugins.delmaredigital.com/docs/experiments/stats-package)
+
 Most people want [@delmaredigital/payload-experiments](https://www.npmjs.com/package/@delmaredigital/payload-experiments); this package is the statistics engine it uses.
 
 A pure TypeScript port of GrowthBook's MIT statistics and assignment code.
