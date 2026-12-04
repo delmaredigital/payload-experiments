@@ -13,6 +13,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Fixed
+
+- Placement status shows the latest draft path for a language that has never been published and keeps the stored path for a language that is or was published. Migration impact: none.
+
 ## [0.5.1] - 2026-12-04
 
 ### plugin

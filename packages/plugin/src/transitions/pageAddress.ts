@@ -1,6 +1,8 @@
 import type { PayloadRequest, Where } from 'payload'
 import { flattenTopLevelFields } from 'payload/shared'
 import { placementReader } from '../blocks/placementLocale.js'
+import { pagePublicationStatus, publicationLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
+import { hasPublishedPageVersion } from '../db/pageContent.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import type { ExperimentsPageCollection } from '../types/contracts.js'
 
@@ -23,13 +25,27 @@ export async function findDraftPageByPath(req: PayloadRequest, entry: Experiment
     return candidates.length ? [{ [field.name]: { in: candidates } }] : []
   })
   if (!filters.length) return undefined
-  const result = await req.payload.find({ collection: entry.slug, req, overrideAccess: false, depth: 0, draft: false,
-    pagination: false, limit: 20, where: { and: [{ _status: { equals: 'draft' } }, { or: filters }] } })
+  const locale = usesLocalizedPublication(req, entry.slug, config) ? publicationLocale(req) : undefined
+  const result = await req.payload.find({ collection: entry.slug, req, overrideAccess: false, depth: 0, draft: Boolean(locale),
+    pagination: false, limit: 20, where: locale ? { or: filters } : { and: [{ _status: { equals: 'draft' } }, { or: filters }] } })
   const reader = placementReader(req, entry.slug)
   const input = req.locale === 'all' ? 'all-locales' : 'localized'
-  const candidates = result.docs.filter(row => {
+  const matchesPath = (row: Record<string, unknown>) => {
     const address = entry.pathOf(reader.read(row, input).doc!)
     return address !== null && normalisePath(address) === key
-  })
+  }
+  const candidates = result.docs.filter(matchesPath)
+  if (locale) {
+    const main = await req.payload.find({ collection: entry.slug, req, overrideAccess: false, depth: 0, draft: false,
+      pagination: false, limit: 40, where: { or: [...filters, { id: { in: candidates.map(row => row.id) } }] } })
+    const draftById = new Map(candidates.map(row => [String(row.id), row]))
+    const eligible = await Promise.all(main.docs.map(async row => {
+      if (pagePublicationStatus(row, locale) === 'published') return undefined
+      if (await hasPublishedPageVersion(req, entry.slug, row.id, locale)) return matchesPath(row) ? row : undefined
+      return draftById.get(String(row.id))
+    }))
+    const matched = eligible.filter(row => row !== undefined)
+    return matched.length === 1 ? matched[0] : undefined
+  }
   return candidates.length === 1 ? candidates[0] : undefined
 }

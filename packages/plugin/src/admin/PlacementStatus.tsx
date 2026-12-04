@@ -1,5 +1,5 @@
 'use client'
-import { useConfig, useDocumentInfo } from '@payloadcms/ui'
+import { useConfig, useDocumentInfo, useLocale } from '@payloadcms/ui'
 import { useEffect, useMemo, useState } from 'react'
 import type { UIFieldClientProps } from 'payload'
 import { formatAdminURL } from 'payload/shared'
@@ -11,7 +11,8 @@ import { pageStatusCopy } from './placementStatus.model.js'
 export function PlacementStatus(_props: UIFieldClientProps) {
   const { id, collectionSlug } = useDocumentInfo()
   const { config } = useConfig()
-  const api = useMemo(() => createApi(config.routes.api), [config.routes.api])
+  const locale = useLocale()?.code
+  const api = useMemo(() => createApi(config.routes.api, locale), [config.routes.api, locale])
   const [tests, setTests] = useState<PageTestStatus[]>([])
   useEffect(() => {
     let active = true

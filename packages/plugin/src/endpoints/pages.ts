@@ -1,6 +1,8 @@
 import type { PayloadRequest, Where } from 'payload'
 import { flattenTopLevelFields, formatAdminURL } from 'payload/shared'
 import { placementReader } from '../blocks/placementLocale.js'
+import { pagePublicationStatus, publicationLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
+import { hasPublishedPageVersion } from '../db/pageContent.js'
 import { findDraftPageByPath, PAGE_ADDRESS_FIELDS } from '../transitions/pageAddress.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import { blockPageSlugs, hasPuckEditor } from '../options.js'
@@ -41,14 +43,16 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
   const title = config?.admin.useAsTitle
   const titleField = title && title !== 'id' ? title : fields.some(field => field.name === 'title') ? 'title' : title ?? 'id'
   const drafts = Boolean(config?.versions && config.versions.drafts)
+  const locale = usesLocalizedPublication(req, slug, config) ? publicationLocale(req) : undefined
   if (path !== null && collection) {
     const found = await collection.findByPath(path, req)
     const main = found
       ? await req.payload.findByID({ collection: slug, id: found.id, req, overrideAccess: false, depth: 0, draft: false, disableErrors: true })
       : await findDraftPageByPath(req, collection, path)
     if (!main) return pageResponse({ docs: [], hasNextPage: false })
-    const published = !drafts || main._status === 'published'
-    const row = published ? main : await req.payload.findByID({ collection: slug, id: main.id, req, overrideAccess: false, depth: 0, draft: true, disableErrors: true })
+    const published = !drafts || pagePublicationStatus(main, locale) === 'published'
+    const useMain = published || Boolean(locale && (!found || await hasPublishedPageVersion(req, slug, main.id, locale)))
+    const row = useMain ? main : await req.payload.findByID({ collection: slug, id: main.id, req, overrideAccess: false, depth: 0, draft: true, disableErrors: true })
     if (!row) return pageResponse({ docs: [], hasNextPage: false })
     const doc = reader.read(row, input).doc!
     const rawPath = collection.pathOf(doc)
@@ -101,31 +105,38 @@ export async function handlePages<TUser extends { id: string | number }>(req: Pa
     // Host callbacks can inspect arbitrary fields. Only picker metadata leaves this endpoint.
     select: hasDocCallbacks ? undefined : metadata })
 
-  const draftIds = readDrafts ? result.docs.filter(doc => doc._status === 'draft').map(doc => doc.id) : []
-  const publishedById = new Map<string, Record<string, unknown>>()
+  const localizedPaths = Boolean(locale && collection && !blockMode)
+  const draftIds = readDrafts ? result.docs.filter(doc => localizedPaths || pagePublicationStatus(doc, locale) === 'draft').map(doc => doc.id) : []
+  const mainById = new Map<string, { doc: Record<string, unknown>; published: boolean; usePath: boolean }>()
   if (draftIds.length) {
-    // Read only the matching live rows, in one bounded query. Whole-page choices
-    // use the currently served path even when a newer edit changes that path.
+    // Read the matching main rows in one bounded query. Localized drafts can
+    // carry a sibling's publication state, so only main confirms what is live.
     const live = await req.payload.find({ collection: slug, req, overrideAccess: false, depth: 0, draft: false,
-      where: { id: { in: draftIds }, _status: { equals: 'published' } }, limit: PAGE_SIZE,
+      where: { id: { in: draftIds }, ...(!localizedPaths ? { _status: { equals: 'published' } } : {}) }, limit: PAGE_SIZE,
       select: !blockMode && collection ? undefined : { _status: true } })
-    for (const doc of live.docs) if (doc._status === 'published') publishedById.set(String(doc.id), doc)
+    await Promise.all(live.docs.map(async doc => {
+      const published = pagePublicationStatus(doc, locale) === 'published'
+      if (!published && !localizedPaths) return
+      const usePath = published || await hasPublishedPageVersion(req, slug, doc.id, locale)
+      mainById.set(String(doc.id), { doc, published, usePath })
+    }))
   }
   const docs = result.docs.flatMap((row): PageRow[] => {
     const placement = reader.read(row, input)
     const doc = placement.doc!
-    const live = publishedById.get(String(row.id))
-    const published = !drafts || row._status === 'published' || live !== undefined
-    const pathDoc = !blockMode && live ? reader.read(live, input).doc! : doc
+    const main = mainById.get(String(row.id))
+    const versionPublished = pagePublicationStatus(row, locale) === 'published'
+    const published = !drafts || (main?.published ?? versionPublished)
+    const pathDoc = !blockMode && main?.usePath ? reader.read(main.doc, input).doc! : doc
     const rawPath = collection?.pathOf(pathDoc) ?? null
     const storedAddress = blockMode ? addressFields.reduce<string | undefined>((value, field) => value ?? textValue(pathDoc[field]), undefined) : undefined
     const address = rawPath ?? storedAddress
-    const draftAddress = !blockMode && live ? collection?.pathOf(doc) : null
+    const draftAddress = !blockMode && main?.usePath ? collection?.pathOf(doc) : null
     const updatedAt = textValue(doc.updatedAt)
     const title = doc[titleField]
     const item: PageRow = { id: row.id, title: textValue(title) ?? (typeof title === 'number' ? String(title) : String(row.id)),
       path: rawPath, pathKey: rawPath === null ? null : normalisePath(rawPath), published,
-      status: live ? 'changed' : published ? 'published' : 'draft', ...(address ? { address } : {}),
+      status: main?.published && (!localizedPaths || !versionPublished || draftAddress !== rawPath) ? 'changed' : published ? 'published' : 'draft', ...(address ? { address } : {}),
       ...(draftAddress && draftAddress !== rawPath ? { draftAddress } : {}), ...(updatedAt ? { updatedAt } : {}) }
     if (!blockMode) return [item]
     const editor = placement.editor
