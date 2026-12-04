@@ -13,6 +13,8 @@ import type { Arm, DocId, FlagPoint, PreviewPlacement, ResolvedOptions } from '.
 import type { ArmSlot } from '../types/puck.js'
 import { localeRequest, placementReader, type PlacementLocaleView } from '../blocks/placementLocale.js'
 import { puckCollections as normalisePuckCollections } from '../options.js'
+import { usesLocalizedPublication } from '../blocks/placementPublication.js'
+import { bulkPlacementStatuses, type BulkPlacementRemoval } from '../db/bulkPlacementRemoval.js'
 
 export interface BlockPlacement extends PreviewPlacement {
   nestedTests?: Array<{ outer: string; inner: string; outerSlug?: string; innerSlug?: string }>
@@ -60,20 +62,24 @@ function changedDocuments(docs: Array<Record<string, unknown> & { id: DocId }>, 
  * The exclusion predicate reads live transaction claims after each awaited page.
  */
 export async function hasOtherPublishedBlockPlacement(req: PayloadRequest, options: ResolvedOptions, slug: string,
-  excluded: (collection: string, id: DocId, view: PlacementLocaleView, doc: Record<string, unknown> & { id: DocId }) => boolean): Promise<boolean> {
+  excluded: (collection: string, id: DocId, view: PlacementLocaleView, doc: Record<string, unknown> & { id: DocId }) => boolean,
+  bulk?: BulkPlacementRemoval): Promise<boolean> {
   const scanReq = localeRequest(req, { locale: req.payload.config.localization ? 'all' : req.locale ?? '', fallbackLocale: false })
   const collections = new Set([...normalisePuckCollections(options).map(entry => entry.slug),
     ...(options.blocks?.collections ?? []).map(entry => entry.slug)])
   for (const collection of collections) {
+    const localized = usesLocalizedPublication(req, collection)
     const drafts = req.payload.config.collections?.some(c => c.slug === collection && c.versions && c.versions.drafts)
     const reader = placementReader(req, collection, options)
     let page = 1
     while (true) {
       const result = await placementDocuments(scanReq, { collection, overrideAccess: false, limit: 100, page, depth: 0, draft: false,
         ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
-        ...(drafts ? { where: { _status: { equals: 'published' } } } : {}),
+        ...(drafts && !localized ? { where: { _status: { equals: 'published' } } } : {}),
       }, true)
-      if (result.docs.some(doc => doc._status !== 'draft' && doc.deletedAt == null && reader.views.some(view => reader.read(doc, 'all-locales', view).slugs.includes(slug)
+      const statuses = localized && bulk?.change?.collection === collection ? await bulkPlacementStatuses(req, collection, result.docs.map(doc => doc.id)) : undefined
+      const docs = statuses ? result.docs.map(doc => ({ ...doc, _status: statuses.get(String(doc.id)) ?? {} })) : result.docs
+      if (docs.some(doc => doc._status !== 'draft' && doc.deletedAt == null && reader.views.some(view => reader.isPublished(doc, view) && reader.read(doc, 'all-locales', view).slugs.includes(slug)
           && !excluded(collection, doc.id, view, doc)))) return true
       if (!result.hasNextPage) break
       page++
@@ -93,6 +99,7 @@ export async function* publishedBlockPlacementPages(req: PayloadRequest, options
   const scanReq = localeRequest(req, { locale: req.payload.config.localization ? 'all' : req.locale ?? '', fallbackLocale: false })
   const puck = options.puck?.enabled ? normalisePuckCollections(options) : [], blocks = options.blocks?.collections ?? []
   for (const collection of new Set([...puck, ...blocks].map(entry => entry.slug))) {
+    const localized = usesLocalizedPublication(req, collection)
     const drafts = req.payload.config.collections?.some(c => c.slug === collection && c.versions && c.versions.drafts)
     const reader = placementReader(req, collection, options)
     let page = 1
@@ -100,13 +107,14 @@ export async function* publishedBlockPlacementPages(req: PayloadRequest, options
       req.signal?.throwIfAborted()
       const result = await placementDocuments(scanReq, { collection, overrideAccess: false, limit: 100, page, depth: 0, draft: false,
         ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
-        ...(drafts ? { where: { _status: { equals: 'published' } } } : {}),
+        ...(drafts && !localized ? { where: { _status: { equals: 'published' } } } : {}),
       }, true)
       req.signal?.throwIfAborted()
       const placements: PublishedBlockPlacement[] = []
       for (const raw of result.docs) {
         if (raw._status === 'draft' || raw.deletedAt != null) continue
         for (const view of reader.views) {
+          if (!reader.isPublished(raw, view)) continue
           const placement = reader.read(raw, 'all-locales', view)
           const doc = placement.doc!
           const add = (contents: Record<ArmSlot, number>, editor: 'puck' | 'blocks') => placements.push({ id: raw.id, editor, slots: contents, ...(view.locale ? { locale: view.locale } : {}) })
@@ -153,6 +161,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
   const slugs = args.slugs ?? new Set([args.slug!])
   const placements = new Map([...slugs].map(slug => [slug, [] as BlockPlacement[]]))
   for (const { slug: collection, field } of normalisePuckCollections({ puck: { enabled: true, collections: puckCollections } })) {
+    const localizedStatus = usesLocalizedPublication(req, collection)
     const reader = placementReader(req, collection, { puck: { enabled: true, collections: puckCollections }, blocks: { collections: args.blocksCollections } })
     const editors = new Map<string, string>()
     const publishedIds = new Set<string>()
@@ -164,13 +173,13 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
         const result = await placementDocuments(scanReq, {
           collection, req, overrideAccess: false, limit: 100, page, depth: 0, draft, includeLockStatus: true,
           ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
-          ...(!draft && draftsEnabled ? { where: { _status: { equals: 'published' } } } : {}),
+          ...(!draft && draftsEnabled && !localizedStatus ? { where: { _status: { equals: 'published' } } } : {}),
         }, args.pageGuard || args.system)
         for (const localized of changedDocuments(result.docs, args.change, collection, draft, page, Boolean(draftsEnabled))) for (const view of reader.views) {
           const doc = reader.read(localized, 'all-locales', view).doc as typeof localized
           const documentKey = JSON.stringify([String(doc.id), view.locale])
-          if (!draft && doc._status === 'draft') continue
-          if (draft && doc._status !== 'draft' && publishedIds.has(documentKey)) continue
+          if (!draft && (doc._status === 'draft' || !reader.isPublished(localized, view))) continue
+          if (draft && (localizedStatus ? reader.isPublished(localized, view) : doc._status !== 'draft') && publishedIds.has(documentKey)) continue
           if (!draft) {
             editors.set(documentKey, reader.read(doc, 'localized').editor)
             publishedIds.add(documentKey)
@@ -220,6 +229,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
   }
   for (const registration of args.blocksCollections) {
     const { slug: collection, field } = registration
+    const localizedStatus = usesLocalizedPublication(req, collection)
     const reader = placementReader(req, collection, { puck: { enabled: true, collections: puckCollections }, blocks: { collections: args.blocksCollections } })
     const published = new Map<string, Record<string, unknown>>()
     const draftsEnabled = req.payload.config.collections?.some(c => c.slug === collection && c.versions && c.versions.drafts)
@@ -228,13 +238,13 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
       while (true) {
         const result = await placementDocuments(scanReq, { collection, req, overrideAccess: false, depth: 0, limit: 100, page, draft, includeLockStatus: true,
           ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
-          ...(!draft && draftsEnabled ? { where: { _status: { equals: 'published' } } } : {}) }, args.pageGuard || args.system)
+          ...(!draft && draftsEnabled && !localizedStatus ? { where: { _status: { equals: 'published' } } } : {}) }, args.pageGuard || args.system)
         for (const localized of changedDocuments(result.docs, args.change, collection, draft, page, Boolean(draftsEnabled))) for (const view of reader.views) {
           const doc = reader.read(localized, 'all-locales', view).doc as typeof localized
           const documentKey = JSON.stringify([String(doc.id), view.locale])
-          if (!draft && doc._status === 'draft') continue
+          if (!draft && (doc._status === 'draft' || !reader.isPublished(localized, view))) continue
           if (!draft) published.set(documentKey, doc)
-          else if (doc._status !== 'draft' && published.has(documentKey)) continue
+          else if ((localizedStatus ? reader.isPublished(localized, view) : doc._status !== 'draft') && published.has(documentKey)) continue
           const baseline = published.get(documentKey) ?? doc
           if (reader.read(baseline, 'localized').editor !== 'blocks') continue
           const raw = args.compareVersions && !draft && hostBlocks(doc[field]).some(block => block.blockType === (registration.blockSlug ?? EXPERIMENT_BLOCK_SLUG) && typeof block.experiment === 'string' && slugs.has(block.experiment)) ? reader.read(await comparison(collection, doc.id), 'all-locales', view).doc : undefined

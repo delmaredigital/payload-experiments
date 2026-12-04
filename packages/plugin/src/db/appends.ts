@@ -28,7 +28,8 @@ export interface PlacementSavePath {
 /** Payload 3.90.2: updateByID starts from the latest version; update (bulk)
  * starts from main rows except draft/trash saves. utilities/update then replaces
  * unselected locales with the latest published version (publishSpecificLocale).
- * Localized publication status is refused at init. Restore uses the selected version. */
+ * Localized status uses the main row for a single-locale publish. The caller
+ * selects that base separately. Restore uses the selected version. */
 export function placementMergeBase(path: PlacementSavePath): 'restore' | 'main' | 'published' | 'latest' {
   if (path.versionId != null) return 'restore'
   if (path.publishSpecificLocale) return 'published'

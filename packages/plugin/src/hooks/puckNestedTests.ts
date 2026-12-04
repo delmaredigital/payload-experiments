@@ -9,13 +9,15 @@ import type { ResolvedOptions } from '../types/contracts.js'
  * Puck's public reducer bypasses slot disallow; this server check covers that path.
  */
 export function refuseNewNestedTests(req: PayloadRequest, collection: string, before: Record<string, unknown> | undefined,
-  after: Record<string, unknown>, tests: readonly { slug: string; name: string }[]): void {
+  after: Record<string, unknown>, tests: readonly { slug: string; name: string }[], locales?: ReadonlySet<string>): void {
   const options = req.payload.config.custom?.xp as ResolvedOptions
   const registration = puckCollections(options).find(entry => entry.slug === collection)
   if (!registration) return
   const reader = placementReader(req, collection, options)
   for (const view of reader.views) {
+    if (locales && !locales.has(view.locale) || !reader.isPublished(after, view)) continue
     const read = (doc: Record<string, unknown> | undefined) => {
+      if (!reader.isPublished(doc, view)) return []
       const content = reader.read(doc, 'all-locales', view)
       return content.editor === 'puck' ? nestedTests(content.doc?.[registration.field]) : []
     }

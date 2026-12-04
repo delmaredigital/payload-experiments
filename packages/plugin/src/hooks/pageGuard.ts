@@ -1,6 +1,7 @@
 import { refuseNewNestedTests } from './puckNestedTests.js'
 import { hasLocalizedFields } from '../transitions/contentFields.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { isDeepStrictEqual } from 'node:util'
 import { assertReadCommitted } from '../db/adapter.js'
 import type { CollectionAfterChangeHook, CollectionAfterOperationHook, CollectionBeforeChangeHook, CollectionBeforeDeleteHook, CollectionBeforeOperationHook, PayloadRequest } from 'payload'
 import { previousPublishedContent, storedContent, placementWriteContent } from '../db/appends.js'
@@ -11,7 +12,8 @@ import { XpNoTransactionError, XpRefusal } from '../errors.js'
 import { placementGuardCopy, pageGuardCopy, READINESS_COPY } from '../testSurface/copy/readiness.js'
 import type { DocId, ResolvedOptions } from '../types/contracts.js'
 
-import { allPlacementSlugs, mergedPlacementLocales, placementDocumentPaths } from '../blocks/placementLocale.js'
+import { allPlacementSlugs, localizedPlacementAfter, mergedPlacementLocales, placementDocumentPaths, placementReader, selectPlacementLocales } from '../blocks/placementLocale.js'
+import { allLocalesStatus, usesLocalizedPublication, type PublicationFlags } from '../blocks/placementPublication.js'
 import { isObject } from '../blocks/model.js'
 import { placementTests, removableBlockTests, appendPlacementDoc, type PlacementTest } from '../db/placements.js'
 import { isPageBusy } from '../db/pageBusy.js'
@@ -20,10 +22,12 @@ import { bulkPlacementRequest, placementOperationRequest, usesBulkDocumentTransa
 
 // beforeChange has no draft argument. Each operation owns a frame, including
 // nested same-collection updates and restores on a reused Local API request.
-type OperationFrame = {
+type OperationFrame = PublicationFlags & {
   collection: string; request?: PayloadRequest; draft: boolean; restore: boolean; versionId?: DocId
   isBulk?: boolean; publishSpecificLocale?: string
   pending?: boolean; scoped?: boolean; complete?: boolean; detached?: boolean; parent?: OperationFrame; bulk?: BulkPlacementRemoval
+  duplicateFromID?: DocId; selectedLocales?: string[]
+  publicationWrites?: Map<string, Set<string>>
 }
 type Operations = Map<string, OperationFrame[]>
 const operationIdentity = Symbol('xpPlacementOperation')
@@ -72,7 +76,7 @@ export const pageGuardBeforeOperation: CollectionBeforeOperationHook = ({ args, 
   const req = args.req as PayloadRequest
   req.context.xpPlacementRemovals ??= { transaction: undefined, tests: new Map() }
   if (operation !== 'create' && operation !== 'update' && operation !== 'restoreVersion' && operation !== 'delete') return
-  const call = args as { id?: DocId; req: PayloadRequest; draft?: boolean; publishSpecificLocale?: string; where?: import('payload').Where; data?: Record<string, unknown>; collection: { config: { slug: string; hooks?: { beforeOperation?: CollectionBeforeOperationHook[] } } } }
+  const call = args as PublicationFlags & { id?: DocId; req: PayloadRequest; publishSpecificLocale?: string; duplicateFromID?: DocId; selectedLocales?: string[]; where?: import('payload').Where; data?: Record<string, unknown>; collection: { config: { slug: string; hooks?: { beforeOperation?: CollectionBeforeOperationHook[] } } } }
   let collections = operations(call.req)
   if (!collections) call.req.context.xpPageGuardOperations = collections = new Map()
   const slug = call.collection.config.slug
@@ -83,7 +87,8 @@ export const pageGuardBeforeOperation: CollectionBeforeOperationHook = ({ args, 
   const bulk: BulkPlacementRemoval | undefined = frame.scoped && isBulk ? { documents: new Set(), refusals: new Map() } : undefined
   Object.assign(frame, { request: req, draft: call.draft === true, restore: operation === 'restoreVersion',
     versionId: operation === 'restoreVersion' ? call.id : undefined, isBulk, publishSpecificLocale: call.publishSpecificLocale,
-    bulk, pending: false })
+    publishAllLocales: call.publishAllLocales, unpublishAllLocales: call.unpublishAllLocales,
+    duplicateFromID: call.duplicateFromID, selectedLocales: call.selectedLocales, bulk, pending: false })
   stack.push(frame)
   collections.set(slug, stack)
   const scoped: PayloadRequest = placementOperationRequest(req, new Map([[operationIdentity, frame]]), () => {
@@ -202,8 +207,10 @@ export const pageGuardBeforeDelete: CollectionBeforeDeleteHook = async ({ req, i
   try {
     const page = registration(req, collection.slug)
     // Keep the earlier page guard's baseline read and every refusal intact.
-    const published = page ? await previousPublishedContent(req, collection.slug, id) : await storedContent(req, collection.slug, id)
+    const localized = usesLocalizedPublication(req, collection.slug, collection)
+    const published = page && !localized ? await previousPublishedContent(req, collection.slug, id) : await storedContent(req, collection.slug, id)
     if (!published || published._status === 'draft') return
+    if (localized && (!isObject(published._status) || !Object.values(published._status).includes('published'))) return
     const paths = sortLockKeys(documentPathsOf(req, collection.slug, [published]).map(normalisePath))
     const exec = await req.transactionID != null ? txExecutor(req) : pooledExecutor(req.payload)
     let tests = page ? await placementTests(exec) : undefined
@@ -226,8 +233,12 @@ export const pageGuardBeforeDelete: CollectionBeforeDeleteHook = async ({ req, i
 }
 
 export const pageGuardBeforeChange: CollectionBeforeChangeHook = async ({ req, collection, originalDoc, operation, data }) => {
+  if (operation !== 'create' && operation !== 'update') return data
   const drafts = Boolean(collection.versions && collection.versions.drafts)
   const call = operationFrame(req, collection.slug)
+  if (usesLocalizedPublication(req, collection.slug, collection)) {
+    return guardLocalizedSave(req, collection, originalDoc, operation, data, call)
+  }
   if (drafts && call?.draft && (call.restore || data._status !== 'published')) {
     await blockRemovalRule.prepare(req, collection.slug, undefined, data, false)
     return data
@@ -282,9 +293,118 @@ export const pageGuardBeforeChange: CollectionBeforeChangeHook = async ({ req, c
   } catch (error) { mapBusy(error) }
 }
 
+function changedPublicationLocales(req: PayloadRequest, collection: string, before: Record<string, unknown> | undefined,
+  after: Record<string, unknown>, locales: ReadonlySet<string>): Set<string> {
+  const reader = placementReader(req, collection)
+  const result = new Set(locales)
+  for (const view of reader.documentViews) {
+    if (result.has(view.locale) || !reader.isPublished(before, view) && !reader.isPublished(after, view)) continue
+    const previous = reader.read(before, 'all-locales', view).doc
+    const next = reader.read(after, 'all-locales', view).doc
+    if (!isDeepStrictEqual({ ...previous, updatedAt: undefined }, { ...next, updatedAt: undefined })) result.add(view.locale)
+  }
+  return result
+}
+
+async function guardLocalizedSave(req: PayloadRequest, collection: Parameters<CollectionBeforeChangeHook>[0]['collection'],
+  originalDoc: Record<string, unknown> | undefined, operation: 'create' | 'update', data: Record<string, unknown>, call: OperationFrame | undefined) {
+  if (call?.draft && (call.restore || operation === 'create' && call.duplicateFromID == null || operation === 'update' && data._status !== 'published')) return data
+  const slug = collection.slug
+  const id = operation === 'update' ? originalDoc!.id as DocId : undefined
+  const key = id == null ? '' : String(id)
+  const localization = req.payload.config.localization
+  if (!localization) return data
+  try {
+    const status = allLocalesStatus(req, call, data._status, operation)
+    const locales = status && localization.filterAvailableLocales
+      ? (await localization.filterAvailableLocales({ locales: localization.locales, req })).map(entry => typeof entry === 'string' ? entry : entry.code)
+      : localization.localeCodes
+    const all = status ? { status, locales } : undefined
+    if (call?.bulk?.change) call.bulk.change.all = all
+    const main = id == null ? undefined : await storedContent(req, slug, id)
+    const sourceID = id ?? call?.duplicateFromID
+    let base = sourceID == null ? undefined : await placementWriteContent(req, slug, sourceID, id == null ? await storedContent(req, slug, sourceID) : main, { versionId: call?.versionId,
+      bulk: call?.isBulk, draft: call?.draft, trashing: Boolean(collection.trash && data.deletedAt != null) })
+    if (operation === 'create' && call?.selectedLocales?.length && base) {
+      base = selectPlacementLocales(req, slug, base, new Set(call.selectedLocales))
+    }
+    // Restore hooks receive the default locale for validation, but Payload
+    // starts with the selected version's entire locale map.
+    const after = localizedPlacementAfter(req, slug, main, base, call?.restore ? data : { ...originalDoc, ...data }, {
+      status: call?.restore ? data._status : data._status ?? originalDoc?._status, all, restore: call?.restore,
+    })
+    const requested = new Set(all?.locales ?? (call?.restore || req.locale === 'all' ? locales : [req.locale || localization.defaultLocale]))
+    const changed = changedPublicationLocales(req, slug, main, after, requested)
+    const reader = placementReader(req, slug)
+    const page = registration(req, slug)
+    const trashing = Boolean(collection.trash && after.deletedAt != null)
+    const before = collection.trash && main?.deletedAt != null ? undefined : main
+    const views = reader.documentViews.filter(view => changed.has(view.locale)).map(view => {
+      const old = reader.isPublished(before, view) ? reader.read(before, 'all-locales', view) : undefined
+      const next = !trashing && reader.isPublished(after, view) ? reader.read(after, 'all-locales', view) : undefined
+      const oldPath = old?.doc ? page?.pathOf(old.doc) : undefined
+      const nextPath = next?.doc ? page?.pathOf(next.doc) : undefined
+      return { beforeSlugs: old?.slugs ?? [], afterSlugs: next?.slugs ?? [], oldPath, nextPath }
+    })
+    const beforeSlugs = views.flatMap(view => view.beforeSlugs)
+    const afterSlugs = views.flatMap(view => view.afterSlugs)
+    const paths = sortLockKeys(views.flatMap(({ oldPath, nextPath }) => [oldPath, nextPath].flatMap(path => path == null ? [] : [normalisePath(path)])))
+    const exec = await req.transactionID == null ? pooledExecutor(req.payload) : txExecutor(req)
+    let tests = await placementTests(exec)
+    const removal = await blockRemovalRule.prepare(req, slug, before, after, trashing, exec, tests, 'all-locales')
+    const noTransaction = () => {
+      if (tests.some(test => test.kind === 'block' && active(test) && afterSlugs.includes(test.slug))) throw new XpNoTransactionError('Save this page with transactions on.')
+    }
+    if (await req.transactionID == null) noTransaction()
+    else {
+      try {
+        await assertReadCommitted(req)
+        await lockPlacementScope(exec, guardExperimentIds(tests, [...beforeSlugs, ...afterSlugs], slug, paths, req.context.xpHeldExperiments, taggedIds([before, after]), removal.affected.map(test => test.id)), paths)
+        tests = await placementTests(exec)
+      } catch (error) {
+        if (!(error instanceof XpNoTransactionError)) throw error
+        tests = await placementTests(pooledExecutor(req.payload))
+        noTransaction()
+      }
+    }
+    const pageTests = tests.filter(test => !test.pageCollection || test.pageCollection === slug)
+    for (const { oldPath, nextPath, beforeSlugs, afterSlugs } of views) {
+      if (oldPath != null && oldPath !== nextPath) protect(pageTests, normalisePath(oldPath))
+      if (nextPath != null) refuseInteraction(tests, beforeSlugs, afterSlugs, oldPath == null ? [] : [normalisePath(oldPath)], [normalisePath(nextPath)], slug)
+    }
+    if (!trashing) refuseNewNestedTests(req, slug, before, after, tests, changed)
+    if (id != null && removal.affected.length) {
+      const removingPage = trashing || [...removal.views.values()].flat().every(view => !reader.isPublished(after, view))
+      await blockRemovalRule.check(req, tests, removal.affected, slug, id, removingPage, removal.views, call?.bulk, removal.hidden)
+    }
+    if (call) (call.publicationWrites ??= new Map()).set(key, changed)
+    return data
+  } catch (error) { mapBusy(error) }
+}
+
 /** Unwrapped: these writes must fail the publish closed, unlike the best-effort audit. */
-export const pageGuardAfterChange: CollectionAfterChangeHook = async ({ req, collection, doc }) => {
+export const pageGuardAfterChange: CollectionAfterChangeHook = async ({ req, collection, doc, operation }) => {
   const call = operationFrame(req, collection.slug)
+  if (usesLocalizedPublication(req, collection.slug, collection)) {
+    const write = call?.publicationWrites?.get(operation === 'create' ? '' : String(doc.id))
+    if (call?.draft && !write || await req.transactionID == null) return doc
+    try {
+      const stored = await storedContent(req, collection.slug, doc.id)
+      if (!stored) throw new Error('The saved placement row was not found.')
+      const reader = placementReader(req, collection.slug)
+      const locales = write ?? new Set(reader.views.map(view => view.locale))
+      const slugs = new Set(reader.views.flatMap(view => locales.has(view.locale) && reader.isPublished(stored, view)
+        && (!collection.trash || stored.deletedAt == null) ? reader.read(stored, 'all-locales', view).slugs : []))
+      const claims = req.context.xpPlacementRemovals as RemovalClaims | undefined
+      const exec = txExecutor(req)
+      for (const test of await placementTests(exec)) {
+        if (test.kind !== 'block') continue
+        if (active(test) && slugs.has(test.slug)) await appendPlacementDoc(exec, test.id, test.phase, { collection: collection.slug, id: doc.id })
+        if (claims && claims.transaction === await req.transactionID) releaseRestoredRemovalClaims(req, collection.slug, { ...stored, id: doc.id }, test, locales)
+      }
+      return doc
+    } catch (error) { mapBusy(error) }
+  }
   const drafts = Boolean(collection.versions && collection.versions.drafts)
   if (!call?.draft && (drafts && doc._status !== 'published' || collection.trash && doc.deletedAt != null)) observeUnpublishedRemoval(req, collection.slug, doc.id)
   if (drafts && (doc._status !== 'published' || call?.draft && call.restore)) return doc

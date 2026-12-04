@@ -41,15 +41,16 @@ export function observeUnpublishedRemoval(req: PayloadRequest, collection: strin
     if (slug === collection && docId === String(id)) claims.absent.add(`${test}:${key}`)
   }
 }
-export function releaseRestoredRemovalClaims(req: PayloadRequest, collection: string, doc: Record<string, unknown> & { id: DocId }, test: PlacementTest): void {
+export function releaseRestoredRemovalClaims(req: PayloadRequest, collection: string, doc: Record<string, unknown> & { id: DocId }, test: PlacementTest, locales?: ReadonlySet<string>): void {
   const claims = req.context.xpPlacementRemovals as RemovalClaims | undefined
   if (!claims) return
   claims.absent ??= new Set()
+  const reader = placementReader(req, collection)
   for (const key of claims.tests.get(String(test.id)) ?? []) {
     const [slug, id, view] = JSON.parse(key) as [string, string, PlacementLocaleView]
-    if (slug !== collection || id !== String(doc.id)) continue
+    if (slug !== collection || id !== String(doc.id) || locales && !locales.has(view.locale)) continue
     const marker = `${test.id}:${key}`
-    if (!placementReader(req, collection).read(doc, 'all-locales', view).slugs.includes(test.slug)) claims.absent.add(marker)
+    if (locales && doc.deletedAt != null || !reader.isPublished(doc, view) || !reader.read(doc, 'all-locales', view).slugs.includes(test.slug)) claims.absent.add(marker)
     else if (claims.absent.has(marker) && (claims.counts?.get(String(test.id))?.get(key) ?? 1) === 1) {
       claims.tests.get(String(test.id))!.delete(`${key}`)
       claims.counts?.get(String(test.id))?.delete(`${key}`)
@@ -128,7 +129,7 @@ export const blockRemovalRule = {
             if (ownKeys.get(String(test.id))?.has(key)) return true
             if (bulkRemoves(bulk, req, slug, doc, test.slug, view) || documents?.has(key)) { excludedSibling = true; return true }
             return false
-          })) continue
+          }, bulk)) continue
         if (transaction == null) throw new XpNoTransactionError('Save this page with transactions on.')
         // Bulk selection is immutable through every sibling's decision, including
         // earlier rule refusals. afterOperation explains unrelated failed writes.

@@ -377,12 +377,3 @@ test('a denied Local bulk cleans up before a single write reuses the same reques
   const remaining = await payload.findByID({ collection: 'removal-pages', id: f.pages[1]!.id, overrideAccess: true, draft: false })
   expect(remaining.puckData.content).toHaveLength(1)
 }, 30_000)
-
-test('init refuses experimental localized publication status on registered placements', async () => {
-  await expect(createIntegrationHarness({
-    localization: { defaultLocale: 'en', locales: ['en', 'fr'] }, experimental: { localizeStatus: true },
-    puckCollections: ['localized-status-pages'],
-    collections: [{ slug: 'localized-status-pages', versions: { drafts: { localizeStatus: true } },
-      fields: [{ name: 'puckData', type: 'json', localized: true }] }],
-  })).rejects.toThrow('Experiments collection localized-status-pages does not support versions.drafts.localizeStatus. Use a shared publication status.')
-}, 60_000)

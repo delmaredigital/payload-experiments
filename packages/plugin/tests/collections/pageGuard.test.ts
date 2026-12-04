@@ -12,6 +12,7 @@ import { fakePayload } from '../_fakes/payload.js'
 import { fakeReq } from '../_fakes/req.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
 import { sampleOptions } from './fixtures.js'
+import { placementDocumentKey } from '../../src/blocks/placementLocale.js'
 
 afterEach(() => { vi.restoreAllMocks(); pageGuardOperationScope.disable() })
 
@@ -248,6 +249,159 @@ const lastPlacementMessage = '“Better hero” is running and this is the only 
 const removePageMessage = '“Better hero” is running and this page is the only published place it appears. Stop the test first.'
 const discoveries = (f: ReturnType<typeof blockSetup>) => f.executor.calls.filter(c => c.text.includes('ANY($1::text[])'))
 const experimentLocks = (f: ReturnType<typeof blockSetup>) => f.executor.calls.filter(c => c.text.includes("hashtext('xp:experiment')"))
+
+function localizeStatus(f: ReturnType<typeof setup>, fields: import('payload').Field[] = []) {
+  Object.assign(f.collection, { versions: { drafts: { localizeStatus: true } }, fields: [
+    { name: 'slug', type: 'text', localized: true }, { name: '_status', type: 'select', localized: true, options: ['draft', 'published'] }, ...fields,
+  ] })
+  Object.assign(f.payload.config, { collections: [f.collection], localization: {
+    locales: [{ code: 'en' }, { code: 'fr' }], localeCodes: ['en', 'fr'], defaultLocale: 'en', fallback: false,
+  } })
+  Object.assign(f.published, { slug: { en: 'original', fr: 'french' }, _status: { en: 'published', fr: 'published' } })
+  f.req.locale = 'fr'
+}
+
+function publicationWrite(f: ReturnType<typeof setup>, args: { draft?: boolean; publishAllLocales?: boolean; publishSpecificLocale?: string; unpublishAllLocales?: boolean; id?: number } = {}, restore = false) {
+  const operation = restore ? 'restoreVersion' : 'update'
+  const input = { ...args, req: f.req, collection: { config: f.collection } }
+  pageGuardEnterOperation({ args: input, operation } as never)
+  const result = pageGuardBeforeOperation({ args: input, operation } as never) as { req: typeof f.req }
+  const req = result.req
+  if (args.publishSpecificLocale) req.locale = args.publishSpecificLocale
+  return {
+    before: (data: Record<string, unknown>, originalDoc = placementLocaleContent(req, f.collection.slug, f.published, 'all-locales')) =>
+      pageGuardBeforeChange({ req, collection: f.collection, originalDoc, operation: 'update', data } as never),
+    after: (doc: Record<string, unknown>) => pageGuardAfterChange({ req, collection: f.collection, operation: 'update', doc } as never),
+  }
+}
+
+describe.each(['scalar', 'localized'] as const)('%s publication guards', kind => {
+  const localized = kind === 'localized'
+  test.each([
+    ['publish', 'published', false, false],
+    ['unpublish', 'draft', false, false],
+    ['save draft', 'draft', true, false],
+    ['publish all locales', 'published', false, true],
+  ] as const)('beforeChange checks the relevant live paths on %s', async (_label, status, draft, publishAllLocales) => {
+    const f = setup()
+    if (localized) {
+      localizeStatus(f)
+      // Publish-all also writes the latest version's previously unselected fields.
+      vi.mocked(f.payload.db.findVersions).mockResolvedValue({ docs: [{ version: { ...f.published, slug: { en: 'pending', fr: 'french' } } }] } as never)
+    }
+    const write = publicationWrite(f, { draft, publishAllLocales, ...(!localized || publishAllLocales ? {} : { publishSpecificLocale: 'fr' }) })
+    const save = write.before({ _status: status, slug: 'renamed' })
+    if (draft || localized && !publishAllLocales) await expect(save).resolves.toBeDefined()
+    else await expect(save).rejects.toMatchObject({ code: 'locked-placement' })
+    if (draft) expect(f.read).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['publish', 'published', false, false, true],
+    ['unpublish', 'draft', false, false, false],
+    ['save draft', 'draft', true, false, false],
+    ['publish all locales', 'published', false, true, true],
+  ] as const)('afterChange appends only live placements on %s', async (_label, status, draft, publishAllLocales, appended) => {
+    const f = blockSetup('decided')
+    if (localized) {
+      localizeStatus(f, [{ name: f.field, type: 'json', localized: true }])
+      Object.assign(f.published, { _status: { en: 'published', fr: 'draft' }, [f.field]: { en: f.content([f.block]), fr: f.content([]) } })
+    }
+    const write = publicationWrite(f, { draft, publishAllLocales })
+    const data = { _status: status, [f.field]: f.content([f.block]) }
+    await write.before(data)
+    if (!draft) Object.assign(f.published, localized
+      ? { _status: { en: 'published', fr: status }, [f.field]: { en: f.content([f.block]), fr: f.content([f.block]) } }
+      : data)
+    await write.after({ id: f.published.id, _status: status })
+    expect(f.executor.calls.some(call => /^UPDATE/.test(call.text) && call.text.includes('"placement_docs"'))).toBe(appended)
+  })
+})
+
+test.each(['en', 'fr', null])('localized delete protects only published paths, regardless of the requested locale (%s published)', async live => {
+  const f = setup()
+  localizeStatus(f)
+  Object.assign(f.published, { _status: { en: live === 'en' ? 'published' : 'draft', fr: live === 'fr' ? 'published' : 'draft' } })
+  if (live === 'en') await expect(f.remove()).rejects.toMatchObject({ code: 'locked-placement' })
+  else await expect(f.remove()).resolves.toBeUndefined()
+})
+
+test('unpublish all locales and restore protect the live path outside the validation locale', async () => {
+  const f = setup('running', '/original')
+  localizeStatus(f)
+  Object.assign(f.published, { slug: { en: 'english', fr: 'original' } })
+  await expect(publicationWrite(f, { unpublishAllLocales: true }).before({ _status: 'draft' })).rejects.toMatchObject({ code: 'locked-placement' })
+  vi.mocked(f.payload.db.findVersions).mockResolvedValue({ docs: [{ version: {
+    slug: { en: 'english', fr: 'old-french' }, _status: { en: 'published', fr: 'draft' },
+  } }] } as never)
+  f.req.locale = 'en'
+  await expect(publicationWrite(f, { id: 42 }, true).before({ slug: 'english', _status: 'published' })).rejects.toMatchObject({ code: 'locked-placement' })
+  await expect(publicationWrite(f, { id: 42, draft: true }, true).before({ slug: 'english', _status: 'published' })).resolves.toBeDefined()
+})
+
+test('a draft locale cannot keep the last published placement alive', async () => {
+  const f = blockSetup()
+  localizeStatus(f, [{ name: f.field, type: 'json', localized: true }])
+  Object.assign(f.published, { _status: { en: 'draft', fr: 'published' }, [f.field]: { en: f.content([f.block]), fr: f.content([f.block]) } })
+  await expect(publicationWrite(f).before({ _status: 'draft' })).rejects.toMatchObject({ message: removePageMessage })
+  await expect(f.remove()).rejects.toMatchObject({ message: removePageMessage })
+})
+
+test('an English page test and a French block test are checked in their own locales', async () => {
+  const f = blockSetup('running')
+  localizeStatus(f, [{ name: f.field, type: 'json', localized: true }])
+  Object.assign(f.published, { [f.field]: { en: f.content([]), fr: f.content([]) } })
+  f.payload.documents['xp-experiments']!.push({ id: 8, slug: 'page', kind: 'page', name: 'Page', status: 'running' })
+  f.payload.documents['xp-phases']!.push({ id: 9, experiment: 8, arms: [{ kind: 'control', pageTarget: '/original' }] })
+  const data = { _status: 'published', [f.field]: f.content([f.block]) }
+  await expect(publicationWrite(f, { publishAllLocales: true }).before(data)).resolves.toBeDefined()
+  f.req.locale = 'en'
+  await expect(publicationWrite(f).before(data)).rejects.toMatchObject({ code: 'interacting-tests' })
+})
+
+test.each([false, true])('empty localized blocks use the stored fallback semantics (blocksAsJSON=%s)', async blocksAsJSON => {
+  const f = blockSetup('running', true, 'blocks')
+  localizeStatus(f, [{ name: 'layout', type: 'blocks', localized: true, blocks: [] }])
+  Object.assign(f.payload.db, { blocksAsJSON })
+  if (f.payload.config.localization) f.payload.config.localization.fallback = true
+  Object.assign(f.published, { layout: { en: f.content([f.block]), fr: [{ blockType: 'text' }] } })
+  f.payload.documents['xp-experiments']!.push({ id: 8, slug: 'page', kind: 'page', name: 'Page', status: 'running' })
+  f.payload.documents['xp-phases']!.push({ id: 9, experiment: 8, arms: [{ kind: 'control', pageTarget: '/french' }] })
+  const save = publicationWrite(f).before({ _status: 'published', layout: [] })
+  if (blocksAsJSON) await expect(save).resolves.toBeDefined()
+  else await expect(save).rejects.toMatchObject({ code: 'interacting-tests' })
+})
+
+test('a draft duplicate still guards published translations inherited from its source', async () => {
+  const f = blockSetup('running')
+  localizeStatus(f, [{ name: f.field, type: 'json', localized: true }])
+  f.req.locale = 'en'
+  Object.assign(f.published, { slug: { en: 'english', fr: 'original' }, [f.field]: { en: f.content([]), fr: f.content([f.block]) } })
+  f.payload.documents['xp-experiments']!.push({ id: 8, slug: 'page', kind: 'page', name: 'Page', status: 'running' })
+  f.payload.documents['xp-phases']!.push({ id: 9, experiment: 8, arms: [{ kind: 'control', pageTarget: '/original' }] })
+  const args = { req: f.req, collection: { config: f.collection }, draft: true, duplicateFromID: f.published.id }
+  pageGuardEnterOperation({ args, operation: 'create' } as never)
+  const { req } = pageGuardBeforeOperation({ args, operation: 'create' } as never) as { req: typeof f.req }
+  await expect(pageGuardBeforeChange({ req, collection: f.collection, operation: 'create', data: { _status: 'draft' } } as never))
+    .rejects.toMatchObject({ code: 'interacting-tests' })
+})
+
+test('a live unpublish and republish update only the locale’s removal claim', async () => {
+  const f = blockSetup()
+  localizeStatus(f, [{ name: f.field, type: 'json', localized: true }])
+  Object.assign(f.published, { [f.field]: { en: f.content([f.block]), fr: f.content([f.block]) } })
+  const key = placementDocumentKey('pages', f.published.id, { locale: 'fr', fallbackLocale: false })
+  const unpublish = publicationWrite(f)
+  await unpublish.before({ _status: 'draft' })
+  Object.assign(f.published, { _status: { en: 'published', fr: 'draft' } })
+  await unpublish.after({ id: f.published.id, _status: 'draft' })
+  expect(f.req.context.xpPlacementRemovals).toMatchObject({ tests: new Map([['2', new Set([key])]]), absent: new Set([`2:${key}`]) })
+  const publish = publicationWrite(f)
+  await publish.before({ _status: 'published' })
+  Object.assign(f.published, { _status: { en: 'published', fr: 'published' } })
+  await publish.after({ id: f.published.id, _status: 'published' })
+  expect(f.req.context.xpPlacementRemovals).toMatchObject({ tests: new Map([['2', new Set()]]), absent: new Set() })
+})
 
 test.each(['puck', 'blocks'] as const)('%s publish refuses removing the only running published placement', async editor => {
   const f = blockSetup('running', true, editor)
