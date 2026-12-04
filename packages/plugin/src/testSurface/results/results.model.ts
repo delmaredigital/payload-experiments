@@ -169,7 +169,7 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
 
 export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
-  const items: DataQualityItem[] = (snapshot.health ?? []).map(item => {
+  const items: DataQualityItem[] = (snapshot.health ?? []).filter(item => item.code !== 'cohort-no-exposures').map(item => {
     if (item.code === 'paused-share') return { id: item.code, message: pausedShareCopy(item.pausedDays), nextStep: '' }
     if (item.code === 'schedule-population') return { id: item.code, message: schedulePopulationCopy(item.summary), nextStep: '' }
     if (item.code === 'rapid-browser-events') return {

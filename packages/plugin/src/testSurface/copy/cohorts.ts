@@ -7,6 +7,7 @@ export const COHORT_COPY = {
   cycle: 'An earlier test in this audience also depends on this test.',
   open: "To use people who didn't complete a goal, wait until 24 hours after the earlier round ends.",
   lookup: 'Ask your developer to connect earlier-test audiences to the experiments proxy.',
+  noExposures: "No one has seen this test in its first hour. If your site's proxy doesn't look up audiences from earlier tests, every visitor sees the Original: check that `lookupCohorts` is set in the proxy runtime.",
   timeout: 'This audience needs more time. Build the audience, then start the test.',
   source: 'Choose an earlier test.',
   self: 'Choose a different test.',

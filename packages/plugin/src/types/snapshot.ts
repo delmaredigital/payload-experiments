@@ -1,4 +1,5 @@
 export type SnapshotHealth = { code: 'version-page-unavailable' | 'version-page-unchecked'; path: string } | { code: 'goal-in-some-versions'; metricId: string | number; name: string } | { code: 'placement-unchecked'; detail: { collection?: string; id?: string | number; path?: string } } | { code: 'rapid-browser-events' }
+  | { code: 'cohort-no-exposures' }
   | { code: 'paused-share'; pausedDays: number } | { code: 'schedule-population'; summary: string }
 import type { GaussianPrior } from '@delmaredigital/experiments-stats'
 import type { DocId, MetricSource } from './contracts.js'

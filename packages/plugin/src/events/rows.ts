@@ -23,7 +23,8 @@ function attributes(value: unknown, keys: ResolvedOptions['attributeKeys']): Rec
 
 export function eventRows<TUser extends { id: string | number }>(events: unknown[], manifest: Manifest, assignments: AssignmentResult,
   options: ResolvedOptions<TUser>, visitorId: string | undefined, userId: string | undefined, ts: string, unitAgeMs: number | 'legacy' | null,
-  requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>): EventRow[] {
+  requestAttributes: Readonly<Record<string, unknown>> = {}, clickKeys?: ReadonlySet<string>,
+  cohortRejected?: ReadonlySet<string>): EventRow[] {
   const rows = new Map<string, EventRow>()
   const telemetry = { _xp: { unitAgeMs } }
   for (const event of events) {
@@ -34,10 +35,13 @@ export function eventRows<TUser extends { id: string | number }>(events: unknown
         || !['manual', 'viewport', 'pageview'].includes(String(event.policy))) continue
       const experiment = manifest.experiments.find(exp => exp.slug === event.experiment)
       const assigned = assignments.bySlug[event.experiment]
-      if (!experiment || !assigned?.exposable || event.phase !== experiment.phase || event.policy !== experiment.exposurePolicy) continue
+      if (!experiment || !assigned || event.phase !== experiment.phase || event.policy !== experiment.exposurePolicy) continue
+      const mismatch = event.arm !== assigned.arm
+      // A cohort rejection can diagnose a variant mismatch, but cannot record an exposure.
+      if (!assigned.exposable && !(mismatch && cohortRejected?.has(event.experiment)
+        && !assignments.staff && !assignments.bot && !assignments.preview && assignments.method.toUpperCase() !== 'HEAD')) continue
       const unitId = experiment.unitType === 'visitor' ? visitorId : userId
       if (!unitId) continue
-      const mismatch = event.arm !== assigned.arm
       row = { type: mismatch ? 'arm-mismatch' : 'exposure', experimentId: experiment.id, phase: experiment.phase,
         arm: event.arm, unitId, unitType: experiment.unitType, userId, ts,
         dimensions: mismatch ? null : exposureDimensions(requestAttributes, options.events?.dimensions),

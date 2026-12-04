@@ -971,3 +971,124 @@ test.each([
   expect(response.headers.get('x-middleware-request-x-host')).toBe('keep')
   expect(response.headers.get('x-middleware-request-x-xp-assignments')).toBeTruthy()
 })
+
+const audience = (key = 'audience', sourceClosedAt: string | null = null) =>
+  experiment({ cohorts: [{ key, include: true, sourceClosedAt }],
+    arms: [{ key: 'control', kind: 'control', weight: 0 }, { key: 'variantA', kind: 'variant', weight: 100 }] })
+
+test('without cohort tests the proxy skips lookup and does not read or issue xp_c', async () => {
+  const lookupCohorts = vi.fn()
+  const req = signedRequest()
+  const read = vi.spyOn(req.cookies, 'get')
+  const result = await resolveExperiments(req, runtime(manifest(), { lookupCohorts }))
+  expect(lookupCohorts).not.toHaveBeenCalled()
+  expect(read).not.toHaveBeenCalledWith('xp_c')
+  expect(result.setCookies).toEqual([])
+})
+
+test.each([undefined, 'account'])('a newly minted visitor is looked up only with a user id (%s)', async userId => {
+  const m = manifest([audience()])
+  const lookupCohorts = vi.fn(async () => new Set(['audience']))
+  const rt = runtime(m, { lookupCohorts, getUnit: () => ({ userId, attributes: {} }) })
+  const result = await resolveExperiments(request(), rt)
+  const visitorId = readSignedUnit(result.requestHeaders, rt)?.unitId
+  expect(visitorId).toBeDefined()
+  if (userId) expect(lookupCohorts).toHaveBeenCalledExactlyOnceWith({ keys: ['audience'], visitorId, userId })
+  else expect(lookupCohorts).not.toHaveBeenCalled()
+  expect(decode(result, m, visitorId, userId).bySlug.hero).toMatchObject({ arm: userId ? 'variantA' : 'control', exposable: Boolean(userId) })
+})
+
+test('batches two cohort tests and isolates a lookup rejection from other tests', async () => {
+  const m = manifest([audience('z'), { ...audience('a'), slug: 'second' }, experiment({ slug: 'unrelated' })])
+  const lookupCohorts = vi.fn<NonNullable<ExperimentsProxyRuntimeOptions['lookupCohorts']>>()
+    .mockResolvedValueOnce(new Set(['a', 'z'])).mockRejectedValueOnce(new Error('Timeout'))
+  const rt = runtime(m, { lookupCohorts })
+  const first = decode(await resolveExperiments(signedRequest(), rt), m, 'visitor')
+  expect(lookupCohorts).toHaveBeenCalledExactlyOnceWith({ keys: ['a', 'z'], visitorId: 'visitor', userId: undefined })
+  expect(first.bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
+  expect(first.bySlug.second).toMatchObject({ arm: 'variantA', exposable: true })
+  const second = decode(await resolveExperiments(signedRequest(), rt), m, 'visitor')
+  expect(second.bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+  expect(second.bySlug.second).toMatchObject({ arm: 'control', exposable: false })
+  expect(second.bySlug.unrelated).toEqual(first.bySlug.unrelated)
+})
+
+test('reuses a closed-source membership and ignores it when the current source is open', async () => {
+  const now = new Date('2026-12-04T12:00:00Z')
+  const m = manifest([audience('audience', now.toISOString())])
+  const lookupCohorts = vi.fn().mockResolvedValueOnce(new Set(['audience'])).mockResolvedValueOnce(new Set())
+  const rt = { ...runtime(m, { lookupCohorts, cookie: { domain: 'example.com' } }), now: () => now }
+  const unitCookie = `xp_id=${encodeUnitCookie('visitor', secrets, +now)}`
+  const first = await resolveExperiments(request('/', { headers: { cookie: unitCookie } }), rt)
+  const cached = first.setCookies.find(cookie => cookie.name === 'xp_c')!
+  expect(cached).toMatchObject({ httpOnly: true, sameSite: 'lax', path: '/', secure: true, domain: 'example.com', maxAge: 86_400 })
+  expect(first.requestCookies).toContainEqual({ name: 'xp_c', value: cached.value })
+  expect(first.requestHeaders.get('cookie')).toContain(`xp_c=${encodeURIComponent(cached.value)}`)
+  const next = () => request('/', { headers: { cookie: `${unitCookie}; xp_c=${encodeURIComponent(cached.value)}` } })
+  const reused = await resolveExperiments(next(), rt)
+  expect(decode(reused, m, 'visitor').bySlug.hero?.arm).toBe('variantA')
+  expect(reused.setCookies).toEqual([])
+  expect(lookupCohorts).toHaveBeenCalledOnce()
+
+  const open = manifest([audience()])
+  const again = await resolveExperiments(next(), { ...runtime(open, { lookupCohorts }), now: () => now })
+  expect(lookupCohorts).toHaveBeenCalledTimes(2)
+  expect(decode(again, open, 'visitor').bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+  expect(again.setCookies).toEqual([])
+})
+
+test('refusing consent skips the cohort cookie and lookup, including for a decided winner', async () => {
+  const m = manifest([{ ...audience(), status: 'decided', winnerArm: 'variantA' }])
+  const lookupCohorts = vi.fn()
+  const req = signedRequest()
+  const read = vi.spyOn(req.cookies, 'get')
+  const result = await resolveExperiments(req, runtime(m, { lookupCohorts, cookie: { consent: () => false } }))
+  expect(lookupCohorts).not.toHaveBeenCalled()
+  expect(read).not.toHaveBeenCalledWith('xp_c')
+  expect(result.setCookies).toEqual([])
+  expect(decode(result, m).bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+})
+
+test('missing lookup gives non-exposable control and non-functions are refused in options', async () => {
+  const m = manifest([audience()])
+  expect(() => runtime(m, { lookupCohorts: true as never })).toThrow(/lookupCohorts/)
+  const result = await resolveExperiments(signedRequest(), runtime(m))
+  expect(decode(result, m, 'visitor').bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+})
+
+test('a custom unit cookie named xp_c retains its identity and uses live membership', async () => {
+  const now = new Date('2026-12-04T12:00:00Z')
+  const m = manifest([audience('audience', now.toISOString())])
+  const lookupCohorts = vi.fn(async () => new Set(['audience']))
+  const rt = { ...runtime(m, { lookupCohorts, cookie: { name: 'xp_c' } }), now: () => now }
+  const unit = encodeUnitCookie('visitor', secrets, +now - 200 * 86_400_000)
+  const result = await resolveExperiments(request('/', { headers: { cookie: `xp_c=${unit}` } }), rt)
+  expect(decode(result, m, 'visitor').bySlug.hero).toMatchObject({ arm: 'variantA', exposable: true })
+  expect(lookupCohorts).toHaveBeenCalledOnce()
+  expect(result.setCookies).toHaveLength(1)
+  expect(readSignedUnit(result.requestHeaders, rt, +now)?.unitId).toBe('visitor')
+})
+
+test('an unresolved session defers a cohort exclusion instead of assuming the minted visitor is a non-member', async () => {
+  const m = manifest([{ ...audience(), cohorts: [{ key: 'audience', include: false, sourceClosedAt: null }] }])
+  const lookupCohorts = vi.fn()
+  const rt = runtime(m, { lookupCohorts, getUnit: () => ({ attributes: {}, sessionUnknown: true }) })
+  const result = await resolveExperiments(request(), rt)
+  const visitorId = readSignedUnit(result.requestHeaders, rt)?.unitId
+  expect(visitorId).toBeDefined()
+  expect(decode(result, m, visitorId).deferred).toEqual(['hero'])
+  expect(lookupCohorts).not.toHaveBeenCalled()
+})
+
+test('a cohort test that becomes inactive during lookup resolves to control', async () => {
+  let now = new Date('2026-12-04T12:00:00Z')
+  const m = manifest([{ ...audience(), active: { to: '2026-12-04T12:00:01Z', tz: 'UTC', windows: [] } }])
+  const lookupCohorts = vi.fn(async () => {
+    now = new Date('2026-12-04T12:00:01Z')
+    return new Set(['audience'])
+  })
+  const rt = { ...runtime(m, { lookupCohorts }), now: () => now }
+  const cookie = `xp_id=${encodeUnitCookie('visitor', secrets, +now)}`
+  const result = await resolveExperiments(request('/', { headers: { cookie } }), rt)
+  expect(decode(result, m, 'visitor').bySlug.hero).toMatchObject({ arm: 'control', exposable: false })
+})

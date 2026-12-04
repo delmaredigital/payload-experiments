@@ -12,11 +12,12 @@ import { isPreview } from '../events/preview.js'
 import { eventRequestContext, publicEventOrigin } from '../events/request.js'
 import { eventRows } from '../events/rows.js'
 import { assign } from '../runtime/assign.js'
-import { isEntryActive } from '../runtime/eligibility.js'
+import { cohortKeysToResolve, isEntryActive } from '../runtime/eligibility.js'
 import { isBot } from '../runtime/bot.js'
 import { readSignedUnit } from '../runtime/cookie.js'
 import { requestAttributes } from '../runtime/normalisePath.js'
 import { serverManifest } from '../server/context.js'
+import { resolveServerCohorts } from '../server/cohortLookup.js'
 import type { Attributes } from '../types/contracts.js'
 import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
 
@@ -112,25 +113,38 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     })
     const manifest = committed ?? cached
     const validatedAt = clock()
+    const sessionUnknown = sessionUnresolved || requestUnit?.sessionUnknown === true
     const inactive = new Set<string>()
+    const cohortEntries = new Set<(typeof manifest.experiments)[number]>()
     const eligibleEvents = events.filter(event => {
       if (!isExposure(event)) return true
       const entry = committed && committed.experiments.find(exp => exp.slug === event.experiment)
-      if (entry && isEntryActive(entry, receipt) && isEntryActive(entry, validatedAt)) return true
+      if (entry && isEntryActive(entry, receipt) && isEntryActive(entry, validatedAt)) {
+        if (entry.cohorts?.length && event.phase === entry.phase && event.policy === entry.exposurePolicy) cohortEntries.add(entry)
+        return true
+      }
       inactive.add(JSON.stringify([event.experiment, event.phase]))
       return false
     })
     if (inactive.size) countDrops(req.payload, inactiveDrops, receivedAt, inactive.size, 'droppedExposures',
       'Experiments: browser exposures dropped for inactive or unavailable tests')
-    const assignments = assign(manifest, { visitorId, userId }, attributes, {
-      now: validatedAt, method: req.method, sessionUnknown: sessionUnresolved,
+    const ids = { visitorId, userId }
+    const keysToResolve = cohortEntries.size ? cohortKeysToResolve({ ...manifest, experiments: [...cohortEntries] },
+      ids, attributes, { now: validatedAt, sessionUnknown }) : []
+    const cohorts = keysToResolve.length ? await resolveServerCohorts(req.payload, { ...ids, keys: keysToResolve }) : undefined
+    const assignmentAt = keysToResolve.length ? clock() : validatedAt
+    const cohortRejected = new Set<string>()
+    const assignments = assign(manifest, ids, attributes, {
+      now: assignmentAt, method: req.method, sessionUnknown, cohorts,
+      onCohortIneligible: slug => cohortRejected.add(slug),
       staff: requestUnit?.attributes.staff === true || unit?.attributes.staff === true || attributes.staff === true,
       bot: isBot(req.headers.get('user-agent')), preview: isPreview(request),
     })
     if (unresolvedStaff) for (const assignment of Object.values(assignments.bySlug)) assignment.exposable = false
     const keys = events.some(event => event && typeof event === 'object' && 'eventName' in event && validClickSource(event.eventName)) ? await clickKeys(req.payload) : undefined
     // Age measures arrival. Keep attribution at the time the round was validated.
-    const rows = eventRows(eligibleEvents, manifest, assignments, options, visitorId, userId, validatedAt.toISOString(), unitAgeMs, attributes, keys)
+    const rows = eventRows(eligibleEvents, manifest, assignments, options, visitorId, userId, validatedAt.toISOString(), unitAgeMs, attributes, keys,
+      unresolvedStaff ? undefined : cohortRejected)
     // §7.8 events insert / assignment lookup exception: pooled SQL,
     // no Local API calls (and hence no implicit overrideAccess defaults).
     if (rows.length) await insertEvents(exec ?? pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))

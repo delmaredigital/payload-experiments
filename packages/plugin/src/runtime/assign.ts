@@ -2,7 +2,7 @@ import { assignArm, hash, inRange, rolloutBucketRanges } from '@delmaredigital/e
 import type { Assignments } from '../types/assignments.js'
 import type { Attributes } from '../types/contracts.js'
 import type { Manifest } from '../types/manifest.js'
-import { eligibility, isEntryActive, type AssignmentUnit } from './eligibility.js'
+import { eligibility, isEntryActive, type AssignmentUnit, type CohortState } from './eligibility.js'
 import type { AttributeKeys } from './targeting.js'
 
 /** Deferred slugs travel on the wire and are evaluated after server session resolution. */
@@ -12,6 +12,9 @@ export interface AssignOptions {
   now: Date | number
   staff?: boolean; bot?: boolean; preview?: boolean; sessionUnknown?: boolean; method?: string
   attributeKeys?: AttributeKeys
+  cohorts?: CohortState
+  /** Exposure validation can count a variant beacon rejected by cohort targeting. */
+  onCohortIneligible?(slug: string): void
   onInvalid?(slug: string, reason: string): void
 }
 
@@ -62,6 +65,7 @@ export function assign(manifest: Manifest, unit: AssignmentUnit, attributes: Att
       result.deferred.push(experiment.slug)
       continue
     }
+    if (eligible.kind === 'cohort-ineligible') opts.onCohortIneligible?.(experiment.slug)
     const control = experiment.arms.find(arm => arm.kind === 'control')!
     let arm = control.key, exposable = false
     if (eligible.kind === 'eligible') {
@@ -82,7 +86,7 @@ export function assign(manifest: Manifest, unit: AssignmentUnit, attributes: Att
     result.bySlug[experiment.slug] = {
       slug: experiment.slug, experimentId: experiment.id, arm, phase: experiment.phase,
       exposable: exposable && !result.staff && !result.bot && !result.preview && result.method.toUpperCase() !== 'HEAD',
-      policy: experiment.exposurePolicy, source: eligible.kind === 'ineligible' ? 'fallback' : 'recomputed',
+      policy: experiment.exposurePolicy, source: eligible.kind === 'eligible' ? 'recomputed' : 'fallback',
     }
   }
   fillFlagPoints(result, manifest, now)

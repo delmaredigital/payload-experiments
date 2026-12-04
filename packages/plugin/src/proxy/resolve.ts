@@ -2,10 +2,12 @@ import type { NextRequest, NextResponse } from 'next/server'
 import type { ExperimentsProxyRuntime } from '../types/runtime.js'
 import type { Attributes } from '../types/contracts.js'
 import type { Manifest } from '../types/manifest.js'
-import { XP_HEADER, XP_REQUEST_HEADER } from '../constants.js'
+import { XP_COHORT_COOKIE, XP_HEADER, XP_REQUEST_HEADER } from '../constants.js'
 import { createManifestCache } from '../manifest/cache.js'
 import { assign, fillFlagPoints, type AssignmentResult } from '../runtime/assign.js'
-import { isEntryActive } from '../runtime/eligibility.js'
+import { cohortKeysToResolve, isEntryActive } from '../runtime/eligibility.js'
+import { closedCohortKeys, readCohortCookie, updateCohortCookie } from '../runtime/cohortCookie.js'
+import { resolveCohorts } from '../runtime/cohortLookup.js'
 import { sign } from '../runtime/signing.js'
 import { normalisePath, requestAttributes } from '../runtime/normalisePath.js'
 import { isBot } from '../runtime/bot.js'
@@ -28,6 +30,14 @@ export interface ExperimentsProxyResult {
   requestCookies: Array<{ name: string; value: string }>
   setCookies: Array<Exclude<Parameters<NextResponse['cookies']['set']>[0], string>>
   rewrite?: URL
+}
+
+function forwardCookie(headers: Headers, name: string, value?: string): void {
+  const cookies = (headers.get('cookie') ?? '').split(';')
+    .map(cookie => cookie.trim()).filter(cookie => cookie && cookie.split('=', 1)[0]?.trim() !== name)
+  if (value) cookies.push(`${name}=${encodeURIComponent(value)}`)
+  if (cookies.length) headers.set('cookie', cookies.join('; '))
+  else headers.delete('cookie')
 }
 
 export async function resolveExperiments(request: NextRequest, proxyRuntime: ExperimentsProxyRuntime): Promise<ExperimentsProxyResult> {
@@ -75,15 +85,11 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   const signedContext = `${requestContext}|${sign(`xp:request:${requestContext}`, proxyRuntime.secrets)}`
   if (Buffer.byteLength(signedContext) <= 2048) requestHeaders.set(XP_REQUEST_HEADER, signedContext)
   if (!visitorId || cookieValue) {
-    const cookies = (requestHeaders.get('cookie') ?? '').split(';')
-      .map(cookie => cookie.trim()).filter(cookie => cookie && cookie.split('=', 1)[0]?.trim() !== name)
+    forwardCookie(requestHeaders, name, cookieValue)
     if (cookieValue) {
       result.requestCookies.push({ name, value: cookieValue })
       result.setCookies.push({ name, value: cookieValue, ...cookieAttributes(proxyRuntime, { https: request.nextUrl.protocol === 'https:' }) })
-      cookies.push(`${name}=${cookieValue}`)
     }
-    if (cookies.length) requestHeaders.set('cookie', cookies.join('; '))
-    else requestHeaders.delete('cookie')
   }
 
   let resolvedUnit: Awaited<ReturnType<NonNullable<ExperimentsProxyRuntime['getUnit']>>> = { attributes: {} }
@@ -100,7 +106,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     caches.set(proxyRuntime, cache)
   }
   const manifest = await cache?.get() ?? null
-  const now = clock()
+  let now = clock()
   const token = verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxyRuntime.secrets, Math.floor(now.getTime() / 1000))
   const previewExperiment = token && manifest?.experiments.find(experiment => experiment.id === token.e
     && experiment.phase === token.p && (experiment.status === 'running' || experiment.status === 'decided')
@@ -122,7 +128,41 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     }
   } else {
     try {
-      assignments = assign(currentManifest, { visitorId, userId, sessionUnknown }, attributes, { ...context, now })
+      const unit = { visitorId, userId, sessionUnknown }
+      const opts = { ...context, now }
+      const keys = cohortKeysToResolve(currentManifest, unit, attributes, opts)
+      let cohorts: Map<string, boolean> | undefined
+      if (keys.length) {
+        // A host may already use xp_c as its unit cookie. Preserve that identity and skip caching.
+        const closed = name === XP_COHORT_COOKIE ? undefined : closedCohortKeys(currentManifest, +now)
+        const current = closed?.size ? readCohortCookie(request.cookies.get(XP_COHORT_COOKIE)?.value, unit, proxyRuntime.secrets, +now) : null
+        const known = new Map<string, boolean>()
+        const remaining = keys.filter(key => {
+          const member = closed?.has(key) ? current?.entries.get(key) : undefined
+          if (member === undefined) return true
+          known.set(key, member)
+          return false
+        })
+        let answered: Map<string, boolean> | undefined
+        if (!signedUnit && visitorId && !userId) answered = new Map(remaining.map(key => [key, false]))
+        else if (remaining.length && proxyRuntime.lookupCohorts) {
+          answered = await resolveCohorts(proxyRuntime.lookupCohorts, { keys: remaining, visitorId, userId })
+          now = clock()
+        }
+        if (answered?.size) {
+          for (const [key, member] of answered) known.set(key, member)
+          const updated = closed && updateCohortCookie(current, answered, closed, unit, proxyRuntime.secrets, +now)
+          if (updated) {
+            forwardCookie(requestHeaders, XP_COHORT_COOKIE, updated.value)
+            result.requestCookies.push({ name: XP_COHORT_COOKIE, value: updated.value })
+            result.setCookies.push({
+              name: XP_COHORT_COOKIE, ...cookieAttributes(proxyRuntime, { https: request.nextUrl.protocol === 'https:' }), ...updated,
+            })
+          }
+        }
+        cohorts = known
+      }
+      assignments = assign(currentManifest, unit, attributes, { ...opts, now, cohorts })
     } catch {
       console.error('[payload-experiments] assign failed; serving non-exposable control')
       assignmentFailed = true
