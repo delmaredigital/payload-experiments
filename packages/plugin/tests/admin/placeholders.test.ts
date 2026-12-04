@@ -9,9 +9,7 @@ const admin = [
   ['XP_BLOCK_ROW_LABEL', 'BlockSlotRowLabel', 'blocks/BlockPanel'],
   ['XP_COPY_ORIGINAL', 'CopyOriginalField', 'blocks/BlockPanel'],
   ['XP_PLACEMENT_STATUS', 'PlacementStatus', 'PlacementStatus'],
-  ['XP_TESTS_NAV_CLIENT', 'TestsNavLink', 'TestsNavLink'],
   ['XP_TESTS_SURFACE', 'TestsSurface', 'surface/TestsSurface'],
-  ['XP_TESTS_DASHBOARD_CARDS', 'TestsDashboardCards', 'TestsDashboardCards'],
   ['XP_METRIC_SOURCE_SELECT', 'MetricSourceSelect', 'MetricSourceSelect'],
   ['XP_LAYER_USAGE', 'LayerUsage', 'LayerUsage'],
   ['XP_ARM_SELECT', 'ArmSelectField', 'armSelect/ArmSelectField'],
@@ -35,8 +33,8 @@ const views = [
   ['XP_TESTS_COLLECTION_LIST', 'TestsCollectionListView'],
   ['XP_GOALS_COLLECTION_LIST', 'GoalsCollectionListView'],
   ['XP_GOAL_EDIT_REDIRECT', 'GoalEditRedirect'],
-  ['XP_TESTS_NAV_LINK', 'TestsNavLinkServer'],
-  ['XP_TESTS_VIEW', 'ExperimentsRootView'], ['XP_TESTS_LIST_REDIRECT', 'CollectionListRedirect'], ['XP_TEST_EDIT_REDIRECT', 'CollectionEditRedirect'],
+  ['XP_TESTS_VIEW', 'ExperimentsRootView'],
+  ['XP_TEST_EDIT_REDIRECT', 'CollectionEditRedirect'],
 ] as const
 const files = [
   'admin/surface/newTest/NewTest.tsx', 'admin/surface/ResultsRoute.tsx',

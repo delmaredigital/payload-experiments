@@ -17,7 +17,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Includes [plugin 0.5.2](#052---2026-12-04) and [0.5.1](#051---2026-12-04) for Payload 4. Editors can pause and resume tests, schedule when they run, build audiences from earlier tests, and publish content independently in each language.
+- Includes [plugin 0.5.3](#053---2026-12-04), [0.5.2](#052---2026-12-04) and [0.5.1](#051---2026-12-04) for Payload 4. Editors can pause and resume tests, schedule when they run, build audiences from earlier tests, and publish content independently in each language.
 - Migration impact is the same as [0.5.0](#050---2026-12-04). Hosts upgrading from `0.20.0-next.1` also apply the intervening upgrade steps for [0.4.0](#040---2026-12-03).
 
 ## [0.20.0-next.1] - 2026-11-04
@@ -46,6 +46,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
+
+## [0.5.3] - 2026-12-04
+
+### plugin
+
+#### Removed
+
+- Removed `TestsNavLink` and `TestsDashboardCards` from `/admin/client` and `TestsNavLinkServer` and `CollectionListRedirect` from `/admin/rsc`. Migration impact: none for hosts whose import map was regenerated since 0.4.0 (`payload generate:importmap`). If the map still imports one of these components, the build fails. Regenerate the import map.
 
 ## [0.5.2] - 2026-12-04
 
@@ -417,7 +425,7 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 - Changed: choosing a page in the new-test wizard and in a test's Versions now uses one searchable field that shows the chosen page.
   Migration impact: none.
 - Changed: Tests and Goals appear as a regular "Tests" nav group, the first named group, visible to managers only. The nav highlights on the Tests home and Goals page; on deeper test pages the surface breadcrumbs show where you are.
-  Import-map keys changed: added `@delmaredigital/payload-experiments/admin/rsc#TestsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalEditRedirect`; no longer referenced: `@delmaredigital/payload-experiments/admin/rsc#CollectionListRedirect`, `@delmaredigital/payload-experiments/admin/rsc#TestsNavLinkServer`, `@delmaredigital/payload-experiments/admin/client#TestsNavLink`, `@delmaredigital/payload-experiments/admin/client#TestsDashboardCards`. Hosts must regenerate their import map; without regeneration, Payload falls back to its raw `DefaultListView` table at both collection URLs, and `/collections/xp-metrics/create` and `/collections/xp-metrics/<id>` show Payload's raw Goal form. The old exports remain until 0.5.0.
+  Import-map keys changed: added `@delmaredigital/payload-experiments/admin/rsc#TestsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalsCollectionListView`, `@delmaredigital/payload-experiments/admin/rsc#GoalEditRedirect`; no longer referenced: `@delmaredigital/payload-experiments/admin/rsc#CollectionListRedirect`, `@delmaredigital/payload-experiments/admin/rsc#TestsNavLinkServer`, `@delmaredigital/payload-experiments/admin/client#TestsNavLink`, `@delmaredigital/payload-experiments/admin/client#TestsDashboardCards`. Hosts must regenerate their import map; without regeneration, Payload falls back to its raw `DefaultListView` table at both collection URLs, and `/collections/xp-metrics/create` and `/collections/xp-metrics/<id>` show Payload's raw Goal form. This release kept the old exports available for stale import maps.
   Migration impact: none; regenerate the import map; generated types reorder only. Host `migrate:create` diffs by name, so this collection-order change is a no-op.
 - Fixed: Copy the Original, and other version changes in the block panel, failed when a version or any block on the page held an empty list.
   Migration impact: none.

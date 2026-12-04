@@ -22,8 +22,6 @@ const required = {
     XP_IF_UPDATED_AT_HEADER: '../constants.js',
     // The public admin component owns Payload context; its inner surface stays mountable.
     TestsSurface: '../admin/views/TestsSurfaceClient.js',
-    TestsDashboardCards: '../admin/TestsDashboardCards.js',
-    TestsNavLink: '../admin/TestsNavLink.js',
     MetricSourceSelect: '../admin/MetricSourceSelect.js',
     LayerUsage: '../admin/LayerUsage.js',
     ArmSelectField: '../admin/armSelect/ArmSelectField.js',
@@ -41,10 +39,7 @@ const required = {
     TestsCollectionListView: '../admin/views/TestsCollectionListView.js',
     GoalsCollectionListView: '../admin/views/GoalsCollectionListView.js',
     GoalEditRedirect: '../admin/views/GoalEditRedirect.js',
-
-    TestsNavLinkServer: '../admin/views/TestsNavLinkServer.js',
     ExperimentsRootView: '../admin/views/ExperimentsRootView.js',
-    CollectionListRedirect: '../admin/views/CollectionListRedirect.js',
     CollectionEditRedirect: '../admin/views/CollectionEditRedirect.js',
   },
   puckEditor: { xpGoalPuckEditorField: '../puck/editor/xpGoalPuckEditorField.js', ExperimentSlotEditor: '../puck/editor/ExperimentSlotEditor.js', createExperimentSlotEditor: '../puck/editor/ExperimentSlotEditor.js', experimentOutlinePlugin: '../puck/editor/experimentOutlinePlugin.js', experimentsPuckEditor: '../puck/editor/integration.js' },

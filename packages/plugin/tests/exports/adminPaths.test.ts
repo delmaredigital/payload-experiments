@@ -59,9 +59,9 @@ test('every XP_* path constant names a public admin export', () => {
 
 // Explicit public-file inventory: adding a new public component means extending this gate.
 test.each([
-  'constants.ts', 'admin/paths.ts', 'admin/TestsNavLink.tsx', 'admin/views/TestsNavLinkServer.tsx', 'admin/TestsDashboardCards.tsx', 'admin/surface/TestsSurface.tsx',
+  'constants.ts', 'admin/paths.ts', 'admin/surface/TestsSurface.tsx',
   'admin/views/TestsCollectionListView.tsx', 'admin/views/GoalsCollectionListView.tsx', 'admin/views/GoalEditRedirect.tsx',
-  'admin/views/ExperimentsRootView.tsx', 'admin/views/CollectionListRedirect.tsx', 'admin/views/CollectionEditRedirect.tsx',
+  'admin/views/ExperimentsRootView.tsx', 'admin/views/CollectionEditRedirect.tsx',
   'client/ExperimentsProvider.tsx', 'client/context.ts', 'client/useFlagPoint.ts', 'client/useExperiment.ts',
   'client/ExperimentPageview.tsx', 'client/beacon.ts', 'client/idempotency.ts', 'client/trackConversionBeacon.ts', 'client/ViewportExposure.tsx',
   'admin/MetricSourceSelect.tsx', 'admin/LayerUsage.tsx', 'admin/goals/XpGoalField.tsx', 'puck/editor/xpGoalPuckEditorField.tsx',
@@ -73,12 +73,9 @@ test.each([
   expect(readFileSync(join(src, file), 'utf8')).not.toContain('// XP-PLACEHOLDER')
 })
 
-
-test('legacy import-map exports stay available without config references until 0.5.0', () => {
-  for (const name of ['TestsNavLinkServer', 'CollectionListRedirect']) expect(serverExports.has(name)).toBe(true)
-  for (const name of ['TestsNavLink', 'TestsDashboardCards']) expect(exports.has(name)).toBe(true)
-  const config = readFileSync(join(src, 'plugin.ts'), 'utf8')
-  for (const constant of ['XP_TESTS_NAV_LINK', 'XP_TESTS_NAV_CLIENT', 'XP_TESTS_DASHBOARD_CARDS', 'XP_TESTS_LIST_REDIRECT']) {
-    expect(config).not.toContain(constant)
+test('admin entry points exclude the retired import-map exports', () => {
+  for (const name of ['TestsNavLink', 'TestsDashboardCards', 'TestsNavLinkServer', 'CollectionListRedirect']) {
+    expect(exports.has(name), `/admin/client#${name}`).toBe(false)
+    expect(serverExports.has(name), `/admin/rsc#${name}`).toBe(false)
   }
 })

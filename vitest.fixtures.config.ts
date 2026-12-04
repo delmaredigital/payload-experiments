@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 
 // Visual fixtures write HTML outside the repo and are never part of `pnpm test`.
-// Run with `pnpm fixtures:puck-editor` or `pnpm fixtures:admin-nav`.
+// Run with `pnpm fixtures:puck-editor` or `pnpm fixtures:admin-home`.
 export default defineConfig({
   test: {
     projects: [
