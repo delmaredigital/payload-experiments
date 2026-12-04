@@ -6,6 +6,8 @@ import { TEST_PAGE as C } from '../../../testSurface/copy/testPage.js'
 import { formatAdminURL } from '../../../testSurface/format/adminURL.js'
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
 import { Button } from '../../../ui/Button.js'
+import { useScheduleClock } from '../../../testSurface/format/useScheduleClock.js'
+import { scheduleStatus } from '../../../testSurface/format/scheduleStatus.js'
 import { StatusChip } from '../../../ui/StatusChip.js'
 import { useXpStepNav } from '../useXpStepNav.js'
 import type { ReactNode } from 'react'
@@ -17,11 +19,14 @@ export function TestPage({ id, surface, onTitleChange }: { id: DocId; surface: S
 
 function TestPageFrame({ test, surface, children }: { test: TestDocApi; surface: SurfaceProps; children: ReactNode }) {
   const doc = test.doc
+  const now = useScheduleClock(doc ? [doc] : [], surface.timeZone)
+  const schedule = doc ? scheduleStatus(doc, now, test.preflight?.timing, surface.timeZone) : undefined
   const crumbs = [{ label: C.tests, url: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)}
       crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
-      status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={doc.status} /> : null}</> : undefined}
+      status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule?.status ?? doc.status} /> : null}</> : undefined}
+      subtitle={!test.statusReadPending && schedule?.line ? <p role="status">{schedule.line}</p> : undefined}
       actions={doc && !test.statusReadPending && surface.canReadResults && doc.status !== 'draft'
         ? <Button variant="secondary" href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}/results` })}>{C.results}</Button> : undefined}>
       {children}

@@ -157,12 +157,12 @@ test('stopped test shows the date and restart copy, confirms before posting, the
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
-test('running sentence omits unknown parts and offers only the three status actions', () => {
+test('running sentence omits unknown parts and offers the running actions', () => {
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)
   render(<Banner {...props({ status: 'running', analysis: null })} />)
   expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running')
-  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Add a goal', 'Let more people in', 'Stop'])
+  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Pause', 'Add a goal', 'Let more people in', 'Stop'])
   expect(fetcher).not.toHaveBeenCalled()
 })
 test.each([

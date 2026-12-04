@@ -259,6 +259,8 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     })
     const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null,
       pausedAt: null, pausedBy: null, pauseReason: null,
+      ...(schedule && schedule.timeZone !== current.schedule?.timeZone
+        ? { schedule: { ...current.schedule, timeZone: schedule.timeZone } } : {}),
       claimFrom: claim.from.toISOString(), claimTo: claim.to?.toISOString() ?? null, layerSlices, arms }, system)
     return { doc, detail: caps.detail }
   })

@@ -11,7 +11,7 @@ export const SURFACE_COPY = {
   summaryError: 'Some test summaries could not be loaded. Please try again.', retry: 'Try again',
   empty: 'Create a test to learn what works.',
   clear: 'Clear',
-  groups: { attention: READINESS_COPY.needsAttention, running: 'Running', ready: 'Ready to start', draft: 'Draft', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' },
+  groups: { attention: READINESS_COPY.needsAttention, running: 'Running', scheduled: 'Scheduled', paused: 'Paused', ready: 'Ready to start', draft: 'Draft', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' },
   kinds: { block: 'Page block', flag: 'Setting', code: 'Setting', page: 'Whole page' },
   ready: 'Ready to start', readyAgain: 'Ready to start a new round', next: 'Review setup',
   continue: 'Continue setup', results: 'View results', open: 'Open',

@@ -23,6 +23,7 @@ export const BLOCK_COPY = {
   discarded: (label?: string) => `Winner discarded: this block shows ${controlVersionName(label)}. Use Unwrap to replace it with the content of ${controlVersionName(label)}.`,
   neverDecided: (label?: string) => `Archived without a winner: this block shows ${controlVersionName(label)}. Use Unwrap to replace it with the content of ${controlVersionName(label)}.`,
   running: "Running: visitors see different versions. Edit a version's tab to change it; the change is noted on the results.",
+  paused: (label?: string) => `Paused. Visitors see ${controlVersionName(label)}. Editing content now can affect the comparison when the test resumes.`,
   stopped: (label?: string) => `Stopped: visitors see ${controlVersionName(label)}.`,
   archivedReplaceWhy: 'To keep the winner on this page without the test, replace the Test block.',
   archivedReplaceSteps: ['Copy the winning content into ordinary page blocks.', 'Remove the Test block.'],

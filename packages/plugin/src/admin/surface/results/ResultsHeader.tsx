@@ -20,6 +20,8 @@ import { DeleteTestAction } from '../../../testSurface/surface/test/DeleteTest.j
 import { READINESS, testProgress, displayDate, blockingSteps, pageReadinessContext } from '../../../testSurface/surface/readiness/readiness.model.js'
 import type { SummaryResponse } from '../../../types/endpoints.js'
 import { READINESS_COPY as R, runningCopy, stoppedCopy, decidedCopy } from '../../../testSurface/copy/readiness.js'
+import { useScheduleClock } from '../../../testSurface/format/useScheduleClock.js'
+import { scheduleStatus } from '../../../testSurface/format/scheduleStatus.js'
 import { useDateFormatter } from '../../../testSurface/format/useDateFormatter.js'
 import { RESULTS_COPY as C } from '../../../testSurface/copy/results.js'
 import { METRICS_COPY } from '../../../testSurface/copy/metrics.js'
@@ -32,20 +34,22 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
   const [audience, setAudience] = useState<{ phase?: number; summary: SummaryResponse[string] }>()
   const summary = audience?.phase === doc.phase ? audience?.summary : undefined
-  const progress = doc.status === 'running' ? testProgress(doc, Date.now(), summary?.timing) : null
+  const now = useScheduleClock([doc], surface.timeZone)
+  const schedule = scheduleStatus(doc, now, test.preflight?.timing ?? (summary?.timing?.phase === doc.phase ? summary?.timing : undefined), surface.timeZone)
+  const progress = schedule.status === 'running' ? testProgress(doc, now, summary?.timing) : null
   useEffect(() => {
     let active = true
-    if (surface.canReadResults && doc.status === 'running') {
+    if (surface.canReadResults && (schedule.status === 'running' || schedule.status === 'paused')) {
       void createApi(surface.apiRoute).summary([doc.id]).then(result => {
         const next = result.ok ? result.data?.[doc.id] : undefined
         if (active && next && Number.isFinite(next.exposures)) setAudience({ phase: doc.phase, summary: next })
       }).catch(() => { /* Retain the last successful summary while refreshing. */ })
     }
     return () => { active = false }
-  }, [doc.id, doc.status, doc.phase, surface.apiRoute, surface.canReadResults, resultsVersion])
+  }, [doc.id, schedule.status, doc.phase, surface.apiRoute, surface.canReadResults, resultsVersion])
   const decision = doc.decision as ActionDecision | undefined
   const winner = actionGroupLabel(decision?.winnerArm ?? 'control', doc.arms.find(item => item.key === decision?.winnerArm)?.label)
-  const available = availableActions({ ...doc, decision, canManage: surface.canManage, canReadResults: surface.canReadResults })
+  const available = availableActions({ ...doc, decision, now, timeZone: surface.timeZone, canManage: surface.canManage, canReadResults: surface.canReadResults })
   const setup = doc.status === 'draft' || doc.status === 'stopped'
   const blockers = blockingSteps(test.preflight, pageReadinessContext(doc, test.preflight, surface))
   const ready = readyToStart(test)
@@ -60,8 +64,9 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc.name} dynamicTitle className="xp-results-shell"
     crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
-    status={<><span className="xp-tests-kind">{TEST_PAGE.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={doc.status} /> : null}</>}
-    subtitle={<>{sentence ? <p role="status">{sentence}</p> : null}{released}
+    status={<><span className="xp-tests-kind">{TEST_PAGE.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule.status} /> : null}</>}
+    subtitle={<>{sentence ? <p role="status">{sentence}</p> : null}
+      {!test.statusReadPending && schedule.line ? <p role="status">{schedule.line}</p> : null}{released}
       {surface.canManage ? test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map((check, index) =>
         <Banner key={`${check.code}/${index}`} tone="warning">{READINESS[check.code].next(check.detail, doc)}</Banner>) : null}</>}
     actions={<div className="xp-results-header-actions xp-ui-button-group">
@@ -87,8 +92,15 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
 export function ReaderResultsShell({ surface, children, data }: { surface: SectionProps['surface']; children: ReactNode; data?: ResultsResponse }) {
   // CORE-48 sends a missing name as an empty string.
   const title = data?.experiment?.name?.trim() || C.test
+  const phase = data?.phases.at(-1)
+  const doc = data?.experiment ? { status: data.experiment.status, startedAt: phase?.startedAt,
+    schedule: phase?.schedule, analysis: { plannedDurationDays: phase?.plannedDurationDays } } : undefined
+  const now = useScheduleClock(doc ? [doc] : [], surface.timeZone)
+  const schedule = doc ? scheduleStatus(doc, now, phase, surface.timeZone) : undefined
   const crumbs = [{ label: C.tests, url: surface.canManage ? surfaceUrls.home(surface.adminRoute) : undefined }, { label: title }, { label: C.results }]
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={title} dynamicTitle={Boolean(data?.experiment?.name?.trim())} className="xp-results-shell"
-    crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}>{children}</SurfaceShell>
+    crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
+    status={schedule ? <StatusChip status={schedule.status} /> : undefined}
+    subtitle={schedule?.line ? <p role="status">{schedule.line}</p> : undefined}>{children}</SurfaceShell>
 }

@@ -7,9 +7,16 @@ const arm = (value: unknown): value is string => typeof value === 'string' && ['
 const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 128 && value.startsWith('/')
   && !value.includes('//') && !/[^A-Za-z0-9_/-]/.test(value)
 const failure = (value: unknown) => value === 'placements-failed' || value === 'forbidden' || value === 'not-found'
+const occupancy = (detail: unknown) => {
+  const entry = object(detail) ? detail.occupancy : undefined
+  if (!object(entry) || typeof entry.otherTestName !== 'string' || typeof entry.from !== 'string' ||
+    !Number.isFinite(Date.parse(entry.from)) || !['page', 'setting', 'traffic group'].includes(String(entry.place))) return undefined
+  return { otherTestName: entry.otherTestName.slice(0, 128), from: entry.from, place: entry.place,
+    ...(typeof entry.timeZone === 'string' && entry.timeZone.length <= 64 ? { timeZone: entry.timeZone } : {}) }
+}
 
-/** Summary details contain identifiers only. Project known shapes rather than
- * recursively copying host objects: titles, messages and placement detail are text.
+/** Summary details project known shapes rather than recursively copying host objects.
+ * Only manager readiness includes the named test and date for an occupancy conflict.
  * Other checks use authored client fallbacks and need no detail (including slot
  * counts and layer capacity, which are not identifiers). Empty slots carry only version keys.
  */
@@ -51,7 +58,13 @@ export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown, dr
     case 'page-in-use': {
       if (!object(detail) || !Array.isArray(detail.paths)) return undefined
       const paths = detail.paths.filter(path)
-      return paths.length ? { paths } : undefined
+      const peer = occupancy(detail)
+      return paths.length || peer ? { paths, ...(peer ? { occupancy: peer } : {}) } : undefined
+    }
+    case 'flag-point-busy':
+    case 'layer-full': {
+      const peer = occupancy(detail)
+      return peer ? { occupancy: peer } : undefined
     }
     case 'page-target-unpublished':
       // Paths only: no query, fragment, whitespace, URL authority or encoded text.

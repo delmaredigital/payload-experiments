@@ -13,7 +13,7 @@ import type { EditableField } from '../../../types/admin.js'
 import type { TestDocumentPatch } from '../testDocument.model.js'
 
 export function reasonFor(test: TestDocApi, field: string): string | null {
-  return test.doc ? lockedReason(test.doc.status, field, EDITABLE_BY_STATUS) : null
+  return test.doc ? lockedReason(test.doc.status, field, EDITABLE_BY_STATUS, test.doc.startedAt) : null
 }
 export function save(test: TestDocApi, field: EditableField, patch: () => TestDocumentPatch) {
   if (!test.doc || reasonFor(test, field) || !test.stage(patch())) return false

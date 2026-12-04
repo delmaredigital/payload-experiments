@@ -3,6 +3,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { defaultArms } from '../src/collections/experiments/armInvariants.js'
 import { writePhaseRecord } from '../src/transitions/phaseRecord.js'
 import { start } from '../src/transitions/start.js'
+import { preflightData } from '../src/transitions/preflightData.js'
+import { blockingSteps } from '../src/testSurface/surface/readiness/readiness.model.js'
 import { sampleOptions } from '../tests/collections/fixtures.js'
 import { createIntegrationHarness } from './harness.js'
 
@@ -51,9 +53,13 @@ test.each([
   })
 
   const overlap = await draft('overlap', at(8))
+  const preflight = await preflightData(await createLocalReq({}, payload), { experimentId: overlap.id, options }, { now: new Date(now) })
+  expect(blockingSteps(preflight, { arms, unitType: 'visitor' }).map(step => step.sentence)).toContainEqual(
+    expect.stringMatching(new RegExp(`^${holiday.name} uses this ${place} from `)),
+  )
   await expect(start(await createLocalReq({}, payload), { experimentId: overlap.id, options })).rejects.toMatchObject({
     code: 'occupied-in-range', status: 409,
-    detail: { otherTestId: holiday.id, otherTestName: holiday.name, from, to },
+    detail: { otherTestId: holiday.id, otherTestName: holiday.name, from, to, place },
     message: expect.stringContaining(`${holiday.name} uses this ${place} from `),
   })
   expect((await payload.findByID({ collection: 'xp-experiments', id: overlap.id, overrideAccess: true })).status).toBe('draft')

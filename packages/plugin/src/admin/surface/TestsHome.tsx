@@ -29,9 +29,10 @@ import type { SurfaceProps } from '../../testSurface/surface/contracts.js'
 import { ConfirmDialog } from '../../ui/Dialog.js'
 import { ACTIONS_COPY } from '../../testSurface/copy/actions.js'
 import { API_MESSAGES } from '../../testSurface/copy/common.js'
+import { useScheduleClock } from '../../testSurface/format/useScheduleClock.js'
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 
-const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt', 'phase', 'allocation', 'startedAt'] as const
+const HOME_FIELDS = ['name', 'kind', 'status', 'analysis', 'arms', 'decidedAt', 'decision', 'unitType', 'flagPoint', 'updatedAt', 'phase', 'allocation', 'startedAt', 'schedule', 'pausedAt', 'pauseReason'] as const
 // Typecheck fails if HomeTest gains a field the list request does not select (Payload always returns id).
 const homeFieldsComplete: Exclude<keyof HomeTest, 'id'> extends (typeof HOME_FIELDS)[number] ? true : never = true
 void homeFieldsComplete
@@ -41,8 +42,8 @@ type State = { loading: true } | { loading: false; error: true } | {
   loading: false; error: false; tests: HomeTest[]; summaries: SummaryResponse; summaryError: boolean; goalNames: Record<string, string>
 }
 type Selection = { row: HomeTest; action: ExperimentAction }
-export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints }: {
-  adminRoute: string; apiRoute: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: SurfaceProps['flagPoints']
+export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints, timeZone }: {
+  adminRoute: string; apiRoute: string; timeZone?: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: SurfaceProps['flagPoints']
 }) {
   useXpStepNav([{ label: SURFACE_COPY.title }])
   const api = useMemo(() => createApi(apiRoute), [apiRoute])
@@ -151,7 +152,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
   }
   const retry = <Button size="sm" onClick={reload}>{SURFACE_COPY.retry}</Button>
   const newTest = <Button variant="primary" href={formatAdminURL({ adminRoute, path: '/experiments/new' })}>{SURFACE_COPY.newTest}</Button>
-  const actionSurface: SurfaceProps = { adminRoute, apiRoute, contentLocale, canManage, canReadResults,
+  const actionSurface: SurfaceProps = { adminRoute, apiRoute, contentLocale, canManage, canReadResults, timeZone,
     isAdmin: false, flagPoints: flagPoints ?? [], attributeKeys: {}, metricSources: [] }
   return <SurfaceShell adminRoute={adminRoute} crumbs={crumbs} actions={<>
     <div className="xp-tests-search">
@@ -168,7 +169,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
         : <>
           {state.summaryError ? <Banner tone="error" action={retry}>{SURFACE_COPY.summaryError}</Banner> : null}
           <div ref={actionList}>{state.tests.length === 0 ? <EmptyState action={newTest}>{SURFACE_COPY.empty}</EmptyState>
-            : <TestGroups tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} canManage={canManage} canReadResults={canReadResults}
+            : <TestGroups timeZone={timeZone} tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} canManage={canManage} canReadResults={canReadResults}
               onSelect={showDialog} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}</div>
         </>}
     {selection?.action.id === 'delete' ? <DeleteTest fromMenu test={dialogTest ?? selection.row} canManage={canManage}
@@ -177,34 +178,35 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
       : selection ? <ListLifecycleDialog selection={selection} surface={actionSurface} onClose={() => { closeDialog(); reload() }} /> : null}
   </SurfaceShell>
 }
-function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canReadResults, onSelect, flagPoints, search, clear }: {
-  canManage: boolean; canReadResults: boolean; onSelect: (test: HomeTest, action: ExperimentAction) => void
+function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canReadResults, onSelect, flagPoints, search, clear, timeZone }: {
+  canManage: boolean; canReadResults: boolean; timeZone?: string; onSelect: (test: HomeTest, action: ExperimentAction) => void
   tests: HomeTest[]; summaries: SummaryResponse; goalNames: Record<string, string>; adminRoute: string; flagPoints?: ReadinessContext['flagPoints']; search: string; clear: () => void
 }) {
   const formatDate = useDateFormatter()
-  const now = Date.now()
-  const groups = groupTests(tests, summaries, search)
+  const now = useScheduleClock(tests, timeZone)
+  const groups = groupTests(tests, summaries, search, now)
   if (!groups.some(group => group.tests.length)) return <div className="xp-tests-no-matches"><p>{noMatchesLine(search)}</p>
     <Button variant="quiet" size="sm" onClick={clear}>{SURFACE_COPY.clear}</Button></div>
   return <>{groups.map((group, index) => {
     if (!group.tests.length) return null
     const rows = <div className="xp-tests-list">{group.tests.map(test => {
       const summary = summaries[test.id]
-      const card = homeCard(test, summary, adminRoute, { formatDate, now, flagPoints, goalNames, canReadResults })
+      const card = homeCard(test, summary, adminRoute, { formatDate, now, flagPoints, goalNames, canReadResults, timeZone })
       const ready = test.status === 'draft' && summary?.ready === true
-      const actions = availableActions({ ...test, canManage, canReadResults })
+      const actions = availableActions({ ...test, now, timeZone, canManage, canReadResults })
       const primary = ready ? actions.find(action => action.id === 'start') : undefined
       const menu = actions.filter(action => action.id !== 'start' || test.status === 'stopped')
         .map(action => action.id === 'start' && summary?.ready === false ? { ...action, unavailable: card.line } : action)
       return <article className="xp-tests-row" key={test.id} data-test-row={String(test.id)}>
         <div className="xp-tests-row-main">
           <div className="xp-tests-row-name"><a href={card.href}>{test.name}</a><span className="xp-tests-kind">{card.kind}</span>
-            <span title={card.pill.tooltip}><StatusChip status={ready ? 'ready' : test.status} /></span>
+            <span title={card.pill.tooltip}><StatusChip status={ready ? 'ready' : card.status} /></span>
           </div>
           <div className="xp-tests-row-line">
-            {test.status === 'running' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`}>{SURFACE_COPY.health[card.health]}</span> : null}
+            {card.status === 'running' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`}>{SURFACE_COPY.health[card.health]}</span> : null}
             <span>{card.line}</span>
           </div>
+          {card.scheduleLine ? <div className="xp-tests-row-line">{card.scheduleLine}</div> : null}
         </div>
         <div className="xp-ui-button-group xp-tests-row-actions">
           {primary ? <Button className="xp-tests-row-action" variant="primary" size="sm" onClick={event => {
@@ -227,7 +229,7 @@ function ListLifecycleDialog({ selection: { row, action }, surface, onClose }: {
   const doc = test.doc
   const [opened, setOpened] = useState(false)
   const canOpen = !!doc && doc.status === row.status && (row.phase === undefined || doc.phase === row.phase) &&
-    availableActions({ ...doc, decision: doc.decision as ActionDecision, canManage: surface.canManage, canReadResults: surface.canReadResults }).some(item => item.id === action.id && !item.unavailable)
+    availableActions({ ...doc, decision: doc.decision as ActionDecision, timeZone: surface.timeZone, canManage: surface.canManage, canReadResults: surface.canReadResults }).some(item => item.id === action.id && !item.unavailable)
   if (!opened && canOpen) setOpened(true)
   if (opened) return <LifecycleDialog action={action} test={test} surface={surface} onClose={onClose} />
   const checking = test.loadState === 'loading'

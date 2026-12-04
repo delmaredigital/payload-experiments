@@ -67,10 +67,13 @@ describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
     expect((await routedPageTests(database.exec)).some(test => test.id === id)).toBe(false)
   })
 
-  test('paused tests retain their stored bounds', async () => {
+  test('paused tests retain their stored bounds and the zone for occupancy messages', async () => {
     const id = await database.addTest(40, 'paused', '/reserved', [{ phase: 1, kind: 'test', arms: pageArms('/reserved') }])
     const from = new Date('2026-12-18T12:00:00Z'), to = new Date('2027-01-02T12:00:00Z')
-    await database.exec.query('UPDATE xp_experiments SET claim_from = $1, claim_to = $2 WHERE id = $3', [from, to, id])
-    expect(storedClaim((await routedPageTests(database.exec)).find(test => test.id === id)!)).toEqual({ from, to })
+    await database.exec.query('UPDATE xp_experiments SET claim_from = $1, claim_to = $2, schedule_time_zone = $3 WHERE id = $4',
+      [from, to, 'America/New_York', id])
+    const row = (await routedPageTests(database.exec)).find(test => test.id === id)!
+    expect(storedClaim(row)).toEqual({ from, to })
+    expect(row.scheduleTimeZone).toBe('America/New_York')
   })
 })

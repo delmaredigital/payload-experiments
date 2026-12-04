@@ -5,8 +5,8 @@ import type { ArmSlot } from '../../types/puck.js'
 import type { useTestDocument } from './useTestDocument.js'
 
 /** Sections of the test page, in readiness order (surface spec §6.2, §8). */
-export type SectionId = 'what' | 'versions' | 'win' | 'who' | 'length' | 'advanced'
-export const SECTION_ORDER: readonly SectionId[] = ['what', 'versions', 'win', 'who', 'length', 'advanced']
+export type SectionId = 'what' | 'versions' | 'win' | 'who' | 'length' | 'schedule' | 'advanced'
+export const SECTION_ORDER: readonly SectionId[] = ['what', 'versions', 'win', 'who', 'length', 'schedule', 'advanced']
 
 /** The data layer's return value; every section takes it as `test`. */
 type DocumentApi = ReturnType<typeof useTestDocument>
@@ -25,6 +25,7 @@ export interface SurfaceProps {
   editorPlacementMessage?: string
   adminRoute: string
   apiRoute: string
+  timeZone?: string
   contentLanguageLabels?: string[]
   contentLocale?: string
   collectionTitles?: Record<string, string>

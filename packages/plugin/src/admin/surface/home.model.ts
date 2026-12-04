@@ -3,7 +3,9 @@ import { formatAdminURL } from 'payload/shared'
 import type { SummaryResponse } from '../../types/endpoints.js'
 import type { DateFormatter } from '../../testSurface/format/date.js'
 import { roundProgress } from '../../testSurface/format/roundProgress.js'
-import { armLabel } from '../../testSurface/labels.js'
+import { scheduleStatus } from '../../testSurface/format/scheduleStatus.js'
+import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
+import { armLabel, displayStatus } from '../../testSurface/labels.js'
 import { statusPill } from '../status.model.js'
 import { decidedLine, runningLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { asymmetricGoalsCopy, nextCopy, READINESS_COPY } from '../../testSurface/copy/readiness.js'
@@ -12,7 +14,7 @@ import type { ReadinessContext } from '../../testSurface/surface/readiness/readi
 import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
 import { type ActionDecision } from '../../testSurface/actions/actions.model.js'
 
-export interface HomeTest {
+export interface HomeTest extends Pick<TestDocument, 'schedule' | 'pausedAt' | 'pauseReason'> {
   id: DocId; name: string; kind: ExperimentKind; status: Status; unitType: UnitType
   startedAt?: string | null
   updatedAt?: string | null
@@ -33,14 +35,14 @@ export function healthDot(test: HomeTest, summary: Summary): Health | undefined 
     && summary!.days > test.analysis.plannedDurationDays) return 'amber'
   return code ? 'green' : undefined
 }
-export function groupTests(tests: readonly HomeTest[], summaries: SummaryResponse, search = '') {
+export function groupTests(tests: readonly HomeTest[], summaries: SummaryResponse, search = '', now = Date.now()) {
   const groups = new Map(Object.entries(SURFACE_COPY.groups).map(([key, label]) => [key, { key, label, tests: [] as HomeTest[] }]))
   const query = search.trim().toLocaleLowerCase('en-US')
   for (const test of tests) {
     if (!test.name.toLocaleLowerCase('en-US').includes(query)) continue
     const summary = summaries[test.id]
     const health = healthDot(test, summary)
-    const status = test.status === 'paused' ? 'running' : test.status // 0.5 T3/T8 refines
+    const status = displayStatus(test, now)
     const group = status === 'running' && (health === 'red' || health === 'amber') ? 'attention'
       : status === 'draft' && summary?.ready === true ? 'ready' : status
     ;(groups.get(group) ?? groups.get('draft')!).tests.push(test)
@@ -50,9 +52,9 @@ export function groupTests(tests: readonly HomeTest[], summaries: SummaryRespons
 const number = (value: number | null | undefined) => value != null && Number.isFinite(value)
   ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value) : '—'
 export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
-  formatDate, now, flagPoints, goalNames = {}, canReadResults = true,
+  formatDate, now, flagPoints, goalNames = {}, canReadResults = true, timeZone,
 }: {
-  formatDate: DateFormatter; now: number; flagPoints?: ReadinessContext['flagPoints']
+  formatDate: DateFormatter; now: number; timeZone?: string; flagPoints?: ReadinessContext['flagPoints']
   goalNames?: Readonly<Record<string, string>>; canReadResults?: boolean
 }) {
   const results = canReadResults && test.status !== 'draft'
@@ -68,11 +70,14 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
       : READINESS[next.code].next(detail, { ...test, arms: test.arms ?? [], flagPoints })
     if (sentence) line = nextCopy(next.code === 'page-no-targets' ? READINESS_COPY.choosePages : sentence)
   }
-  if (test.status === 'running') {
+  const timing = summary?.timing?.phase === test.phase ? summary?.timing : undefined
+  const schedule = scheduleStatus(test, now, timing, timeZone)
+  if (schedule.status === 'running') {
     const progress = roundProgress(test.startedAt, test.analysis?.plannedDurationDays, now, summary?.days ?? 0,
-      summary?.timing?.phase === test.phase ? summary?.timing : undefined)
+      timing)
     line = runningLine(number(progress.day), number(progress.plannedDays), number(summary?.exposures))
   }
+  if (schedule.status === 'scheduled' || schedule.status === 'paused') line = schedule.line!
   if (test.status === 'decided') {
     const winner = test.decision?.winnerArm
     const winnerLabel = test.arms?.find(arm => arm.key === winner)?.label?.trim()
@@ -81,7 +86,8 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
   }
   if (test.status === 'archived') line = statusPill(test).label
   return {
-    kind: SURFACE_COPY.kinds[test.kind], pill: statusPill(test), line,
+    kind: SURFACE_COPY.kinds[test.kind], pill: statusPill(test, now), status: schedule.status, line,
+    scheduleLine: schedule.status === 'running' ? schedule.line : undefined,
     health: healthDot(test, summary), href,
     action: results ? SURFACE_COPY.results : test.status !== 'draft' || summary?.ready === true ? SURFACE_COPY.open : SURFACE_COPY.continue,
   }

@@ -14,6 +14,7 @@ export interface OccupancyRow {
   claimFrom?: string | Date | null
   claimTo?: string | Date | null
   startedAt?: string | Date | null
+  scheduleTimeZone?: string | null
 }
 
 export const OCCUPYING_STATUSES = ['running', 'paused', 'decided']
@@ -30,11 +31,14 @@ export function overlapsClaim(row: Omit<OccupancyRow, 'id' | 'name'>, claim: Cla
   return rangesOverlap(storedClaim(row), claim)
 }
 
-export function refuseOccupancy(row: OccupancyRow, place: 'page' | 'setting' | 'traffic group'): never {
+export function occupancyDetail(row: OccupancyRow, place: NonNullable<OccupiedInRangeDetail['place']>): OccupiedInRangeDetail {
   const { from, to } = storedClaim(row)
-  const detail: OccupiedInRangeDetail = {
-    otherTestId: row.id, otherTestName: row.name, from: from.toISOString(), to: to?.toISOString() ?? null,
-  }
+  return { otherTestId: row.id, otherTestName: row.name, from: from.toISOString(), to: to?.toISOString() ?? null, place,
+    ...(row.scheduleTimeZone ? { timeZone: row.scheduleTimeZone } : {}) }
+}
+
+export function refuseOccupancy(row: OccupancyRow, place: NonNullable<OccupiedInRangeDetail['place']>): never {
+  const detail = occupancyDetail(row, place)
   throw new XpRefusal('occupied-in-range', occupiedInRangeCopy(detail, place), detail, 409)
 }
 
@@ -43,7 +47,7 @@ export async function flagPointClaims(exec: Executor, flagPoint: string): Promis
   const c = COLUMNS.experiments
   const { rows } = await exec.query<OccupancyRow>(
     `SELECT ${q(c.id)} AS "id", ${q(c.name)} AS "name", ${q(c.status)} AS "status",
-      ${q(c.startedAt)} AS "startedAt", ${q(c.claimFrom)} AS "claimFrom", ${q(c.claimTo)} AS "claimTo"
+      ${q(c.startedAt)} AS "startedAt", ${q(c.claimFrom)} AS "claimFrom", ${q(c.claimTo)} AS "claimTo", ${q(c.scheduleTimeZone)} AS "scheduleTimeZone"
       FROM ${qualifiedTable(exec, TABLES.experiments)}
       WHERE ${q(c.flagPoint)} = $1 AND ${q(c.status)} IN ('running', 'paused', 'decided') ORDER BY ${q(c.id)}`, [flagPoint],
   )

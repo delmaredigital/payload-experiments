@@ -20,7 +20,7 @@ function ManagedResults({ id, surface, onTitleChange }: { id: DocId; surface: Su
   useEffect(() => { if (test.doc?.name) onTitleChange?.(test.doc.name) }, [test.doc?.name, onTitleChange])
   const [resultsVersion, setResultsVersion] = useState(0)
   // Add-goal changes metrics while status, phase and allocation stay the same.
-  const bodyKey = test.doc ? JSON.stringify([test.doc.status, test.doc.phase, test.doc.allocation, test.doc.metrics]) : 'loading'
+  const bodyKey = test.doc ? JSON.stringify([test.doc.status, test.doc.phase, test.doc.allocation, test.doc.metrics, test.doc.schedule]) : 'loading'
   if (test.loadState === 'ready' && test.doc) return <ResultsBody documentVersion={bodyKey} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface}
     onRecomputed={() => setResultsVersion(value => value + 1)}
     onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }}

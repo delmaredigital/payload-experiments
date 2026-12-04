@@ -2,7 +2,7 @@ import type { ExperimentKind } from '../../types/contracts.js'
 import { GOAL_ROLES } from './metrics.js'
 import { API_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
-import { scheduleWindowsCopy } from './schedule.js'
+import { SCHEDULE_COPY, scheduleWindowsCopy } from './schedule.js'
 import type { ScheduleWindow } from '../../schedule/types.js'
 
 export const TEST_PAGE = {
@@ -24,7 +24,7 @@ export const TEST_PAGE = {
   tests: 'Tests', test: 'Test', navigation: 'Sections', completePrefix: 'Complete: ', incompletePrefix: 'Incomplete: ',
   complete: 'Complete', incomplete: 'Incomplete', completeMark: '✓', incompleteMark: '○',
   kinds: { block: 'Page block', page: 'Whole page', flag: 'Setting', code: 'Setting' },
-  sections: { what: "What you're testing", versions: 'Versions', win: 'What counts as a win', who: 'Who takes part (optional)', length: 'How long', advanced: 'Advanced settings · for developers' },
+  sections: { what: "What you're testing", versions: 'Versions', win: 'What counts as a win', who: 'Who takes part (optional)', length: 'How long', schedule: SCHEDULE_COPY.heading, advanced: 'Advanced settings · for developers' },
   hypothesis: 'Why are you testing this? (optional)', hypothesisPlaceholder: 'We believe … will … because …',
   notPlaced: 'This test needs a block on a page. Add it to a Test block.',
   onPage: 'Page:', openPage: 'Open page', published: 'Published', draft: 'Draft', editedOnPage: 'Versions are edited on the page.', editOnPage: 'Edit on page',

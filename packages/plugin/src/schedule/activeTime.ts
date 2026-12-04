@@ -184,6 +184,24 @@ function localDateSpans(timeZone: string, date: number) {
     .filter(span => span.from < span.to)
 }
 
+/** Wall-clock input for an instant, independent of the browser's time zone. */
+export function formatLocalDateTime(value: string | null | undefined, timeZone: string): string {
+  const instant = Date.parse(value ?? '')
+  if (!Number.isFinite(instant)) return ''
+  return new Date(instant + offsetAt(formatterFor(timeZone), instant)).toISOString().slice(0, -1)
+}
+
+/** Choose the first occurrence of a repeated clock time and refuse nonexistent times. */
+export function parseLocalDateTime(value: string, timeZone: string): string | null {
+  const clock = Date.parse(`${value}Z`)
+  if (!Number.isFinite(clock)) return null
+  for (const segment of offsetSpans(formatterFor(timeZone), { from: clock - DAY, to: clock + DAY })) {
+    const instant = clock - segment.offset
+    if (contains(segment, instant)) return new Date(instant).toISOString()
+  }
+  return null
+}
+
 export function localDayStart(timeZone: string, now: Date): Date {
   const date = startOfDay(+now + offsetAt(formatterFor(timeZone), +now))
   return new Date(localDateSpans(timeZone, date)[0]!.from)

@@ -118,6 +118,11 @@ const samples: Record<string, unknown[][]> = {
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
   runningCopy: [['Example', 100, 2], ['Example', 100, 1], ['Example', 100, 0], [null, null, null]],
   scheduleWindowsCopy: [[[{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }], 'America/New_York', new Date('2026-12-19')]],
+  scheduleZoneName: [['America/New_York', new Date('2026-12-19')]],
+  scheduleDate: [[new Date('2026-12-19T14:00:00Z'), 'America/New_York'], [new Date('2026-12-19T14:00:00Z'), 'America/New_York', 'weekday']],
+  scheduleSummary: [[{ timeZone: 'America/New_York', windows: [] }, new Date('2026-12-19')]],
+  scheduleStartCopy: [['Dec 18, 9:00 AM ET'], ['Dec 18, 9:00 AM ET', true]],
+  occupiedInRangeCopy: [[{ otherTestName: 'Christmas promo', from: '2026-12-18T14:00:00Z' }, 'page']],
   scheduledEstimateCopy: [[6, true, [{ days: ['sat', 'sun'], from: '09:00', to: '21:00' }], 'America/New_York', new Date('2026-12-19')]],
   pausedShareCopy: [[1], [2.6]],
 }

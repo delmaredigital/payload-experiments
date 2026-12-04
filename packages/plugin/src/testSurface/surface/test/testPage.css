@@ -109,3 +109,21 @@
 
 :where(.xp-test-surface) .xp-test-advanced.xp-ui-section--blocked { border-color: var(--xp-error-border); }
 :where(.xp-test-surface) .xp-test-rail-mark--blocked { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--xp-error-border); border-radius: 50%; }
+.xp-schedule-windows, .xp-schedule-window {
+  display: grid;
+  gap: .75rem;
+  justify-items: start;
+  min-inline-size: 0;
+}
+.xp-schedule-window {
+  width: 100%;
+  padding: .875rem;
+  border: 1px solid var(--xp-border);
+  border-radius: .5rem;
+}
+.xp-schedule-window .xp-field-grid { width: 100%; }
+.xp-schedule-window .xp-ui-button.xp-schedule-day[aria-pressed='true'] {
+  background: var(--xp-text);
+  color: var(--xp-surface);
+  border-color: var(--xp-text);
+}

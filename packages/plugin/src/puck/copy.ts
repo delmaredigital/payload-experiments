@@ -1,4 +1,7 @@
 import { ARM_LABELS } from '../labels/arms.js'
+import { STATUS_LABELS } from '../testSurface/labels.js'
+
+const { scheduled: _scheduled, ...storedStatuses } = STATUS_LABELS
 
 export const categoryTitle = 'A/B tests'
 
@@ -18,11 +21,5 @@ export const pickerCopy = {
   forbiddenUnbound: "You don't have access to tests.",
   unavailable: "This test isn't available to you. You can still edit its content.",
   resultsOnly: "You can view this test's results.",
-  statuses: {
-    draft: 'Draft',
-    running: 'Running',
-    stopped: 'Stopped',
-    decided: 'Decided',
-    archived: 'Archived',
-  },
+  statuses: storedStatuses,
 } as const

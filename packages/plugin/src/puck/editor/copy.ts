@@ -19,6 +19,7 @@ export const editorCopy = {
   deleted: 'The test for this block was deleted.',
   unbound: 'This Test block has no test yet.',
   draft: (label: string) => `This block shows ${controlVersionName(label)} to everyone until the test starts.`,
+  paused: 'This test is paused. Changing its content now can affect the comparison when it resumes.',
   running: 'Changing this content mid-test mixes two versions in one result',
   decided: (winner: string) => `Decided: ${winner}. Use 'Make it the content' on the test to finish.`,
   archived: (winner: string) => `Archived: this block serves ${winner}, or nothing if that version is empty.`,
@@ -75,6 +76,8 @@ export const editorCopy = {
   invalidShare: 'Use a whole number from 0 to 100.',
   split: 'Split evenly',
   locked: {
+    scheduled: 'Cancel the schedule to change the versions.',
+    paused: "This test is paused, so its versions can't change. Editing content now can affect the comparison when it resumes.",
     running: "This test is running, so its versions can't change. Editing content during the test mixes two versions in one result.",
     decided: "This test has a decision, so its versions can't change. View the results on the test page.",
     archived: "This test is archived, so its versions can't change. View the results on the test page.",

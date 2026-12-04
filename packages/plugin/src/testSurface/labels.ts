@@ -5,8 +5,12 @@ import { ARM_LABELS } from '../labels/arms.js'
 export { ARM_LABELS }
 export const STATUS_LABELS = {
   draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived',
-  paused: 'Running', // 0.5 T3/T8 refines
-} satisfies Record<Status, string>
+  scheduled: 'Scheduled', paused: 'Paused',
+} satisfies Record<Status | 'scheduled', string>
+export type DisplayStatus = keyof typeof STATUS_LABELS
+export function displayStatus({ status, startedAt }: { status: Status; startedAt?: string | null }, now = Date.now()): DisplayStatus {
+  return status === 'running' && Date.parse(startedAt ?? '') > now ? 'scheduled' : status
+}
 export const PHASE_KIND_LABELS = { test: 'during the test', rollout: 'after shipping' } as const
 export const KIND_LABELS = {
   block: 'Block on a page', page: 'Whole page', flag: 'Setting in code', code: 'Developer code',
@@ -28,7 +32,7 @@ export const VERDICT_LABELS = {
 export function armLabel(key: string, storedLabel?: string): string {
   return Object.hasOwn(ARM_LABELS, key) ? ARM_LABELS[key as ArmKey] : storedLabel ?? key
 }
-export function statusLabel(status: Status): string { return STATUS_LABELS[status] }
+export function statusLabel(status: DisplayStatus): string { return STATUS_LABELS[status] }
 export function phaseKindLabel(kind: 'test' | 'rollout'): string { return PHASE_KIND_LABELS[kind] }
 export function verdictCodeLabel(code: VerdictCode, controlLabel = 'The control version'): string {
   return code === 'original-better' ? `${controlLabel} is better` : VERDICT_LABELS[code]

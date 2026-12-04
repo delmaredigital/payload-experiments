@@ -3,9 +3,10 @@ import type { ArmSlot } from '../../types/puck.js'
 import type { PreflightResult } from '../../types/endpoints.js'
 import { placementPages } from '../../lib/placementPages.js'
 import { splitEvenly } from '../../arms/model.js'
+import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { editorCopy } from './copy.js'
 
-export type EditorExperiment = {
+export type EditorExperiment = Pick<TestDocument, 'startedAt' | 'schedule' | 'pausedAt' | 'pauseReason' | 'analysis'> & {
   name: string
   phase?: number; updatedAt?: string
   status: Status
@@ -23,7 +24,7 @@ export function tabsFor(experiment?: Pick<EditorExperiment, 'arms'> | null): Arr
 export function bannerFor(status?: Status | null, winner: string = editorCopy.labels.control, original: string = editorCopy.labels.control, decision?: EditorExperiment['decision']): string {
   switch (status) {
     case 'draft': case 'stopped': return editorCopy.draft(original)
-    case 'paused': // 0.5 T3/T8 refines
+    case 'paused': return editorCopy.paused
     case 'running': return editorCopy.running
     case 'decided': return editorCopy.decided(winner)
     case 'archived': return decision?.winnerArm && !decision.discardedAt

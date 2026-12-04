@@ -6,8 +6,9 @@ import { fetchAllDocs } from '../lib/fetchAllDocs.js'
 import type { ExperimentRef } from '../types/puck.js'
 import { usePuckRoutes } from './hostContext.js'
 import { pickerCopy } from './copy.js'
+import { displayStatus, statusLabel } from '../testSurface/labels.js'
 
-type ExperimentOption = ExperimentRef & { name: string; updatedAt?: string; status: keyof typeof pickerCopy.statuses }
+type ExperimentOption = ExperimentRef & { name: string; updatedAt?: string; startedAt?: string | null; status: keyof typeof pickerCopy.statuses }
 type LoadState = 'loading' | 'ready' | 'error' | 'forbidden'
 
 function isExperimentOption(value: unknown): value is ExperimentOption {
@@ -75,7 +76,7 @@ export function ExperimentPicker({ value, onChange, allowEmpty = true }: {
     }}>
       <option value="" disabled={!allowEmpty}>{allowEmpty ? pickerCopy.none : pickerCopy.choose}</option>
       {value && !experiments.some(doc => String(doc.id) === selected) ? <option value={selected}>{value.slug}</option> : null}
-      {visible.map(doc => <option key={doc.id} value={String(doc.id)}>{doc.name} · {pickerCopy.statuses[doc.status]}</option>)}
+      {visible.map(doc => <option key={doc.id} value={String(doc.id)}>{doc.name} · {statusLabel(displayStatus(doc))}</option>)}
     </SelectControl></div>
     {state === 'error' ? <div className="xp-ui-banner xp-ui-banner--error" role="alert"><p>{pickerCopy[state]}</p></div> : null}
   </div>

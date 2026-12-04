@@ -31,6 +31,8 @@ import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
 import { DecideDialog } from '../../actions/DecideDialog.js'
 import { Banner } from '../../../ui/Banner.js'
+import { displayStatus } from '../../labels.js'
+import { useScheduleClock } from '../../format/useScheduleClock.js'
 import { availableActions, type ActionDecision, type ActionId } from '../../actions/actions.model.js'
 import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
@@ -101,8 +103,11 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const latestPhase = phases.find(phase => phase.phase === newestRound)
   const decision = data?.decision ?? doc?.decision
   const status = managerDoc?.status ?? data?.experiment?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
+  const startedAt = liveDocument?.startedAt ?? latestPhase?.startedAt
+  const now = useScheduleClock([{ status, startedAt, schedule: liveDocument?.schedule ?? latestPhase?.schedule }], surface.timeZone)
+  const currentStatus = displayStatus({ status, startedAt }, now)
   // ADM-06b: an older round never inherits the live test's running status.
-  const lineStatus = !statusReadPending && status === 'running' && round === newestRound ? 'running' : 'stopped'
+  const lineStatus = !statusReadPending && currentStatus === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
   const showingDecision = isDecidedTestRound && Boolean(data?.decisionSnapshot)
   const shown = showingDecision ? data!.decisionSnapshot! : snapshot
@@ -111,7 +116,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ?? phases.find(item => item.phase === decision?.phase)?.arms.find(arm => arm.kind === 'control')
   const planned = phase?.plannedDurationDays ?? (phase?.phaseKind === 'test' && lineStatus === 'running' ? managerDoc?.analysis?.plannedDurationDays : undefined)
   const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
-    lineStatus === 'running' || status === 'paused' && round === newestRound ? Date.now() : Date.parse(shown?.window.to ?? ''), undefined, phase)
+    lineStatus === 'running' || status === 'paused' && round === newestRound ? now : Date.parse(shown?.window.to ?? ''), undefined, phase)
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
@@ -130,7 +135,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const qualityItems = phase && qualitySnapshot ? dataQuality(qualitySnapshot, context) : []
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
-  const lifecycle = managerDoc || data ? availableActions({ ...managerDoc, status, kind: managerDoc?.kind ?? 'block', decision: managerDoc?.decision as ActionDecision,
+  const lifecycle = managerDoc || data ? availableActions({ ...managerDoc, status, startedAt, now, kind: managerDoc?.kind ?? 'block', decision: managerDoc?.decision as ActionDecision,
     canManage: surface.canManage, canReadResults: surface.canReadResults }) : []
   const decisionRound = phase?.phaseKind === 'test' && round === newestRound && (liveDocument?.phase == null || liveDocument.phase === round)
     ? phase : !phases.length && liveDocument?.phase != null ? { phase: liveDocument.phase } : null
@@ -157,7 +162,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const editorUrls = [...new Set(pages.flatMap(page => page.editorUrl ? [page.editorUrl] : []))]
   const editOnPage = editorUrls.length ? <Button size="sm" href={editorUrls.length === 1 ? editorUrls[0]! : `#${previewId}`}>{TEST_PAGE.editOnPage}</Button> : null
   // A decided round displays the frozen snapshot used for the decision.
-  const refresh = manage && !showingDecision ? <div className="xp-results-refresh">
+  const refresh = manage && !showingDecision && currentStatus !== 'scheduled' ? <div className="xp-results-refresh">
     <Button size="sm" busy={busy} disabled={!!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button>
     {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt, undefined, formatDate))}</span> : null}
   </div> : null

@@ -3,10 +3,10 @@ import { canStartTest, readyToStart } from '../../readinessRead.js'
 
 import { DocsResponseError, fetchAllDocs } from '../../../lib/fetchAllDocs.js'
 import { usePlacementLabels, placementDetailKey } from '../../placements/usePlacementLabels.js'
-import { placementUncheckedCopy } from '../../copy/readiness.js'
+import { placementUncheckedCopy, scheduleOccupancyCopy } from '../../copy/readiness.js'
 import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { TextInput, Select } from '../../../ui/Inputs.js'
+import { TextInput, Select, Textarea } from '../../../ui/Inputs.js'
 import { ConfirmDialog } from '../../../ui/Dialog.js'
 import type { AddMetricWarning, AddMetricBody, MakeContentResult as ContentResult } from '../../../types/endpoints.js'
 import type { DocId } from '../../../types/contracts.js'
@@ -24,6 +24,9 @@ import { actionWaitMessage } from './SaveStatus.js'
 import { surfaceUrls } from '../../surfaceUrls.js'
 import { Button } from '../../../ui/Button.js'
 import { useTransition } from './useTransition.js'
+import { formatLocalDateTime, isValidTimeZone, parseLocalDateTime } from '../../../schedule/activeTime.js'
+import { SCHEDULE_COPY } from '../../copy/schedule.js'
+import { ScheduleDateInput } from '../test/ScheduleDateInput.js'
 
 type Props = { test: ActionTestApi; surface: SurfaceProps; onClose(): void }
 
@@ -32,21 +35,29 @@ export function dialogTitle(label: string, test: ActionTestApi) {
 }
 
 /** Prop-driven ConfirmDialog adapter: same model/copy, section reload instead of a page reload. */
-export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onSuccess }: Props & { action: ExperimentAction; winnerLabel: string; onSuccess?: () => void }) {
+const PAUSE_REASON_LIMIT = 500
+
+export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onSuccess, unavailable, now = Date.now() }: Props & {
+  action: ExperimentAction; winnerLabel: string; onSuccess?: () => void; unavailable?: boolean; now?: number
+}) {
   const api = createApi(surface.apiRoute)
   const [openedPhase] = useState(test.doc?.phase)
   const [openedStatus] = useState(test.doc?.status)
   const confirmationId = useId()
   const [typed, setTyped] = useState('')
   const [pauseReason, setPauseReason] = useState('')
-  const [endAt, setEndAt] = useState(() => {
-    const timestamp = Date.parse(test.doc?.schedule?.endAt ?? '')
-    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, -1) : ''
-  })
+  const configuredZone = test.doc?.schedule?.timeZone || surface.timeZone || test.preflight?.scheduleTimeZone
+  const zone = configuredZone && isValidTimeZone(configuredZone) ? configuredZone : 'UTC'
+  const [originalEnd] = useState(test.doc?.schedule?.endAt ?? null)
+  const [endAt, setEndAt] = useState(() => formatLocalDateTime(originalEnd, zone))
+  const endInstant = endAt === formatLocalDateTime(originalEnd, zone) ? originalEnd : endAt ? parseLocalDateTime(endAt, zone) : null
+  const endError = action.id !== 'reschedule' || !endAt ? undefined : !endInstant ? SCHEDULE_COPY.invalidTime
+    : Date.parse(endInstant) <= Math.max(now, Date.parse(test.doc?.startedAt ?? '') || 0) ? scheduleOccupancyCopy.reschedulePast : undefined
   const [content, setContent] = useState<ContentResult | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
   const transition = useTransition(test, () => { onClose(); onSuccess?.() }, surface, true)
-  const changed = test.doc?.phase !== openedPhase || test.doc?.status !== openedStatus
+  const changed = unavailable || test.doc?.phase !== openedPhase || test.doc?.status !== openedStatus ||
+    action.id === 'reschedule' && (test.doc?.schedule?.endAt ?? null) !== originalEnd
   const wait = action.id === 'start' ? actionWaitMessage(test) : undefined
   const phrase = action.confirm.phrase ? expectedConfirm(action.confirm.phrase.action, winnerLabel) : null
   const ready = action.id !== 'start' || (!transition.checking && canStartTest(test, surface.editorPlacementMessage))
@@ -54,7 +65,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
     ? test.preflightError ?? (test.doc ? blockingSteps(test.preflight, pageReadinessContext(test.doc, test.preflight, surface))[0]?.sentence : undefined) ?? C.checking
     : undefined
   const startMessage = wait ?? blocker
-  const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !wait && (!phrase || matchesConfirm(phrase, typed))
+  const enabled = surface.canManage && !changed && ready && !test.statusReadPending && !transition.busy && !transition.reloadRequired && !wait && !endError && (!phrase || matchesConfirm(phrase, typed))
   async function submit(finish = false) {
     if (!enabled || !test.doc) return
     const { id } = test.doc
@@ -67,7 +78,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       if (action.id === 'pause') return api.pause(id, { phase, reason: pauseReason.trim() || undefined })
       if (action.id === 'resume') return api.resume(id, phase)
       if (action.id === 'cancel-schedule') return api.cancelSchedule(id, phase)
-      if (action.id === 'reschedule') return api.reschedule(id, { phase, endAt: endAt ? `${endAt}Z` : null })
+      if (action.id === 'reschedule') return api.reschedule(id, { phase, endAt: endInstant })
       if (action.id === 'release-holdout') return api.releaseHoldout(id, phase)
       const result = await api.makeContent(id, phase)
       if (result.ok && result.data) {
@@ -88,11 +99,13 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
     transition.refreshAfterDismissal()
   }
   const label = action.confirm.label ?? action.label
+  const body = action.id === 'resume' && Date.parse(test.doc?.schedule?.endAt ?? '') <= now
+    ? A.resumeEndedBody : action.confirm.body
   const caveats = action.id === 'start' ? readinessCaveats(test, surface.adminRoute) : []
   const description = caveats.length ? <>
-    <p>{action.confirm.body}</p>
+    <p>{body}</p>
     <ul>{caveats.map(({ key, sentence, href }) => <li key={key}>{href && !transition.busy ? <a href={href}>{sentence}</a> : sentence}</li>)}</ul>
-  </> : action.confirm.body
+  </> : body
   return <ConfirmDialog title={action.confirm.title === label ? dialogTitle(label, test) : action.confirm.title} onClose={close}
     description={content ? undefined : description}
     busy={transition.busy || reportBusy} busyLabel={C.changing} cancelLabel={content ? A.done : A.cancel}
@@ -104,12 +117,11 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
       {phrase ? <><p>{A.typePhrase} <strong>{phrase}</strong></p>
         <TextInput id={confirmationId} label={A.confirmation} value={typed} readOnly={transition.busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)} />
       </> : null}
-      {action.id === 'pause' ? <label>{A.pauseReason}
-        <textarea value={pauseReason} maxLength={500} readOnly={transition.busy} onChange={event => setPauseReason(event.target.value)} />
-      </label> : null}
-      {action.id === 'reschedule' ? <label>{A.endAtUtc}
-        <input type="datetime-local" step="0.001" value={endAt} readOnly={transition.busy} onChange={event => setEndAt(event.target.value)} />
-      </label> : null}
+      {action.id === 'pause' ? <Textarea id={confirmationId} label={A.pauseReason} value={pauseReason} maxLength={PAUSE_REASON_LIMIT}
+        help={A.pauseCount(pauseReason.length, PAUSE_REASON_LIMIT)} readOnly={transition.busy}
+        onChange={event => setPauseReason(event.target.value.slice(0, PAUSE_REASON_LIMIT))} /> : null}
+      {action.id === 'reschedule' ? <ScheduleDateInput label={SCHEDULE_COPY.end} timeZone={zone} value={endAt} error={endError}
+        readOnly={transition.busy} onChange={event => setEndAt(event.target.value)} /> : null}
     </>}
     {!content && startMessage && startMessage !== transition.error ? <p>{startMessage}</p> : null}
   </ConfirmDialog>

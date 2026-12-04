@@ -16,6 +16,7 @@ import { VersionsSection } from './VersionsSection.js'
 import { GoalSection } from './GoalSection.js'
 import { TargetingSection } from './TargetingSection.js'
 import { LengthSection } from './LengthSection.js'
+import { ScheduleSection } from './ScheduleSection.js'
 import { AdvancedSection } from './AdvancedSection.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
@@ -28,6 +29,7 @@ import { usePlacementNotice } from '../../../puck/editor/usePlacementNotice.js'
 import { subscribePlacements, cachedPreflight, cachedReadinessRead, placementsPending, placementsBlocking, placementReadError } from '../../../puck/editor/placementsCache.js'
 import { currentPuckDocument } from '../../../puck/editor/editor.model.js'
 import { editorPlacementMessage, editorPreflight } from '../editorPlacement.js'
+import { useScheduleClock } from '../../format/useScheduleClock.js'
 import './testPage.css'
 
 export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded = false, onDocument, onPreflight, requestPreflight }: {
@@ -37,6 +39,8 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
 }) {
   const [barHeight, setBarHeight] = useState<number>()
   const documentState = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale, enabled: surface.canManage, onDocument, onPreflight, requestPreflight })
+  // The setup fields unlock their running-round edits at the scheduled start.
+  useScheduleClock(documentState.doc ? [documentState.doc] : [], surface.timeZone)
   const [placementRead, setPlacementRead] = useState<{ key: string; preflight?: PreflightResult; pending: boolean; blocking: boolean; error?: string; read?: ReadinessRead }>()
   const placementKey = JSON.stringify([surface.apiRoute, String(id), ...(surface.contentLocale ? [surface.contentLocale] : [])])
   const watching = embedded && surface.canManage && documentState.loadState === 'ready'
@@ -97,7 +101,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
       <TestName {...props} /><parts.Binding {...props} /><Hypothesis {...props} />
     </Section>
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
-    <LengthSection {...props} /><AdvancedSection {...props} />
+    <LengthSection {...props} /><ScheduleSection {...props} /><AdvancedSection {...props} />
     {!embedded ? <DeleteTestAction {...props} /> : null}
     {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
     </div></div>

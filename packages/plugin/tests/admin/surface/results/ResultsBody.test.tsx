@@ -90,6 +90,29 @@ test('composes the winner verdict once with tables, chart, data quality, round a
   expect(container.querySelector('form')).toBeNull()
 })
 
+test('pause duration and schedule population appear together in Data quality', async () => {
+  setup({ ...response, snapshot: { ...snapshot, health: [
+    { code: 'paused-share', pausedDays: 3 },
+    { code: 'schedule-population', summary: 'weekends, 9 AM–9 PM ET' },
+  ] } })
+  render(<ResultsBody id="scheduled-test" surface={surface} />)
+  const quality = within(await screen.findByRole('region', { name: 'Data quality' }))
+  expect(quality.getByText('This test was paused for 3 days; results describe the days it ran.')).toBeTruthy()
+  expect(quality.getByText('Results describe visitors on weekends, 9 AM–9 PM ET.')).toBeTruthy()
+})
+
+test('a scheduled round offers Recompute only after go-live', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  const { rerender } = render(<ResultsBody id="future-round" surface={surface} />)
+  await screen.findByText(/No results yet/)
+  expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
+  clock.mockReturnValue(start)
+  rerender(<ResultsBody id="future-round" surface={surface} />)
+  expect(screen.getByRole('button', { name: RESULTS_COPY.recompute })).toBeTruthy()
+})
+
 test.each([
   ['T5', 'Control is better. Decide for Control.', 'Control is best. Keep Control.'],
   ['T6', 'Shorter form is worse; no variant is better. Decide for Control or restart without it.', 'No version beats Control, and Shorter form does worse. Keep Control.'],
@@ -265,7 +288,7 @@ test.each(['variantA', null])('results-only readers see the actual decided winne
   const decisionSnapshot = fixture('T7')
   decisionSnapshot.verdict.recommendedArm = recommendedArm
   // The editor chose another version despite the stored recommendation.
-  const data = { experiment: response.experiment, phases: [phase, { ...phaseFor(fixture('R3')), phase: 2 }], snapshot: decisionSnapshot, decisionSnapshot,
+  const data = { experiment: { ...response.experiment!, status: 'decided' as const }, phases: [phase, { ...phaseFor(fixture('R3')), phase: 2 }], snapshot: decisionSnapshot, decisionSnapshot,
     decision: { phase: 1, winnerArm: 'variantB' } }
   const fetcher = setup(data)
   const original = fetcher.getMockImplementation()!
@@ -278,7 +301,7 @@ test.each(['variantA', null])('results-only readers see the actual decided winne
 })
 test.each([true, false])('archived document status wins for managers; readers infer decided without a document (%s)', async canManage => {
   const decision = { phase: snapshot.phase, winnerArm: 'variantA' }
-  const fetcher = setup({ ...response, decision, decisionSnapshot: snapshot }, { ...doc, status: 'archived' })
+  const fetcher = setup({ ...response, experiment: undefined, decision, decisionSnapshot: snapshot }, { ...doc, status: 'archived' })
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
   const title = canManage ? snapshot.verdict.headline : 'Decided: Shorter form'
   expect(await screen.findByRole('heading', { name: title })).toBeTruthy()

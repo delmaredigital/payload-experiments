@@ -1,7 +1,7 @@
 import type { ExperimentKind, Status } from '../../types/contracts.js'
 import type { ArchiveBody, ContentReport } from '../../types/endpoints.js'
 import { contentDone } from '../../contentDone.js'
-import { armLabel } from '../labels.js'
+import { armLabel, displayStatus } from '../labels.js'
 import { ACTIONS_COPY as C, actionTitle, archiveCopy, discardCopy, hardCodedLabel, makeContentCopy, releaseCopy, scheduleStartCopy, stopCopy } from '../copy/actions.js'
 import { REVIEW_COPY } from '../copy/review.js'
 import { READINESS_COPY } from '../copy/readiness.js'
@@ -10,6 +10,7 @@ import { RESULTS_COPY } from '../copy/results.js'
 import { canReleasePages, type PageReleaseDecision } from '../results/releasePages.model.js'
 import { isValidTimeZone } from '../../schedule/activeTime.js'
 import type { ScheduleWindow } from '../../schedule/types.js'
+import { scheduleDate } from '../copy/schedule.js'
 
 export type ActionGroup = { key: string; label?: string; kind?: string }
 export type { ContentReport } from '../../types/endpoints.js'
@@ -40,10 +41,10 @@ export function canDeleteTest(status: string) {
   return status === 'draft' || status === 'archived'
 }
 
-export function availableActions({ name, status, kind, arms = [], allocation, decision, startedAt, schedule, now = Date.now(), canManage, canReadResults = canManage }: {
+export function availableActions({ name, status, kind, arms = [], allocation, decision, startedAt, schedule, timeZone, now = Date.now(), canManage, canReadResults = canManage }: {
   name?: string; status: Status; kind: ExperimentKind; arms?: readonly ActionGroup[] | null; allocation?: number; decision?: ActionDecision | null
   startedAt?: string | null; schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: ScheduleWindow[] | null } | null; now?: number
-  canManage: boolean; canReadResults?: boolean
+  canManage: boolean; canReadResults?: boolean; timeZone?: string
 }): ExperimentAction[] {
   if (!canManage) return []
   const action = (id: ActionId, label: string, body: string, tone: ExperimentAction['tone'] = 'secondary', archive?: ArchiveBody,
@@ -57,9 +58,9 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
     }
   }
   const scheduledStart = Date.parse(schedule?.startAt ?? '')
-  const start = scheduledStart > now ? action('start', C.schedule, scheduleStartCopy(new Intl.DateTimeFormat('en-US', {
-    timeZone: schedule?.timeZone && isValidTimeZone(schedule.timeZone) ? schedule.timeZone : 'UTC', dateStyle: 'medium', timeStyle: 'long',
-  }).format(scheduledStart)), 'primary') : action('start', status === 'stopped' ? C.restart : C.start,
+  const zone = schedule?.timeZone || timeZone
+  const start = scheduledStart > now ? action('start', C.schedule, scheduleStartCopy(scheduleDate(new Date(scheduledStart),
+    zone && isValidTimeZone(zone) ? zone : 'UTC', 'day', new Date(now)), Boolean(schedule?.windows?.length)), 'primary') : action('start', status === 'stopped' ? C.restart : C.start,
     status === 'stopped' ? C.restartBody : C.startBody, 'primary')
   const control = actionGroupLabel('control', arms?.find(group => group.kind === 'control' || group.key === 'control')?.label)
   const decide = canReadResults ? [action('decide', C.decide, C.decideBody, 'primary')] : []
@@ -67,7 +68,7 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
   if (canDeleteTest(status)) return status === 'draft' ? [start, remove] : [
     ...(canReleasePages({ status, kind, decision }) ? [action('release-pages', RESULTS_COPY.releasePages, RESULTS_COPY.releasePagesBody)] : []), remove,
   ]
-  if (status === 'running' && Date.parse(startedAt ?? '') > now) return [action('cancel-schedule', C.cancelSchedule, C.cancelScheduleBody, 'danger')]
+  if (displayStatus({ status, startedAt }, now) === 'scheduled') return [action('cancel-schedule', C.cancelSchedule, C.cancelScheduleBody, 'danger')]
   const reschedule = schedule?.startAt || schedule?.endAt || schedule?.windows?.length ? [action('reschedule', C.reschedule, C.rescheduleBody)] : []
   if (status === 'paused') return [action('resume', C.resume, C.resumeBody, 'primary'), ...decide,
     action('add-metric', READINESS_COPY.addGoal, ''), ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
