@@ -285,14 +285,12 @@ test('a stopped inconclusive result recommends the Original', () => {
   expect(computeVerdict(value)).toMatchObject({ row: 10, recommendedArm: 'control', action: null })
 })
 
-test('days round up; 90 is feasible, over 90 and infeasible use the long-duration wording', () => {
+test('the action uses the planned end up to 90 days and keeps separate wording beyond that', () => {
   const value = input('T9')
-  value.power.daysRemaining = 6.2
-  expect(computeVerdict(value).action).toBe('Keep running about 7 days.')
-  value.power.daysRemaining = 1
-  expect(computeVerdict(value).action).toBe('Keep running about 1 days.')
-  value.power.daysRemaining = 90
-  expect(computeVerdict(value).action).toBe('Keep running about 90 days.')
+  for (const days of [1, 6.2, 45, 90]) {
+    value.power.daysRemaining = days
+    expect(computeVerdict(value).action).toBe('Keep running to the planned end date.')
+  }
   value.power.daysRemaining = 90.01
   expect(computeVerdict(value).headline).toBe(snapshot('T9-infeasible').verdict.headline)
   value.power = { daysRemaining: 2, feasible: false }

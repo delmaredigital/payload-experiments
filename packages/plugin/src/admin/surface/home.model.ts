@@ -2,6 +2,7 @@ import type { Arm, DocId, ExperimentKind, Status, UnitType } from '../../types/c
 import { formatAdminURL } from 'payload/shared'
 import type { SummaryResponse } from '../../types/endpoints.js'
 import type { DateFormatter } from '../../testSurface/format/date.js'
+import { roundProgress } from '../../testSurface/format/roundProgress.js'
 import { armLabel } from '../../testSurface/labels.js'
 import { statusPill } from '../status.model.js'
 import { decidedLine, runningLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
@@ -67,9 +68,8 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
     if (sentence) line = nextCopy(next.code === 'page-no-targets' ? READINESS_COPY.choosePages : sentence)
   }
   if (test.status === 'running') {
-    const start = Date.parse(test.startedAt ?? '')
-    const elapsed = Number.isFinite(start) ? (now - start) / 86_400_000 : summary?.days ?? 0
-    line = runningLine(number(Math.max(1, Math.floor(elapsed) + 1)), number(test.analysis?.plannedDurationDays), number(summary?.exposures))
+    const progress = roundProgress(test.startedAt, test.analysis?.plannedDurationDays, now, summary?.days ?? 0)
+    line = runningLine(number(progress.day), number(progress.plannedDays), number(summary?.exposures))
   }
   if (test.status === 'decided') {
     const winner = test.decision?.winnerArm

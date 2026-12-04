@@ -49,6 +49,7 @@ export type PreflightResult = {
 export type PreviewTokenResult = { token: string }
 export interface PhaseSummary {
   phase: number; phaseKind: 'test' | 'rollout'; startedAt: string; endedAt: string | null
+  plannedDurationDays?: number
   arms: Array<{ key: string; label: string; kind: ArmKind }>
   metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
 }

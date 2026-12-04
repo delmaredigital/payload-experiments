@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { VerdictCardModel, guardrailChips } from './results.model.js'
 import { METRICS_COPY } from '../copy/metrics.js'
 
-export interface VerdictHeroProps { model: VerdictCardModel; guardrails?: ReturnType<typeof guardrailChips>; power?: string | null; collecting?: string | null; sinceShipping?: string | null; meta?: ReactNode; recommendation?: string; browserWritablePrimary?: boolean }
+export interface VerdictHeroProps { model: VerdictCardModel; guardrails?: ReturnType<typeof guardrailChips>; power?: string | null; collecting?: string | null; sinceShipping?: string | null; meta?: ReactNode; recommendation?: string | null; browserWritablePrimary?: boolean }
 import './results.css'
 
 export function VerdictHero({ model, guardrails = [], power, collecting, sinceShipping, meta, recommendation, browserWritablePrimary }: VerdictHeroProps) {

@@ -22,10 +22,3 @@ export function legacyMinimum(snapshot: LegacySnapshot, ctx: ResultsContext): nu
 export function legacyTooFew(snapshot: LegacySnapshot): boolean {
   return snapshot.verdict.code === 'collecting' || snapshot.verdict.code === 'rollout-collecting'
 }
-
-/** Stands in for CORE-15a winnerArm in rollout recommendations using the old recommended arm and label. */
-export function legacyRecommendationWinner(snapshot: LegacySnapshot, phase?: PhaseSummary): { key: string | null; label: string } {
-  const key = snapshot.winnerArm ?? snapshot.verdict.recommendedArm
-  const stored = phase?.arms.find(arm => arm.key === key)?.label.trim()
-  return { key, label: stored || (key && ['control', 'variantA', 'variantB', 'variantC', 'holdout'].includes(key) ? armLabel(key) : RESULTS_COPY.shippedGroup) }
-}

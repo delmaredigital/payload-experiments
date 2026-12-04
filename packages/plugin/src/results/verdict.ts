@@ -49,9 +49,8 @@ interface VerdictInputFields {
     | { status: 'failing'; worstArmLabel: string; worstArm: string }
     | { status: 'ok' | 'warning' | 'insufficient'; worstArmLabel?: string }
   )>
-  /** Additional days needed, rounded up by CORE-15a: 0 = already enough data,
-   * null = unknown. Infeasible or >90 days uses the long-duration copy; positive
-   * days use an estimate; 0/null with feasible=true runs to the planned end date. */
+  /** Additional days needed: 0 = already enough data, null = unknown.
+   * Infeasible or >90 days uses the long-duration copy. */
   power: { daysRemaining: number | null; feasible: boolean }
   plannedDurationPassed: boolean
   /** The frozen label of the test's control version, including for rollouts. */
@@ -88,6 +87,10 @@ function chance(value: number | undefined): string {
 /** Resolve a stored group label without exposing an internal key in verdict copy. */
 export function verdictGroupLabel(key: string, label = ''): string {
   return label.trim() || (Object.hasOwn(ARM_LABELS, key) ? ARM_LABELS[key as ArmKey] : 'This group')
+}
+
+export function isLongDuration({ feasible, daysRemaining }: VerdictInput['power']): boolean {
+  return !feasible || (daysRemaining !== null && daysRemaining > 90)
 }
 
 /** Apply spec §8.5 in order to already-computed results; no inference is performed here. */
@@ -182,14 +185,11 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
   if (best && worst) return make(8, 'mixed', `Mixed: ${labels(better)} better, ${labels(worse)} worse.`,
     'Review before deciding.', 'The tested alternatives moved the main outcome in different directions.', best.arm, undefined, worst.arm)
   if (input.status === 'running' && !input.plannedDurationPassed) {
-    if (input.power.feasible === false || (input.power.daysRemaining !== null && input.power.daysRemaining > 90)) {
-      return make(9, 'keep-running', 'A clear answer would take more than 90 days at this traffic.',
+    if (isLongDuration(input.power)) {
+      return make(9, 'keep-running', RESULTS_COPY.infeasible,
         'Consider a bigger change or a different metric.', 'Current traffic is too low for a timely answer.', null)
     }
-    const action = input.power.daysRemaining !== null && input.power.daysRemaining >= 1
-      ? `Keep running about ${Math.ceil(input.power.daysRemaining)} days.`
-      : 'Keep running to the planned end date.'
-    return make(9, 'keep-running', 'No clear winner yet.', action,
+    return make(9, 'keep-running', 'No clear winner yet.', RESULTS_COPY.plannedEnd,
       'The current results do not yet distinguish the tested versions.', null)
   }
   return make(10, 'no-difference', 'No detectable difference at this size.', null,

@@ -166,7 +166,7 @@ test('compact rows show all health labels, sentences and custom-route links', as
   }
   const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
   expect(attention.getByRole('link', { name: 'Past end' })).toBeTruthy()
-  expect(screen.getByText('Day 32 of 28 · 2,940 people so far')).toBeTruthy()
+  expect(screen.getByText('Day 28 of 28 · 2,940 people so far')).toBeTruthy()
   expect(screen.getByText('Day 10 of 28 · 1,204 people so far')).toBeTruthy()
   expect(screen.queryByText('Collecting detail')).toBeNull()
   expect(screen.getByText('Decided Oct 12, 2026: Short form')).toBeTruthy()

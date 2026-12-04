@@ -6,10 +6,7 @@ import * as display from '../../../src/testSurface/results/results.model.js'
 import { isLegacySnapshot, type LegacySnapshot } from '../../../src/testSurface/results/snapshot.js'
 import { RESULTS_COPY } from '../../../src/testSurface/copy/results.js'
 import { recommendation } from '../../../src/testSurface/surface/results/recommendation.model.js'
-import { createDateFormatter } from '../../../src/testSurface/format/date.js'
 import { fixture, fixtures, legacyFixture, phaseFor } from './fixtures.js'
-
-const formatDate = createDateFormatter('UTC')
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -35,11 +32,11 @@ test.each(Object.keys(fixtures))('latest writer shape %s never takes a fallback 
     for (const arm of metric.perArm) display.cappedCell({ metric, arm, caps: snapshot.params.caps })
   }
   display.guardrailChips(snapshot)
-  display.powerLine(input)
+  display.powerLine(input, RESULTS_COPY.plannedEnd)
   expect(display.collectingLine(input, ctx)).toBe(name === 'R2' ? '360 of 1,000 people, 144 of 150 conversions' : null)
   display.dataQuality(snapshot, ctx)
   display.verdictLabel(snapshot)
-  recommendation({ snapshot, phase, status: input.status }, formatDate)
+  recommendation({ snapshot, phase, status: input.status, isDecidedTestRound: false })
   for (const spy of spies) expect(spy).not.toHaveBeenCalled()
   expect(minimumRead).not.toHaveBeenCalled()
   // A populated current snapshot cannot exercise a dormant ?? fallback. Also
@@ -79,14 +76,6 @@ test('legacy shipping keeps the winner copy and the newest live decision fallbac
     .toBe('Since shipping the winner')
 })
 
-test.each(['R2', 'R3'])('legacy %s recommendation keeps the recommended-arm and winner-copy fallbacks', name => {
-  const snapshot = legacyFixture(name)
-  snapshot.verdict.recommendedArm = 'variantA'
-  expect(recommendation({ snapshot, phase: phaseFor(snapshot) }, formatDate)).toContain('Since shipping Shorter form:')
-  snapshot.verdict.recommendedArm = null
-  expect(recommendation({ snapshot, phase: phaseFor(snapshot) }, formatDate)).toContain('Since shipping the winner:')
-})
-
 // The writer refuses a rollout snapshot without a winner, so this covers damaged stored data only.
 test('a decided current rollout with a null stored winner reports a data problem without borrowing a winner', () => {
   const snapshot = { ...fixture('R3'), winnerArm: null }
@@ -96,10 +85,11 @@ test('a decided current rollout with a null stored winner reports a data problem
     id: 'missing-winner', message: RESULTS_COPY.missingWinner, nextStep: RESULTS_COPY.missingWinnerNext,
   })
   expect(display.rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' })).toBeNull()
-  expect(recommendation({ snapshot, phase }, formatDate)).toBe(RESULTS_COPY.missingWinner)
+  const advice = recommendation({ snapshot, phase, status: 'decided', isDecidedTestRound: false })
+  expect(advice).toBe(RESULTS_COPY.missingWinner)
   expect(JSON.stringify([
     display.dataQuality(snapshot, { status: 'decided', phase }),
-    display.rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' }), recommendation({ snapshot, phase }, formatDate),
+    display.rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' }), advice,
   ])).not.toContain('the winner')
 })
 

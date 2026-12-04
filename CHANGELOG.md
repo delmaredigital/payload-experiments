@@ -25,6 +25,12 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 
 - Fixed: status, readiness, validation, copy and block messages use the test's own control label instead of always saying "the Original". Migration impact: update host tests and screenshots that match plugin UI strings.
 
+- Fixed: the running results verdict gives the planned end and explains when current traffic may require more time. Repeated recommendations were removed. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: the Days tile and Tests list count the start day as Day 1 and cap the count at the planned duration. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+- Fixed: results hide the Chance to win tile and column for sequential and frequentist analyses. Migration impact: update host tests and screenshots that match plugin UI strings.
+
 ## [0.4.0-rc.11] - 2026-12-03
 
 ### plugin

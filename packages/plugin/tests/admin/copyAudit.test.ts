@@ -74,7 +74,7 @@ const samples: Record<string, unknown[][]> = {
   pageGuardCopy: [['Example', 'running'], ['Example', 'decided'], ['Example', 'archived'], ['Example', 'archived', 'original']],
   versionPageUnavailableCopy: [['/example', 'running'], ['/example', 'decided']], versionPageUncheckedCopy: [['/example', 'running'], ['/example', 'decided']],
   groupShare: [['50', 'Original'], ['50', 'Shorter form']],
-  moreDays: [['1'], ['2']], staleExperiment: [[undefined], ['Earlier test']],
+  keepRunningTo: [['Dec 11, 2026']], pastPlannedEnd: [['Dec 11, 2026']], moreDays: [['1'], ['2']], staleExperiment: [[undefined], ['Earlier test']],
   placementNext: [['Example', ''], ['Example', 'Example']],
   contentNext: [['Original'], ['Original', 'Home']],
   draftContentNext: [['Original', 'Home']], unsavedContentNext: [['Original']], partialContentNext: [['Original', 'Home']],

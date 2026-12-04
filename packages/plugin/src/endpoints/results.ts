@@ -41,6 +41,8 @@ export async function handleResults<TUser extends { id: string | number } = { id
   const records = (docs as unknown as ResultsPhase[]).sort((a, b) => a.phase - b.phase)
   const phases: PhaseSummary[] = records.map(record => ({ phase: record.phase, phaseKind: record.phaseKind,
     startedAt: String(record.startedAt), endedAt: record.endedAt == null ? null : String(record.endedAt),
+    ...(record.phaseKind === 'test' && record.analysis?.plannedDurationDays != null
+      ? { plannedDurationDays: record.analysis.plannedDurationDays } : {}),
     arms: record.arms.map(({ key, label, kind }) => ({ key, label, kind })),
     metrics: record.metricDefinitions.map(({ metricId, name, kind, role, source, browserWritable, resolvedCap, historyUnits, capNotice }) => ({ metricId, name, kind, role,
       ...(isClickSource(source) ? { clickGoal: true as const } : {}),

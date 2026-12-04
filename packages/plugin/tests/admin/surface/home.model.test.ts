@@ -58,7 +58,7 @@ test('decided sentence uses the stored label and the viewer’s calendar day', (
 })
 test('running sentences stay compact past the planned end and omit verdict detail', () => {
   expect(homeCard(testDoc('late', 'running'), { ...summary('collecting', 31), exposures: 1204 }, '/admin', context))
-    .toMatchObject({ line: 'Day 32 of 28 · 1,204 people so far', health: 'amber' })
+    .toMatchObject({ line: 'Day 28 of 28 · 1,204 people so far', health: 'amber' })
   expect(homeCard(testDoc('late', 'running'), summary('collecting'), '/admin', context)).not.toHaveProperty('headline')
 })
 

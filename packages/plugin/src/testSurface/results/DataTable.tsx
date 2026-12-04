@@ -15,7 +15,8 @@ function updateScrollCues(wrap: HTMLDivElement) {
   wrap.parentElement?.classList.toggle('has-right', wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1)
 }
 
-export function DataTable({ rows, caption, metricKind, leader, primary = false }: DataTableProps & { leader?: string | null; primary?: boolean }) {
+export function DataTable({ rows, caption, method, metricKind, leader, primary = false }: DataTableProps & { leader?: string | null; primary?: boolean }) {
+  const showChance = primary && method === 'bayesian' && rows.some(row => !row.baseline && row.chanceToWin != null)
   const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const wrap = scrollRef.current
@@ -35,7 +36,7 @@ export function DataTable({ rows, caption, metricKind, leader, primary = false }
       {primary && metricKind === 'binomial' ? <th scope="col" className="num">{C.conversions}</th> : null}
       <th scope="col" className="num">{metricKind === 'binomial' ? C.rate : C.average}</th>
       <th scope="col" className="num">{C.lift}</th><th scope="col" className="num">{C.ci}</th>
-      {primary ? <th scope="col" className="num">{C.chanceToWin}</th> : null}
+      {showChance ? <th scope="col" className="num">{C.chanceToWin}</th> : null}
     </tr></thead><tbody>{rows.map(row => <tr key={row.key} className={primary && leader && row.key === leader ? 'is-lead' : undefined}>
       <th scope="row"><span className="xp-results-group"><Swatch arm={row.key} />{row.label}</span>{row.key === 'holdout' && row.baseline ? <div className="muted">{row.baseline}</div> : null}</th>
       <td className="num">{row.n}</td>
@@ -43,7 +44,7 @@ export function DataTable({ rows, caption, metricKind, leader, primary = false }
       <td className="num">{metricKind === 'revenue' ? <CappedCell model={{ ...row.capped, notice: undefined }} /> : row.rate ?? row.capped.statistic}</td>
       <td className={`num${row.baseline ? ' muted' : ''}`}>{row.baseline ? '—' : row.lift ?? '—'}</td>
       <td className={`num${row.baseline ? ' muted' : ''}`}>{row.baseline ? '—' : row.comparison?.method === 'sequential' ? row.comparison.adjustedCI ?? row.comparison.ci : row.comparison?.ci ?? '—'}</td>
-      {primary ? <td className="num">{row.baseline ? '—' : row.chanceToWin ?? '—'}</td> : null}
+      {showChance ? <td className="num">{row.baseline ? '—' : row.chanceToWin ?? '—'}</td> : null}
     </tr>)}</tbody>
   </table></div></div>
 }

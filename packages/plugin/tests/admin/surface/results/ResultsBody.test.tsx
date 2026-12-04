@@ -46,7 +46,7 @@ test('a missing selected round shows round-picker copy and keeps the picker avai
     ? Promise.resolve(json({ errors: [{ code: 'not-found', message: 'Round not found' }] }, 404))
     : original(url, init))
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByText('Shorter form is most likely to be best.')
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   expect((await screen.findByRole('alert')).textContent).toBe('That round no longer exists. Choose another round.')
   expect(fetcher.mock.calls.some(([url]) => url === '/api/xp/experiments/1/results?phase=1&series=1')).toBe(true)
@@ -62,12 +62,11 @@ test.each(['running', 'stopped'])('collecting results show the stored detail wit
   expect(container.querySelector('.xp-collecting')).toBeNull()
   expect(container.textContent).not.toContain('360 of 1,000 people, 37 of 150 conversions')
 })
-test('composes verdict headline, recommendation, tables, chart, data quality, round and previews', async () => {
+test('composes the winner verdict once with tables, chart, data quality, round and previews', async () => {
   setup({ ...response, snapshot: { ...snapshot, exposures: { ...snapshot.exposures, armMismatch: 1 } } })
   const { container } = render(<ResultsBody id="xp/one" surface={surface} />)
-  const sentence = await screen.findByText('Shorter form is most likely to be best.')
-  const heading = screen.getByRole('heading', { name: snapshot.verdict.headline })
-  expect(heading.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  expect(screen.queryByText('Shorter form is most likely to be best.')).toBeNull()
   expect(screen.getByText('The main outcome improved compared with Original form.')).toBeTruthy()
   expect(screen.getByText(/^Updated /)).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Registrations' })).toBeTruthy()
@@ -90,7 +89,7 @@ test.each([
   setup({ ...response, phases: [round], snapshot: stored }, { ...doc, arms: round.arms })
   render(<ResultsBody id={1} surface={surface} />)
   const heading = await screen.findByRole('heading', { name: headline })
-  expect(screen.getByText(recommendation)).toBeTruthy()
+  expect(screen.queryByText(recommendation)).toBeNull()
   expect(heading.closest('section')!.textContent).not.toContain('Original')
 })
 
@@ -113,7 +112,7 @@ test.each([true, false])('actions and preflight are gated by manage: %s', async 
     fetcher.mockImplementation((url, init) => url.includes('/xp-experiments/') ? Promise.resolve(json({}, 403)) : original(url, init))
   }
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
-  await screen.findByText('Shorter form is most likely to be best.')
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
   expect(Boolean(screen.queryByRole('button', { name: 'Refresh results' }))).toBe(canManage)
   expect(Boolean(screen.queryByRole('button', { name: 'Decide' }))).toBe(canManage)
   expect(screen.queryAllByRole('button', { name: /Preview/ }).length > 0).toBe(canManage)
@@ -129,7 +128,7 @@ test('Recompute posts once during rapid clicks and refreshes the selected round'
     return json(response)
   })
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByText('Shorter form is most likely to be best.')
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
   const button = screen.getByRole('button', { name: 'Refresh results' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
@@ -187,7 +186,7 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   expect(group.value).toBe('control')
   expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
   await act(async () => finish(json(response)))
-  await screen.findByText('Shorter form is most likely to be best.')
+  await screen.findByRole('heading', { name: snapshot.verdict.headline })
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
   expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
@@ -276,13 +275,14 @@ test.each([true, false])('archived document status wins for managers; readers in
   expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(canManage)
 })
-test('a decided test whose decision round was still collecting reads as stopped, not keep running', async () => {
+test('a decided test shows the frozen collecting finding without an action to keep running', async () => {
   const collecting = fixture('T4')
   setup({ experiment: response.experiment, phases: [phaseFor(collecting)], snapshot: collecting, decisionSnapshot: collecting },
     { ...doc, status: 'decided', decision: { phase: phaseFor(collecting).phase, winnerArm: 'control' } } as typeof doc)
   render(<ResultsBody id="xp/one" surface={surface} />)
-  expect(await screen.findByText('Stopped before enough people took part to tell.')).toBeTruthy()
-  expect(screen.queryByText(/Keep it running|more people needed/)).toBeNull()
+  await screen.findByRole('heading', { name: 'Decided: Original form' })
+  expect(screen.getByText('Collecting data.')).toBeTruthy()
+  expect(screen.queryByText(/Keep running|people needed in total/)).toBeNull()
 })
 
 test('confidence chart starts collapsed and opens from its summary', async () => {
@@ -296,18 +296,41 @@ test('confidence chart starts collapsed and opens from its summary', async () =>
   expect(details.open).toBe(true)
   expect(screen.getByRole('img')).toBeTruthy()
 })
-test.each(['T4', 'T7-bayesian'])('%s tiles use stored exposures, elapsed days and the named leader probability', async name => {
+test.each(['T4', 'T7-bayesian'])('%s tiles show stored exposures and days with a probability only for Bayesian results', async name => {
   const snapshot = fixture(name)
   setup({ phases: [phaseFor(snapshot)], snapshot })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   const tiles = container.querySelectorAll('.xp-stat-tile')
-  expect(tiles).toHaveLength(3)
+  expect(tiles).toHaveLength(name === 'T4' ? 2 : 3)
   expect(tiles[0]?.querySelector('.xp-stat-tile-value')?.textContent).toBe(snapshot.exposures.total.toLocaleString('en-US'))
   expect(tiles[1]?.textContent).toMatch(/^Days\d+ of 28$/)
-  expect(tiles[2]?.querySelector('.xp-stat-tile-value')?.textContent).toBe(name === 'T4' ? '—' : '97.8%')
-  if (name !== 'T4') expect(tiles[2]?.querySelector('.xp-results-swatch')).toBeTruthy()
+  if (name !== 'T4') {
+    expect(tiles[2]?.querySelector('.xp-stat-tile-value')?.textContent).toBe('97.8%')
+    expect(tiles[2]?.querySelector('.xp-results-swatch')).toBeTruthy()
+  }
   expect(container.textContent).not.toContain('Mean')
+})
+
+test('a plain frequentist response omits both chance to win displays', async () => {
+  const frequentist = fixture('T7')
+  frequentist.method = 'frequentist' as typeof frequentist.method
+  setup({ phases: [phaseFor(frequentist)], snapshot: frequentist })
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(container.querySelectorAll('.xp-stat-tile')).toHaveLength(2)
+  expect(screen.queryByText('Chance to win')).toBeNull()
+})
+
+test('results-only readers use the frozen plan without reading the manager document', async () => {
+  const inconclusive = fixture('T9')
+  const round = { ...phaseFor(inconclusive), plannedDurationDays: 28 }
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(round.startedAt))
+  const fetcher = setup({ phases: [round], snapshot: inconclusive })
+  render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  await screen.findByRole('heading', { name: /^No clear winner yet\. Keep running to the planned end \(/ })
+  expect(screen.getByText('1 of 28')).toBeTruthy()
+  expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(false)
 })
 
 test.each([
@@ -337,13 +360,14 @@ test.each([
       ...(arm.capped ? { capped: { resolvedCap: 300, uncappedTotal: 999, cappedCount: 9 } } : {}) }))
     metric.comparisons = metric.comparisons.map(comparison => ({ ...comparison, chanceToWin: .71 }))
   }
-  setup({ phases: [phaseFor(stored)], snapshot: newest, ...(hasDecisionSnapshot ? { decisionSnapshot: stored } : {}),
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(newest.window.to))
+  setup({ phases: [{ ...phaseFor(stored), plannedDurationDays: 28 }], snapshot: newest, ...(hasDecisionSnapshot ? { decisionSnapshot: stored } : {}),
     decision: { phase: 1, winnerArm: 'variantA' }, series: response.series }, { ...doc, status })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   const tiles = container.querySelectorAll('.xp-stat-tile-value')
   expect(tiles[0]?.textContent).toBe(frozen ? '4,200' : '4,999')
-  expect(tiles[1]?.textContent).toBe(frozen ? '14 of 28' : '15 of 28')
+  expect(tiles[1]?.textContent).toBe(frozen ? '15 of 28' : '16 of 28')
   expect(tiles[2]?.textContent).toBe(frozen ? '97.8%' : '71.0%')
   const primary = screen.getByRole('table', { name: 'Registrations' })
   const variantRow = within(primary).getByRole('rowheader', { name: 'Shorter form' }).parentElement!
