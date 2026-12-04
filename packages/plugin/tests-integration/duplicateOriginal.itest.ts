@@ -224,7 +224,7 @@ function publish(collection: string, slug: string, fields: Record<string, unknow
 test.each([
   { collection: 'manual-pages', slug: 'manual', code: 'copy-not-enabled', message: PAGE_COPY.copyNotEnabled },
   { collection: 'protected-pages', slug: 'protected', code: 'copy-unavailable', message: PAGE_COPY.copyProtected },
-  { collection: 'localized-pages', slug: 'localized', code: 'copy-unavailable', message: PAGE_COPY.copyLocalized },
+  { collection: 'localized-pages', slug: 'localized', code: 'copy-unavailable', message: PAGE_COPY.copyLocalized() },
   { collection: 'pages', slug: 'copy-declined', code: 'copy-unavailable', message: PAGE_COPY.copyUnavailable },
 ])('$collection refuses $slug at planning and confirmation', async ({ collection, slug, code, message }) => {
   const original = await publish(collection, slug)
@@ -249,7 +249,7 @@ test('a new pending draft on the Original invalidates an existing plan', async (
   await harness.payload.update({ collection: 'pages', id: original.id, overrideAccess: true, draft: true, data: { title: 'Pending edits' } })
   const result = await invoke(manager, doc.id, await preview.json())
   expect(result.status).toBe(422)
-  expect(await result.json()).toMatchObject({ errors: [{ message: PAGE_COPY.copyOriginal }] })
+  expect(await result.json()).toMatchObject({ errors: [{ message: PAGE_COPY.copyOriginal() }] })
   const { docs } = await harness.payload.find({ collection: 'pages', overrideAccess: false, user: manager,
     where: { slug: { equals: 'pending-variant-a' } } })
   expect(docs).toEqual([])
@@ -260,7 +260,7 @@ test('an Experiment block on the published Original refuses copying', async () =
   const doc = await experiment('embedded-test', '/embedded')
   const result = await invoke(manager, doc.id)
   expect(result.status).toBe(422)
-  expect(await result.json()).toMatchObject({ errors: [{ message: PAGE_COPY.copyEmbeddedTest }] })
+  expect(await result.json()).toMatchObject({ errors: [{ message: PAGE_COPY.copyEmbeddedTest() }] })
 })
 
 test('a required unique non-address value rolls back both the draft and test edit', async () => {

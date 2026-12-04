@@ -1,4 +1,4 @@
-import type { ArmKey } from '../types/contracts.js'
+import type { ArmKey } from '../types/armKey.js'
 
 export const ARM_LABELS = {
   control: 'Original', variantA: 'Variant A', variantB: 'Variant B', variantC: 'Variant C', holdout: 'Holdout',

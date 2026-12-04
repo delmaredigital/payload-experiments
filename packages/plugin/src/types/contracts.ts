@@ -14,7 +14,8 @@ export type ExposurePolicy = 'render' | 'viewport' | 'pageview' | 'manual'
 export type ExperimentKind = 'block' | 'page' | 'flag' | 'code'
 export type Status = 'draft' | 'running' | 'stopped' | 'decided' | 'archived'
 export type UnitType = 'visitor' | 'user'
-export type ArmKey = 'control' | 'variantA' | 'variantB' | 'variantC' | 'holdout'
+import type { ArmKey } from './armKey.js'
+export type { ArmKey }
 export type ArmKind = 'control' | 'variant' | 'holdout'
 export interface TargetingRule { attribute: string; op: TargetingOp; value: string | number | boolean | string[] }
 export interface Arm { key: ArmKey; label: string; weight: number; kind: ArmKind; slot?: ArmSlot; params?: Record<string, unknown>; pageTarget?: string }
