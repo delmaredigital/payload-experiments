@@ -13,11 +13,17 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+## [0.5.1] - 2026-12-04
+
 ### plugin
 
 #### Added
 
-- Placement guards support per-locale publication status on Payload collections with localized drafts. Migration impact: none.
+- Collections with per-language publication status (`versions.drafts.localizeStatus`, the Payload 4 default for localized drafts) are supported. Each language's publish, unpublish and restore is checked against the tests that serve that language, a page counts as published while any language is published, and edits published during a test are recorded per language. The plugin no longer refuses to start on these collections. Migration impact: none.
+
+#### Changed
+
+- npm's homepage link points to the product page. Migration impact: none.
 
 ## [0.5.0] - 2026-12-04
 
