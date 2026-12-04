@@ -57,7 +57,8 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   const lastPlacements = useRef<{ key: string; value: PreflightResult['placements'] } | undefined>(undefined)
   if (preflight?.placements && !placementFailed) lastPlacements.current = { key: placementKey, value: preflight.placements }
   const placements = !placementFailed && !sharedDocument.preflightError && lastPlacements.current?.key === placementKey ? lastPlacements.current.value : undefined
-  const editorPage = embedded ? currentPuckDocument(window.location.pathname, surface.adminRoute, placements) ?? surface.editorPage : surface.editorPage
+  const editorDocument = embedded ? currentPuckDocument(window.location.pathname, surface.adminRoute, placements) : undefined
+  const editorPage = editorDocument ? { ...editorDocument, versionContent: surface.editorPage?.versionContent } : surface.editorPage
   const message = editorPlacementMessage(placements, editorPage, documentState.doc?.status)
   surface = { ...surface, editorPage, editorPlacementMessage: message }
   usePlacementNotice(surface.apiRoute, id, watching ? sharedDocument.preflightError ?? (placementFailed ? placementReadError(surface.apiRoute, id, surface.contentLocale) : message) : undefined, surface.contentLocale)

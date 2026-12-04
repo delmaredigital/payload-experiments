@@ -39,8 +39,8 @@ const row = (section: SectionId | 'header', next: (detail: unknown, ctx: Readine
 const versions = row('versions', detail => versionsNext(detailText(detail, C.versionFallback)))
 
 type ContentGuidance = { sentence: string; nextStep?: string }
-const samePage = (detail: Record<string, unknown>, page: { collection: string; id: string | number }) =>
-  detail.collection === page.collection && String(detail.id) === String(page.id)
+const samePage = (detail: Record<string, unknown>, page: { collection?: string; id?: string | number }) =>
+  page.id !== undefined && detail.collection === page.collection && String(detail.id) === String(page.id)
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
 function emptyContentGuidance(detail: unknown, ctx: ReadinessContext): ContentGuidance[] {

@@ -12,14 +12,15 @@ const puck = vi.hoisted(() => ({ dispatch: vi.fn(), item: { type: 'ExperimentSlo
 } }, missingItem: false, missingSelector: false, selection: 'other' as 'other' | 'none' }))
 
 const selectedItem = () => puck.selection === 'other' ? { type: 'Text', props: { id: 'other-block' } } : null
+const getSelectorForId = () => puck.missingSelector ? undefined : ({ index: 1, zone: 'root:default-zone' })
 vi.mock('@puckeditor/core', async importOriginal => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   return { ...await importOriginal<typeof import('@puckeditor/core')>(),
     FieldGroup: ({ children, label }: { children: import('react').ReactNode; label?: string }) => <div>{label}{children}</div>,
-    createUsePuck: () => (selector: (state: unknown) => unknown) => selector({ selectedItem: selectedItem(), getItemById: () => puck.item,
+    createUsePuck: () => (selector: (state: unknown) => unknown) => selector({ selectedItem: selectedItem(), getItemById: () => puck.item, getSelectorForId,
       config: { components: {} }, appState: { data: { root: { props: {} }, content: [] } } }),
     useGetPuck: () => () => ({ selectedItem: selectedItem(), getItemById: () => puck.missingItem ? undefined : puck.item, dispatch: puck.dispatch,
-      getSelectorForId: () => puck.missingSelector ? undefined : ({ index: 1, zone: 'root:default-zone' }) }),
+      getSelectorForId }),
   }
 })
 let doc: { name: string; status: Status; updatedAt: string; arms: Arm[] }

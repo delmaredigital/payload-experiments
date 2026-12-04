@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerOverlayPortal } from '@puckeditor/core'
 import type { DocId } from '../../types/contracts.js'
+import type { BlockVersionContent } from '../../testSurface/surface/contracts.js'
 import { TestSurface } from '../../testSurface/surface/test/TestSurface.js'
 import { Drawer } from '../../ui/Drawer.js'
 import { Button } from '../../ui/Button.js'
 import { TEST_PAGE } from '../../testSurface/copy/testPage.js'
-import { readSurface, useEditorSurface, type SurfaceState } from './editorSurface.js'
+import { readSurface, type SurfaceState } from './editorSurface.js'
 import { editorCopy as C } from './copy.js'
 import { publishExperiment } from './armsCache.js'
 import { readEditorPreflight } from './placementsCache.js'
@@ -16,8 +17,8 @@ import './editor.css'
 
 type ConfigureRoutes = ReturnType<typeof resolvePuckRoutes> & { contentLocale?: string }
 
-export function ConfigureTestDrawer({ id, routes, onClose }: {
-  id: DocId; routes: ConfigureRoutes; onClose: () => void
+export function ConfigureTestDrawer({ id, routes, versionContent, onClose }: {
+  id: DocId; routes: ConfigureRoutes; versionContent?: BlockVersionContent; onClose: () => void
 }) {
   const [title, setTitle] = useState(C.configure as string)
   const [state, setState] = useState<SurfaceState>({})
@@ -33,6 +34,7 @@ export function ConfigureTestDrawer({ id, routes, onClose }: {
   // Unknown permissions use the test page's authoritative admin access check.
   const testUrl = `${routes.admin}/experiments/${encodeURIComponent(id)}`
   const openUrl = state.surface && !state.surface.canManage && state.surface.canReadResults ? `${testUrl}/results` : testUrl
+  const editorPage = versionContent ? { versionContent } : undefined
   return <Drawer title={title} closeLabel={C.closeConfigure} onClose={onClose}
     actions={<Button variant={state.error === 'unavailable' ? 'primary' : 'link'} size="sm" href={openUrl} target="_blank" rel="noopener noreferrer">{C.openInTab}</Button>}>
     <div className="xp-configure-panel xp-test-surface" onClickCapture={event => {
@@ -40,14 +42,14 @@ export function ConfigureTestDrawer({ id, routes, onClose }: {
       const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
       if (link && !link.getAttribute('href')?.startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
     }}>
-      {state.surface ? <TestSurface id={id} surface={{ ...state.surface, contentLocale: routes.contentLocale }} embedded onTitleChange={setTitle}
+      {state.surface ? <TestSurface id={id} surface={{ ...state.surface, contentLocale: routes.contentLocale, editorPage }} embedded onTitleChange={setTitle}
         onDocument={doc => publishExperiment(id, doc)} requestPreflight={(signal, supersede) => readEditorPreflight(routes.api, id, signal, supersede, routes.contentLocale)} /> : <div role={state.error ? 'alert' : 'status'}><p>{state.error === 'forbidden' ? TEST_PAGE.forbidden : state.error ? C.setupUnavailable : TEST_PAGE.loading}</p>{state.error === 'unavailable' ? <Button onClick={() => setAttempt(value => value + 1)}>{C.retrySetup}</Button> : null}</div>}
     </div>
   </Drawer>
 }
 
 /** Separate document root, like the creation dialog: Puck has no ancestor handlers here. */
-export function openConfigureTestDrawer(source: HTMLElement, routes: ConfigureRoutes, id: DocId) {
+export function openConfigureTestDrawer(source: HTMLElement, routes: ConfigureRoutes, id: DocId, versionContent?: BlockVersionContent, onClose?: () => void) {
   // A canvas iframe's modal would cover only the canvas. Mount over the whole editor.
   const doc = source.ownerDocument.defaultView?.frameElement?.ownerDocument ?? source.ownerDocument
   const container = doc.createElement('div')
@@ -63,21 +65,25 @@ export function openConfigureTestDrawer(source: HTMLElement, routes: ConfigureRo
     if (closed) return
     closed = true
     queueMicrotask(() => { root.unmount(); release?.(); container.remove(); if (source.isConnected) source.focus() })
+    onClose?.()
   }
-  root.render(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
-    <ConfigureTestDrawer id={id} routes={routes} onClose={close} />
-  </div>)
-  return { close }
+  const updateVersionContent = (content: BlockVersionContent | undefined) => {
+    if (closed) return
+    root.render(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
+      <ConfigureTestDrawer id={id} routes={routes} versionContent={content} onClose={close} />
+    </div>)
+  }
+  updateVersionContent(versionContent)
+  return { close, updateVersionContent }
 }
 
 /** The canvas already has current permissions; use them without a second read. */
-export function ConfigureTestControl({ id, routes }: { id: DocId; routes: ConfigureRoutes }) {
+export function ConfigureTestControl({ id, routes, versionContent }: { id: DocId; routes: ConfigureRoutes; versionContent?: BlockVersionContent }) {
   const drawer = useRef<ReturnType<typeof openConfigureTestDrawer>>(undefined)
   useEffect(() => () => drawer.current?.close(), [id, routes.api])
-  return <Button variant="primary" onClick={event => { drawer.current?.close(); drawer.current = openConfigureTestDrawer(event.currentTarget, routes, id) }}>{C.configure}</Button>
-}
-export function ConfigureTestButton({ id, routes }: { id: DocId; routes: ConfigureRoutes }) {
-  const access = useEditorSurface(routes.api)
-  if (!access.surface || !access.surface.canManage && !access.surface.canReadResults) return null
-  return <ConfigureTestControl id={id} routes={routes} />
+  useEffect(() => { drawer.current?.updateVersionContent(versionContent) }, [versionContent])
+  return <Button variant="primary" onClick={event => {
+    drawer.current?.close()
+    drawer.current = openConfigureTestDrawer(event.currentTarget, routes, id, versionContent, () => { drawer.current = undefined })
+  }}>{C.configure}</Button>
 }

@@ -22,7 +22,7 @@ export function editorPlacementChecks(checks: PreflightResult['checks'], page: N
 
 /** Editor context is a hint for guidance only; Start still runs server preflight. */
 export function editorPlacementMessage(placements: PreflightResult['placements'] | undefined, page: SurfaceProps['editorPage'], status: Status | undefined): string | undefined {
-  if (!page || !placements || !status || status === 'decided' || status === 'archived') return
+  if (page?.id === undefined || !placements || !status || status === 'decided' || status === 'archived') return
   const here = placements.filter(p => p.collection === page.collection && String(p.id) === String(page.id))
   if (!here.length) return status === 'running' ? RUNNING_SAVE_PAGE : SAVE_PAGE
   if (!here.some(p => p.detail === 'Published')) return status === 'running' ? RUNNING_PUBLISH_PAGE : PUBLISH_PAGE

@@ -15,10 +15,13 @@ export type TestDocApi = Omit<DocumentApi, keyof FieldLifecycle> & Partial<Field
 /** Quick actions have a document reader and transition handlers, with no field editor. */
 export type ActionTestApi = Omit<TestDocApi, 'stage' | 'commit' | 'choosePage' | 'chosenPages' | 'mountDraft' | 'submitDraft' | 'trackDraft' | 'syncDocument'>
 
+export type BlockVersionContent = Partial<Record<ArmSlot, 'filled' | 'partial' | 'empty'>>
+
 /** Serialisable props the server root view passes to the surface (ADM-20). */
 export interface SurfaceProps {
   /** Present only when configuring a block from its page editor. */
-  editorPage?: { collection: string; id: string; versionContent?: Partial<Record<ArmSlot, 'filled' | 'partial' | 'empty'>> }
+  editorPage?: { collection: string; id: string; versionContent?: BlockVersionContent }
+    | { collection?: never; id?: never; versionContent: BlockVersionContent }
   editorPlacementMessage?: string
   adminRoute: string
   apiRoute: string

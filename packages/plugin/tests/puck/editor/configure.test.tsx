@@ -4,7 +4,7 @@ import { changeField, openSelect } from '../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 vi.hoisted(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) })
-import { Puck, useGetPuck, type Config } from '@puckeditor/core'
+import { Puck, useGetPuck, type Config, type Data } from '@puckeditor/core'
 import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 import { createExperimentSlotEditor } from '../../../src/puck/editor/ExperimentSlotEditor.js'
 import type { SurfaceProps } from '../../../src/testSurface/surface/contracts.js'
@@ -21,7 +21,7 @@ let saved: TestDocument
 let startRefusal = ''
 let read!: ReturnType<typeof useGetPuck>
 let actions: unknown[]
-function setup(status: TestDocument['status'] = 'draft', context = surface, count = 1) {
+function setup(status: TestDocument['status'] = 'draft', context = surface, content: Data['content'] = [block()]) {
   saved = { ...base, status, updatedAt: '2026-11-12T10:00:00Z', ...(status === 'decided' ? { decision: { phase: phase.phase, winnerArm: 'variantA' } } : {}) }
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/xp/editor-surface')) return response(context)
@@ -42,10 +42,10 @@ function setup(status: TestDocument['status'] = 'draft', context = surface, coun
     throw new Error(`Unrouted ${url}`)
   })
   vi.stubGlobal('fetch', fetcher)
-  const config: Config = { components: { ExperimentSlot: createExperimentSlotEditor({ routes: { api: '/api', admin: '/manage' } }) } }
+  const config: Config = { components: { ExperimentSlot: createExperimentSlotEditor({ routes: { api: '/api', admin: '/manage' } }), Text: { render: () => <p>Content</p> } } }
   function Probe() { read = useGetPuck(); return null }
   actions = []
-  const editor = <Puck config={config} data={{ root: { props: {} }, content: Array.from({ length: count }, (_, i) => block(i === 0 ? 'test-block' : `other-${i}`)) }} iframe={{ enabled: false }}
+  const editor = <Puck config={config} data={{ root: { props: {} }, content }} iframe={{ enabled: false }}
     onAction={action => { if (action.type === 'setUi' && 'itemSelector' in action.ui) actions.push(action.ui.itemSelector) }}>
     <Puck.Preview /><div data-testid="fields"><Puck.Fields /></div><Probe />
   </Puck>
@@ -128,7 +128,7 @@ test('results-only permissions use the admin reader surface with no management r
 })
 
 test('Start and Stop update all bound blocks without changing the page or reloading', async () => {
-  const fetcher = setup('draft', surface, 2)
+  const fetcher = setup('draft', surface, [block(), block('other-1')])
   const before = structuredClone(read().appState.data)
   const { drawer } = await open()
   const start = await within(drawer).findByRole('button', { name: 'Start' })
@@ -249,10 +249,84 @@ test('an empty draft loads full manager setup with zero host wiring and no resul
   const fetcher = setup()
   const { drawer } = await open('sidebar')
   expect(await within(drawer).findByLabelText('Test name')).toBeTruthy()
+  expect(within(drawer).getAllByText('Empty')).toHaveLength(2)
   expect(within(drawer).getByRole('button', { name: 'Start' })).toBeTruthy()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/results'))).toBe(false)
   // Sidebar shares the canvas permissions; each drawer session rechecks them.
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/xp/editor-surface'))).toHaveLength(2)
+})
+
+test('Set up test shows live version content before and after a page save', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  window.history.replaceState({}, '', '/manage/puck/pages/7')
+  try {
+    const item = block()
+    const fetcher = setup('draft', surface, [{ ...item, props: { ...item.props, experiment: null,
+      control: [{ type: 'Text', props: { id: 'original-text' } }], variantA: [{ type: 'Text', props: { id: 'variant-text' } }],
+    } }])
+    const original = fetcher.getMockImplementation()!
+    let placements: ReturnType<typeof preflight>['placements'] = []
+    fetcher.mockImplementation(async (url, init) => {
+      if (url.endsWith('/preflight')) return response({ ...preflight([{ code: 'no-placements', ok: placements.length > 0 }]), placements })
+      if (init?.method === 'POST') { saved = { ...saved, ...JSON.parse(String(init.body)), id: 'just-created' }; return response({ doc: saved }) }
+      return original(url, init)
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up test' }))
+    const drawer = within(await screen.findByRole('dialog'))
+    await drawer.findByRole('link', { name: 'Save this page to put the test on it.' })
+    expect(drawer.queryAllByText('Empty')).toHaveLength(0)
+    expect(drawer.getAllByText('Content ready')).toHaveLength(2)
+    expect((drawer.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
+
+    placements = [{ collection: 'pages', id: 7, title: 'Page', ok: true, detail: 'Published', slots: { control: 1, variantA: 1, variantB: 0, variantC: 0 } }]
+    now += 10_001
+    fireEvent.focus(window)
+    await waitFor(() => expect((drawer.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(drawer.getAllByText('Content ready')).toHaveLength(2)
+
+    act(() => {
+      const state = read()
+      const current = state.getItemById('test-block')!
+      state.dispatch({ type: 'replace', destinationIndex: 0, destinationZone: 'root:default-zone',
+        data: { ...current, props: { ...current.props, variantA: [], _visibility: { hidden: true } } },
+      })
+    })
+    expect(within(drawer.getByRole('article', { name: 'Variant A' })).getByText('Empty')).toBeTruthy()
+    expect(drawer.getAllByText('Content ready')).toHaveLength(1)
+  } finally { window.history.replaceState({}, '', '/') }
+})
+
+test('Configure test agrees with the canvas when a saved empty version has unsaved content', async () => {
+  window.history.replaceState({}, '', '/manage/puck/pages/7')
+  try {
+    const fetcher = setup()
+    const original = fetcher.getMockImplementation()!
+    const published = { collection: 'pages', id: 7, title: 'Page', ok: false, detail: 'Published',
+      slots: { control: 1, variantA: 0, variantB: 0, variantC: 0 } }
+    fetcher.mockImplementation(async (url, init) => url.endsWith('/preflight')
+      ? response({ ...preflight([{ code: 'empty-slot', ok: false, detail: [{ ...published, missing: ['variantA'] }] }]), placements: [published] })
+      : original(url, init))
+    act(() => {
+      const state = read()
+      const item = state.getItemById('test-block')!
+      state.dispatch({ type: 'replace', destinationIndex: 0, destinationZone: 'root:default-zone',
+        data: { ...item, props: { ...item.props, control: [{ type: 'Text', props: { id: 'original-text' } }],
+          variantA: [{ type: 'Text', props: { id: 'variant-text' } }] } },
+      })
+    })
+
+    const { drawer } = await open('sidebar')
+    const versions = within(await within(drawer).findByRole('region', { name: 'Versions' }))
+    const variant = within(versions.getByRole('article', { name: 'Short headline' }))
+    const readiness = within(within(drawer).getByRole('region', { name: 'Readiness' }))
+    const guidance = 'Short headline has unsaved content. Save and publish the page.'
+    expect(await versions.findByText(guidance)).toBeTruthy()
+    expect(variant.getByText('Content ready')).toBeTruthy()
+    expect(readiness.getByRole('link', { name: guidance })).toBeTruthy()
+    expect(within(drawer).queryAllByText(/Add content for/)).toHaveLength(0)
+    expect((readiness.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
+  } finally { window.history.replaceState({}, '', '/') }
 })
 
 test.each([401, 403, 500])('surface failure %s explains access or offers setup recovery and Retry', async status => {

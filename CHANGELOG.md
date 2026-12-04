@@ -31,6 +31,8 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 
 - Fixed: Results show Chance to win only for Bayesian analyses. Migration impact: update host tests and screenshots that match plugin UI strings.
 
+- Fixed: the Puck **Configure test** drawer shows which versions have content on the canvas, including before the page is saved. Migration impact: none.
+
 #### Added
 
 - The results endpoint's `phases[]` entries include `plannedDurationDays` for test rounds. Migration impact: none.
