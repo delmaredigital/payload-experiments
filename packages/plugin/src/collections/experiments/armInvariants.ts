@@ -1,6 +1,6 @@
 import type { Arm, ExperimentKind } from '../../types/contracts.js'
 import type { ArmIssueCode } from '../../types/endpoints.js'
-import { ARM_LABELS, controlVersionLabel, controlVersionName } from '../../labels/arms.js'
+import { ARM_LABELS, controlVersionName } from '../../labels/arms.js'
 
 export interface ArmIssue { code: ArmIssueCode; armIndex?: number; armKey?: string; message: string }
 
@@ -21,8 +21,8 @@ export function checkArms(arms: Arm[], kind: ExperimentKind): ArmIssue[] {
     issue('weights-total', 'Group shares must be whole numbers that add up to exactly 100.')
   }
   const controls = arms.filter(arm => arm.kind === 'control')
-  const controlLabel = controlVersionLabel(controls[0]?.label)
-  if (controls.length !== 1) issue('control-count', `Exactly one ${controlLabel} is required.`)
+  const controlLabel = controls[0]?.label
+  if (controls.length !== 1) issue('control-count', 'Exactly one version must be the one visitors see today.')
   if (arms.some((arm, index) => arm.kind === 'control' && index !== 0)) issue('control-first', `${controlVersionName(controlLabel, true)} must be first.`)
   if (arms.filter(arm => arm.kind === 'holdout').length > 1) issue('holdout-count', 'Only one Holdout is allowed.')
   if (arms.some((arm, index) => arm.kind === 'holdout' && index !== arms.length - 1)) issue('holdout-last', 'The Holdout must be the last group.')
@@ -37,7 +37,7 @@ export function checkArms(arms: Arm[], kind: ExperimentKind): ArmIssue[] {
       if (arm.kind === 'holdout') {
         if (arm.slot != null) issue('invalid-key', `The Holdout has no content of its own; it sees ${controlVersionName(controlLabel)}.`, index)
       } else {
-        if (!arm.slot || arm.slot !== arm.key) issue('slot-required', `Each ${controlLabel} and Variant needs its own content area.`, index)
+        if (!arm.slot || arm.slot !== arm.key) issue('slot-required', 'Each version needs its own content area.', index)
         if (arm.slot && slots.has(arm.slot)) issue('duplicate-slot', 'Two groups cannot share the same content area.', index)
         if (arm.slot) slots.add(arm.slot)
       }

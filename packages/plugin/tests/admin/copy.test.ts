@@ -10,8 +10,37 @@ import * as clickGoalCopy from '../../src/goals/picker/copy.js'
 import * as labels from '../../src/testSurface/labels.js'
 import { STATUS_TOOLTIPS } from '../../src/admin/copy/status.js'
 import { API_MESSAGES, refusalMessage } from '../../src/testSurface/copy/common.js'
+import { PAGE_COPY } from '../../src/testSurface/copy/pages.js'
+import { controlVersionName } from '../../src/labels/arms.js'
 import type { ArmKey, ExperimentKind, Status } from '../../src/types/contracts.js'
 import type { VerdictCode } from '../../src/types/snapshot.js'
+
+test.each([
+  [undefined, 'the Original', 'The Original'],
+  ['Original', 'the Original', 'The Original'],
+  ['original', 'the original', 'The original'],
+  ['ORIGINAL', 'the ORIGINAL', 'The ORIGINAL'],
+] as const)('uses the default article for control label %s', (label, inline, sentenceStart) => {
+  expect(controlVersionName(label)).toBe(inline)
+  expect(controlVersionName(label, true)).toBe(sentenceStart)
+})
+
+test('capitalizes a lowercase custom control name only at sentence start', () => {
+  expect(controlVersionName('current page')).toBe('current page')
+  expect(controlVersionName('current page', true)).toBe('Current page')
+})
+
+test.each([
+  ['copyChanged', 'Old hero', 'The test, Old hero, or the proposed address changed. Check the latest details before making the copy.'],
+  ['copyAsk', 'Old hero', 'Ask someone with permission to make a copy of Old hero.'],
+  ['copyContent', 'Old hero', 'Copy the content from Old hero.'],
+  ['copyChooseOriginal', 'Old hero', 'Choose Old hero before making a test version.'],
+  ['copyRouting', 'Old hero', "During the test, visitors stay at Old hero's address while the test uses the copy's address behind the scenes."],
+  ['copyLocalized', 'current page', 'Current page has fields for different languages, so make the copy in the page editor.'],
+  ['copyEmbeddedTest', 'current page', 'Current page contains a test block, so make the copy in the page editor.'],
+] as const)('%s uses the saved control label %s', (message, label, expected) => {
+  expect(PAGE_COPY[message](label)).toBe(expected)
+})
 
 test.each([
   ['not-found', 422], [undefined, 404], ['not-found', 404],

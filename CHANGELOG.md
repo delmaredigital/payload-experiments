@@ -23,7 +23,7 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 
 - Fixed: the new-test wizard labels its steps by editor when a page type supports both the Puck editor and the page editor. For page types that use only the page editor, the wizard says to open the page before choosing a block. Migration impact: update host tests and screenshots that match plugin UI strings.
 
-- Fixed: status, page editor and block messages use the test's own control label instead of always saying "the Original". Migration impact: update host tests and screenshots that match plugin UI strings.
+- Fixed: status, readiness, validation, copy and block messages use the test's own control label instead of always saying "the Original". Migration impact: update host tests and screenshots that match plugin UI strings.
 
 ## [0.4.0-rc.11] - 2026-12-03
 

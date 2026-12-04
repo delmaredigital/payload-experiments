@@ -116,12 +116,13 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
     if ('error' in prepared) throw prepared.error
     const { input, at, caps } = prepared
+    const controlLabel = current.arms.find(arm => arm.kind === 'control')?.label
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
     if (current.kind === 'block') {
       const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], system)
       placementDocs = rescan.docs
       const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements, system)) }).find(check => !check.ok)
-      if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail)
+      if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail, controlLabel)
     }
     if (current.kind === 'page') {
       // Independent experiment/layer locks do not serialize overlapping pages.
@@ -156,7 +157,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       const defaults = state.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
       current.arms = current.arms.map(arm => arm.kind === 'control' ? { ...arm, params: defaults?.[point.id]?.params ?? point.defaultParams } : arm)
       const recheck = checkStart({ ...input, experiment: current }).find(check => !check.ok)
-      if (recheck && recheck.code !== 'page-targets-unchecked' && recheck.code !== 'make-content-unsupported') refuse(recheck.code, recheck.detail)
+      if (recheck && recheck.code !== 'page-targets-unchecked' && recheck.code !== 'make-content-unsupported') refuse(recheck.code, recheck.detail, controlLabel)
     }
     if (input.metrics.some(metric => metric.source.startsWith('click:'))) {
       const content = await detached(req, () => goalContent(req, options, current, placementDocs))

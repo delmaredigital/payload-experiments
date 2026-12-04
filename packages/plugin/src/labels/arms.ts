@@ -8,8 +8,9 @@ export function controlVersionLabel(label?: string): string {
   return (typeof label === 'string' && label.trim()) || ARM_LABELS.control
 }
 
-/** Keep the article used with the default name, and use custom names as saved. */
+/** Use an article with the default name and capitalize the phrase at sentence start. */
 export function controlVersionName(label?: string, sentenceStart = false): string {
   const name = controlVersionLabel(label)
-  return name === ARM_LABELS.control ? `${sentenceStart ? 'The' : 'the'} ${name}` : name
+  if (name.toLowerCase() === ARM_LABELS.control.toLowerCase()) return `${sentenceStart ? 'The' : 'the'} ${name}`
+  return sentenceStart ? name.replace(/\p{L}/u, letter => letter.toUpperCase()) : name
 }

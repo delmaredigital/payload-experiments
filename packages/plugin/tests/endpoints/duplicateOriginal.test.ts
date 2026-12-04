@@ -1,8 +1,12 @@
 import type { Field, PayloadRequest } from 'payload'
 import { expect, test, vi } from 'vitest'
-import { preparePageCopy } from '../../src/endpoints/duplicateOriginal.js'
+import { XP_IF_UPDATED_AT_HEADER } from '../../src/constants.js'
+import { handleDuplicateOriginal, preparePageCopy } from '../../src/endpoints/duplicateOriginal.js'
 import { PAGE_COPY } from '../../src/testSurface/copy/pages.js'
 import type { ExperimentsPageCollection } from '../../src/types/contracts.js'
+import { createFakeExecutor } from '../_fakes/executor.js'
+import { fakePayload } from '../_fakes/payload.js'
+import { fakeReq } from '../_fakes/req.js'
 import { sampleOptions } from '../collections/fixtures.js'
 
 const published = { id: 10, slug: 'news', title: 'News', updatedAt: '2026-12-02T11:00:00.000Z', _status: 'published' }
@@ -64,6 +68,33 @@ test('refuses a registered Experiment block on the Original', async () => {
 test('copy refusal identifies a pending draft by the saved control label', async () => {
   const { plan } = setup({ latest: { ...published, _status: 'draft' }, controlLabel: 'Control' })
   await expect(plan()).rejects.toMatchObject({ message: 'Control needs a published page with no pending edits before it can be copied here.' })
+})
+
+test('the locked stale-edit refusal uses the control label read inside the transaction', async () => {
+  const updatedAt = '2026-12-02T12:00:00.000Z'
+  const executor = createFakeExecutor({ results: [
+    { rows: [] }, // Experiment lock.
+    { rows: [{ xid: '10' }] },
+    { rows: [] }, // Page path lock.
+    { rows: [{ updatedAt }] },
+  ] })
+  const current = { ...testDoc, id: '1', updatedAt, arms: [{ ...testDoc.arms[0]!, label: 'Old hero' }, testDoc.arms[1]!] }
+  const before = { ...current, updatedAt: testDoc.updatedAt, arms: [{ ...current.arms[0]!, label: 'Earlier hero' }, current.arms[1]!] }
+  const findByID = vi.fn().mockResolvedValueOnce(before).mockResolvedValueOnce(current)
+  const duplicate = vi.fn()
+  const payload = fakePayload({ executor, overrides: { findByID, duplicate } })
+  const req = fakeReq({ payload, routeParams: { id: '1' }, headers: { [XP_IF_UPDATED_AT_HEADER]: before.updatedAt }, body: JSON.stringify({
+    arm: 'variantA', phase: before.phase, updatedAt: before.updatedAt, path: '/blog/news-variant-a', title: 'News',
+    originalId: published.id, originalUpdatedAt: published.updatedAt,
+  }) })
+
+  await expect(handleDuplicateOriginal(req, { options: sampleOptions() })).rejects.toMatchObject({
+    code: 'stale-edit', status: 409,
+    message: 'The test, Old hero, or the proposed address changed. Check the latest details before making the copy.',
+  })
+  expect(executor.calls.at(-1)?.text).toContain('FOR NO KEY UPDATE')
+  expect(payload.dbCalls.map(call => call.method)).toEqual(['beginTransaction', 'rollbackTransaction'])
+  expect(duplicate).not.toHaveBeenCalled()
 })
 
 test('an overrides callback can decline the proposed address', async () => {

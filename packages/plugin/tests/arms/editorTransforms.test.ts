@@ -83,3 +83,12 @@ test('writeArms transforms and PATCHes an accepted fresh document with its times
   })
   expect(publish.mock.calls).toEqual([[fresh], [saved]])
 })
+
+test('writeArms names the control in validation and refuses the invalid PATCH', async () => {
+  const fresh: EditorExperiment = { name: 'Example', status: 'draft', updatedAt: 'fresh', arms: pair() }
+  fresh.arms[0]!.label = 'Old hero'
+  const fetcher = vi.fn(async () => Response.json(fresh))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(writeArms('/api/xp-experiments/test', arms => [...arms].reverse(), vi.fn())).rejects.toThrow('Put Old hero first.')
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/xp-experiments/test?depth=0', { credentials: 'include', cache: 'no-store' })
+})

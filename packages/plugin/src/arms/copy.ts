@@ -1,9 +1,9 @@
 import type { ArmIssueCode } from '../types/endpoints.js'
-import { controlVersionLabel, controlVersionName } from '../labels/arms.js'
+import { controlVersionName } from '../labels/arms.js'
 
 export const ISSUE_COPY = {
   'weights-total': 'Weights must add up to 100%. They add up to {total}% now.',
-  'control-count': (label?: string) => `Include exactly one ${controlVersionLabel(label)}.`,
+  'control-count': 'Include exactly one version that visitors see today.',
   'control-first': (label?: string) => `Put ${controlVersionName(label)} first.`,
   'holdout-last': 'Put the holdout last.',
   'holdout-count': 'Include only one holdout.',

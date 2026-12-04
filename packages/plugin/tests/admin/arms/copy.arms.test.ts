@@ -11,14 +11,13 @@ test('copy covers all ten shared issue codes and uses user vocabulary', () => {
   for (const value of [...issues, ...Object.values(copy), holdout('Control'), ...Object.values(GROUP_LABELS)]) expect(value).not.toMatch(/\b(arms?|phases?)\b/i)
 })
 
-test.each([
-  ['control-count', 'Include exactly one Original.', 'Include exactly one Control.'],
-  ['control-first', 'Put the Original first.', 'Put Control first.'],
-] as const)('%s uses the saved name for the control', (code, original, custom) => {
-  const issue = { code, message: '' }
-  expect(issueMessage(issue, 100)).toBe(original)
-  expect(issueMessage(issue, 100, 'Control')).toBe(custom)
-  expect(issueMessage(issue, 100, 'Control')).not.toContain('Original')
+test.each([undefined, 'Old hero'])('control count describes the role with label %s', label => {
+  expect(issueMessage({ code: 'control-count', message: '' }, 100, label)).toBe('Include exactly one version that visitors see today.')
+})
+test('control order uses the saved name for the control', () => {
+  const issue = { code: 'control-first', message: '' }
+  expect(issueMessage(issue, 100)).toBe('Put the Original first.')
+  expect(issueMessage(issue, 100, 'Old hero')).toBe('Put Old hero first.')
 })
 test('required copy is verbatim and unknown codes fall back to server messages', () => {
   expect(ISSUE_COPY['invalid-key']).toBe('Use the standard group names: Original, Variant A–C, Holdout.')

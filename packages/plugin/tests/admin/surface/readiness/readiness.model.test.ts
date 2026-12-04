@@ -46,14 +46,14 @@ const fixtures = {
   'invalid-targeting-rule': ['who', { attributes: ['country'] }, 'Fix the rule: country.'],
   'undeclared-targeting-key': ['who', { attributes: ['country'] }, "Remove the rule on country: it isn't available."],
   'weights-total': ['versions', [{ message: 'Group shares must total 100.' }], 'Fix the versions: Group shares must total 100.'],
-  'control-count': ['versions', [{ message: 'Exactly one Original is required.' }], 'Fix the versions: Exactly one Original is required.'],
+  'control-count': ['versions', [{ message: 'Exactly one version must be the one visitors see today.' }], 'Fix the versions: Exactly one version must be the one visitors see today.'],
   'control-first': ['versions', [{ message: 'The Original must be first.' }], 'Fix the versions: The Original must be first.'],
   'holdout-count': ['versions', [{ message: 'Only one Holdout is allowed.' }], 'Fix the versions: Only one Holdout is allowed.'],
   'holdout-last': ['versions', [{ message: 'The Holdout must be the last group.' }], 'Fix the versions: The Holdout must be the last group.'],
   'variant-count': ['versions', [{ message: 'At most three variants are allowed.' }], 'Fix the versions: At most three variants are allowed.'],
   'invalid-key': ['versions', [{ message: 'Use the standard names.' }], 'Fix the versions: Use the standard names.'],
   'duplicate-key': ['versions', [{ message: 'Each group can appear only once.' }], 'Fix the versions: Each group can appear only once.'],
-  'slot-required': ['versions', [{ message: 'Each version needs content.' }], 'Fix the versions: Each version needs content.'],
+  'slot-required': ['versions', [{ message: 'Each version needs its own content area.' }], 'Fix the versions: Each version needs its own content area.'],
   'duplicate-slot': ['versions', [{ message: 'Two groups cannot share content.' }], 'Fix the versions: Two groups cannot share content.'],
 } satisfies Record<ReadinessCode, Fixture>
 const ctx = { ...doc, flagPoint: 'ask', flagPoints: [{ id: 'ask', params: { headline: { type: 'text' as const, label: 'Headline text' } } }] }

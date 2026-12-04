@@ -868,7 +868,7 @@ test('saved names, including Control, agree in tabs, sidebar, traffic and conten
   doc.arms[0]!.label = 'Control'; doc.arms[1]!.label = 'Short ask'
   await mount()
   const header = chrome()
-  expect(header.getByText('This block shows the Control to everyone until the test starts.')).toBeTruthy()
+  expect(header.getByText('This block shows Control to everyone until the test starts.')).toBeTruthy()
   expect(screen.getByRole('tab', { name: 'Control' })).toBeTruthy()
   expect(fields().getByRole('group', { name: 'Control' })).toBeTruthy()
   expect((fields().getByRole('textbox', { name: 'Control Name' }) as HTMLInputElement).value).toBe('Control')
@@ -1556,11 +1556,20 @@ test.each(['draft', 'running'] as const)('holdout has a plain marker and only th
   expect(current()).toEqual([fields().getByRole('group', { name: 'Variant A' })])
 })
 
-test('the holdout card names the saved control version', async () => {
-  doc.arms[0]!.label = 'Control'
+test.each([['Original', 'the Original'], ['Old hero', 'Old hero']])('draft, copy and holdout guidance agree for %s', async (label, name) => {
+  doc.arms[0]!.label = label
   doc.arms.push({ key: 'holdout', kind: 'holdout', label: 'Holdout', weight: 0 })
   await mount()
   const holdout = fields().getByRole('group', { name: 'Holdout' })
-  expect(within(holdout).getByText('Holdout visitors see Control.')).toBeTruthy()
-  expect(holdout.textContent).not.toContain('Original')
+  expect(within(holdout).getByText(`Holdout visitors see ${name}.`)).toBeTruthy()
+  expect(fields().getByText(`Add content to ${name} before copying it.`)).toBeTruthy()
+  expect(chrome().getByText(`This block shows ${name} to everyone until the test starts.`)).toBeTruthy()
+})
+
+test('the traffic editor names the saved control in its live validation', async () => {
+  doc.arms[0]!.label = 'Old hero'
+  doc.arms.reverse()
+  await mount()
+  changeField(fields().getByRole('spinbutton', { name: 'Old hero traffic (%)' }), { target: { value: '60' } })
+  expect((await fields().findByText('Put Old hero first.')).getAttribute('role')).toBe('alert')
 })

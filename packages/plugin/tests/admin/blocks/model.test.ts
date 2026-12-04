@@ -24,23 +24,27 @@ test.each([
   [{ ...live, status: 'decided', winnerArm: 'variantA', rollout: true }, 'Decided: visitors see New hero; a holdout still sees the Original.'],
   [{ ...live, status: 'archived', winnerArm: 'control' }, 'Archived: the Original won. This block shows Original. Use Unwrap to keep its content without the Test block. View the results on the test.'],
   [{ ...live, status: 'archived', winnerArm: 'variantA' }, 'Archived: this block keeps serving New hero, with the Original as a fallback if it is empty. View the results on the test.'],
-  [{ ...live, status: 'archived', winnerArm: 'variantA', discarded: true }, 'Winner discarded: this block shows the Original. Use Unwrap to replace it with the Original content.'],
-  [{ ...live, status: 'archived' }, 'Archived without a winner: this block shows the Original. Use Unwrap to replace it with the Original content.'],
+  [{ ...live, status: 'archived', winnerArm: 'variantA', discarded: true }, 'Winner discarded: this block shows the Original. Use Unwrap to replace it with the content of the Original.'],
+  [{ ...live, status: 'archived' }, 'Archived without a winner: this block shows the Original. Use Unwrap to replace it with the content of the Original.'],
   [{ missing: true }, "This block's test was deleted; the page shows the Original."],
   [{ deleted: true }, "This block's test was deleted; the page shows the Original."],
 ] as Array<[BlockStatus, string]>)('status %j uses authored sentence', (status, sentence) => expect(statusSentence(status)).toBe(sentence))
 test.each([
   { status: 'draft' },
-  { status: 'stopped' },
   { status: 'decided', winnerArm: 'variantA', rollout: true },
   { status: 'archived', winnerArm: 'variantA' },
   { status: 'archived', winnerArm: 'control' },
-  { status: 'archived', winnerArm: 'variantA', discarded: true },
-  { status: 'archived' },
 ] satisfies Array<Partial<LiveBlockStatus>>)('status %j names the saved control', changes => {
   const message = statusSentence({ ...live, ...changes, arms: [{ key: 'control', label: 'Control' }, live.arms[1]!] })
   expect(message).toContain('Control')
   expect(message).not.toContain('Original')
+})
+test.each([
+  [{ status: 'stopped' }, 'Stopped: visitors see Old hero.'],
+  [{ status: 'archived', winnerArm: 'variantA', discarded: true }, 'Winner discarded: this block shows Old hero. Use Unwrap to replace it with the content of Old hero.'],
+  [{ status: 'archived' }, 'Archived without a winner: this block shows Old hero. Use Unwrap to replace it with the content of Old hero.'],
+] as const)('status %j uses the full sentence for a custom control label', (changes, expected) => {
+  expect(statusSentence({ ...live, ...changes, arms: [{ key: 'control', label: 'Old hero' }, live.arms[1]!] })).toBe(expected)
 })
 test('block confirmations and empty-winner fallback retain the default and accept a saved label', () => {
   for (const [message, fallback] of [

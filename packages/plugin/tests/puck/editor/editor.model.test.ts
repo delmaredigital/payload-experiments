@@ -146,7 +146,7 @@ test('current document can match either saved version’s custom editor pathname
 
 test('saved first-version names drive tabs and notices, while the default stays Original', () => {
   expect(tabsFor({ arms: [{ key: 'control', kind: 'control', label: 'Control' }] })).toEqual([{ slot: 'control', label: 'Control' }])
-  expect(bannerFor('draft', undefined, 'Control')).toBe('This block shows the Control to everyone until the test starts.')
+  expect(bannerFor('draft', undefined, 'Control')).toBe('This block shows Control to everyone until the test starts.')
   expect(tabsFor()).toEqual([{ slot: 'control', label: 'Original' }])
 })
 
