@@ -74,7 +74,7 @@ const samples: Record<string, unknown[][]> = {
   pageGuardCopy: [['Example', 'running'], ['Example', 'decided'], ['Example', 'archived'], ['Example', 'archived', 'original']],
   versionPageUnavailableCopy: [['/example', 'running'], ['/example', 'decided']], versionPageUncheckedCopy: [['/example', 'running'], ['/example', 'decided']],
   groupShare: [['50', 'Original'], ['50', 'Shorter form']],
-  moreDays: [['1'], ['2']], staleExperiment: [[undefined], ['Earlier test']],
+  keepRunningTo: [['Dec 11, 2026']], pastPlannedEnd: [['Dec 11, 2026']], moreDays: [['1'], ['2']], staleExperiment: [[undefined], ['Earlier test']],
   placementNext: [['Example', ''], ['Example', 'Example']],
   contentNext: [['Original'], ['Original', 'Home']],
   draftContentNext: [['Original', 'Home']], unsavedContentNext: [['Original']], partialContentNext: [['Original', 'Home']],
@@ -112,7 +112,7 @@ const samples: Record<string, unknown[][]> = {
   morePages: [[1], [2]], changedPages: [[1], [2]], unreadablePages: [[1, 1], [2, 2], [1, 2]],
   metricUnavailable: ['source-failed', 'source-unavailable', 'unit-type-unavailable', 'non-finite-values', 'non-finite-covariates', 'budget', 'not-supplied', 'analysis-failed', 'secret-value'].map(reason => ['Example', reason]),
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
-  runningCopy: [['Example', 100, 10], [null, null, null]],
+  runningCopy: [['Example', 100, 2], ['Example', 100, 1], ['Example', 100, 0], [null, null, null]],
 }
 function strings(value: unknown, name = '', skipAdvanced = false): string[] {
   // Identity, not filename or export-name matching: no other object is exempt.

@@ -21,7 +21,7 @@ test.each(Object.keys(fixtures))('%s model outputs use user vocabulary', name =>
   userWords(roundOptions([phase]))
   userWords(guardrailChips(snapshot))
   const input = { snapshot, phaseKind: snapshot.phaseKind, status: snapshot.phaseKind === 'rollout' ? 'decided' as const : 'running' as const }
-  userWords(powerLine(input))
+  userWords(powerLine(input, copy.RESULTS_COPY.plannedEnd))
   userWords(collectingLine(input))
   userWords(rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' }))
   userWords(verdictLabel(snapshot))

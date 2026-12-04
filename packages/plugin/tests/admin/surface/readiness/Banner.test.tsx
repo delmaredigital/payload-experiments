@@ -165,7 +165,18 @@ test('running sentence omits unknown parts and offers only the three status acti
   expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Add a goal', 'Let more people in', 'Stop'])
   expect(fetcher).not.toHaveBeenCalled()
 })
+test.each([
+  ['2026-11-27T12:01:00', 'about 2 days to go'],
+  ['2026-11-28T12:01:00', 'last planned day'],
+  ['2026-11-29T12:01:00', 'past the planned end'],
+])('the banner and results header show the planned time left on %s', (now, countdown) => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(now).getTime())
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
+  render(<><Banner {...p} /><ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null} children={null} /></>)
+  expect(screen.getAllByText(`Running since Nov 1, 2026 · ${countdown}`)).toHaveLength(2)
+})
 test('running people count comes from the summary with results access, once per mount and status', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 2, 12).getTime())
   const fetcher = vi.fn().mockImplementation(async () => response({ xp1: { exposures: 1200, days: 1, verdict: null } }))
   vi.stubGlobal('fetch', fetcher)
   const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })

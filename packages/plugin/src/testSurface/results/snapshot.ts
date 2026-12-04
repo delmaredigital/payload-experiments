@@ -14,3 +14,8 @@ export type DisplaySnapshot = Snapshot | LegacySnapshot
 export function isLegacySnapshot(snapshot: DisplaySnapshot): snapshot is LegacySnapshot {
   return snapshot.winnerArm === undefined || snapshot.minExposuresPerArm === undefined
 }
+
+/** Test snapshots store null by design; current rollouts record the shipped winner. */
+export function hasMissingRolloutWinner(snapshot: DisplaySnapshot): boolean {
+  return !isLegacySnapshot(snapshot) && snapshot.phaseKind === 'rollout' && snapshot.winnerArm === null
+}

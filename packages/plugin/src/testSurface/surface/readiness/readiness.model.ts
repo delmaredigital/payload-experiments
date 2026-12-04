@@ -4,6 +4,7 @@ import type { ReadinessCode, PreflightResult } from '../../../types/endpoints.js
 import type { SerializedFlagPoint } from '../../../types/admin.js'
 import type { TestDocument } from '../testDocument.model.js'
 import type { DateFormatter } from '../../format/date.js'
+import { roundProgress } from '../../format/roundProgress.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
@@ -254,9 +255,7 @@ export function displayDate(value: unknown, formatDate: DateFormatter): string |
 }
 
 export function daysRemaining(doc: TestDocument, now: number): number | null {
-  const days = doc.analysis?.plannedDurationDays
-  const start = typeof doc.startedAt === 'string' ? Date.parse(doc.startedAt) : NaN
-  return typeof days === 'number' && days > 0 && Number.isFinite(start) ? Math.max(0, Math.ceil(days - (now - start) / 86_400_000)) : null
+  return roundProgress(doc.startedAt, doc.analysis?.plannedDurationDays, now).daysToGo
 }
 
 function pageArm(path: string, ctx: ReadinessContext) {

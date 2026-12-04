@@ -10,6 +10,7 @@ import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.
 import type { SurfaceProps } from '../contracts.js'
 import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
 import { relativeTime } from '../../format/date.js'
+import { roundProgress } from '../../format/roundProgress.js'
 import { useDateFormatter } from '../../format/useDateFormatter.js'
 import { TEST_PAGE } from '../../copy/testPage.js'
 import { LifecycleButton } from '../../actions/LifecycleAction.js'
@@ -24,7 +25,8 @@ import { DataTable, Swatch } from '../../results/DataTable.js'
 import { formatCount, formatCurrency, formatPercent } from '../../results/format.js'
 import { DataQualityPanel } from '../../results/DataQualityPanel.js'
 import { CiChart } from '../../results/CiChart.js'
-import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, verdictCard } from '../../results/results.model.js'
+import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
+import { hasMissingRolloutWinner } from '../../results/snapshot.js'
 import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
 import { DecideDialog } from '../../actions/DecideDialog.js'
@@ -47,6 +49,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const formatDate = useDateFormatter()
   const results = useResults(id, surface, documentVersion)
   const { api, doc, round, phases, state, data } = results
+  const managerDoc = liveDocument ?? doc
   const manage = surface.canManage && surface.canReadResults
   const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
   const [checks, setChecks] = useState<PreflightResult['checks']>([])
@@ -97,7 +100,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const newestRound = defaultRound({ phases, status: 'running' })
   const latestPhase = phases.find(phase => phase.phase === newestRound)
   const decision = data?.decision ?? doc?.decision
-  const status = liveDocument?.status ?? doc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
+  const status = managerDoc?.status ?? (data?.decision ? 'decided' : latestPhase?.phaseKind === 'test' && latestPhase.endedAt === null ? 'running' : 'stopped')
   // ADM-06b: an older round never inherits the live test's running status.
   const lineStatus = !statusReadPending && status === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
@@ -106,7 +109,14 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const winner = phase?.arms.find(arm => arm.key === decision?.winnerArm)?.label ?? armLabel(decision?.winnerArm ?? 'control')
   const control = phase?.arms.find(arm => arm.kind === 'control')
     ?? phases.find(item => item.phase === decision?.phase)?.arms.find(arm => arm.kind === 'control')
-  const card = shown ? verdictCard({ snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner, controlLabel: control?.label }) : null
+  const planned = phase?.plannedDurationDays ?? (phase?.phaseKind === 'test' && lineStatus === 'running' ? managerDoc?.analysis?.plannedDurationDays : undefined)
+  const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
+    lineStatus === 'running' ? Date.now() : Date.parse(shown?.window.to ?? ''))
+  const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
+  const card = shown ? verdictCard({
+    snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
+    controlLabel: control?.label, keepRunningAction: planLine,
+  }) : null
   const placementLabels = usePlacementLabels({
     details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
     apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
@@ -117,9 +127,9 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ? snapshot.health?.find(item => item.code === 'rapid-browser-events') : undefined
   const qualitySnapshot = shown && latestActivity && !shown.health?.some(item => item.code === latestActivity.code)
     ? { ...shown, health: [...(shown.health ?? []), latestActivity] } : shown
+  const qualityItems = phase && qualitySnapshot ? dataQuality(qualitySnapshot, context) : []
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
-  const managerDoc = liveDocument ?? doc
   const lifecycle = managerDoc || data ? availableActions({ ...managerDoc, status, kind: managerDoc?.kind ?? 'block', decision: managerDoc?.decision as ActionDecision,
     canManage: surface.canManage, canReadResults: surface.canReadResults }) : []
   const decisionRound = phase?.phaseKind === 'test' && round === newestRound && (liveDocument?.phase == null || liveDocument.phase === round)
@@ -163,8 +173,6 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
   const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
     ? leadingComparison?.chanceToWin : undefined
-  const days = shown ? Math.max(0, Math.floor((Date.parse(shown.window.to) - Date.parse(phase?.startedAt ?? shown.window.from)) / 86400000)) : undefined
-  const planned = doc?.analysis?.plannedDurationDays
   const content = <div className="xp-results" style={{ color: theme.color.text }}>
     {actionError ? <Banner tone="error">{actionError}</Banner> : null}
     {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{refresh}{Object.values(roundActions)}</div>{released}</> : null}
@@ -174,23 +182,24 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
     {phase && shown ? <>
-      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, plannedDurationDays: round === newestRound ? doc?.analysis?.plannedDurationDays : undefined }, formatDate)}
-        guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus })}
+      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound })}
+        guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
         browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
       {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
       <div className="xp-stat-tiles">
         <StatTile label={C.people} value={formatCount(shown.exposures.total)} />
-        <StatTile label={C.days} value={planned ? daysOfPlan(formatCount(days), formatCount(planned)) : formatCount(days)} />
-        <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} />
+        <StatTile label={C.days} value={progress.plannedDays === null ? formatCount(progress.day) : daysOfPlan(formatCount(progress.day), formatCount(progress.plannedDays))} />
+        {shown.method === 'bayesian' ? <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} /> : null}
       </div>
       {phase.metrics.filter(metric => metric.role === 'primary').map(metric => <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} leader={leader} />)}
       {primary ? <details className="xp-results-panel xp-chart-details"><summary>{C.chart}</summary>
         <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
       </details> : null}
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
-      <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={dataQuality(qualitySnapshot ?? shown, context)} />
+      {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
+        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
     </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}

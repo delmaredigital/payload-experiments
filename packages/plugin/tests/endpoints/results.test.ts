@@ -22,11 +22,11 @@ const snap = (id: number, round: number, computedAt: string) => ({ id, experimen
 test('returns phase summaries and null snapshot before first run, passes req and access posture', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
   vi.mocked(newestSnapshotIds).mockResolvedValue([])
-  const payload = fakePayload({ collections: { 'xp-phases': [phase(1)] } })
+  const payload = fakePayload({ collections: { 'xp-phases': [{ ...phase(1), analysis: { plannedDurationDays: 28 } }] } })
   const req = fakeReq({ payload, routeParams: { id: 'exp' }, url: 'http://localhost/results' })
   const response = await handleResults(req, { options })
   expect(response.headers.get('cache-control')).toBe('no-store')
-  expect(await response.json()).toMatchObject({ phases: [{ phase: 1, arms: [{ label: 'Original' }, { label: 'Short form' }], metrics: [{ capNotice: 'no-history' }] }], snapshot: null })
+  expect(await response.json()).toMatchObject({ phases: [{ phase: 1, plannedDurationDays: 28, arms: [{ label: 'Original' }, { label: 'Short form' }], metrics: [{ capNotice: 'no-history' }] }], snapshot: null })
   expect(payload.calls.every(call => call.args.overrideAccess === false && call.args.req === req)).toBe(true)
 })
 

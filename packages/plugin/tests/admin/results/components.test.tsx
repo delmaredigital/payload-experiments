@@ -25,7 +25,7 @@ test.each(Object.keys(fixtures))('%s verdict card renders the exact server headl
   const model = verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: 'Shorter form' })
   const phase = phaseFor(snapshot)
   const input = { snapshot, phaseKind: snapshot.phaseKind, status: name === 'T4-stopped' ? 'stopped' as const : snapshot.phaseKind === 'rollout' ? 'decided' as const : 'running' as const }
-  const power = powerLine(input)
+  const power = powerLine(input, RESULTS_COPY.plannedEnd)
   const collecting = collectingLine(input)
   const { container } = render(<VerdictCard model={model} guardrails={guardrailChips(snapshot)} power={power} collecting={collecting} sinceShipping={rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' })} />)
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(snapshot.verdict.headline)
@@ -62,6 +62,7 @@ test.each(['T7', 'T7-adjusted', 'T7-bayesian', 'R3'])('%s table is captioned wit
   const rows = armRows({ snapshot, phase, metricId: 'registrations' })
   render(<ArmTable rows={rows} caption="Registrations" method={snapshot.method} metricKind="binomial" primary />)
   const table = screen.getByRole('table', { name: 'Registrations' })
+  const showChance = name === 'T7-bayesian'
   for (const header of within(table).getAllByRole('columnheader')) expect(header.getAttribute('scope')).toBe('col')
   for (const header of within(table).getAllByRole('rowheader')) expect(header.getAttribute('scope')).toBe('row')
   expect(within(table).getAllByRole('rowheader').map(header => header.textContent)).toEqual(rows.map(row => row.label + (row.key === 'holdout' ? row.baseline : '')))
@@ -69,13 +70,13 @@ test.each(['T7', 'T7-adjusted', 'T7-bayesian', 'R3'])('%s table is captioned wit
     const tr = screen.getByRole('rowheader', { name: row.key === 'holdout' ? `${row.label} ${row.baseline}` : row.label }).parentElement!
     const comparison = row.comparison
     const cells = [row.n, row.value, row.rate, row.baseline ? '—' : row.lift ?? '—',
-      row.baseline ? '—' : comparison?.method === 'sequential' ? comparison.adjustedCI ?? comparison.ci : comparison?.ci ?? '—',
-      row.baseline ? '—' : row.chanceToWin ?? '—']
+      row.baseline ? '—' : comparison?.method === 'sequential' ? comparison.adjustedCI ?? comparison.ci : comparison?.ci ?? '—']
+    if (showChance) cells.push(row.baseline ? '—' : row.chanceToWin ?? '—')
     expect(within(tr).getAllByRole('cell').map(cell => cell.textContent)).toEqual(cells)
   }
   expect(screen.getByRole('columnheader', { name: 'Rate' })).toBeTruthy()
   expect(screen.getByRole('columnheader', { name: 'Lift' })).toBeTruthy()
-  expect(screen.getByRole('columnheader', { name: 'Chance to win' })).toBeTruthy()
+  expect(Boolean(screen.queryByRole('columnheader', { name: 'Chance to win' }))).toBe(showChance)
   expect(screen.queryByRole('columnheader', { name: 'Mean' })).toBeNull()
 })
 test('sequential confidence intervals use stored adjusted bounds when present', () => {

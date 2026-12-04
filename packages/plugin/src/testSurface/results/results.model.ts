@@ -1,11 +1,14 @@
 import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
+import { isLongDuration } from '../../results/verdict.js'
+import type { DateFormatter } from '../format/date.js'
+import type { roundProgress } from '../format/roundProgress.js'
 import { READINESS_COPY, placementUncheckedCopy, versionPageUnavailableCopy, versionPageUncheckedCopy } from '../copy/readiness.js'
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
   RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
-  ignoredCopy, metricUnavailable, moreDays, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
+  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
@@ -33,15 +36,18 @@ export type VerdictCardModel =
   | { title: string; finding: string | null; detail: string | null }
   | { headline: string; detail: string; guardrailLine?: string }
 
-export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel }: {
+export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel, keepRunningAction }: {
   controlLabel?: string; snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
+  keepRunningAction?: string | null
 }): VerdictCardModel {
   const copy = (text: string) => controlLabel ? verdictControlCopy(text, controlLabel) : text
   if (isDecidedTestRound) return {
     title: decidedTitle(winnerLabel), finding: decisionSnapshot ? copy(decisionSnapshot.verdict.finding) : null,
     detail: decisionSnapshot ? copy(decisionSnapshot.verdict.detail) : null,
   }
-  const { headline, detail, guardrailLine } = snapshot.verdict
+  const { code, finding, detail, guardrailLine } = snapshot.verdict
+  const headline = code === 'keep-running' && !isLongDuration(snapshot.power) && keepRunningAction !== undefined
+    ? [finding, keepRunningAction].filter(Boolean).join(' ') : snapshot.verdict.headline
   return { headline: copy(headline), detail: copy(detail), ...(guardrailLine === undefined ? {} : { guardrailLine }) }
 }
 
@@ -94,7 +100,7 @@ export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapsh
     const comparison = metric?.comparisons.find(comparison => comparison.arm === group.key)
     if (!comparison) return row
     row.lift = formatPercent(comparison.lift, true)
-    row.chanceToWin = snapshot.method === 'bayesian' ? formatPercent(comparison.chanceToWin) : '—'
+    if (snapshot.method === 'bayesian' && Number.isFinite(comparison.chanceToWin)) row.chanceToWin = formatPercent(comparison.chanceToWin)
     const common = { ci: formatCI(comparison.ci), significance: RESULTS_COPY.significance[comparison.significant] }
     row.comparison = snapshot.method === 'bayesian'
       ? { ...common, method: 'bayesian', chanceToWin: formatPercent(comparison.chanceToWin), risk: formatPercent(comparison.risk) }
@@ -117,12 +123,18 @@ export function guardrailChips(snapshot: DisplaySnapshot) {
 
 interface RoundLineInput { snapshot: DisplaySnapshot; phaseKind: Snapshot['phaseKind']; status: Status }
 
-export function powerLine({ snapshot, phaseKind, status }: RoundLineInput): string | null {
+export function runningPlanLine(snapshot: DisplaySnapshot, progress: ReturnType<typeof roundProgress>, formatDate: DateFormatter): string {
+  const date = progress.end === null ? null : formatDate(progress.end)
+  const planned = date === null ? RESULTS_COPY.plannedEnd
+    : progress.daysToGo === 0 ? pastPlannedEnd(date) : keepRunningTo(date)
+  const days = snapshot.power.daysRemaining
+  return days !== null && progress.daysToGo !== null && days > progress.daysToGo
+    ? `${planned} ${moreDays(formatCount(Math.ceil(days)))}` : planned
+}
+
+export function powerLine({ snapshot, phaseKind, status }: RoundLineInput, planned: string | null): string | null {
   if (phaseKind !== 'test' || status !== 'running' || snapshot.verdict.code !== 'collecting') return null
-  const { power } = snapshot
-  if (power.feasible === false || (power.daysRemaining !== null && power.daysRemaining > 90)) return RESULTS_COPY.infeasible
-  return power.daysRemaining !== null && power.daysRemaining >= 1
-    ? moreDays(formatCount(Math.ceil(power.daysRemaining))) : RESULTS_COPY.plannedEnd
+  return isLongDuration(snapshot.power) ? RESULTS_COPY.infeasible : planned
 }
 
 export interface ResultsContext {
@@ -161,10 +173,6 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
     ...(item.code === 'placement-unchecked' ? { href: ctx.placementLabels?.get(placementDetailKey(item.detail))?.href } : {}),
     nextStep: item.code === 'placement-unchecked' ? `Open ${ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'the page'}` : item.code === 'goal-in-some-versions' ? 'Edit the versions' : item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),
   }))
-  // Test snapshots store null by design; only rollout snapshots record the shipped winner.
-  if (!isLegacySnapshot(snapshot) && snapshot.phaseKind === 'rollout' && snapshot.winnerArm === null) items.push({
-    id: 'missing-winner', message: RESULTS_COPY.missingWinner, nextStep: RESULTS_COPY.missingWinnerNext,
-  })
   const srmTotal = Object.keys(snapshot.srm.expected).reduce((total, key) => total + (snapshot.exposures.perArm[key] ?? 0), 0)
   if (snapshot.srm.flagged) items.push({
     id: 'srm', message: srmP(formatProbability(snapshot.srm.p)), nextStep: RESULTS_COPY.srm,

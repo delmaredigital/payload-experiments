@@ -87,10 +87,16 @@ export const firstStartOnlyCopy = (status: string) =>
   `Only a draft that has never started can start this way. The test is currently ${status === 'draft' ? 'a draft' : status}.`
 export const stoppedCopy = (date: string | null) => `Stopped${date ? ` ${date}` : ''}. You can edit the versions, goal, audience or length. Starting again resets the results.`
 export const decidedCopy = (date: string | null, winner: string) => `Decided${date ? ` ${date}` : ''}: ${winner}.`
+function daysToGoCopy(days: number | null): string | null {
+  if (days === null) return null
+  if (days === 0) return 'past the planned end'
+  if (days === 1) return 'last planned day'
+  return `about ${days} days to go`
+}
 export const runningCopy = (date: string | null, people: number | null, days: number | null) => [
   date ? `Running since ${date}` : READINESS_COPY.running,
   people === null ? null : `${people.toLocaleString('en-US')} people so far`,
-  days === null ? null : `about ${days} days to go`,
+  daysToGoCopy(days),
 ].filter(Boolean).join(' · ')
 
 export const lastBlockPlacementCopy = (name: string, removingPage = false) => removingPage

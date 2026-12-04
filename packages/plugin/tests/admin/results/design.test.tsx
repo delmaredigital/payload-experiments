@@ -31,6 +31,16 @@ test.each([null, 'variantA'])('table shows Rate and Conversions with explicit le
     expect(cells.every(el => el.classList.contains('num'))).toBe(true)
   }
 })
+
+test.each(['sequential', 'frequentist', 'bayesian'] as const)('the %s table omits an entirely empty chance column', method => {
+  const snapshot = fixture('T4')
+  // A plain frequentist result can arrive from an older reader even though the current writer only emits two methods.
+  snapshot.method = method as typeof snapshot.method
+  const rows = armRows({ snapshot, phase: phaseFor(snapshot), metricId: 'registrations' })
+  render(<DataTable rows={rows} caption="Registrations" method={snapshot.method} metricKind="binomial" primary />)
+  expect(screen.queryByRole('columnheader', { name: 'Chance to win' })).toBeNull()
+  for (const row of screen.getAllByRole('row').slice(1)) expect(within(row).getAllByRole('cell')).toHaveLength(5)
+})
 test('amount table says Average and preserves capping; secondary tables omit conversions and chance', () => {
   const snapshot = revenueSnapshot(), phase = phaseFor(snapshot)
   const { container } = render(<DataTable rows={armRows({ snapshot, phase, metricId: 'gifts' })} caption="Gifts" method={snapshot.method} metricKind="revenue" />)
