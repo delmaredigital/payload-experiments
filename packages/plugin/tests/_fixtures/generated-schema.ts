@@ -1,5 +1,5 @@
 /**
- * Payload 3.90.2 — regenerated 2026-11-04, without a database connection.
+ * Payload 3.90.2 — regenerated 2026-12-04, without a database connection.
  * Built directly from src/collections (including its global factory) and the Experiment block host.
  * Regenerate from packages/plugin:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
@@ -65,6 +65,7 @@ export const enum_xp_experiments_arms_slot = pgEnum(
 export const enum_xp_experiments_status = pgEnum("enum_xp_experiments_status", [
   "draft",
   "running",
+  "paused",
   "stopped",
   "decided",
   "archived",
@@ -109,7 +110,7 @@ export const enum__xp_experiments_v_version_arms_slot = pgEnum(
 );
 export const enum__xp_experiments_v_version_status = pgEnum(
   "enum__xp_experiments_v_version_status",
-  ["draft", "running", "stopped", "decided", "archived"],
+  ["draft", "running", "paused", "stopped", "decided", "archived"],
 );
 export const enum__xp_experiments_v_version_kind = pgEnum(
   "enum__xp_experiments_v_version_kind",
@@ -497,6 +498,29 @@ export const xp_experiments_arms = pgTable(
   ],
 );
 
+export const xp_experiments_schedule_windows = pgTable(
+  "xp_experiments_schedule_windows",
+  {
+    _order: integer("_order").notNull(),
+    _parentID: integer("_parent_id").notNull(),
+    id: varchar("id").primaryKey(),
+    days: jsonb("days").notNull(),
+    from: varchar("from").notNull(),
+    to: varchar("to").notNull(),
+  },
+  (columns) => [
+    index("xp_experiments_schedule_windows_order_idx").on(columns._order),
+    index("xp_experiments_schedule_windows_parent_id_idx").on(
+      columns._parentID,
+    ),
+    foreignKey({
+      columns: [columns["_parentID"]],
+      foreignColumns: [xp_experiments.id],
+      name: "xp_experiments_schedule_windows_parent_id_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
 export const xp_experiments = pgTable(
   "xp_experiments",
   {
@@ -546,6 +570,17 @@ export const xp_experiments = pgTable(
       { mode: "number" },
     ),
     analysis_reachPerDay: numeric("analysis_reach_per_day", { mode: "number" }),
+    schedule_startAt: timestamp("schedule_start_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    schedule_endAt: timestamp("schedule_end_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    schedule_timeZone: varchar("schedule_time_zone"),
     layerSlices: jsonb("layer_slices"),
     phase: numeric("phase", { mode: "number" }).default(0),
     seed: varchar("seed"),
@@ -555,6 +590,11 @@ export const xp_experiments = pgTable(
       precision: 3,
     }),
     stoppedAt: timestamp("stopped_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    pausedAt: timestamp("paused_at", {
       mode: "string",
       withTimezone: true,
       precision: 3,
@@ -569,6 +609,18 @@ export const xp_experiments = pgTable(
       withTimezone: true,
       precision: 3,
     }),
+    claimFrom: timestamp("claim_from", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    claimTo: timestamp("claim_to", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    pausedBy: varchar("paused_by"),
+    pauseReason: varchar("pause_reason"),
     decision_winnerArm: varchar("decision_winner_arm"),
     decision_verdictCode: varchar("decision_verdict_code"),
     decision_note: varchar("decision_note"),
@@ -694,6 +746,32 @@ export const _xp_experiments_v_version_arms = pgTable(
   ],
 );
 
+export const _xp_experiments_v_version_schedule_windows = pgTable(
+  "_xp_experiments_v_version_schedule_windows",
+  {
+    _order: integer("_order").notNull(),
+    _parentID: integer("_parent_id").notNull(),
+    id: serial("id").primaryKey(),
+    days: jsonb("days").notNull(),
+    from: varchar("from").notNull(),
+    to: varchar("to").notNull(),
+    _uuid: varchar("_uuid"),
+  },
+  (columns) => [
+    index("_xp_experiments_v_version_schedule_windows_order_idx").on(
+      columns._order,
+    ),
+    index("_xp_experiments_v_version_schedule_windows_parent_id_idx").on(
+      columns._parentID,
+    ),
+    foreignKey({
+      columns: [columns["_parentID"]],
+      foreignColumns: [_xp_experiments_v.id],
+      name: "_xp_experiments_v_version_schedule_windows_parent_id_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
 export const _xp_experiments_v = pgTable(
   "_xp_experiments_v",
   {
@@ -755,6 +833,17 @@ export const _xp_experiments_v = pgTable(
     version_analysis_reachPerDay: numeric("version_analysis_reach_per_day", {
       mode: "number",
     }),
+    version_schedule_startAt: timestamp("version_schedule_start_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_schedule_endAt: timestamp("version_schedule_end_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_schedule_timeZone: varchar("version_schedule_time_zone"),
     version_layerSlices: jsonb("version_layer_slices"),
     version_phase: numeric("version_phase", { mode: "number" }).default(0),
     version_seed: varchar("version_seed"),
@@ -764,6 +853,11 @@ export const _xp_experiments_v = pgTable(
       precision: 3,
     }),
     version_stoppedAt: timestamp("version_stopped_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_pausedAt: timestamp("version_paused_at", {
       mode: "string",
       withTimezone: true,
       precision: 3,
@@ -778,6 +872,18 @@ export const _xp_experiments_v = pgTable(
       withTimezone: true,
       precision: 3,
     }),
+    version_claimFrom: timestamp("version_claim_from", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_claimTo: timestamp("version_claim_to", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    version_pausedBy: varchar("version_paused_by"),
+    version_pauseReason: varchar("version_pause_reason"),
     version_decision_winnerArm: varchar("version_decision_winner_arm"),
     version_decision_verdictCode: varchar("version_decision_verdict_code"),
     version_decision_note: varchar("version_decision_note"),
@@ -904,6 +1010,9 @@ export const xp_phases = pgTable(
     analysis: jsonb("analysis"),
     placementDocs: jsonb("placement_docs"),
     contentChanges: jsonb("content_changes"),
+    pauses: jsonb("pauses"),
+    schedule: jsonb("schedule"),
+    scheduleChanges: jsonb("schedule_changes"),
     updatedAt: timestamp("updated_at", {
       mode: "string",
       withTimezone: true,
@@ -1501,6 +1610,16 @@ export const relations_xp_experiments_arms = relations(
     }),
   }),
 );
+export const relations_xp_experiments_schedule_windows = relations(
+  xp_experiments_schedule_windows,
+  ({ one }) => ({
+    _parentID: one(xp_experiments, {
+      fields: [xp_experiments_schedule_windows._parentID],
+      references: [xp_experiments.id],
+      relationName: "schedule_windows",
+    }),
+  }),
+);
 export const relations_xp_experiments_rels = relations(
   xp_experiments_rels,
   ({ one }) => ({
@@ -1535,6 +1654,9 @@ export const relations_xp_experiments = relations(
       references: [xp_metrics.id],
       relationName: "metrics_primary",
     }),
+    schedule_windows: many(xp_experiments_schedule_windows, {
+      relationName: "schedule_windows",
+    }),
     _rels: many(xp_experiments_rels, {
       relationName: "_rels",
     }),
@@ -1557,6 +1679,16 @@ export const relations__xp_experiments_v_version_arms = relations(
       fields: [_xp_experiments_v_version_arms._parentID],
       references: [_xp_experiments_v.id],
       relationName: "version_arms",
+    }),
+  }),
+);
+export const relations__xp_experiments_v_version_schedule_windows = relations(
+  _xp_experiments_v_version_schedule_windows,
+  ({ one }) => ({
+    _parentID: one(_xp_experiments_v, {
+      fields: [_xp_experiments_v_version_schedule_windows._parentID],
+      references: [_xp_experiments_v.id],
+      relationName: "version_schedule_windows",
     }),
   }),
 );
@@ -1598,6 +1730,9 @@ export const relations__xp_experiments_v = relations(
       fields: [_xp_experiments_v.version_metrics_primary],
       references: [xp_metrics.id],
       relationName: "version_metrics_primary",
+    }),
+    version_schedule_windows: many(_xp_experiments_v_version_schedule_windows, {
+      relationName: "version_schedule_windows",
     }),
     _rels: many(_xp_experiments_v_rels, {
       relationName: "_rels",
@@ -1767,10 +1902,12 @@ type DatabaseSchema = {
   _fixture_pages_v: typeof _fixture_pages_v;
   xp_experiments_targeting: typeof xp_experiments_targeting;
   xp_experiments_arms: typeof xp_experiments_arms;
+  xp_experiments_schedule_windows: typeof xp_experiments_schedule_windows;
   xp_experiments: typeof xp_experiments;
   xp_experiments_rels: typeof xp_experiments_rels;
   _xp_experiments_v_version_targeting: typeof _xp_experiments_v_version_targeting;
   _xp_experiments_v_version_arms: typeof _xp_experiments_v_version_arms;
+  _xp_experiments_v_version_schedule_windows: typeof _xp_experiments_v_version_schedule_windows;
   _xp_experiments_v: typeof _xp_experiments_v;
   _xp_experiments_v_rels: typeof _xp_experiments_v_rels;
   xp_phases: typeof xp_phases;
@@ -1798,10 +1935,12 @@ type DatabaseSchema = {
   relations__fixture_pages_v: typeof relations__fixture_pages_v;
   relations_xp_experiments_targeting: typeof relations_xp_experiments_targeting;
   relations_xp_experiments_arms: typeof relations_xp_experiments_arms;
+  relations_xp_experiments_schedule_windows: typeof relations_xp_experiments_schedule_windows;
   relations_xp_experiments_rels: typeof relations_xp_experiments_rels;
   relations_xp_experiments: typeof relations_xp_experiments;
   relations__xp_experiments_v_version_targeting: typeof relations__xp_experiments_v_version_targeting;
   relations__xp_experiments_v_version_arms: typeof relations__xp_experiments_v_version_arms;
+  relations__xp_experiments_v_version_schedule_windows: typeof relations__xp_experiments_v_version_schedule_windows;
   relations__xp_experiments_v_rels: typeof relations__xp_experiments_v_rels;
   relations__xp_experiments_v: typeof relations__xp_experiments_v;
   relations_xp_phases: typeof relations_xp_phases;

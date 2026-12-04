@@ -34,7 +34,7 @@ function fixture(status = 'running', holdout = true, layer = false) {
     executor.calls.push({ text, params })
     let rows: unknown[] = []
     if (text.includes('JOIN LATERAL')) rows = occupancy
-    if (text.includes(' AS slices ')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ slices: doc.layerSlices }))
+    if (text.includes(' AS slices,')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ ...doc, slices: doc.layerSlices }))
     if (text.includes('RETURNING "revision"')) rows = [{ revision: ++revision }]
     if (text.includes('"manifest" =')) manifests.push(JSON.parse(params[0] as string))
     return { rows: rows as R[], rowCount: 1 }

@@ -15,6 +15,10 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+#### Added
+
+- Tests can share a page, setting, or traffic group when their run dates do not overlap. Migration impact: run `payload migrate:create` for the new claim dates on experiments and their versions. Existing claims use the round's start date and have no scheduled end.
+
 #### Changed
 
 - The README opens with links to the documentation site and an animated example of the editor, and npm's homepage link points to the docs. Migration impact: none.

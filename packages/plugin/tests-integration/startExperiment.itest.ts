@@ -140,7 +140,7 @@ test.each(['block', 'flag'] as const)('conditionally starts a ready %s draft and
   if (kind === 'flag') expect(flagPlacements).toHaveBeenCalledWith({ experimentId: system.id, arms: ['control', 'variantA'], req: expect.objectContaining({ user: null }) })
   const started = await verifyStart(system, 1, expected)
   if (kind === 'flag') {
-    await expect(startExperiment(harness.payload, { experiment: viaEndpoint })).resolves.toMatchObject({ status: 'refused', code: 'flag-point-busy' })
+    await expect(startExperiment(harness.payload, { experiment: viaEndpoint })).resolves.toMatchObject({ status: 'refused', code: 'occupied-in-range' })
     expect((await state()).revision).toBe(expected)
     expect((await endpoint('stop', system.id)).status).toBe(200)
   }

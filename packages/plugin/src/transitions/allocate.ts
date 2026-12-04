@@ -2,6 +2,7 @@ import { XpRefusal } from '../errors.js'
 import type { PayloadRequest } from 'payload'
 import { appendAllocationChange } from '../db/appends.js'
 import { claimSlices } from '../db/slices.js'
+import { storedClaim } from '../db/occupancy.js'
 import type { DocId } from '../types/contracts.js'
 import type { AllocateBody } from '../types/endpoints.js'
 import { relationshipId } from './checkStart.js'
@@ -18,7 +19,9 @@ export async function allocate(req: PayloadRequest, { experimentId, allocation, 
     if (current.status !== 'running') refuse('invalid-status')
     if (allocation <= current.allocation) refuse('allocation-lower')
     const layerId = relationshipId(current.layer)
-    const layerSlices = layerId === undefined ? [] : [...current.layerSlices ?? [], ...await claimSlices(exec, { layerId, experimentId, count: allocation - current.allocation })].sort((a, b) => a - b)
+    const layerSlices = layerId === undefined ? [] : [...current.layerSlices ?? [], ...await claimSlices(exec, {
+      layerId, experimentId, count: allocation - current.allocation, claim: storedClaim(current),
+    })].sort((a, b) => a - b)
     await appendAllocationChange(exec, { experimentId, phase: current.phase!, entry: { at: new Date().toISOString(), from: current.allocation, to: allocation } })
     // The compiler reads coverage from the phase, so keep its current allocation
     // in sync while allocationChanges retains the full audit trail.

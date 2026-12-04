@@ -10,7 +10,7 @@ import { lockPagePaths } from '../db/locks.js'
 import { lockMetricsForFreeze } from '../db/metricUsage.js'
 import { DEFAULT_SEQUENTIAL_TUNING_PARAMETER } from '../constants.js'
 import { claimSlices } from '../db/slices.js'
-import { READINESS_COPY, asymmetricGoalsCopy, firstStartOnlyCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
+import { READINESS_COPY, asymmetricGoalsCopy, firstStartOnlyCopy, sameAddressCopy, interactingTestsCopy, pageInUseCopy, scheduleOccupancyCopy, unpublishedPageCopy } from '../testSurface/copy/readiness.js'
 import { GROUP_LABELS } from '../testSurface/copy/arms.js'
 import { controlVersionLabel } from '../labels/arms.js'
 import { XpRefusal } from '../errors.js'
@@ -21,12 +21,15 @@ import type { RefusalCode, StartExperimentFirstStartDetail } from '../types/endp
 import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
 import { requireCurrentRound, writePhaseRecord } from './phaseRecord.js'
-import { loadPageTestsInUse, loadStartInputsBatch, readStartInputExperiment, unpublishedPageTargets } from './preflightData.js'
+import { loadStartInputsBatch, readStartInputExperiment, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
-import { findStartDocuments, readStartState } from './startReads.js'
+import { readStartState } from './startReads.js'
+import { assertNoOverlap } from './assertNoOverlap.js'
+import { claimRange } from '../schedule/ranges.js'
 
 export type TransitionExperiment = StartExperiment & Record<string, unknown> & {
   seed?: string; layerSlices?: number[] | null
+  claimFrom?: string | null; claimTo?: string | null; startedAt?: string | null
 }
 export async function readExperiment(req: PayloadRequest, id: DocId): Promise<TransitionExperiment> {
   // §7.8: internal lookup serves the authorised transition write. Preserve
@@ -75,7 +78,8 @@ export async function updateExperiment(req: PayloadRequest, id: DocId, data: Rec
 async function prepareStart<TUser extends { id: DocId }>(
   req: PayloadRequest, options: ResolvedOptions<TUser>, before: TransitionExperiment, system: boolean,
 ) {
-  const input = (await loadStartInputsBatch(req, options, [before], false, system)).get(String(before.id))
+  // Start checks occupancy on the locked transaction. Preflight shows advisory readiness.
+  const input = (await loadStartInputsBatch(req, options, [before], false, system, { checkOccupancy: false })).get(String(before.id))
   if (!input) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   const full = await readExperiment(req, before.id)
   if (full.updatedAt !== before.updatedAt) refuse('stale-draft')
@@ -85,9 +89,8 @@ async function prepareStart<TUser extends { id: DocId }>(
   // ReadinessCode to RefusalCode, which intentionally excludes warnings.
   const failed = checkStart(input).find(check => !check.ok)
   if (failed && failed.code !== 'page-targets-unchecked' && failed.code !== 'make-content-unsupported') refuse(failed.code, failed.detail, before.arms.find(arm => arm.kind === 'control')?.label)
-  const at = new Date()
-  const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], at)
-  return { input, at, caps }
+  const caps = await resolveCaps(input.metrics as MetricDefinition[], options.metricSources ?? [], new Date())
+  return { input, caps }
 }
 
 export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
@@ -115,7 +118,19 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     if (current.updatedAt !== updatedAt) refuse('stale-draft')
     if (current.status !== 'draft' && current.status !== 'stopped') refuse('invalid-status')
     if ('error' in prepared) throw prepared.error
-    const { input, at, caps } = prepared
+    const { input, caps } = prepared
+    if (current.kind === 'page') await lockPagePaths(exec, pageTargetPaths(current.arms))
+    const at = new Date()
+    const startedAt = at.toISOString()
+    const claim = claimRange({ startedAt, schedule: current.schedule })
+    if (claim.from > at) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.futureStart, undefined, 422)
+    if (claim.to !== null && claim.to <= at) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.pastEnd, undefined, 422)
+    const { startAt, endAt, timeZone, windows = [] } = current.schedule ?? {}
+    const zone = timeZone || options.timeZone
+    if ((startAt || endAt || windows?.length) && !zone) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.timeZone, undefined, 422)
+    const schedule = zone && (startAt || endAt || windows?.length)
+      ? { startAt: startAt ?? undefined, endAt: endAt ?? undefined, timeZone: zone, windows: windows ?? [] } : undefined
+    await assertNoOverlap(exec, { ...current, layerSlices: undefined }, claim)
     const controlLabel = current.arms.find(arm => arm.kind === 'control')?.label
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
     if (current.kind === 'block') {
@@ -125,13 +140,6 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail, controlLabel)
     }
     if (current.kind === 'page') {
-      // Independent experiment/layer locks do not serialize overlapping pages.
-      // Re-read occupancy after acquiring sorted path locks; hold through commit.
-      // A waiting Start then sees the first Start's live test on this transaction.
-      await lockPagePaths(exec, pageTargetPaths(current.arms))
-      const recheck = checkStart({ ...input, experiment: current, pageTestsInUse: await loadPageTestsInUse(req) })
-        .find(check => check.code === 'page-in-use' && !check.ok)
-      if (recheck) refuse('page-in-use', recheck.detail)
       const conflicts = await placementInteractions(req, exec, options, current, pageTargetPaths(current.arms), system)
       if (conflicts.length) refuse('interacting-tests', conflicts)
       if (options.pages) {
@@ -149,9 +157,6 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       }
     }
     if (current.kind === 'flag' && current.flagPoint) {
-      const busy = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 2,
-        where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: ['running', 'decided'] } }] } }, system)
-      if (busy.docs.some(doc => String(doc.id) !== String(experimentId))) refuse('flag-point-busy')
       const point = options.flagPoints!.find(point => point.id === current.flagPoint)!
       const state = await readStartState(req, system)
       const defaults = state.flagDefaults as Record<string, { params: Record<string, unknown> }> | undefined
@@ -183,10 +188,9 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       return { ...rule, type }
     })
     const layerId = relationshipId(current.layer)
-    const layerSlices = layerId === undefined ? [] : await claimSlices(exec, { layerId, experimentId, count: current.allocation })
+    const layerSlices = layerId === undefined ? [] : await claimSlices(exec, { layerId, experimentId, count: current.allocation, claim })
     const phase = (current.phase ?? 0) + 1
     const seed = newSeed()
-    const startedAt = at.toISOString()
     const definitions = caps.definitions.map(metric => ({ ...metric, metricId: metric.id, addedAt: startedAt,
       browserWritable: browserWritableMetric(metric.source, options),
       role: String(relationshipId(current.metrics?.primary)) === String(metric.id) ? 'primary'
@@ -194,7 +198,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     }))
     const arms = current.kind === 'block' ? withSlotsFor(current.arms, 'block') : current.arms
     await writePhaseRecord(req, { experiment: experimentId, phase, phaseKind: 'test', seed, startedAt, arms,
-      allocation: current.allocation, allocationChanges: [], targeting, metricDefinitions: definitions, ...(placementDocs ? { placementDocs } : {}),
+      allocation: current.allocation, allocationChanges: [], targeting, metricDefinitions: definitions, ...(schedule ? { schedule } : {}), ...(placementDocs ? { placementDocs } : {}),
       analysis: { ...current.analysis, method: current.analysis?.method ?? 'sequential', alpha: 0.05,
         sequentialTuningParameter: current.analysis?.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER,
         cupedLookbackDays: 14, layerSlices,
@@ -203,7 +207,8 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
         bayesian: { ctw: 0.95, risk: 0.0125 },
       }, contentChanges: [],
     })
-    const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null, layerSlices, arms }, system)
+    const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null,
+      claimFrom: claim.from.toISOString(), claimTo: claim.to?.toISOString() ?? null, layerSlices, arms }, system)
     return { doc, detail: caps.detail }
   })
   return { doc, revision: revision!, ...(detail.length ? { detail } : {}) }

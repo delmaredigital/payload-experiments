@@ -174,7 +174,7 @@ export function experimentsCollection(options: ResolvedOptions): CollectionConfi
       { name: 'layerSlices', type: 'json', admin: { hidden: true } },
       { name: 'phase', type: 'number', defaultValue: 0, admin: { hidden: true } },
       { name: 'seed', type: 'text', admin: { hidden: true } },
-      ...['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
+      ...['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt', 'claimFrom', 'claimTo'].map((name): Field => ({ name, type: 'date', admin: { hidden: true } })),
       { name: 'pausedBy', type: 'text', admin: { hidden: true } },
       { name: 'pauseReason', type: 'textarea', maxLength: 500, admin: { hidden: true } },
       { name: 'decision', type: 'group', admin: { hidden: true }, fields: [

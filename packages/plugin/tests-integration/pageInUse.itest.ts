@@ -59,7 +59,7 @@ test('a second whole-page test cannot start on an occupied page', async () => {
   const a = await pageTest('/sequential'), b = await pageTest('/sequential', true)
   await start(await request(), { experimentId: a.id, options })
   await expect(start(await request(), { experimentId: b.id, options })).rejects.toMatchObject({
-    code: 'page-in-use', detail: { paths: ['/sequential', '/sequential/variant'] },
+    code: 'occupied-in-range', status: 409, detail: { otherTestId: a.id, otherTestName: a.name, to: null },
   })
   expect((await harness.payload.findByID({ collection: 'xp-experiments', id: b.id, overrideAccess: true })).status).toBe('draft')
 })
@@ -80,7 +80,7 @@ test('concurrent starts on the same normalized paths wait and exactly one succee
     const results = await outcomes
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find(result => result.status === 'rejected')).toMatchObject({
-      reason: { code: 'page-in-use', detail: { paths: ['/concurrent', '/concurrent/variant'] } },
+      reason: { code: 'occupied-in-range', status: 409, detail: { otherTestId: a.id, otherTestName: a.name, to: null } },
     })
     const docs = await harness.payload.find({ collection: 'xp-experiments', overrideAccess: true, depth: 0,
       where: { id: { in: [a.id, b.id] } } })
@@ -103,7 +103,7 @@ test('deciding after a stopped document edit occupies the frozen pages and leave
   await decide(await request(), { experimentId: a.id, winnerArm: 'control', confirmation: 'Original', note: 'Keep the tested Original' })
   const b = await pageTest('/stopped-edit-x'), c = await pageTest('/stopped-edit-y')
   await expect(start(await request(), { experimentId: b.id, options })).rejects.toMatchObject({
-    code: 'page-in-use', detail: { paths: ['/stopped-edit-x', '/stopped-edit-x/variant'] },
+    code: 'occupied-in-range', status: 409, detail: { otherTestId: a.id, otherTestName: a.name, to: null },
   })
   expect((await harness.payload.findByID({ collection: 'xp-experiments', id: b.id, overrideAccess: true })).status).toBe('draft')
   await expect(start(await request(), { experimentId: c.id, options })).resolves.toMatchObject({ doc: { status: 'running' } })

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { routedPageTests } from '../../src/db/pageOccupancy.js'
-import { pageArms, pageOccupancyDb } from '../_helpers/pageOccupancy.js'
+import { storedClaim } from '../../src/db/occupancy.js'
+import { legacyStartedAt, pageArms, pageOccupancyDb } from '../_helpers/pageOccupancy.js'
 
 describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
   let database: Awaited<ReturnType<typeof pageOccupancyDb>>
@@ -14,7 +15,9 @@ describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
       { phase: 1, kind: 'test', arms: pageArms('/oldest') },
       { phase: 2, kind: 'test', arms: pageArms('/older') },
     ])
-    expect(await routedPageTests(database.exec)).toContainEqual({ id, arms })
+    const row = (await routedPageTests(database.exec)).find(test => test.id === id)!
+    expect(row.arms).toEqual(arms)
+    expect(storedClaim(row)).toEqual({ from: new Date(legacyStartedAt), to: null })
   })
 
   test('decided rollouts route the latest test round, including its Original and holdout', async () => {
@@ -27,7 +30,7 @@ describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
       { phase: 3, kind: 'test', arms },
       { phase: 2, kind: 'rollout', arms: [pageArms('/previous-test')[1]!] },
     ])
-    expect(await routedPageTests(database.exec)).toContainEqual({ id, arms })
+    expect(await routedPageTests(database.exec)).toContainEqual(expect.objectContaining({ id, arms }))
   })
 
   test('a stopped document edited to /y still occupies frozen /x when decided', async () => {
@@ -36,7 +39,7 @@ describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
     await database.exec.query('UPDATE xp_experiments_arms SET page_target = $1 WHERE _parent_id = $2', ['/y', id])
     expect((await routedPageTests(database.exec)).some(test => test.id === id)).toBe(false)
     await database.exec.query('UPDATE xp_experiments SET status = $1 WHERE id = $2', ['decided', id])
-    expect(await routedPageTests(database.exec)).toContainEqual({ id, arms })
+    expect(await routedPageTests(database.exec)).toContainEqual(expect.objectContaining({ id, arms }))
   })
 
   test('draft, stopped, archived and non-page tests do not occupy paths', async () => {
@@ -62,5 +65,12 @@ describe.each(['serial', 'uuid'] as const)('%s page occupancy', idType => {
     const id = await database.addTest(value, 'archived', '/freed', [{ phase: 1, kind: 'test', arms: pageArms(`/freed-${value}`) }], 'page',
       { winnerArm: 'variantA', [field]: '2026-11-03T00:00:00Z' })
     expect((await routedPageTests(database.exec)).some(test => test.id === id)).toBe(false)
+  })
+
+  test('paused tests retain their stored bounds', async () => {
+    const id = await database.addTest(40, 'paused', '/reserved', [{ phase: 1, kind: 'test', arms: pageArms('/reserved') }])
+    const from = new Date('2026-12-18T12:00:00Z'), to = new Date('2027-01-02T12:00:00Z')
+    await database.exec.query('UPDATE xp_experiments SET claim_from = $1, claim_to = $2 WHERE id = $3', [from, to, id])
+    expect(storedClaim((await routedPageTests(database.exec)).find(test => test.id === id)!)).toEqual({ from, to })
   })
 })

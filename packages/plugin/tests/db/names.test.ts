@@ -57,6 +57,11 @@ describe('SQL identifiers match the generated Payload schema', () => {
       expect(column.notNull).toBe(false)
     }
   })
+
+  test('legacy experiment rows may have null claim dates', () => {
+    expect(schema.xp_experiments.claimFrom.notNull).toBe(false)
+    expect(schema.xp_experiments.claimTo.notNull).toBe(false)
+  })
 })
 
 test('Experiment block reuses host block tables with no _2 table or unique slot index', () => {

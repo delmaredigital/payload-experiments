@@ -48,6 +48,7 @@ export type ReadinessCode = ArmIssueCode
 export interface StartExperiment {
   id: DocId; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType; phase?: number; updatedAt?: string
   pageCollection?: string | null
+  schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: import('../schedule/types.js').ScheduleWindow[] | null } | null
   arms: Arm[]; allocation: number; exposurePolicy: ExposurePolicy; flagPoint?: string | null
   layer?: DocId | { id: DocId } | null; targeting?: TargetingRule[] | null
   metrics?: { primary?: DocId | { id: DocId } | null; secondary?: Array<DocId | { id: DocId }> | null; guardrails?: Array<DocId | { id: DocId }> | null } | null

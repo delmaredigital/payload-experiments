@@ -1,7 +1,7 @@
 import { READINESS_COPY } from '../../src/testSurface/copy/readiness.js'
 import { expect, test, vi } from 'vitest'
 import { fakePayload } from '../_fakes/payload.js'
-import { pageArms, pageOccupancyDb } from '../_helpers/pageOccupancy.js'
+import { legacyStartedAt, pageArms, pageOccupancyDb } from '../_helpers/pageOccupancy.js'
 import { fakeReq } from '../_fakes/req.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
 import { sampleOptions } from '../collections/fixtures.js'
@@ -25,13 +25,14 @@ function fixture(status = 'draft', layer = false) {
   })
   let revision = 8
   const manifests: unknown[] = []
-  const occupancy: Array<{ id: number; arms: import('../../src/types/contracts.js').Arm[] }> = []
+  const occupancy: Array<{ id: number; name: string; status?: string; startedAt?: string; arms: import('../../src/types/contracts.js').Arm[] }> = []
   executor.query = async <R>(text: string, params: unknown[] = []) => {
     executor.calls.push({ text, params })
     let rows: unknown[] = []
     let rowCount = 1
     if (text.includes('JOIN LATERAL')) rows = occupancy
-    if (text.includes(' AS slices ')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ slices: doc.layerSlices }))
+    if (text.includes(' AS slices,')) rows = payload.documents['xp-experiments']!.filter(doc => doc.layer === params[0] && ['running', 'decided'].includes(String(doc.status))).map(doc => ({ ...doc, slices: doc.layerSlices }))
+    if (text.includes('WHERE "flag_point" = $1')) rows = payload.documents['xp-experiments']!.filter(doc => doc.flagPoint === params[0] && ['running', 'paused', 'decided'].includes(String(doc.status)))
     if (text.includes('FOR SHARE')) rows = payload.documents['xp-metrics']!.filter(doc => (params[0] as unknown[]).includes(doc.id)).map(doc => ({ id: doc.id, slug: doc.slug, source: doc.source }))
     if (text.includes('txid_current()')) rows = [{ xid: '10' }]
     if (text.includes('txid_status(')) rows = [{ status: 'committed' }]
@@ -135,6 +136,41 @@ test('layer start claims allocation free slices; stop frees them', async () => {
   await stop(req, { experimentId: 1 })
   expect(experiment.layerSlices).toEqual([])
 })
+test('Start freezes the schedule and stores the same outer bounds on the experiment', async () => {
+  const { req, options, experiment, payload } = fixture()
+  const schedule = {
+    startAt: new Date(Date.now() - 86_400_000).toISOString(),
+    endAt: new Date(Date.now() + 86_400_000).toISOString(),
+    timeZone: 'UTC', windows: [{ days: ['sat'], from: '09:00', to: '10:00' }],
+  }
+  experiment.schedule = schedule
+  const { doc } = await start(req, { experimentId: 1, options })
+  expect(doc).toMatchObject({ claimFrom: schedule.startAt, claimTo: schedule.endAt })
+  expect(payload.documents['xp-phases']![0]).toMatchObject({ schedule })
+})
+test('Start in this release lane still refuses a future start time', async () => {
+  const { req, options, experiment, payload } = fixture()
+  experiment.schedule = { timeZone: 'UTC', startAt: new Date(Date.now() + 86_400_000).toISOString() }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'invalid-body', status: 422 })
+  expect(payload.documents['xp-phases']).toEqual([])
+})
+test('Start refuses an end time that passes while checking metric history', async () => {
+  const { req, options, experiment, payload } = fixture()
+  const now = new Date('2026-12-04T12:00:00Z')
+  vi.setSystemTime(now)
+  try {
+    experiment.schedule = { timeZone: 'UTC', endAt: '2026-12-04T12:01:00Z' }
+    experiment.metrics = { primary: 4 }
+    options.metricSources!.find(source => source.kind === 'revenue')!.query = async () => {
+      vi.setSystemTime(new Date('2026-12-04T12:02:00Z'))
+      return []
+    }
+    await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'invalid-body', status: 422 })
+    expect(payload.documents['xp-phases']).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
 test.each([
   ['invalid-status', { status: 'decided' }], ['weights-total', { arms: [{ ...defaultArms('code')[0], weight: 1 }, defaultArms('code')[1]] }],
   ['control-count', { arms: [{ ...defaultArms('code')[1], weight: 100 }] }], ['control-first', { arms: defaultArms('code').reverse() }],
@@ -183,11 +219,14 @@ test.each(['status', 'flag', 'layer'] as const)('rechecks %s conflicts after loc
   executor.query = async (text, params) => {
     if (text.includes("hashtext('xp:experiment')")) {
       if (conflict === 'status') experiment.status = 'running'
-      else payload.documents['xp-experiments']!.push({ id: 8, status: 'running', flagPoint: 'cta', layer: 3, layerSlices: Array.from({ length: 90 }, (_, i) => i) })
+      else payload.documents['xp-experiments']!.push({ id: 8, name: 'Holiday test', startedAt: legacyStartedAt, status: 'running', flagPoint: 'cta', layer: 3, layerSlices: Array.from({ length: 90 }, (_, i) => i) })
     }
     return query(text, params)
   }
-  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: conflict === 'status' ? 'invalid-status' : conflict === 'flag' ? 'flag-point-busy' : 'layer-full' })
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject(conflict === 'status' ? { code: 'invalid-status' } : {
+    code: 'occupied-in-range', status: 409,
+    detail: { otherTestId: 8, otherTestName: 'Holiday test', from: legacyStartedAt, to: null },
+  })
 })
 test('phase is built from the in-transaction read and effective flag defaults', async () => {
   const { req, options, experiment, payload, executor } = fixture()
@@ -300,7 +339,7 @@ test.each(['missing', 'draft', 'throws'] as const)('unpublished page target (%s)
   expect(findByPath.mock.calls.map(call => call[0])).toEqual(['/original', '/variant', '/original', '/variant', '/original', '/variant'])
   for (const call of findByPath.mock.calls) expect(call[1]).toBe(req)
   expect(experiment.status).toBe('draft')
-  expect(executor.calls).toHaveLength(4)
+  expect(executor.calls).toHaveLength(3)
   expect(executor.calls.every(call => call.text.includes('JOIN LATERAL'))).toBe(true)
   expect(JSON.stringify(payload.logs)).not.toContain('secret-value')
 })
@@ -381,16 +420,16 @@ test.each(['slug', 'source'])('Start refuses a goal whose %s changed before the 
 test.each([['running', 0], ['running', 1], ['decided', 0], ['decided', 1]] as const)('a %s page test blocks sharing arm %s in preflight and Start', async (status, peerArm) => {
   for (const shared of ['/original', '/variant']) {
     const { options, req, payload, executor, occupancy } = pageFixture()
-    occupancy.push({ id: 8,
+    occupancy.push({ id: 8, name: 'Holiday test', status, startedAt: legacyStartedAt,
       arms: defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index === peerArm ? shared + '/' : '/elsewhere' })) })
     const expected = { code: 'page-in-use', ok: false, detail: { paths: [shared] } }
     expect((await preflightData(req, { experimentId: 1, options }))!.checks).toContainEqual(expected)
     await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
-      code: 'page-in-use', status: 409, detail: expected.detail,
-      message: `Another running or decided test already uses ${shared}. Choose a different page, or finish that test first.`,
+      code: 'occupied-in-range', status: 409,
+      detail: { otherTestId: 8, otherTestName: 'Holiday test', from: legacyStartedAt, to: null },
+      message: /^Holiday test uses this page from /,
     })
-    expect(executor.calls).toHaveLength(2)
-    expect(executor.calls.every(call => call.text.includes('JOIN LATERAL'))).toBe(true)
+    expect(executor.calls.filter(call => call.text.includes('JOIN LATERAL'))).toHaveLength(2)
     expect(payload.documents['xp-phases']).toEqual([])
   }
 })
@@ -413,15 +452,15 @@ test.each(['running', 'decided'])('Start rechecks %s page conflicts after sorted
   const query = executor.query
   executor.query = async (text, params) => {
     if (text.includes("hashtext('xp:pagepath')") && params?.[0] === '/z') {
-      occupancy.push({ id: 8,
+      occupancy.push({ id: 8, name: 'Holiday test', status, startedAt: legacyStartedAt,
         arms: [{ ...defaultArms('page')[0]!, pageTarget: '/z///' }] })
     }
     return query(text, params)
   }
-  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-in-use', detail: { paths: ['/z'] } })
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'occupied-in-range', detail: { otherTestId: 8 } })
   expect(executor.calls.filter(call => call.text.includes('advisory')).map(call => call.params)).toEqual([['3'], ['1'], ['/a'], ['/z']])
   expect(payload.documents['xp-phases']).toEqual([])
-  expect(executor.calls.filter(call => call.text.includes('JOIN LATERAL'))).toHaveLength(2)
+  expect(executor.calls.filter(call => call.text.includes('JOIN LATERAL'))).toHaveLength(1)
   expect(payload.calls.filter(call => call.args.collection === 'xp-experiments' && JSON.stringify(call.args.where).includes('kind'))).toEqual([])
 })
 
@@ -452,7 +491,7 @@ test.each([false, true])('a decided peer occupies frozen /x and leaves edited /y
       executor.query = async (text, params) => text.includes('JOIN LATERAL') ? database.exec.query(text, params) : query(text, params)
       if (path === '/x') {
         await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
-          code: 'page-in-use', detail: { paths: ['/x', '/x/variant'] },
+          code: 'occupied-in-range', detail: { otherTestId: 8, from: legacyStartedAt, to: null },
         })
         expect(experiment.status).toBe('draft')
       } else {
@@ -476,7 +515,7 @@ test.each([
     const query = executor.query
     executor.query = async (text, params) => text.includes('JOIN LATERAL') ? database.exec.query(text, params) : query(text, params)
     if (outcome === 'refused') {
-      await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'page-in-use', detail: { paths: [path] } })
+      await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'occupied-in-range', detail: { otherTestId: 8 } })
     } else {
       await expect(start(req, { experimentId: 1, options })).resolves.toMatchObject({ doc: { status: 'running' } })
     }

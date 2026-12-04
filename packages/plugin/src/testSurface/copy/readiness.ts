@@ -1,4 +1,6 @@
 import { controlVersionName } from '../../labels/arms.js'
+import { formatDate } from '../format/date.js'
+import type { OccupiedInRangeDetail } from '../../types/endpoints.js'
 
 export const PLACEMENT_FAILURE_COPY = {
   'placements-failed': "Couldn't check where this test is used. Try again.",
@@ -55,6 +57,13 @@ export const unsupportedContentCopy = (page: string) => `${page} has more than o
 export const pageInUseCopy = (path: string, version = false, label?: string) => version
   ? `${path} is already in another running or decided test. Make a new copy of ${controlVersionName(label)} for this version, or finish that test first.`
   : `Another running or decided test already uses ${path}. Choose a different page, or finish that test first.`
+export const occupiedInRangeCopy = (detail: OccupiedInRangeDetail, place: 'page' | 'setting' | 'traffic group') =>
+  `${detail.otherTestName} uses this ${place} from ${formatDate(detail.from)}.`
+export const scheduleOccupancyCopy = {
+  futureStart: "Choose a start time that's already passed, or leave the start time blank.",
+  pastEnd: 'Choose an end time after the test starts.',
+  timeZone: 'Choose a time zone for this schedule.',
+} as const
 export const unpublishedPageCopy = (path: string, context?: { original: boolean; found: boolean; collection: string }, label?: string) => !context
   ? `${path} isn't a published page yet. Publish it, or choose another page.`
   : context.original ? `${path} isn't published, so it can't be ${controlVersionName(label)}. Publish it, or choose another page.`

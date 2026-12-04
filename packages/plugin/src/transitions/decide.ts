@@ -12,6 +12,8 @@ import type { DecideBody } from '../types/endpoints.js'
 import type { Snapshot } from '../types/snapshot.js'
 import { lockPagePaths } from '../db/locks.js'
 import { routedPageTests } from '../db/pageOccupancy.js'
+import { OCCUPYING_STATUSES, overlapsClaim, type OccupancyRow } from '../db/occupancy.js'
+import { assertNoOverlap } from './assertNoOverlap.js'
 import { pageTargetPaths, relationshipId } from './checkStart.js'
 import { expectedConfirm, matchesConfirm, storedWinnerLabel } from './confirmPhrases.js'
 import { withTransition } from './kernel.js'
@@ -28,11 +30,12 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     const current = await readExperiment(req, experimentId)
     requireCurrentRound(expectedPhase, current.phase)
     if (current.status !== 'running' && current.status !== 'stopped') refuse('invalid-status')
-    if (current.kind === 'flag' && current.flagPoint) {
+    const claim = { from: new Date(), to: null }
+    if (current.kind === 'flag' && current.flagPoint && !(current.status === 'running' && current.claimTo)) {
       // §7.8: recheck point occupancy under its lock before restoring live routing.
       const busy = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: true, depth: 0, limit: 0,
-        where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: ['running', 'decided'] } }] } })
-      if (busy.docs.some(doc => String(doc.id) !== String(experimentId))) refuse('flag-point-busy')
+        where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: OCCUPYING_STATUSES } }] } })
+      if ((busy.docs as OccupancyRow[]).some(doc => String(doc.id) !== String(experimentId) && overlapsClaim(doc, claim))) refuse('flag-point-busy')
     }
     const test = await readPhaseRecord(req, experimentId, current.phase!)
     if (test.phaseKind !== 'test') refuse('invalid-status')
@@ -48,7 +51,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
       const mine = pageTargetPaths(test.arms as Arm[])
       await lockPagePaths(exec, mine)
       // Other tests' routed (frozen-round) arms, as the runtime matches them.
-      const occupied = new Set((await routedPageTests(exec)).filter(other => String(other.id) !== String(experimentId)).flatMap(other => pageTargetPaths(other.arms)))
+      const occupied = new Set((await routedPageTests(exec)).filter(other => String(other.id) !== String(experimentId) && overlapsClaim(other, claim)).flatMap(other => pageTargetPaths(other.arms)))
       const shared = mine.filter(path => occupied.has(path))
       if (shared.length) refuse('page-in-use', { paths: shared })
       const conflicts = await placementInteractions(req, exec, options, { ...current, arms: test.arms }, mine)
@@ -66,15 +69,20 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     const snapshotDoc = snapshots.docs[0]
     const snapshot = snapshotDoc?.snapshot as Snapshot | undefined
     if (decideGuard(snapshot ?? null, winnerArm) && (!note?.trim() || !matchesConfirm(expectedConfirm('decide', storedWinnerLabel(winner)), confirmation))) refuse('confirmation-required')
-    const at = new Date().toISOString()
     const holdout = test.arms.find(arm => arm.kind === 'holdout')
     const rollout = holdout !== undefined && winner.kind !== 'control'
     let slices = current.layerSlices ?? []
+    if (current.status === 'running' && current.claimTo) {
+      // Deciding removes the schedule end. A later reservation must still be usable.
+      if (current.kind === 'page') await lockPagePaths(exec, pageTargetPaths(test.arms))
+      await assertNoOverlap(exec, { ...current, arms: test.arms, layerSlices: rollout ? slices : [] }, { from: new Date(), to: null })
+    }
     if (rollout && current.status === 'stopped' && relationshipId(current.layer) !== undefined) {
       const original = test.analysis?.layerSlices
       if (!Array.isArray(original) || original.length !== test.allocation || !original.every(slice => Number.isInteger(slice) && slice >= 0 && slice < 100) || new Set(original).size !== original.length) refuse('slices-taken')
-      slices = await reclaimSlices(exec, { layerId: relationshipId(current.layer)!, experimentId, slices: original as number[] })
+      slices = await reclaimSlices(exec, { layerId: relationshipId(current.layer)!, experimentId, slices: original as number[], claim })
     }
+    const at = new Date().toISOString()
     await setPhaseEndedAt(req, experimentId, test.phase, at)
     const phase = rollout ? test.phase + 1 : test.phase
     if (rollout) {
@@ -87,7 +95,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
           sequentialTuningParameter: test.analysis?.sequentialTuningParameter ?? DEFAULT_SEQUENTIAL_TUNING_PARAMETER,
         }, contentChanges: [] })
     }
-    return updateExperiment(req, experimentId, { status: 'decided', phase, seed: test.seed, decidedAt: at, layerSlices: rollout ? slices : [],
+    return updateExperiment(req, experimentId, { status: 'decided', phase, seed: test.seed, decidedAt: at, claimFrom: at, claimTo: null, layerSlices: rollout ? slices : [],
       decision: { winnerArm, verdictCode: snapshot?.verdict.code ?? 'unavailable', note: note?.trim() ?? null,
         decidedBy: req.user?.id == null ? null : String(req.user.id), snapshotId: snapshotDoc ? String(snapshotDoc.id) : null } })
   })

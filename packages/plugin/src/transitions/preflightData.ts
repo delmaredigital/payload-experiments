@@ -13,14 +13,16 @@ import { identicalPageVersions } from './pageVersions.js'
 import { safeError } from '../log.js'
 import { powerMetricWeeks } from '@delmaredigital/experiments-stats'
 import type { PowerMetricParams, PowerWeeksInput, PowerWeeksResult } from '@delmaredigital/experiments-stats'
-import type { DocId, MetricSource, ResolvedOptions } from '../types/contracts.js'
+import type { DocId, MetricSource, ResolvedOptions, UnitType } from '../types/contracts.js'
 import type { PreflightResult } from '../types/endpoints.js'
 import { checkStart, relationshipId } from './checkStart.js'
 import type { CheckStartInput, PlacementFailure, StartExperiment, StartMetric } from './checkStart.js'
 import { flagPlacements, scanBlockPlacements, type BlockPlacement } from './placements.js'
 import { routedPageTests } from '../db/pageOccupancy.js'
 import { pooledExecutor, txExecutor } from '../db/executor.js'
-import { findStartDocuments, readStartState } from './startReads.js'
+import { findStartDocuments, readStartPeers, readStartState } from './startReads.js'
+import { overlapsClaim } from '../db/occupancy.js'
+import { claimRange } from '../schedule/ranges.js'
 
 export interface PreflightDependencies {
   now?: Date
@@ -48,7 +50,7 @@ export async function loadStartInputs<TUser extends { id: DocId }>(req: PayloadR
 
 /** Occupancy from the arms the runtime routes on (frozen rounds), shared by preflight and
  * Start's locked recheck. Raw SQL on the request's transaction when there is one. */
-export async function loadPageTestsInUse(req: PayloadRequest): Promise<NonNullable<CheckStartInput['pageTestsInUse']>> {
+export async function loadPageTestsInUse(req: PayloadRequest) {
   return routedPageTests(await req.transactionID != null ? txExecutor(req) : pooledExecutor(req.payload))
 }
 
@@ -79,7 +81,7 @@ const metricIds = (experiment: StartExperiment) => [experiment.metrics?.primary,
 /** Shared, request-scoped reads for summary; a failed row is null in tolerant mode.
  * Preflight/Start use the same builder and retain their throwing read behaviour.
  */
-export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false, system = false): Promise<Map<string, CheckStartInput | null>> {
+export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false, system = false, { checkOccupancy = true, now = new Date() } = {}): Promise<Map<string, CheckStartInput | null>> {
   const ids = [...new Set(experiments.flatMap(metricIds))]
   const metrics = (async () => {
     if (!ids.length) return [] as StartMetric[]
@@ -92,12 +94,14 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
   let blocks: ReturnType<typeof scanBlockPlacements> | undefined
   let nestedNames: Promise<Map<string, string>> | undefined
   let state: Promise<Record<string, { params: Record<string, unknown> }> | undefined> | undefined
-  const busyPoints = new Map<string, Promise<Array<{ id: DocId }>>>()
-  const layers = new Map<string, Promise<CheckStartInput['layer']>>()
+  const busyPoints = new Map<string, ReturnType<typeof readStartPeers>>()
+  const layerPeers = new Map<string, ReturnType<typeof readStartPeers>>()
+  const layers = new Map<string, Promise<UnitType | undefined>>()
   const inputs = new Map<string, CheckStartInput | null>()
   for (const experiment of experiments) {
     try {
       const ownIds = new Set(metricIds(experiment).map(String))
+      const claim = claimRange({ startedAt: now, schedule: experiment.schedule })
       const localization = req.payload.config.localization
       const input: CheckStartInput = { placementLocaleCodes: localization ? localization.localeCodes : undefined,
         placementLocale: req.locale ?? undefined, placementDefaultLocale: localization ? localization.defaultLocale : undefined,
@@ -108,8 +112,10 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
         return failureDetail(cause)
       }
       if (experiment.kind === 'page') {
-        pageTestsInUse ??= loadPageTestsInUse(req)
-        input.pageTestsInUse = await pageTestsInUse
+        if (checkOccupancy) {
+          pageTestsInUse ??= loadPageTestsInUse(req)
+          input.pageTestsInUse = (await pageTestsInUse).filter(peer => overlapsClaim(peer, claim))
+        }
         input.pageTargetsUnchecked = options.pages === undefined
         input.unknownPageCollection = Boolean(experiment.pageCollection && !options.pages?.collections.some(entry => entry.slug === experiment.pageCollection))
         if (options.pages) {
@@ -151,15 +157,10 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
             else input.flagPlacementError = placementFailure(new Error('Invalid placement result'))
           } catch (cause) { input.flagPlacementError = placementFailure(cause) }
         }
-        if (experiment.flagPoint) {
+        if (checkOccupancy && experiment.flagPoint) {
           const key = experiment.flagPoint
-          if (!busyPoints.has(key)) busyPoints.set(key, (async () => {
-            // Two rows suffice to find a peer, including when the batch contains that peer.
-            const busy = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 2,
-              where: { and: [{ flagPoint: { equals: key } }, { status: { in: ['running', 'decided'] } }] } }, system)
-            return busy.docs
-          })())
-          input.flagPointBusy = (await busyPoints.get(key)!).some(doc => String(doc.id) !== String(experiment.id))
+          if (!busyPoints.has(key)) busyPoints.set(key, readStartPeers(req, { flagPoint: { equals: key } }, system))
+          input.flagPointBusy = (await busyPoints.get(key)!).some(doc => String(doc.id) !== String(experiment.id) && overlapsClaim(doc, claim))
         }
       }
       const layerId = relationshipId(experiment.layer)
@@ -167,19 +168,13 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
         const key = String(layerId)
         if (!layers.has(key)) layers.set(key, (async () => {
           const result = await findStartDocuments(req, { collection: 'xp-layers', depth: 0, limit: 1, where: { id: { equals: layerId } } }, system)
-          const layer = result.docs[0]
-          const usedSlices: number[] = []
-          let page = 1
-          while (true) {
-            const usage = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 100, page,
-              where: { and: [{ layer: { equals: layerId } }, { status: { in: ['running', 'decided'] } }] } }, system)
-            for (const doc of usage.docs) if (Array.isArray(doc.layerSlices)) usedSlices.push(...doc.layerSlices as number[])
-            if (!usage.hasNextPage) break
-            page++
-          }
-          return layer ? { unitType: layer.unitType as 'user' | 'visitor', usedSlices } : null
+          return result.docs[0]?.unitType as UnitType | undefined
         })())
-        input.layer = await layers.get(key)!
+        const unitType = await layers.get(key)!
+        if (unitType && checkOccupancy && !layerPeers.has(key)) layerPeers.set(key, readStartPeers(req, { layer: { equals: layerId } }, system))
+        const usedSlices = (await layerPeers.get(key))?.filter(peer => String(peer.id) !== String(experiment.id) && overlapsClaim(peer, claim))
+          .flatMap(peer => peer.layerSlices ?? []) ?? []
+        input.layer = unitType ? { unitType, usedSlices } : null
       }
       if ((experiment.kind === 'page' || experiment.kind === 'block') && options.pages?.collections.length) {
         const paths = experiment.kind === 'page' ? experiment.arms.flatMap(a => typeof a.pageTarget === 'string' ? [a.pageTarget] : []) : await placementPaths(req, options, uniquePlacementDocs(input.placements ?? []))

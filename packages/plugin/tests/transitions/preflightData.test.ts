@@ -149,10 +149,26 @@ test('page drafts share one SQL occupancy scan with no Local API occupancy read'
   payload.documents['xp-experiments']!.push(peer)
   const inputs = await loadStartInputsBatch(req, options, [draft, peer] as unknown as import('../../src/transitions/checkStart.js').StartExperiment[])
   expect(inputs.get('1')!.pageTestsInUse).toHaveLength(101)
-  expect(inputs.get('200')!.pageTestsInUse).toBe(inputs.get('1')!.pageTestsInUse)
+  expect(inputs.get('200')!.pageTestsInUse).toEqual(inputs.get('1')!.pageTestsInUse)
   expect(executor.calls).toHaveLength(1)
   expect(executor.calls[0]!.text).toContain('JOIN LATERAL')
   expect(payload.calls.filter(call => call.args.collection === 'xp-experiments' || call.args.collection === 'xp-phases')).toEqual([])
+})
+
+test('batched page readiness checks each draft against the same peer using its own range', async () => {
+  const arms = defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index ? '/variant' : '/shared' }))
+  const executor = createFakeExecutor({ results: [{ rows: [{
+    id: 2, name: 'Holiday', status: 'paused', arms, claimFrom: '2026-12-18T12:00:00Z', claimTo: '2027-01-02T12:00:00Z',
+  }] }] })
+  const { req, payload, options } = setup('binomial', 100, executor)
+  const draft = payload.documents['xp-experiments']![0]!
+  Object.assign(draft, { kind: 'page', arms, schedule: { endAt: '2026-12-18T12:00:00Z' } })
+  const peer = { ...draft, id: 3, schedule: { endAt: '2026-12-19T12:00:00Z' } }
+  const inputs = await loadStartInputsBatch(req, options, [draft, peer] as unknown as import('../../src/transitions/checkStart.js').StartExperiment[],
+    false, false, { now })
+  expect(inputs.get('1')!.pageTestsInUse).toEqual([])
+  expect(inputs.get('3')!.pageTestsInUse).toMatchObject([{ id: 2 }])
+  expect(executor.calls).toHaveLength(1)
 })
 
 

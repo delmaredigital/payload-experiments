@@ -12,7 +12,7 @@ import { defaultArms } from './armInvariants.js'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 const relationships = new Set(['layer', 'metrics.primary', 'metrics.secondary', 'metrics.guardrails', 'pausedBy', 'decision.decidedBy', 'decision.pagesReleasedBy', 'decision.snapshotId'])
-const dates = new Set(['startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt', 'schedule.startAt', 'schedule.endAt', 'decision.discardedAt', 'decision.holdoutReleasedAt', 'decision.pagesReleasedAt'])
+const dates = new Set(['claimFrom', 'claimTo', 'startedAt', 'stoppedAt', 'pausedAt', 'decidedAt', 'archivedAt', 'schedule.startAt', 'schedule.endAt', 'decision.discardedAt', 'decision.holdoutReleasedAt', 'decision.pagesReleasedAt'])
 
 /** Schema-aware: JSON retains its own ids and date-like strings. */
 function normalize(value: unknown, path: string, json = false): unknown {
@@ -85,7 +85,7 @@ export const lockHook: CollectionBeforeChangeHook = async ({ data, originalDoc, 
     // Timestamps are Payload's: a client-sent value is never stored.
     delete result.createdAt
     delete result.updatedAt
-    for (const field of ['seed', 'layerSlices', 'startedAt', 'stoppedAt', 'pausedAt', 'pausedBy', 'pauseReason', 'decidedAt', 'archivedAt', 'decision']) result[field] = undefined
+    for (const field of ['seed', 'layerSlices', 'claimFrom', 'claimTo', 'startedAt', 'stoppedAt', 'pausedAt', 'pausedBy', 'pauseReason', 'decidedAt', 'archivedAt', 'decision']) result[field] = undefined
     if (!data.arms || (Array.isArray(data.arms) && data.arms.length === 0)) {
       result.arms = defaultArms(data.kind)
     }
