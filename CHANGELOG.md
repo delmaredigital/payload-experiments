@@ -35,7 +35,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Pause** a live test with an optional reason. Everyone sees the Original while the test is paused, and the test records no exposures. **Resume** continues the same round with the same assignments and results. Paused tests keep their claim on the place they run. Migration impact: the pause status and fields in the upgrade above.
 
-- **Schedule** a test to start at a future date and time, and optionally set an end date. The test starts and stops serving versions at the configured times. After the end date, the next results run marks a running test stopped and records the scheduled end time. A paused test that reaches its end date is stopped when you choose **Resume**. Use **Change end date** to adjust or remove the end date, or **Cancel schedule** before the test goes live to return it to draft. Migration impact: the schedule and round history fields in the upgrade above.
+- **Schedule** a test to start at a future date and time, and optionally set an end date. The test starts and stops serving versions at the configured times. After the end date, the next results run marks a running test stopped and records the scheduled end time. A paused test that reaches its end date is stopped when you choose **Resume**. Use **Change end date** to adjust or remove the end date, or **Cancel schedule** before the test goes live to put it back exactly as it was: Draft if it had never run, otherwise Stopped with its previous round. Migration impact: the schedule and round history fields in the upgrade above.
 
 - **Recurring hours** let a test run on selected days and times in its time zone, including overnight. The windows are strict. Outside them, everyone sees the Original and the test records no exposures. Migration impact: the schedule-window tables in the upgrade above.
 
@@ -43,7 +43,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Planned duration, results progress, and time-to-answer estimates count active days. Results exclude exposures from inactive time. A conversion during inactive time can still count if it follows a prior exposure, falls within its attribution window, and occurs before the round ends. Results show `paused-share` when manual pauses exceed 25% of elapsed round time and `schedule-population` to describe visitors covered by recurring hours. Existing snapshots remain readable. Migration impact: the round timing fields in the upgrade above.
 
-- Under **Who takes part**, use **Add people from an earlier test** to include or exclude people who saw selected versions in a specific round, optionally filtering by whether they completed a goal. Eligible rules can use a live source and refresh through the results cron. Rules for people who didn't complete a goal wait until 24 hours after the earlier round ends. Setup shows an estimated audience size when available. If Start needs more time, choose **Build the audience** and then start the test. Results report people who left the audience after exposure (`snapshot.exposures.cohortExits`). They see the Original afterward and stay in the results. Migration impact: the audience schema and opt-in configuration in the upgrade above.
+- Under **Who takes part**, use **Add people from an earlier test** to include or exclude people who saw selected versions in a specific round, optionally filtering by whether they completed a goal. Eligible rules can use a live source and refresh through the results cron. Rules for people who didn't complete a goal wait until 24 hours after the earlier round ends. Setup shows an estimated audience size when available. Round dates read in the site's time zone; people who can't read the earlier test's results see only **Latest round**. If Start needs more time, choose **Build the audience** and then start the test. Results report people who left the audience after exposure (`snapshot.exposures.cohortExits`). They see the Original afterward and stay in the results. Migration impact: the audience schema and opt-in configuration in the upgrade above.
 
 - The proxy batches earlier-test audience checks into one Postgres lookup when needed, including linked identities across devices. A missing, failed, or timed-out lookup serves the Original without recording exposures for the affected tests. The signed `xp_c` cookie caches membership answers for closed source rounds for up to 24 hours, is limited to 1 KB, and is bound to the visitor and user IDs. Migration impact: wire `lookupCohorts` as described above when using earlier-test audiences.
 
@@ -54,12 +54,6 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Changed
 
 - The README opens with links to the documentation site and an animated example of the editor, and npm's homepage link points to the docs. Migration impact: none.
-
-- Earlier-test round dates use the site's configured time zone, falling back to the browser's time zone. The picker offers **Latest round** to managers without permission to read the earlier test's round records. Migration impact: none.
-
-#### Fixed
-
-- Archived audience-targeted tests keep serving their shipped winner after audience membership is cleaned up. Migration impact: none.
 
 ## [0.4.1] - 2026-12-04
 
