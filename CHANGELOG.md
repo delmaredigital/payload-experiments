@@ -7,17 +7,19 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### plugin
-
-#### Removed
-
-- Removed `TestsNavLink` and `TestsDashboardCards` from `/admin/client` and `TestsNavLinkServer` and `CollectionListRedirect` from `/admin/rsc`. Migration impact: none for hosts whose import map was regenerated since 0.4.0 (`payload generate:importmap`). If the map still imports one of these components, the build fails. Regenerate the import map.
-
 ### stats
 
 #### Changed
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
+## [0.5.3] - 2026-12-04
+
+### plugin
+
+#### Removed
+
+- Removed `TestsNavLink` and `TestsDashboardCards` from `/admin/client` and `TestsNavLinkServer` and `CollectionListRedirect` from `/admin/rsc`. Migration impact: none for hosts whose import map was regenerated since 0.4.0 (`payload generate:importmap`). If the map still imports one of these components, the build fails. Regenerate the import map.
 
 ## [0.5.2] - 2026-12-04
 
