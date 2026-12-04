@@ -11,6 +11,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+- Fixed: The new-test wizard labels its steps by editor when a page type supports both the Puck editor and the page editor.
+
 ## [0.4.0-rc.11] - 2026-12-03
 
 ### plugin

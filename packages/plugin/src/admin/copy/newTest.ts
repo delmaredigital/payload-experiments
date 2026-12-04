@@ -1,14 +1,18 @@
+import { BLOCK_COPY } from './blocks.js'
+
 export const NEW_TEST_COPY = {
   question: 'What do you want to test?', block: 'A block on a page', setting: 'A setting',
   page: 'A whole page', pageMeaning: 'Show different versions of a whole page at the same address, and see which one works better.',
   collection: 'Which type of page?', original: 'Original', originalHelp: 'Choose the page visitors see today.', review: 'Review',
   backToTest: 'Back to the test', finishSetup: 'Finish setup',
-  blocksHandoff: "In the page editor, choose 'Test a block on this page' to pick the block to test.",
+  blocksHandoff: `Choose '${BLOCK_COPY.testBlock}' to pick the block to test.`,
   pageType: 'Page type', choosePageType: 'Choose a page type',
   blockMeaning: 'Compare different versions of content on a page.',
   settingMeaning: 'Compare different choices for a setting on your site.',
   unavailable: 'A developer needs to set up pages or settings before you can create a test.',
   handoff: 'Open the page you want to test, then follow these steps in the editor.',
+  mixedEditorHandoff: 'Open the page you want to test, then follow the steps for its editor.',
+  pagesMarked: 'Pages marked',
   handoffSteps: ['Add a Test block to the page.', 'Choose Set up test in the sidebar.'],
   chooseSetting: 'Which setting do you want to test?', people: 'Count people as:',
   visitors: 'Visitors', users: 'Signed-in users', peopleHelp: 'Count each browser as a visitor, or each signed-in account as one person.',

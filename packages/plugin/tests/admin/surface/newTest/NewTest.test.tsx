@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 import type { SurfaceProps } from '../../../../src/testSurface/surface/contracts.js'
+import { PAGE_COPY } from '../../../../src/testSurface/copy/pages.js'
 import type { BlockPageCollection } from '../../../../src/types/surface.js'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
 
@@ -38,28 +39,56 @@ test('offers only configured cards with host descriptions, and a useful empty st
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
 })
-test('block handoff opens the shared picker for one collection, with one instruction and a full-row link', async () => {
+test('single-editor page types show only their own steps and link to the editor', async () => {
   const fetcher = vi.fn(async (url: string) => response({ docs: url.includes('stories')
     ? [{ id: 'story', title: 'Story', address: '/story', editor: 'blocks', editorUrl: '/stories/story', status: 'draft' }]
     : [{ id: 1, title: 'Welcome', address: '/welcome', editor: 'puck', editorUrl: '/editor/1', status: 'published' }],
   hasNextPage: false }))
   vi.stubGlobal('fetch', fetcher)
-  render(<NewTest surface={surface} blockPageCollections={[pages, { slug: 'stories', label: 'Stories', editors: ['blocks'] }]} />)
+  const { container } = render(<NewTest surface={surface} blockPageCollections={[pages, { slug: 'stories', label: 'Stories', editors: ['blocks'] }]} />)
   expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
   expect(document.activeElement).toBe(screen.getByRole('searchbox'))
-  expect(screen.getAllByText('Open the page you want to test, then follow these steps in the editor.')).toHaveLength(1)
+  const help = container.querySelector<HTMLElement>('.xp-new-test-help')!
+  expect(Array.from(help.querySelectorAll('p'), paragraph => paragraph.textContent)).toEqual([
+    'Open the page you want to test, then follow these steps in the editor.',
+  ])
+  expect(within(help).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    'Add a Test block to the page.', 'Choose Set up test in the sidebar.',
+  ])
   expect((await screen.findByRole('link', { name: /Welcome.*welcome/ })).getAttribute('href')).toBe('/editor/1')
   expect(fetcher).toHaveBeenCalledOnce()
   changeField(screen.getByRole('combobox', { name: 'Page type' }), { target: { value: 'stories' } })
   expect((await screen.findByRole('link', { name: /Story.*story/ })).getAttribute('href')).toBe('/stories/story')
-  expect(screen.getAllByText(/In the page editor, choose/)).toHaveLength(1)
+  expect(help.textContent).toBe("Choose 'Test a block on this page' to pick the block to test.")
+  expect(within(help).queryByRole('list')).toBeNull()
   expect(screen.queryByRole('link', { name: /Welcome/ })).toBeNull()
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
     '/data/xp/pages?collection=pages&page=1&mode=block', '/data/xp/pages?collection=stories&page=1&mode=block',
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
+})
+test('mixed-editor page types label both sets of steps with the picker’s editor names', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ docs: [], hasNextPage: false })))
+  const { container } = render(<NewTest surface={surface} blockPageCollections={[{ ...pages, editors: ['puck', 'blocks'] }]} />)
+  fireEvent.click(screen.getByRole('button', { name: /A block on a page/ }))
+  await screen.findByText(PAGE_COPY.empty)
+
+  const help = container.querySelector<HTMLElement>('.xp-new-test-help')!
+  const instructions = within(help)
+  const intro = instructions.getByText('Open the page you want to test, then follow the steps for its editor.')
+  const puckLabel = instructions.getByText(PAGE_COPY.puckEditor, { selector: 'strong' }).parentElement!
+  const blocksLabel = instructions.getByText(PAGE_COPY.blocksEditor, { selector: 'strong' }).parentElement!
+  const steps = instructions.getByRole('list')
+  const blocksStep = instructions.getByText("Choose 'Test a block on this page' to pick the block to test.")
+  expect([...help.children]).toEqual([intro, puckLabel, steps, blocksLabel, blocksStep])
+  expect(puckLabel.textContent).toBe(`Pages marked ${PAGE_COPY.puckEditor}:`)
+  expect(blocksLabel.textContent).toBe(`Pages marked ${PAGE_COPY.blocksEditor}:`)
+  expect(steps.tagName).toBe('OL')
+  expect(within(steps).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    'Add a Test block to the page.', 'Choose Set up test in the sidebar.',
+  ])
 })
 test('setting defaults to visitors, names from the setting, preserves answers on Back, and creates a complete body', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(response({ docs: [] })).mockResolvedValueOnce(response({ doc: { id: 12, slug: 'a-warmer-welcome' } }))

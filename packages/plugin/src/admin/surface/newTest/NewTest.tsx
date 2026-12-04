@@ -11,6 +11,7 @@ import type { BlockPageCollection } from '../../../types/surface.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { useXpStepNav } from '../useXpStepNav.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
+import { PAGE_COPY } from '../../../testSurface/copy/pages.js'
 import { NEW_TEST_COPY as C } from '../../copy/newTest.js'
 import { CreateRefused, createTest } from '../../../puck/editor/createTest.js'
 import { PageWizard } from './PageWizard.js'
@@ -28,6 +29,9 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
   const id = useId()
   const [blockCollection, setBlockCollection] = useState('')
   const collection = blockPageCollections.find(entry => entry.slug === blockCollection) ?? blockPageCollections[0]
+  const supportsPuck = collection?.editors.includes('puck')
+  const supportsBlocks = collection?.editors.includes('blocks')
+  const supportsBothEditors = supportsPuck && supportsBlocks
   const [step, setStep] = useState<'kind' | 'block' | 'setting' | 'name'>('kind')
   const [kind, setKind] = useState<'flag' | 'page'>('flag')
   const [created, setCreated] = useState<DocId>()
@@ -107,8 +111,15 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
           </Select>
         </div> : null}
         <div className="xp-new-test-help">
-          {collection.editors.includes('puck') ? <><p>{C.handoff}</p><ol>{C.handoffSteps.map(step => <li key={step}>{step}</li>)}</ol></> : null}
-          {collection.editors.includes('blocks') ? <p>{C.blocksHandoff}</p> : null}
+          {supportsBothEditors ? <p>{C.mixedEditorHandoff}</p> : null}
+          {supportsPuck ? <>
+            {supportsBothEditors ? <p>{C.pagesMarked} <strong>{PAGE_COPY.puckEditor}</strong>:</p> : <p>{C.handoff}</p>}
+            <ol>{C.handoffSteps.map(step => <li key={step}>{step}</li>)}</ol>
+          </> : null}
+          {supportsBlocks ? <>
+            {supportsBothEditors ? <p>{C.pagesMarked} <strong>{PAGE_COPY.blocksEditor}</strong>:</p> : null}
+            <p>{C.blocksHandoff}</p>
+          </> : null}
         </div>
         <PageCombobox collection={collection} apiRoute={surface.apiRoute}
           contentLocale={surface.contentLocale} standalone />
