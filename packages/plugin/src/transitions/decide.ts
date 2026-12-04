@@ -19,6 +19,7 @@ import { expectedConfirm, matchesConfirm, storedWinnerLabel } from './confirmPhr
 import { withTransition } from './kernel.js'
 import { requireCurrentRound, readPhaseRecord, setPhaseEndedAt, writePhaseRecord } from './phaseRecord.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
+import { requireStarted } from './scheduledRound.js'
 
 export async function decide(req: PayloadRequest, { experimentId, winnerArm, note, confirmation, phase: expectedPhase }: DecideBody & { experimentId: DocId }) {
   const before = await readExperiment(req, experimentId)
@@ -29,9 +30,11 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
   }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
     requireCurrentRound(expectedPhase, current.phase)
-    if (current.status !== 'running' && current.status !== 'stopped') refuse('invalid-status')
+    const open = current.status === 'running' || current.status === 'paused'
+    if (!open && current.status !== 'stopped') refuse('invalid-status')
+    requireStarted(current.startedAt, new Date())
     const claim = { from: new Date(), to: null }
-    if (current.kind === 'flag' && current.flagPoint && !(current.status === 'running' && current.claimTo)) {
+    if (current.kind === 'flag' && current.flagPoint && !(open && current.claimTo)) {
       // §7.8: recheck point occupancy under its lock before restoring live routing.
       const busy = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: true, depth: 0, limit: 0,
         where: { and: [{ flagPoint: { equals: current.flagPoint } }, { status: { in: OCCUPYING_STATUSES } }] } })
@@ -72,7 +75,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     const holdout = test.arms.find(arm => arm.kind === 'holdout')
     const rollout = holdout !== undefined && winner.kind !== 'control'
     let slices = current.layerSlices ?? []
-    if (current.status === 'running' && current.claimTo) {
+    if (open && current.claimTo) {
       // Deciding removes the schedule end. A later reservation must still be usable.
       if (current.kind === 'page') await lockPagePaths(exec, pageTargetPaths(test.arms))
       await assertNoOverlap(exec, { ...current, arms: test.arms, layerSlices: rollout ? slices : [] }, { from: new Date(), to: null })
@@ -83,7 +86,11 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
       slices = await reclaimSlices(exec, { layerId: relationshipId(current.layer)!, experimentId, slices: original as number[], claim })
     }
     const at = new Date().toISOString()
-    await setPhaseEndedAt(req, experimentId, test.phase, at)
+    const scheduledEnd = test.schedule?.endAt
+    const endedAt = current.status === 'paused' ? current.pausedAt
+      : scheduledEnd && new Date(scheduledEnd) < new Date(at) ? new Date(scheduledEnd).toISOString() : at
+    if (!endedAt) refuse('invalid-phase')
+    await setPhaseEndedAt(req, experimentId, test.phase, endedAt)
     const phase = rollout ? test.phase + 1 : test.phase
     if (rollout) {
       const arms: Arm[] = [{ ...winner, weight: 100 - holdout!.weight }, { ...holdout!, weight: holdout!.weight }]

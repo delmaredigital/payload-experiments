@@ -2,11 +2,14 @@ import { EDITABLE_BY_STATUS, isEditable } from '../../collections/experiments/ed
 import { lockedReason } from '../lockedNotice.model.js'
 import type { EditableField } from '../../types/admin.js'
 import type { Arm, DocId, ExperimentKind, ExposurePolicy, Status, TargetingRule, UnitType } from '../../types/contracts.js'
+import type { ScheduleWindow } from '../../schedule/types.js'
 
 /** The depth-zero collection document, including fields owned by the server. */
 export interface TestDocument {
   id: DocId; name: string; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType
   phase?: number; updatedAt?: string
+  startedAt?: string | null
+  schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: ScheduleWindow[] | null } | null
   hypothesis?: string | null
   arms: Arm[]; targeting?: TargetingRule[] | null; allocation: number
   pageCollection?: string | null

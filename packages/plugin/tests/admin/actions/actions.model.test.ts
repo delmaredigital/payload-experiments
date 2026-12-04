@@ -10,7 +10,7 @@ const ok = { collection: 'pages', id: 1, ok: true }
 const failed = { collection: 'pages', id: 2, ok: false }
 const cases: Case[] = [
   { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary'], ['delete', 'Delete test', 'danger']] },
-  { name: 'running', input: { status: 'running' }, expected: [['decide', 'Decide', 'primary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
+  { name: 'running', input: { status: 'running' }, expected: [['decide', 'Decide', 'primary'], ['pause', 'Pause', 'secondary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
   { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'primary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
   { name: 'archived', input: { status: 'archived' }, expected: [['delete', 'Delete test', 'danger']] },
   { name: 'draft without permission', input: { status: 'draft', canManage: false }, expected: [] },
@@ -88,4 +88,19 @@ test('a dismissed failure permits the existing after-content archive action', ()
     decision: { winnerArm: 'variantA', contentReport: { docs: [ok, { ...failed, dismissedAt: '2026-11-03T12:00:00Z' }] } } })
     .find(action => action.id === 'after-content')
   expect(action?.archive).toEqual({ mode: 'after-content' })
+})
+
+test('a future start shows Schedule in draft and only Cancel schedule once reserved', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z')
+  const schedule = { startAt: '2026-12-18T14:00:00Z', timeZone: 'America/New_York' }
+  const input = { kind: 'block', canManage: true, schedule, now } as const
+  expect(availableActions({ ...input, status: 'draft' })[0]).toMatchObject({
+    id: 'start', label: 'Schedule', confirm: { body: expect.stringContaining('9:00:00 AM EST') },
+  })
+  expect(availableActions({ ...input, status: 'running', startedAt: schedule.startAt }).map(action => action.id)).toEqual(['cancel-schedule'])
+})
+
+test('a paused round offers Resume, Stop, Decide, and goal and schedule edits', () => {
+  expect(availableActions({ status: 'paused', kind: 'block', canManage: true, schedule: { endAt: '2026-12-18T14:00:00Z' } }).map(action => action.id))
+    .toEqual(['resume', 'decide', 'add-metric', 'reschedule', 'stop'])
 })

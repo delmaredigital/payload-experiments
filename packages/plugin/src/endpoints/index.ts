@@ -9,7 +9,7 @@ import type { ExperimentsAccess, ResolvedOptions } from '../types/contracts.js'
 import type { AccessKind, EndpointContext, ErrorEnvelope, RefusalCode } from '../types/endpoints.js'
 import { handleManifest } from './manifest.js'
 import { handleEvents } from './events.js'
-import { handleStart, handleAllocate, handleAddMetric, handleStop, handleDecide, handleReleaseHoldout, handleReleasePages, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry, handleArchive } from './transitions.js'
+import { handleStart, handleAllocate, handleAddMetric, handleStop, handlePause, handleResume, handleReschedule, handleCancelSchedule, handleDecide, handleReleaseHoldout, handleReleasePages, handleMakeContent, handleDismissContentEntry, handleRestoreContentEntry, handleArchive } from './transitions.js'
 import { handlePreflight } from './preflight.js'
 import { handleTestVersion } from './testVersion.js'
 import { handlePreviewToken } from './previewToken.js'
@@ -28,6 +28,10 @@ export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: A
   { method: 'post', path: '/xp/experiments/:id/allocate', access: 'manage', handler: handleAllocate },
   { method: 'post', path: '/xp/experiments/:id/add-metric', access: 'manage', handler: handleAddMetric },
   { method: 'post', path: '/xp/experiments/:id/stop', access: 'manage', handler: handleStop },
+  { method: 'post', path: '/xp/experiments/:id/pause', access: 'manage', handler: handlePause },
+  { method: 'post', path: '/xp/experiments/:id/resume', access: 'manage', handler: handleResume },
+  { method: 'post', path: '/xp/experiments/:id/reschedule', access: 'manage', handler: handleReschedule },
+  { method: 'post', path: '/xp/experiments/:id/cancel-schedule', access: 'manage', handler: handleCancelSchedule },
   { method: 'post', path: '/xp/experiments/:id/decide', access: 'manage', handler: handleDecide },
   { method: 'post', path: '/xp/experiments/:id/release-holdout', access: 'manage', handler: handleReleaseHoldout },
   { method: 'post', path: '/xp/experiments/:id/release-pages', access: 'manage', handler: handleReleasePages },

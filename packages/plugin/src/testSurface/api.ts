@@ -3,7 +3,7 @@ import { contentLocaleURL } from './contentLocaleURL.js'
 import type { DocId } from '../types/contracts.js'
 import type {
   CopyPagePlan, CopyPageResult, DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
-  AddMetricResult, ClickKeysResult, PreflightResult, PreviewTokenResult, RefusalCode, ResultsResponse, SummaryResponse, TransitionSuccess,
+  AddMetricResult, ClickKeysResult, PauseBody, PreflightResult, PreviewTokenResult, RefusalCode, RescheduleBody, ResultsResponse, SummaryResponse, TransitionSuccess,
 } from '../types/endpoints.js'
 import { API_MESSAGES, refusalMessage } from './copy/common.js'
 import { CONTENT_ENTRY_REFUSALS } from './copy/actions.js'
@@ -78,6 +78,10 @@ export function createApi(apiBase: string, contentLocale?: string) {
     allocate: (id: DocId, body: AllocateBody, options?: RequestOptions) => post<TransitionSuccess>(id, 'allocate', body, options),
     addMetric: (id: DocId, body: AddMetricBody, options?: RequestOptions) => post<AddMetricResult>(id, 'add-metric', body, options),
     stop: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'stop', phase === undefined ? undefined : { phase }),
+    pause: (id: DocId, body: PauseBody) => post<TransitionSuccess>(id, 'pause', body),
+    resume: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'resume', { phase }),
+    reschedule: (id: DocId, body: RescheduleBody) => post<TransitionSuccess>(id, 'reschedule', body),
+    cancelSchedule: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'cancel-schedule', { phase }),
     decide: (id: DocId, body: DecideBody) => post<TransitionSuccess>(id, 'decide', body),
     releaseHoldout: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'release-holdout', phase === undefined ? undefined : { phase }),
     releasePages: (id: DocId, phase?: number) => post<TransitionSuccess>(id, 'release-pages', phase === undefined ? undefined : { phase }),

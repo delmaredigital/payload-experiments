@@ -60,9 +60,15 @@ export const pageInUseCopy = (path: string, version = false, label?: string) => 
 export const occupiedInRangeCopy = (detail: OccupiedInRangeDetail, place: 'page' | 'setting' | 'traffic group') =>
   `${detail.otherTestName} uses this ${place} from ${formatDate(detail.from)}.`
 export const scheduleOccupancyCopy = {
-  futureStart: "Choose a start time that's already passed, or leave the start time blank.",
+  invalidStart: 'Choose a valid start time.',
   pastEnd: 'Choose an end time after the test starts.',
-  timeZone: 'Choose a time zone for this schedule.',
+  timeZone: 'Choose a valid time zone for this schedule.',
+  windows: 'Choose at least one day for each time window.',
+  notLive: 'This test has not gone live. You can cancel a scheduled start before it goes live.',
+  notPausable: 'A rollout cannot be paused.',
+  paused: 'Resume this test before changing how many people take part.',
+  reschedulePast: 'Choose an end time in the future and after the test starts.',
+  scheduleStarted: 'You can only cancel a schedule before the test goes live and before anyone has taken part.',
 } as const
 export const unpublishedPageCopy = (path: string, context?: { original: boolean; found: boolean; collection: string }, label?: string) => !context
   ? `${path} isn't a published page yet. Publish it, or choose another page.`
@@ -108,24 +114,24 @@ export const runningCopy = (date: string | null, people: number | null, days: nu
   daysToGoCopy(days),
 ].filter(Boolean).join(' · ')
 
-export const lastBlockPlacementCopy = (name: string, removingPage = false) => removingPage
-  ? `“${name}” is running and this page is the only published place it appears. Stop the test first.`
-  : `“${name}” is running and this is the only published place it appears. Stop the test, or keep its block on this page.`
+export const lastBlockPlacementCopy = (name: string, removingPage = false, status = 'running') => removingPage
+  ? `“${name}” is ${status} and this page is the only published place it appears. Stop the test first.`
+  : `“${name}” is ${status} and this is the only published place it appears. Stop the test, or keep its block on this page.`
 
-export const hiddenBlockPlacementCopy = (name: string) => `“${name}” is running and this is the only published place it appears. Stop the test first, or keep its block visible on this page.`
+export const hiddenBlockPlacementCopy = (name: string, status = 'running') => `“${name}” is ${status} and this is the only published place it appears. Stop the test first, or keep its block visible on this page.`
 
-export const bulkBlockRemovalCopy = (name: string) => `“${name}” is running and the pages in this change are the only published places it appears. Stop the test first.`
+export const bulkBlockRemovalCopy = (name: string, status = 'running') => `“${name}” is ${status} and the pages in this change are the only published places it appears. Stop the test first.`
 
-export const pendingBlockRemovalCopy = (name: string) => `“${name}” is running and the pages in this change are the only published places it appears. Stop the test first, or change these pages one at a time.`
+export const pendingBlockRemovalCopy = (name: string, status = 'running') => `“${name}” is ${status} and the pages in this change are the only published places it appears. Stop the test first, or change these pages one at a time.`
 
 /** After archive the guard protects the winner and the Original; only the winner page is "the winner". */
-export const pageGuardCopy = (name: string, status: 'running' | 'decided' | 'archived', role: 'winner' | 'original' = 'winner') => status === 'archived'
+export const pageGuardCopy = (name: string, status: 'running' | 'paused' | 'decided' | 'archived', role: 'winner' | 'original' = 'winner') => status === 'archived'
   ? role === 'original'
     ? `This page's address now shows the winner of the finished test "${name}". Use "Release pages" on the test to free it.`
     : `This page is shown at other addresses because the finished test "${name}" made it the winner. Use "Release pages" on the test to free it.`
   : status === 'decided'
     ? `This page is part of the decided test "${name}". Choose "Make it the content" or "Discard winner" on the test before you delete, rename or unpublish it.`
-    : `This page is part of the running test "${name}". Stop the test before you delete, rename or unpublish it.`
+    : `This page is part of the ${status} test "${name}". Stop the test before you delete, rename or unpublish it.`
 export const versionPageUnavailableCopy = (path: string, status = 'running') => `${path} isn't published, so visitors assigned to it see an error. Republish it, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
 export const versionPageUncheckedCopy = (path: string, status = 'running') => `Couldn't check whether ${path} is published. Check that it is still published, or ${status === 'decided' ? 'discard the winner' : 'stop the test'}.`
 
@@ -134,7 +140,7 @@ export const identicalVersionCopy = (version: string, control: string) => `${ver
 
 /** Keep named actions aligned with the actual transition buttons. */
 export function placementGuardCopy(page: { name: string; status: string }, block: { name: string; status: string }, preExisting: boolean): string {
-  const action = (test: { name: string; status: string }) => test.status === 'running' ? `stop ${test.name}` : `choose "Make it the content" or "Discard winner" on ${test.name}`
+  const action = (test: { name: string; status: string }) => (test.status === 'running' || test.status === 'paused') ? `stop ${test.name}` : `choose "Make it the content" or "Discard winner" on ${test.name}`
   return preExisting
     ? `This page is in two tests that change it, ${page.name} and ${block.name}. Before you publish, ${action(page)} or ${action(block)}.`
     : `This page is part of the ${page.status} test ${page.name}, so a block from another test can't be added to it. Finish one of the tests first.`

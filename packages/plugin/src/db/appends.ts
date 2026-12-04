@@ -81,7 +81,7 @@ export async function runningContentExperiment(exec: Executor, binding: { field:
   const table = qualifiedTable(exec, TABLES.experiments)
   const c = COLUMNS.experiments
   const { rows } = await exec.query<{ id: DocId; phase: number }>(
-    `SELECT ${quote(c.id)} AS id, ${quote(c.phase)} AS phase FROM ${table} WHERE ${quote(c[binding.field])} = $1 AND ${quote(c.status)} = 'running' LIMIT 1`,
+    `SELECT ${quote(c.id)} AS id, ${quote(c.phase)} AS phase FROM ${table} WHERE ${quote(c[binding.field])} = $1 AND ${quote(c.status)} IN ('running', 'paused') LIMIT 1`,
     [binding.value],
   )
   return rows[0]

@@ -51,6 +51,18 @@ export async function writePhaseRecord(req: PayloadRequest, record: Omit<PhaseRe
   })
 }
 
+export async function latestPhaseNumber(req: PayloadRequest, experimentId: DocId): Promise<number> {
+  // §7.8: Start numbers the new phase after any history left by a canceled restart.
+  const { docs } = await req.payload.find({ collection: 'xp-phases', req, overrideAccess: true, depth: 0, limit: 1,
+    where: { experiment: { equals: experimentId } }, sort: '-phase' })
+  return Number(docs[0]?.phase ?? 0)
+}
+
+export async function updatePhaseRecord(req: PayloadRequest, id: DocId, data: Partial<Pick<PhaseRecord, 'pauses' | 'schedule' | 'scheduleChanges' | 'endedAt'>>) {
+  // §7.8: the authorized transition writes the phase audit or close under the experiment lock.
+  return req.payload.update({ collection: 'xp-phases', req, id, data, overrideAccess: true })
+}
+
 /** End only an open phase, preserving the original stop time on a later decide.
  * Caller holds the experiment lock and passes the kernel's transaction req.
  */
@@ -64,10 +76,5 @@ export async function setPhaseEndedAt(req: PayloadRequest, experimentId: DocId, 
   const record = docs[0]
   if (!record) throw new XpRefusal('not-found', 'The phase record was not found.', { experimentId, phase }, 404)
   if (record.endedAt) return record
-  // §7.8: transition endpoints' writes to plugin collections.
-  return req.payload.update({
-    collection: 'xp-phases', req, id: record.id,
-    data: { endedAt: at },
-    overrideAccess: true,
-  })
+  return updatePhaseRecord(req, record.id, { endedAt: at })
 }

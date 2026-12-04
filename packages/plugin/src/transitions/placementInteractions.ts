@@ -34,7 +34,7 @@ export async function placementPaths<TUser extends { id: DocId }>(req: PayloadRe
   return sortLockKeys([...paths])
 }
 export interface InteractionDetail { experimentId: DocId; slug: string; name: string; status: string; path: string; version: boolean }
-const active = (test: PlacementTest) => test.status === 'running' || test.status === 'decided'
+const active = (test: PlacementTest) => test.status === 'running' || test.status === 'paused' || test.status === 'decided'
 export async function placementInteractions<TUser extends { id: DocId }>(req: PayloadRequest, exec: Executor, options: ResolvedOptions<TUser>, experiment: { id: DocId; kind: string; arms: Arm[]; pageCollection?: string | null }, paths: string[], system = false): Promise<InteractionDetail[]> {
   const result: InteractionDetail[] = []
   for (const test of await placementTests(exec)) {

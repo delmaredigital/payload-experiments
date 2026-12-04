@@ -1,10 +1,14 @@
 import type { PayloadRequest } from 'payload'
-import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
+import type { EndpointContext, ErrorEnvelope, RefusalCode } from '../types/endpoints.js'
 import { XpRefusal } from '../errors.js'
 import { start } from '../transitions/start.js'
 import { allocate } from '../transitions/allocate.js'
 import { addMetric } from '../transitions/addMetric.js'
 import { stop } from '../transitions/stop.js'
+import { pauseExperiment } from '../transitions/pause.js'
+import { resumeExperiment } from '../transitions/resume.js'
+import { rescheduleExperiment } from '../transitions/reschedule.js'
+import { cancelSchedule } from '../transitions/cancelSchedule.js'
 import { decide } from '../transitions/decide.js'
 import { releaseHoldout } from '../transitions/releaseHoldout.js'
 import { releasePages } from '../transitions/releasePages.js'
@@ -12,7 +16,7 @@ import { dismissContentEntry } from '../transitions/dismissContentEntry.js'
 import { restoreContentEntry } from '../transitions/restoreContentEntry.js'
 import { makeContent } from '../transitions/makeContent.js'
 import { archive } from '../transitions/archive.js'
-import type { AddMetricBody, AllocateBody, ArchiveBody, DecideBody, RoundBody } from '../types/endpoints.js'
+import type { AddMetricBody, AllocateBody, ArchiveBody, DecideBody, PauseBody, RescheduleBody, RoundBody } from '../types/endpoints.js'
 import { routeId } from './routeId.js'
 
 const invalidBody = () => Response.json({ errors: [{ code: 'invalid-body', message: 'Enter a valid request body.' }] } satisfies ErrorEnvelope, { status: 400 })
@@ -27,12 +31,13 @@ async function body(req: PayloadRequest): Promise<Record<string, unknown> | null
 }
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
 const validPhase = (phase: unknown) => phase === undefined || typeof phase === 'number' && Number.isSafeInteger(phase) && phase >= 0
+const conflictCodes = new Set<RefusalCode>(['round-changed', 'not-live', 'not-pausable', 'paused', 'schedule-started', 'occupied-in-range'])
 async function respond(req: PayloadRequest, action: (id: string | number) => Promise<unknown>) {
   const id = routeId(req)
   if (id === undefined) return Response.json({ errors: [{ code: 'not-found', message: 'Experiment not found' }] } satisfies ErrorEnvelope, { status: 404 })
   try { return Response.json(await action(id), { headers: { 'Cache-Control': 'no-store' } }) }
   catch (cause) {
-    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 && cause.code !== 'round-changed' ? 422 : cause.status })
+    if (cause instanceof XpRefusal) return Response.json({ errors: [{ code: cause.code, message: cause.message, ...(cause.detail === undefined ? {} : { detail: cause.detail }) }] } satisfies ErrorEnvelope, { status: cause.status === 409 && !conflictCodes.has(cause.code) ? 422 : cause.status })
     throw cause
   }
 }
@@ -58,6 +63,28 @@ export async function handleStop<TUser extends { id: string | number } = { id: s
   const value = await body(req)
   if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
   return respond(req, id => stop(req, { ...value as RoundBody, experimentId: id }))
+}
+export async function handlePause(req: PayloadRequest): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, ['reason', 'phase']) || !validPhase(value.phase)
+    || value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > 500)) return invalidBody()
+  return respond(req, id => pauseExperiment(req, id, value as PauseBody))
+}
+export async function handleResume(req: PayloadRequest): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => resumeExperiment(req, id, value as RoundBody))
+}
+export async function handleReschedule(req: PayloadRequest): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, ['endAt', 'phase']) || !validPhase(value.phase)
+    || value.endAt !== null && (typeof value.endAt !== 'string' || !Number.isFinite(Date.parse(value.endAt)))) return invalidBody()
+  return respond(req, id => rescheduleExperiment(req, id, value as RescheduleBody))
+}
+export async function handleCancelSchedule(req: PayloadRequest): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
+  return respond(req, id => cancelSchedule(req, id, value as RoundBody))
 }
 export async function handleDecide<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)

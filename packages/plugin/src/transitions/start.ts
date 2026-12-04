@@ -20,16 +20,19 @@ import type { DocId, ResolvedOptions } from '../types/contracts.js'
 import type { RefusalCode, StartExperimentFirstStartDetail } from '../types/endpoints.js'
 import { checkStart, pageTargetPaths, relationshipId, type StartExperiment } from './checkStart.js'
 import { withTransition } from './kernel.js'
-import { requireCurrentRound, writePhaseRecord } from './phaseRecord.js'
+import { latestPhaseNumber, requireCurrentRound, writePhaseRecord } from './phaseRecord.js'
 import { loadStartInputsBatch, readStartInputExperiment, unpublishedPageTargets } from './preflightData.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 import { readStartState } from './startReads.js'
 import { assertNoOverlap } from './assertNoOverlap.js'
 import { claimRange } from '../schedule/ranges.js'
+import { isValidTimeZone } from '../schedule/activeTime.js'
+import type { ExperimentSchedule } from '../schedule/types.js'
 
 export type TransitionExperiment = StartExperiment & Record<string, unknown> & {
   seed?: string; layerSlices?: number[] | null
   claimFrom?: string | null; claimTo?: string | null; startedAt?: string | null
+  pausedAt?: string | null
 }
 export async function readExperiment(req: PayloadRequest, id: DocId): Promise<TransitionExperiment> {
   // §7.8: internal lookup serves the authorised transition write. Preserve
@@ -62,17 +65,39 @@ export function refuse(code: RefusalCode, detail?: unknown, controlLabel?: strin
     'entry-ok': 'That page was already updated.',
     'entry-dismissed': 'That page was already dismissed.',
     'entry-not-dismissed': 'That page is not dismissed.',
+    'not-live': scheduleOccupancyCopy.notLive,
+    'not-pausable': scheduleOccupancyCopy.notPausable,
+    paused: scheduleOccupancyCopy.paused,
+    'reschedule-past': scheduleOccupancyCopy.reschedulePast,
+    'schedule-started': scheduleOccupancyCopy.scheduleStarted,
   }
-  const conflict = ['page-busy', 'placements-changed', 'interacting-tests', 'invalid-status', 'stale-draft', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed'].includes(code)
+  const conflict = ['page-busy', 'placements-changed', 'interacting-tests', 'invalid-status', 'stale-draft', 'stale-edit', 'page-in-use', 'flag-point-busy', 'layer-full', 'allocation-lower', 'not-decided', 'entry-ok', 'entry-dismissed', 'entry-not-dismissed',
+    'not-live', 'not-pausable', 'paused', 'schedule-started'].includes(code)
   throw new XpRefusal(code, messages[code] ?? 'The experiment is not ready to start.', detail, code === 'entry-not-found' ? 404 : conflict ? 409 : 422)
 }
 export async function updateExperiment(req: PayloadRequest, id: DocId, data: Record<string, unknown>, system = false) {
-  // §7.8: an authorized manager transition or trusted system Start writes locked plugin fields.
+  // §7.8: an authorized manager transition, trusted system Start or scheduled Stop writes locked plugin fields.
   const updated = await req.payload.update({ collection: 'xp-experiments', req, id, data, overrideAccess: true })
   if (system) return updated
   const { docs } = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, limit: 1, where: { id: { equals: id } } })
   if (!docs[0]) throw new XpRefusal('not-found', 'Experiment not found', undefined, 404)
   return docs[0]
+}
+
+function scheduleForStart(value: StartExperiment['schedule'], defaultZone: string | undefined, now: Date): ExperimentSchedule | undefined {
+  const { startAt, endAt, timeZone, windows } = value ?? {}
+  // Payload stores no array rows for both omitted and empty windows.
+  if (startAt == null && endAt == null && !windows?.length) return undefined
+  const zone = timeZone || defaultZone
+  const invalid = (field: string, message: string): never => {
+    throw new XpRefusal('schedule-invalid', message, { field: `schedule.${field}` }, 422)
+  }
+  if (!zone || !isValidTimeZone(zone)) return invalid('timeZone', scheduleOccupancyCopy.timeZone)
+  const start = startAt == null ? +now : Date.parse(startAt)
+  if (!Number.isFinite(start)) return invalid('startAt', scheduleOccupancyCopy.invalidStart)
+  if (endAt != null && !(Date.parse(endAt) > Math.max(+now, start))) return invalid('endAt', scheduleOccupancyCopy.pastEnd)
+  if (windows?.some(window => !window.days?.length)) return invalid('windows', scheduleOccupancyCopy.windows)
+  return { startAt: startAt ?? undefined, endAt: endAt ?? undefined, timeZone: zone, windows: windows ?? [] }
 }
 
 async function prepareStart<TUser extends { id: DocId }>(
@@ -110,8 +135,9 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
   }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
     // A concurrent Start or Stop must yield the locked status before considering a stale snapshot.
-    if (onlyIfNeverStarted && (current.status !== 'draft' || (current.phase ?? 0) !== 0)) {
-      const detail: StartExperimentFirstStartDetail = { status: current.status, phase: current.phase ?? 0 }
+    const lastPhase = current.phase || await latestPhaseNumber(req, experimentId)
+    if (onlyIfNeverStarted && (current.status !== 'draft' || lastPhase !== 0)) {
+      const detail: StartExperimentFirstStartDetail = { status: current.status, phase: lastPhase }
       throw new XpRefusal('first-start-only', firstStartOnlyCopy(current.status), detail, 409)
     }
     requireCurrentRound(expectedPhase, current.phase)
@@ -121,15 +147,9 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     const { input, caps } = prepared
     if (current.kind === 'page') await lockPagePaths(exec, pageTargetPaths(current.arms))
     const at = new Date()
-    const startedAt = at.toISOString()
-    const claim = claimRange({ startedAt, schedule: current.schedule })
-    if (claim.from > at) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.futureStart, undefined, 422)
-    if (claim.to !== null && claim.to <= at) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.pastEnd, undefined, 422)
-    const { startAt, endAt, timeZone, windows = [] } = current.schedule ?? {}
-    const zone = timeZone || options.timeZone
-    if ((startAt || endAt || windows?.length) && !zone) throw new XpRefusal('invalid-body', scheduleOccupancyCopy.timeZone, undefined, 422)
-    const schedule = zone && (startAt || endAt || windows?.length)
-      ? { startAt: startAt ?? undefined, endAt: endAt ?? undefined, timeZone: zone, windows: windows ?? [] } : undefined
+    const schedule = scheduleForStart(current.schedule, options.timeZone, at)
+    const claim = claimRange({ startedAt: at, schedule })
+    const startedAt = new Date(Math.max(+at, +claim.from)).toISOString()
     await assertNoOverlap(exec, { ...current, layerSlices: undefined }, claim)
     const controlLabel = current.arms.find(arm => arm.kind === 'control')?.label
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
@@ -189,7 +209,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     })
     const layerId = relationshipId(current.layer)
     const layerSlices = layerId === undefined ? [] : await claimSlices(exec, { layerId, experimentId, count: current.allocation, claim })
-    const phase = (current.phase ?? 0) + 1
+    const phase = lastPhase + 1
     const seed = newSeed()
     const definitions = caps.definitions.map(metric => ({ ...metric, metricId: metric.id, addedAt: startedAt,
       browserWritable: browserWritableMetric(metric.source, options),
@@ -208,6 +228,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
       }, contentChanges: [],
     })
     const doc = await updateExperiment(req, experimentId, { status: 'running', phase, seed, startedAt, stoppedAt: null,
+      pausedAt: null, pausedBy: null, pauseReason: null,
       claimFrom: claim.from.toISOString(), claimTo: claim.to?.toISOString() ?? null, layerSlices, arms }, system)
     return { doc, detail: caps.detail }
   })

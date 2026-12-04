@@ -4,9 +4,17 @@ import type { Payload, PayloadRequest } from 'payload'
 import { XpNoTransactionError } from '../errors.js'
 import { normalise, scanParameters } from './pgExecutor.js'
 import type { Executor } from './pgExecutor.js'
+import { ResultsBudgetError } from './pgExecutor.js'
 
 export type { Executor } from './pgExecutor.js'
 export { pgPoolExecutor, ownConnection, withStatementTimeout, raceDeadline, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS } from './pgExecutor.js'
+
+/** Bound statements in an owned results transition without racing a write or commit. */
+export async function setTransitionTimeout(exec: Executor, deadline: number): Promise<void> {
+  const remaining = Math.floor(deadline - Date.now())
+  if (remaining <= 0) throw new ResultsBudgetError()
+  await exec.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)])
+}
 
 type Database = { execute(query: ReturnType<typeof sql.raw>): Promise<unknown> }
 type PostgresDatabase = Pick<PostgresAdapter, 'schemaName' | 'drizzle' | 'sessions'>

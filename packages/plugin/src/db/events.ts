@@ -29,6 +29,13 @@ export interface EventRow {
 const quote = quoteIdentifier
 const c = COLUMNS.events
 
+/** A scheduled round can be canceled only before any exposure was recorded. */
+export async function hasPhaseExposures(exec: Executor, experimentId: DocId, phase: number): Promise<boolean> {
+  const { rows } = await exec.query(`SELECT 1 FROM ${qualifiedTable(exec, TABLES.events)}
+    WHERE ${quote(c.experimentId)} = $1 AND ${quote(c.phase)} = $2 AND ${quote(c.type)} = 'exposure' LIMIT 1`, [experimentId, phase])
+  return rows.length > 0
+}
+
 function foreignKeyViolation(error: unknown): boolean {
   const seen = new Set<unknown>()
   while (error && typeof error === 'object' && !seen.has(error)) {

@@ -25,7 +25,7 @@ export async function placementTests(exec: Executor): Promise<PlacementTest[]> {
 export async function removableBlockTests(exec: Executor, slugs: readonly string[]): Promise<Array<Pick<PlacementTest, 'id' | 'slug' | 'name' | 'status'>>> {
   const e = COLUMNS.experiments
   const { rows } = await exec.query<Pick<PlacementTest, 'id' | 'slug' | 'name' | 'status'>>(`SELECT ${q(e.id)} AS id, ${q(e.slug)} AS slug, ${q(e.name)} AS name, ${q(e.status)} AS status
-    FROM ${qualifiedTable(exec, TABLES.experiments)} WHERE ${q(e.slug)} = ANY($1::text[]) AND ${q(e.kind)} = 'block' AND ${q(e.status)} IN ('draft', 'stopped', 'running')`, [slugs])
+    FROM ${qualifiedTable(exec, TABLES.experiments)} WHERE ${q(e.slug)} = ANY($1::text[]) AND ${q(e.kind)} = 'block' AND ${q(e.status)} IN ('draft', 'stopped', 'running', 'paused')`, [slugs])
   return rows
 }
 

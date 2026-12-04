@@ -10,13 +10,15 @@ import { withTransition } from './kernel.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
 import { resolveCaps, type MetricDefinition } from './resolveCaps.js'
 import { requireCurrentRound } from './phaseRecord.js'
+import { requireStarted } from './scheduledRound.js'
 
 export async function addMetric<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, metric, role, phase: expectedPhase, options }: AddMetricBody & { experimentId: DocId; options: ResolvedOptions<TUser> }) {
   if (role !== 'secondary' && role !== 'guardrail') refuse('invalid-body')
   const before = await readExperiment(req, experimentId)
   const openedPhase = before.phase
   requireCurrentRound(expectedPhase, openedPhase)
-  if (before.status !== 'running') refuse('invalid-status')
+  if (before.status !== 'running' && before.status !== 'paused') refuse('invalid-status')
+  requireStarted(before.startedAt, new Date())
   const found = await req.payload.find({ collection: 'xp-metrics', req, overrideAccess: false, depth: 0, limit: 1, where: { id: { equals: metric } } })
   if (!found.docs[0]) throw new XpRefusal('not-found', 'Metric not found', undefined, 404)
   const metricId = found.docs[0].id as DocId
@@ -40,7 +42,8 @@ export async function addMetric<TUser extends { id: DocId }>(req: PayloadRequest
   const { result } = await withTransition(req, { experimentId, bump: false }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
     requireCurrentRound(expectedPhase ?? openedPhase, current.phase)
-    if (current.status !== 'running') refuse('invalid-status')
+    if (current.status !== 'running' && current.status !== 'paused') refuse('invalid-status')
+    requireStarted(current.startedAt, new Date())
     const ids = [current.metrics?.primary, ...current.metrics?.secondary ?? [], ...current.metrics?.guardrails ?? []].map(relationshipId)
     if (ids.some(id => id !== undefined && String(id) === String(metric))) refuse('duplicate-metric', { message: 'This metric is already part of the experiment.' })
     const lockedMetrics = await lockMetricsForFreeze(exec, caps.definitions.map(metric => metric.id))

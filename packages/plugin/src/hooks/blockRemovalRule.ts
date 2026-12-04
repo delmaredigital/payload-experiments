@@ -88,7 +88,7 @@ export const blockRemovalRule = {
     return { views, affected, hidden }
   },
   async discover(exec: Executor, removed: string[], tests?: readonly PlacementTest[]): Promise<PlacementTest[]> {
-    if (tests) return tests.filter(test => test.kind === 'block' && ['draft', 'stopped', 'running'].includes(test.status) && removed.includes(test.slug))
+    if (tests) return tests.filter(test => test.kind === 'block' && ['draft', 'stopped', 'running', 'paused'].includes(test.status) && removed.includes(test.slug))
     return (await removableBlockTests(exec, removed)).map(test => ({ ...test, kind: 'block', pageCollection: null, phase: 0, arms: [], placementDocs: null }))
   },
   claim(req: PayloadRequest, transaction: unknown, affected: readonly PlacementTest[], collection: string, id: DocId, views: RemovedPlacementViews): RemovalClaims {
@@ -118,7 +118,8 @@ export const blockRemovalRule = {
     const ownKeys = new Map(affected.map(test => [String(test.id), new Set((views.get(test.slug) ?? []).map(view => placementDocumentKey(collection, id, view)))]))
     try {
       for (const test of affected) {
-        if (!current.some(row => String(row.id) === String(test.id) && row.kind === 'block' && row.status === 'running')) continue
+        const live = current.find(row => String(row.id) === String(test.id) && row.kind === 'block')
+        if (!live || live.status !== 'running' && live.status !== 'paused') continue
         const documents = claims?.tests.get(String(test.id))
         let excludedSibling = false
         if (await hasOtherPublishedBlockPlacement(req, req.payload.config.custom!.xp as ResolvedOptions, test.slug,
@@ -131,8 +132,10 @@ export const blockRemovalRule = {
         if (transaction == null) throw new XpNoTransactionError('Save this page with transactions on.')
         // Bulk selection is immutable through every sibling's decision, including
         // earlier rule refusals. afterOperation explains unrelated failed writes.
-        const message = excludedSibling ? bulk ? bulkBlockRemovalCopy(test.name) : pendingBlockRemovalCopy(test.name) : hidden?.has(test.slug) ? hiddenBlockPlacementCopy(test.name) : lastBlockPlacementCopy(test.name, removingPage)
-        if (bulk && excludedSibling) bulk.refusals.set(message, pendingBlockRemovalCopy(test.name))
+        const pending = pendingBlockRemovalCopy(live.name, live.status)
+        const message = excludedSibling ? bulk ? bulkBlockRemovalCopy(live.name, live.status) : pending
+          : hidden?.has(test.slug) ? hiddenBlockPlacementCopy(live.name, live.status) : lastBlockPlacementCopy(live.name, removingPage, live.status)
+        if (bulk && excludedSibling) bulk.refusals.set(message, pending)
         throw new XpRefusal('locked-placement', message, { experimentId: test.id }, 409)
       }
     } catch (error) {

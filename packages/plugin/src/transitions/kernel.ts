@@ -1,6 +1,6 @@
 import { commitTransaction, killTransaction, type PayloadRequest } from 'payload'
 import { assertReadCommitted, initTransitionTransaction } from '../db/adapter.js'
-import { pooledExecutor, txExecutor, type Executor } from '../db/executor.js'
+import { pooledExecutor, setTransitionTimeout, txExecutor, type Executor } from '../db/executor.js'
 import { lockTransitionScope } from '../db/locks.js'
 import { currentTxid, txidStatus } from '../db/txid.js'
 import { contentChangeSavepoint } from '../db/appends.js'
@@ -17,8 +17,10 @@ export interface TransitionScope {
   bump?: boolean
   /** Best-effort content audit only; a borrowed transaction must never be killed here. */
   audit?: boolean
-  /** Trusted server-side Start must commit its own transaction. Preflight passes the request to host callbacks. */
+  /** Trusted system transitions must commit their own transactions. */
   requireOwnedTransaction?: boolean
+  /** Limit statement time for a scheduled stop run by results. */
+  deadline?: number
   /** Guard an ordinary access-checked edit without bypassing the collection's lock hook. */
   edit?: boolean
   excludeIds?: DocId[]
@@ -47,10 +49,11 @@ export async function withTransition<T>(
   const previousTransition = req.context.xpTransition
   let borrowedAudit = scope.audit === true && req.transactionID != null
   try {
-    const owns = await initTransitionTransaction(req)
+    const owns = await initTransitionTransaction(req, scope.deadline)
     borrowedAudit = scope.audit === true && !owns
     const exec = txExecutor(req)
     const work = async () => {
+      if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
       if (!owns) await assertReadCommitted(req)
       if (!scope.edit) req.context.xpTransition = true
       await lockTransitionScope(exec, scope)
@@ -64,9 +67,11 @@ export async function withTransition<T>(
       }
       result = audit.result
     } else result = await work()
+    if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
     const revision = scope.bump === false ? undefined
       : (await buildAndStoreManifest(req, { excludeIds: scope.excludeIds })).revision
     if (owns) {
+      if (scope.deadline !== undefined) await setTransitionTimeout(exec, scope.deadline)
       const xid = await currentTxid(exec)
       await commitTransaction(req)
       const status = await txidStatus(pooledExecutor(req.payload), xid)

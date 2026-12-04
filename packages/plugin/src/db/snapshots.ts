@@ -49,6 +49,17 @@ export function resultsExecutor(payload: Payload, timeoutMs: () => number): Exec
 // its final snapshot frozen. This is internal scheduling policy, not public API.
 const LATE_BEACON_GRACE_MS = 24 * 60 * 60 * 1000
 
+/** The claim end mirrors the frozen schedule. Stop verifies the phase under its locks. */
+export async function dueScheduledStops(exec: Executor, now: string, experimentId?: DocId) {
+  const e = COLUMNS.experiments
+  const { rows } = await exec.query<{ id: DocId; phase: number }>(`SELECT ${q(e.id)} AS "id", ${q(e.phase)} AS "phase"
+    FROM ${qualifiedTable(exec, TABLES.experiments)}
+    WHERE ${q(e.status)} = 'running' AND ${q(e.claimTo)} <= $1
+    ${experimentId === undefined ? '' : `AND ${q(e.id)} = $2`}
+    ORDER BY ${q(e.claimTo)}, ${q(e.id)}`, experimentId === undefined ? [now] : [now, experimentId])
+  return rows
+}
+
 /** Scheduling and immutable assignment metadata only; metric/config data comes
  * from the phase JSON, never from live metric or experiment analysis fields. */
 export async function resultsCandidates(exec: Executor, { cutoff, experimentId }: { cutoff: string; experimentId?: DocId }): Promise<ResultsCandidate[]> {

@@ -9,6 +9,7 @@ import { relationshipId } from './checkStart.js'
 import { withTransition } from './kernel.js'
 import { requireCurrentRound } from './phaseRecord.js'
 import { readExperiment, refuse, updateExperiment } from './start.js'
+import { requireStarted } from './scheduledRound.js'
 
 export async function allocate(req: PayloadRequest, { experimentId, allocation, phase: expectedPhase }: AllocateBody & { experimentId: DocId }) {
   if (!Number.isInteger(allocation) || allocation < 1 || allocation > 100) refuse('invalid-body')
@@ -16,7 +17,9 @@ export async function allocate(req: PayloadRequest, { experimentId, allocation, 
   const { result: doc, revision } = await withTransition(req, { experimentId, layerId: relationshipId(before.layer) }, async ({ req, exec }) => {
     const current = await readExperiment(req, experimentId)
     requireCurrentRound(expectedPhase, current.phase)
+    if (current.status === 'paused') refuse('paused')
     if (current.status !== 'running') refuse('invalid-status')
+    requireStarted(current.startedAt, new Date())
     if (allocation <= current.allocation) refuse('allocation-lower')
     const layerId = relationshipId(current.layer)
     const layerSlices = layerId === undefined ? [] : [...current.layerSlices ?? [], ...await claimSlices(exec, {

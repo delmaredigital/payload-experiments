@@ -148,11 +148,33 @@ test('Start freezes the schedule and stores the same outer bounds on the experim
   expect(doc).toMatchObject({ claimFrom: schedule.startAt, claimTo: schedule.endAt })
   expect(payload.documents['xp-phases']![0]).toMatchObject({ schedule })
 })
-test('Start in this release lane still refuses a future start time', async () => {
+test('Start opens a scheduled phase with its future go-live and claim start', async () => {
   const { req, options, experiment, payload } = fixture()
-  experiment.schedule = { timeZone: 'UTC', startAt: new Date(Date.now() + 86_400_000).toISOString() }
-  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'invalid-body', status: 422 })
-  expect(payload.documents['xp-phases']).toEqual([])
+  const startAt = new Date(Date.now() + 86_400_000).toISOString()
+  experiment.schedule = { timeZone: 'UTC', startAt }
+  const result = await start(req, { experimentId: 1, options })
+  expect(result.doc).toMatchObject({ status: 'running', startedAt: startAt, claimFrom: startAt, claimTo: null })
+  expect(payload.documents['xp-phases']).toEqual([expect.objectContaining({ startedAt: startAt, schedule: { startAt, timeZone: 'UTC', windows: [] } })])
+})
+
+test.each([
+  ['timeZone', { startAt: '2026-12-05T12:00:00Z' }],
+  ['timeZone', { timeZone: 'Invalid/Zone', startAt: '2026-12-05T12:00:00Z' }],
+  ['startAt', { timeZone: 'UTC', startAt: 'not a date' }],
+  ['endAt', { timeZone: 'UTC', startAt: '2026-12-05T12:00:00Z', endAt: '2026-12-05T11:59:00Z' }],
+  ['windows', { timeZone: 'UTC', windows: [{ days: [], from: '09:00', to: '12:00' }] }],
+])('Start refuses invalid schedule.%s with field detail', async (field, schedule) => {
+  const { req, options, experiment, payload } = fixture()
+  vi.setSystemTime(new Date('2026-12-04T12:00:00Z'))
+  try {
+    experiment.schedule = schedule
+    await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
+      code: 'schedule-invalid', status: 422, detail: { field: `schedule.${field}` },
+    })
+    expect(payload.documents['xp-phases']).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
 })
 test('Start refuses an end time that passes while checking metric history', async () => {
   const { req, options, experiment, payload } = fixture()
@@ -165,7 +187,7 @@ test('Start refuses an end time that passes while checking metric history', asyn
       vi.setSystemTime(new Date('2026-12-04T12:02:00Z'))
       return []
     }
-    await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'invalid-body', status: 422 })
+    await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'schedule-invalid', status: 422, detail: { field: 'schedule.endAt' } })
     expect(payload.documents['xp-phases']).toEqual([])
   } finally {
     vi.useRealTimers()

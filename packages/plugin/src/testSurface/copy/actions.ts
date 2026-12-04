@@ -5,6 +5,12 @@ import type { ContentReportReason } from '../../types/reasons.js'
 export const ACTIONS_COPY = {
   decisionUnavailable: 'This round can no longer be decided here. Copy your note before closing.',
   start: 'Start', restart: 'Start a new round', stop: 'Stop', decide: 'Decide',
+  schedule: 'Schedule', pause: 'Pause', resume: 'Resume', reschedule: 'Change end date', cancelSchedule: 'Cancel schedule',
+  pauseReason: 'Reason for pausing (optional)', endAtUtc: 'End date and time (UTC)',
+  pauseBody: 'Everyone will see the Original until you resume. Results keep counting from where they stopped.',
+  resumeBody: 'Visitors who take part will see the same versions they were assigned before the pause.',
+  rescheduleBody: 'Set a new end date and time, or leave it blank to run without an end date.',
+  cancelScheduleBody: 'The scheduled round will be removed and the test will return to Draft.',
   release: 'Release holdout', makeContent: 'Make it the content', finish: 'Finish archiving',
   archive: 'Archive', discard: 'Discard winner',
   startBody: 'The test will start showing versions to visitors and collecting results.',
@@ -52,6 +58,7 @@ export const ACTIONS_COPY = {
 } as const
 
 export const actionTitle = (action: string, test: string) => `${action} “${test}”?`
+export const scheduleStartCopy = (date: string) => `Visitors will start seeing test versions on ${date}.`
 export const actionTitleFor = (action: string, test: string) => `${action} for “${test}”?`
 export const actionsForTest = (test: string) => `Actions for ${test}`
 
