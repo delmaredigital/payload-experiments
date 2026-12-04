@@ -3,7 +3,7 @@ import type { PreviewToken } from '../runtime/previewToken.js'
 import type { Assignments } from '../types/assignments.js'
 import type { ExposurePolicy } from '../types/contracts.js'
 
-/** Draft previews use the authenticated manager's normal collection access. */
+/** Previews outside the manifest use the authenticated manager's normal collection access. */
 export async function previewDraft(payload: Payload, user: { id: string | number } | null, token: PreviewToken, assignments: Assignments, headers: Headers): Promise<void> {
   if (!user) return
   try {
@@ -11,10 +11,12 @@ export async function previewDraft(payload: Payload, user: { id: string | number
       collection: 'xp-experiments', id: token.e, depth: 0, overrideAccess: false,
       user, req: { user: user as PayloadRequest['user'], headers },
     })
-    if ((doc.status !== 'draft' && doc.status !== 'stopped') || doc.phase !== token.p || typeof doc.slug !== 'string' || !Array.isArray(doc.arms)) return
+    if ((doc.status !== 'draft' && doc.status !== 'stopped' && doc.status !== 'paused')
+      || doc.phase !== token.p || typeof doc.slug !== 'string' || !Array.isArray(doc.arms)) return
     const arm = doc.arms.find((a: { key?: string }) => a.key === token.a)
     if (!arm || !['render', 'viewport', 'pageview', 'manual'].includes(doc.exposurePolicy)) return
     assignments.preview = true
+    if (doc.status === 'paused') return
     assignments.bySlug[doc.slug] = {
       slug: doc.slug, experimentId: doc.id, arm: token.a, phase: token.p,
       exposable: false, policy: doc.exposurePolicy as ExposurePolicy, source: 'preview',

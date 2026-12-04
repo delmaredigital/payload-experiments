@@ -5,6 +5,7 @@ import type { Manifest } from '../types/manifest.js'
 import { XP_HEADER, XP_REQUEST_HEADER } from '../constants.js'
 import { createManifestCache } from '../manifest/cache.js'
 import { assign, fillFlagPoints, type AssignmentResult } from '../runtime/assign.js'
+import { isEntryActive } from '../runtime/eligibility.js'
 import { sign } from '../runtime/signing.js'
 import { normalisePath, requestAttributes } from '../runtime/normalisePath.js'
 import { isBot } from '../runtime/bot.js'
@@ -46,7 +47,8 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   try { consent = proxyRuntime.cookie.consent?.(request) !== false } catch {
     console.error('[payload-experiments] consent failed; treating consent as false')
   }
-  const nowMs = Date.now()
+  const clock = proxyRuntime.now ?? (() => new Date())
+  const nowMs = clock().getTime()
   const signedUnit = consent ? readSignedUnit(request, proxyRuntime, nowMs) : null
   let visitorId = signedUnit?.unitId
   let cookieValue: string | undefined
@@ -55,7 +57,7 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
       const limit = proxyRuntime.rateLimitUnit
       if (limit === false || await limit?.(request) === true) {
         const id = mintUnitId()
-        cookieValue = encodeUnitCookie(id, proxyRuntime.secrets)
+        cookieValue = encodeUnitCookie(id, proxyRuntime.secrets, nowMs)
         visitorId = id
       }
     } catch {
@@ -98,8 +100,8 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     caches.set(proxyRuntime, cache)
   }
   const manifest = await cache?.get() ?? null
-  const now = Math.floor(Date.now() / 1000)
-  const token = verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxyRuntime.secrets, now)
+  const now = clock()
+  const token = verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxyRuntime.secrets, Math.floor(now.getTime() / 1000))
   const previewExperiment = token && manifest?.experiments.find(experiment => experiment.id === token.e
     && experiment.phase === token.p && (experiment.status === 'running' || experiment.status === 'decided')
     && experiment.arms.some(arm => arm.key === token.a))
@@ -111,10 +113,10 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
   let assignments: AssignmentResult
   let assignmentFailed = false
   if (!consent) {
-    try { assignments = consentFallback(currentManifest, attributes, context) } catch {
+    try { assignments = consentFallback(currentManifest, attributes, context, now) } catch {
       console.error('[payload-experiments] identity-free fallback failed; serving non-exposable control')
       assignmentFailed = true
-      try { assignments = controlAssignments(currentManifest, context) } catch {
+      try { assignments = controlAssignments(currentManifest, context, now) } catch {
         assignments = emptyAssignments(context)
       }
     }
@@ -124,23 +126,23 @@ export async function resolveExperiments(request: NextRequest, proxyRuntime: Exp
     } catch {
       console.error('[payload-experiments] assign failed; serving non-exposable control')
       assignmentFailed = true
-      try { assignments = controlAssignments(currentManifest, context) } catch {
+      try { assignments = controlAssignments(currentManifest, context, now) } catch {
         assignments = emptyAssignments(context)
       }
     }
   }
   if (previewExperiment && token) {
-    if (visitorId && !assignmentFailed) {
+    if (visitorId && !assignmentFailed && isEntryActive(previewExperiment, now)) {
       assignments.deferred = assignments.deferred.filter(slug => slug !== previewExperiment.slug)
       assignments.bySlug[previewExperiment.slug] = {
         slug: previewExperiment.slug, experimentId: previewExperiment.id, arm: token.a, phase: previewExperiment.phase,
         exposable: false, policy: previewExperiment.exposurePolicy, source: 'preview',
       }
-      fillFlagPoints(assignments, currentManifest)
+      fillFlagPoints(assignments, currentManifest, now)
     }
   }
   if (token) result.responseHeaders = new Headers({ 'Cache-Control': 'no-store' })
-  if (manifest && !assignmentFailed) result.rewrite = pageRewrite(manifest, assignments, request.nextUrl)
+  if (manifest && !assignmentFailed) result.rewrite = pageRewrite(manifest, assignments, request.nextUrl, now)
   try {
     requestHeaders.set(XP_HEADER, encodeAssignmentsHeader(assignments, { secrets: proxyRuntime.secrets, manifest: manifest ?? undefined }))
   } catch {

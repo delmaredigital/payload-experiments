@@ -1,4 +1,5 @@
 import type { Arm, DocId, ExposurePolicy, ExperimentKind, TargetingRule, UnitType } from './contracts.js'
+import type { ActiveSpec } from '../schedule/types.js'
 export interface FlagDefault { winnerArm: string; params: Record<string, unknown>; experiment: DocId; decidedAt: string }
 export interface Manifest {
   v: 1; revision: number; experiments: ManifestExperiment[]
@@ -11,5 +12,8 @@ export interface ManifestExperiment {
   phase: number; phaseKind: 'test' | 'rollout'; seed: string; flagPoint?: string
   coverage: number; arms: Array<Omit<Arm, 'label'>>; targeting: Array<TargetingRule & { type: 'string' | 'number' | 'boolean' }>
   layer?: { slug: string; slices: number[] }
+  active?: ActiveSpec
+  /** Lower bound for requests validated after the most recent resume. */
+  resumedAt?: string
   exposurePolicy: ExposurePolicy; winnerArm?: string; holdoutKey?: string; deferrable: boolean
 }

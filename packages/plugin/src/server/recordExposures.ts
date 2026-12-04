@@ -8,6 +8,7 @@ import { exposureDimensions } from '../events/dimensions.js'
 import { requestAttributesOf } from './context.js'
 import type { ExperimentsPluginOptions } from '../types/contracts.js'
 import { readManifestRow } from '../db/manifest.js'
+import { isEntryActive } from '../runtime/eligibility.js'
 
 export async function recordExposures<TUser extends { id: string | number } = { id: string | number }>(serverRuntime: ExperimentsServerRuntime<TUser>, rendered: RenderedExposure[], ctx: Assignments): Promise<void> {
   let payload: Payload | undefined
@@ -19,7 +20,8 @@ export async function recordExposures<TUser extends { id: string | number } = { 
     })
     if (!candidates.length) return
     const { visitorId, userId } = ctx
-    const ts = new Date().toISOString()
+    const now = serverRuntime.proxyRuntime?.now?.() ?? new Date()
+    const ts = now.toISOString()
     payload = await serverRuntime.getPayload()
     const options = payload.config?.custom?.xp as ExperimentsPluginOptions<TUser> | undefined
     const dimensions = exposureDimensions(requestAttributesOf(ctx), options?.events?.dimensions)
@@ -28,7 +30,7 @@ export async function recordExposures<TUser extends { id: string | number } = { 
     const manifest = await readManifestRow(exec)
     const rows: EventRow[] = candidates.flatMap(assignment => {
       const experiment = manifest?.manifest.experiments.find(exp => exp.id === assignment.experimentId && exp.slug === assignment.slug)
-      if (!experiment) return []
+      if (!experiment || !isEntryActive(experiment, now)) return []
       const unitId = experiment.unitType === 'visitor' ? visitorId : userId
       if (!unitId) return []
       return [{ type: 'exposure', experimentId: assignment.experimentId, phase: assignment.phase, arm: assignment.arm,

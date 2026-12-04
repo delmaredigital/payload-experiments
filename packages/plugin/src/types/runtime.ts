@@ -23,6 +23,8 @@ export interface ExperimentsProxyRuntimeOptions {
   getUnit?: (req: NextRequest) => { userId?: string; attributes: Attributes; sessionUnknown?: boolean } | Promise<{ userId?: string; attributes: Attributes; sessionUnknown?: boolean }>
 }
 export interface ExperimentsProxyRuntime {
+  /** @internal Clock shared by assignment and exposure validation. */
+  readonly now?: () => Date
   readonly secrets: readonly string[]
   readonly apiRoute: string
   readonly rateLimitUnit: ExperimentsProxyRuntimeOptions['rateLimitUnit']

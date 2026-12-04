@@ -37,7 +37,7 @@ function fixture(patch: Partial<ManifestExperiment> = {}) {
   const options: ResolvedOptions = { runtime, events: { rateLimit: false }, access: { manage: () => false }, eventSources: [{ name: 'registration', clientWritable: true }],
     attributeKeys: { campaign: { type: 'string' }, amount: { type: 'number' }, member: { type: 'boolean' } } }
   const error = vi.fn(), warn = vi.fn()
-  const execute = vi.fn(async () => ({ rows: [] }))
+  const execute = vi.fn(async () => ({ rows: [{ revision: manifest.revision, manifest }] }))
   const payload = { config: { serverURL: 'https://example.test' }, logger: { error, warn }, db: { drizzle: { execute } } }
   function request(body: unknown = { events: [exposure, conversion] }, headers: Record<string, string> = {},
     extra: { raw?: boolean; cookie?: string | null; user?: { id: string | number }; url?: string; omitFetchMetadata?: boolean } = {}): PayloadRequest {
@@ -548,7 +548,7 @@ test('uses exposure and client-conversion namespaces and one batch on the pooled
   expect(insert).toHaveBeenCalledOnce()
   const exec = insert.mock.calls[0]![0]
   await exec.query('SELECT 1')
-  expect(f.execute).toHaveBeenCalledOnce()
+  expect(f.execute).toHaveBeenCalledTimes(2)
 })
 test('null or failed manifest drops the whole request including conversions', async () => {
   const f = fixture()
@@ -559,11 +559,68 @@ test('null or failed manifest drops the whole request including conversions', as
   await accepted(await f.run(f.request()))
   expect(insert).not.toHaveBeenCalled()
 })
-test('uses the runtime cache rather than loading for every beacon', async () => {
+test('uses the runtime cache and validates each exposure batch against committed state', async () => {
   const f = fixture()
   await accepted(await f.run(f.request()))
   await accepted(await f.run(f.request()))
   expect(f.load).toHaveBeenCalledOnce()
+  expect(f.execute).toHaveBeenCalledTimes(2)
+})
+test('drops an exposure received exactly at the scheduled end even with a cached manifest', async () => {
+  const f = fixture()
+  const active = { to: new Date(Date.parse(ts) + 20_000).toISOString(), tz: 'UTC', windows: [] }
+  f.manifest.experiments[0] = experiment({ active })
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toMatchObject([{ type: 'exposure' }])
+  insert.mockClear()
+  vi.setSystemTime(Date.parse(ts) + 20_000)
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toEqual([])
+  expect(f.load).toHaveBeenCalledOnce()
+  expect(f.warn).toHaveBeenCalledWith({ droppedExposures: 1 }, expect.stringContaining('inactive'))
+})
+test('drops beacons after a committed pause while the cache still contains the test', async () => {
+  const f = fixture()
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toMatchObject([{ type: 'exposure' }])
+  insert.mockClear()
+  f.execute.mockResolvedValue({ rows: [{ revision: 2, manifest: { ...f.manifest, revision: 2, experiments: [] } }] })
+  vi.setSystemTime(Date.parse(ts) + 20_000)
+  await accepted(await f.run(f.request({ events: [exposure, { ...exposure, arm: 'control' }] })))
+  expect(stored()).toEqual([])
+  expect(f.load).toHaveBeenCalledOnce()
+  expect(f.warn).toHaveBeenCalledWith({ droppedExposures: 1 }, expect.stringContaining('inactive'))
+  await accepted(await f.run(f.request({ events: [exposure, conversion] })))
+  expect(stored().map(row => row.type)).toEqual(['conversion'])
+})
+test('an exposure received before scheduled start is dropped even if validation finishes after it', async () => {
+  const f = fixture()
+  const start = Date.parse(ts) + 1000
+  f.manifest.experiments[0] = experiment({ active: { from: new Date(start).toISOString(), tz: 'UTC', windows: [] } })
+  f.options.events.rateLimit = () => { vi.setSystemTime(start); return true }
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toEqual([])
+})
+test('an exposure received during a pause is dropped if the test resumes before validation', async () => {
+  const f = fixture()
+  const resume = Date.parse(ts) + 1000
+  f.options.events.rateLimit = () => {
+    vi.setSystemTime(resume)
+    f.execute.mockResolvedValue({ rows: [{ revision: 3, manifest: { ...f.manifest, revision: 3,
+      experiments: [experiment({ resumedAt: new Date(resume).toISOString() })] } }] })
+    return true
+  }
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toEqual([])
+  await accepted(await f.run(f.request({ events: [exposure] })))
+  expect(stored()).toMatchObject([{ type: 'exposure' }])
+})
+test('a failed committed state read drops exposures while accepting conversions', async () => {
+  const f = fixture()
+  f.execute.mockRejectedValueOnce(new Error('database read failed'))
+  await accepted(await f.run(f.request()))
+  expect(stored().map(row => row.type)).toEqual(['conversion'])
+  expect(f.error).toHaveBeenCalledOnce()
 })
 test('DB failures are logged and return exactly 202 {}, even if logging also fails', async () => {
   const f = fixture()

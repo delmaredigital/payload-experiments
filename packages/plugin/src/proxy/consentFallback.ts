@@ -6,8 +6,8 @@ import { controlAssignments } from './control.js'
 
 /** Serve deterministic site content without assigning, hashing or retaining a unit id. */
 export function consentFallback(manifest: Manifest, attributes: Attributes, context: Pick<AssignmentResult,
-  'staff' | 'bot' | 'preview' | 'sessionUnknown' | 'method'>): AssignmentResult {
-  const result = controlAssignments(manifest, { ...context, visitorId: undefined, userId: undefined })
+  'staff' | 'bot' | 'preview' | 'sessionUnknown' | 'method'>, now?: Date): AssignmentResult {
+  const result = controlAssignments(manifest, { ...context, visitorId: undefined, userId: undefined }, now)
   const identityFreeAttributes = { ...attributes }
   delete identityFreeAttributes.userId
   delete identityFreeAttributes.visitorId
@@ -21,6 +21,6 @@ export function consentFallback(manifest: Manifest, attributes: Attributes, cont
     if (!winner || !evaluateTargeting(experiment.targeting, identityFreeAttributes)) continue
     result.bySlug[experiment.slug]!.arm = winner.key
   }
-  fillFlagPoints(result, manifest)
+  fillFlagPoints(result, manifest, now)
   return result
 }

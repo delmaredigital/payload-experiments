@@ -74,6 +74,27 @@ const page = (patch: Partial<ManifestExperiment> = {}) => experiment({ kind: 'pa
 ], ...patch })
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
+test('only the active page test can rewrite a shared path, including at an exact schedule boundary', async () => {
+  const boundary = '2026-12-05T14:00:00.000Z'
+  const first = { ...page(), active: { to: boundary, tz: 'UTC', windows: [] } }
+  const second = { ...page({ id: 'e2', slug: 'next' }),
+    active: { from: boundary, tz: 'America/New_York', windows: [{ days: ['sat' as const], from: '09:00', to: '10:00' }] } }
+  const m = manifest([first, second])
+  let now = new Date(boundary)
+  const rt = { ...runtime(m), now: () => now }
+  const live = await resolveExperiments(signedRequest('/original'), rt)
+  expect(live.rewrite?.pathname).toBe('/variant')
+  expect(decode(live, m, 'visitor').bySlug).toMatchObject({
+    hero: { arm: 'control', exposable: false }, next: { arm: 'variantA', exposable: true },
+  })
+  now = new Date('2026-12-05T15:00:00Z')
+  for (const pathname of ['/original', '/variant']) {
+    const off = await resolveExperiments(signedRequest(pathname), rt)
+    expect(off.rewrite).toBeUndefined()
+    expect(decode(off, m, 'visitor').bySlug.next).toMatchObject({ arm: 'control', exposable: false })
+  }
+})
+
 test('strips every inbound xp header and forwards a minted signed cookie on this request', async () => {
   const m = manifest(), req = request('/', { headers: {
     'x-xp-request': 'attacker', 'X-XP-Assignments': 'attacker', 'x-xp-anything': 'attacker', cookie: 'other=keep%3Bencoded', 'x-host': 'keep',
@@ -723,12 +744,23 @@ test.each(['running', 'decided'] as const)('valid preview for %s forces arm, p f
   expect(result.requestHeaders.get('x-xp-assignments')!.split('.')[2]).toBe('p')
   expect(result.responseHeaders?.get('cache-control')).toBe('no-store')
 })
+test('an off-schedule preview stays on control and suppresses other exposures', async () => {
+  const m = manifest([{ ...page(), active: { to: '2026-12-04T16:00:00.000Z', tz: 'UTC', windows: [] } },
+    experiment({ id: 'other', slug: 'other' })])
+  const now = new Date('2026-12-04T16:00:00.000Z')
+  const seconds = now.getTime() / 1000
+  const token = signPreviewToken({ e: 'e1', a: 'variantA', p: 1, exp: seconds + 60 }, secrets, seconds)
+  const result = await resolveExperiments(signedRequest(`/original?xp_preview=${token}`), { ...runtime(m), now: () => now })
+  expect(result.rewrite).toBeUndefined()
+  expect(decode(result, m, 'visitor')).toMatchObject({ preview: true,
+    bySlug: { hero: { arm: 'control', exposable: false }, other: { exposable: false } } })
+})
 test.each(['tampered', 'expired', 'phase', 'experiment', 'arm'])('invalid preview %s is ignored', async invalid => {
   const now = Math.floor(Date.now() / 1000), m = manifest()
   let token = signPreviewToken({ e: invalid === 'experiment' ? 'missing' : 'e1', a: invalid === 'arm' ? 'variantC' : 'variantA', p: invalid === 'phase' ? 2 : 1, exp: now + 60 }, secrets)
   if (invalid === 'tampered') token += 'x'
-  if (invalid === 'expired') vi.spyOn(Date, 'now').mockReturnValue((now + 61) * 1000)
-  const result = await resolveExperiments(signedRequest(`/?xp_preview=${token}`), runtime(m))
+  const rt = { ...runtime(m), now: () => new Date((now + (invalid === 'expired' ? 61 : 0)) * 1000) }
+  const result = await resolveExperiments(signedRequest(`/?xp_preview=${token}`), rt)
   expect(decode(result, m, 'visitor').preview).toBe(false)
   if (invalid === 'tampered' || invalid === 'expired') expect(result.responseHeaders).toBeUndefined()
   else expect(result.responseHeaders?.get('cache-control')).toBe('no-store')

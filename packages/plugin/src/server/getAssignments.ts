@@ -4,7 +4,8 @@ import { cache } from 'react'
 import { headers } from 'next/headers.js'
 import { XP_HEADER } from '../constants.js'
 import { assign, fillFlagPoints, type AssignmentResult } from '../runtime/assign.js'
-import { readUnitCookie } from '../runtime/cookie.js'
+import { isEntryActive } from '../runtime/eligibility.js'
+import { readSignedUnit } from '../runtime/cookie.js'
 import { decodeAssignmentsHeader } from '../runtime/header.js'
 import { verifyPreviewToken } from '../runtime/previewToken.js'
 import { isBot } from '../runtime/bot.js'
@@ -30,8 +31,9 @@ export async function getAssignments<TUser extends { id: string | number } = { i
 async function readAssignments<TUser extends { id: string | number }>(runtime: ExperimentsServerRuntime<TUser>, suppliedUser: TUser | null | undefined): Promise<Assignments> {
   const requestHeaders = new Headers(await headers())
   const proxy = runtime.proxyRuntime
+  const now = proxy.now?.() ?? new Date()
   const { request, hasContext, consent } = serverRequest(requestHeaders, proxy.secrets)
-  const visitorId = consent === false ? undefined : readUnitCookie(requestHeaders, proxy) ?? undefined
+  const visitorId = consent === false ? undefined : readSignedUnit(requestHeaders, proxy, now.getTime())?.unitId
   let payload: Payload | undefined
   let payloadFailed = false
   try { payload = await runtime.getPayload() } catch {
@@ -75,7 +77,7 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   let manifest = cached ?? emptyManifest()
   // A cold miss has already spent its sole coldStartMs window. Do not wait again.
   if (cached && revision !== null && revision > manifest.revision) manifest = await serverManifest(proxy, true) ?? manifest
-  const decoded = value && revision !== null ? decodeAssignmentsHeader(value, { secrets: proxy.secrets, visitorId, userId: headerUserId, manifest }) : null
+  const decoded = value && revision !== null ? decodeAssignmentsHeader(value, { secrets: proxy.secrets, visitorId, userId: headerUserId, manifest, now }) : null
   const mustResolveStaff = Boolean(options?.attributeKeys?.staff && (decoded?.sessionUnknown || unit.sessionUnknown))
   const needsUser = !decoded || decoded.deferred.length > 0 || mustResolveStaff || suppliedUser !== undefined
   if (needsUser && canResolveUser) await resolveUser()
@@ -87,7 +89,7 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
     } catch { userFailed = true }
   }
   const userId = canAssignUser ? (user === undefined ? unit.userId : user ? runtime.userIdOf(user) : undefined) : undefined
-  const token = hasContext ? verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxy.secrets) : null
+  const token = hasContext ? verifyPreviewToken(request.nextUrl.searchParams.get('xp_preview') ?? '', proxy.secrets, Math.floor(now.getTime() / 1000)) : null
   const context = {
     visitorId, userId, staff: decoded?.staff === true || unit.attributes.staff === true || attributes.staff === true,
     bot: decoded?.bot === true || isBot(requestHeaders.get('user-agent')),
@@ -104,12 +106,12 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
   const lastResort = () => rememberManifest(fillHostDefaults(emptyAssignments(context)), emptyManifest())
   let result: AssignmentResult
   if (payloadFailed) {
-    try { result = controlAssignments(manifest, context) } catch { return lastResort() }
+    try { result = controlAssignments(manifest, context, now) } catch { return lastResort() }
   }
   else if (consent === false && !decoded) {
-    try { result = consentFallback(manifest, attributes, context) } catch {
+    try { result = consentFallback(manifest, attributes, context, now) } catch {
       console.error('[payload-experiments] consent fallback failed; serving non-exposable control')
-      try { result = controlAssignments(manifest, context) } catch {
+      try { result = controlAssignments(manifest, context, now) } catch {
         return lastResort()
       }
     }
@@ -121,32 +123,35 @@ async function readAssignments<TUser extends { id: string | number }>(runtime: E
     }
     if (slugs.size && canResolveUser && !userFailed) {
       try {
-        const resolved = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now: Math.floor(Date.now() / 1000) })
+        const resolved = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now })
         for (const slug of slugs) {
-          result.bySlug[slug] = resolved.bySlug[slug] ?? controlAssignments(manifest, context).bySlug[slug]!
+          result.bySlug[slug] = resolved.bySlug[slug] ?? controlAssignments(manifest, context, now).bySlug[slug]!
         }
       } catch { userFailed = true }
     }
-  } else if ((!visitorId && !userId) || !hasContext) result = controlAssignments(manifest, context)
+  } else if ((!visitorId && !userId) || !hasContext) result = controlAssignments(manifest, context, now)
   else {
-    try { result = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now: Math.floor(Date.now() / 1000) }) } catch {
+    try { result = assign(manifest, { visitorId, userId, sessionUnknown: context.sessionUnknown }, attributes, { ...context, now }) } catch {
       console.error('[payload-experiments] assign failed; serving non-exposable control')
-      result = controlAssignments(manifest, context)
+      result = controlAssignments(manifest, context, now)
     }
   }
-  // Missing users left deferred by assign must still render explicit, safe control.
-  const controls = controlAssignments(manifest, context)
+  // A signed assignment can cross a schedule boundary before the server renders.
+  // Missing users left deferred by assign also need an explicit control.
+  const controls = controlAssignments(manifest, context, now)
   for (const experiment of manifest.experiments) {
-    if (!result.bySlug[experiment.slug]) result.bySlug[experiment.slug] = controls.bySlug[experiment.slug]!
+    if (!result.bySlug[experiment.slug] || !isEntryActive(experiment, now)) result.bySlug[experiment.slug] = controls.bySlug[experiment.slug]!
   }
-  fillFlagPoints(result, manifest)
+  fillFlagPoints(result, manifest, now)
   fillHostDefaults(result)
   if (token && visitorId && payload) {
     const live = manifest.experiments.find(e => e.id === token.e && e.phase === token.p && e.arms.some(a => a.key === token.a))
     if (live) {
       result.preview = true
-      result.bySlug[live.slug] = { slug: live.slug, experimentId: live.id, arm: token.a, phase: token.p, policy: live.exposurePolicy, exposable: false, source: 'preview' }
-      fillFlagPoints(result, manifest)
+      if (isEntryActive(live, now)) {
+        result.bySlug[live.slug] = { slug: live.slug, experimentId: live.id, arm: token.a, phase: token.p, policy: live.exposurePolicy, exposable: false, source: 'preview' }
+        fillFlagPoints(result, manifest, now)
+      }
     } else await previewDraft(payload, await resolveUser(), token, result, requestHeaders)
   }
   if (suppressExposure(result) || !hasContext || payloadFailed || userFailed || (mustResolveStaff && !runtime.getUser && suppliedUser === undefined)) {

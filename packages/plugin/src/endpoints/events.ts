@@ -6,11 +6,13 @@ import type { PayloadRequest } from 'payload'
 import { DEFAULT_MAX_BODY_BYTES } from '../constants.js'
 import { pooledExecutor } from '../db/executor.js'
 import { insertEvents } from '../db/events.js'
+import { readManifestRow } from '../db/manifest.js'
 import { EventsBodyError, readEvents } from '../events/body.js'
 import { isPreview } from '../events/preview.js'
 import { eventRequestContext, publicEventOrigin } from '../events/request.js'
 import { eventRows } from '../events/rows.js'
 import { assign } from '../runtime/assign.js'
+import { isEntryActive } from '../runtime/eligibility.js'
 import { isBot } from '../runtime/bot.js'
 import { readSignedUnit } from '../runtime/cookie.js'
 import { requestAttributes } from '../runtime/normalisePath.js'
@@ -19,27 +21,38 @@ import type { Attributes } from '../types/contracts.js'
 import type { EndpointContext, ErrorEnvelope } from '../types/endpoints.js'
 
 const accepted = () => Response.json({}, { status: 202 })
-const originDrops = new WeakMap<PayloadRequest['payload'], { count: number; nextLogAt: number }>()
+type DropCounts = WeakMap<PayloadRequest['payload'], { count: number; nextLogAt: number }>
+const originDrops: DropCounts = new WeakMap()
+const inactiveDrops: DropCounts = new WeakMap()
 
 function logSessionLookupError(payload: PayloadRequest['payload'], error: unknown): void {
   try { payload.logger.error({ err: safeError(error) }, 'Experiments: events session lookup failed') } catch { /* Logging must never affect the request. */ }
 }
 
-function countOriginDrop(payload: PayloadRequest['payload'], now: number): void {
-  const drops = originDrops.get(payload) ?? { count: 0, nextLogAt: 0 }
-  originDrops.set(payload, drops)
-  drops.count++
+function countDrops(payload: PayloadRequest['payload'], counts: DropCounts, now: number, count: number, field: string, message: string): void {
+  const drops = counts.get(payload) ?? { count: 0, nextLogAt: 0 }
+  counts.set(payload, drops)
+  drops.count += count
   if (now < drops.nextLogAt) return
   drops.nextLogAt = now + 60_000
   try {
-    payload.logger.warn({ droppedRequests: drops.count }, 'Experiments: browser event requests dropped by origin check')
+    payload.logger.warn({ [field]: drops.count }, message)
     drops.count = 0
   } catch { /* Logging must never affect the request. */ }
 }
 
+function isExposure(event: unknown): event is { type: 'exposure'; experiment: string; phase: number; arm: string; policy: string } {
+  return event !== null && typeof event === 'object' && 'type' in event && event.type === 'exposure'
+    && 'experiment' in event && typeof event.experiment === 'string' && 'phase' in event && typeof event.phase === 'number'
+    && 'arm' in event && typeof event.arm === 'string'
+    && 'policy' in event && typeof event.policy === 'string' && ['manual', 'viewport', 'pageview'].includes(event.policy)
+}
+
 export async function handleEvents<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {
-  const receivedAt = Date.now()
   const runtime = options.runtime, proxy = runtime.proxyRuntime
+  const clock = proxy.now ?? (() => new Date())
+  const receipt = clock()
+  const receivedAt = receipt.getTime()
   const unitCookie = readSignedUnit(req.headers, proxy, receivedAt)
   const visitorId = unitCookie?.unitId
   const issuedAtMs = unitCookie?.issuedAtMs
@@ -48,7 +61,7 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     const request = new NextRequest(req.url ?? 'https://xp.invalid/', { headers: req.headers, method: req.method })
     const { allowed, source } = eventRequestContext(request, options.events?.origin ?? publicEventOrigin(req.payload.config?.serverURL))
     if (!allowed) {
-      countOriginDrop(req.payload, receivedAt)
+      countDrops(req.payload, originDrops, receivedAt, 1, 'droppedRequests', 'Experiments: browser event requests dropped by origin check')
       return accepted()
     }
     // API paths bypass the proxy: re-check consent even when a stale signed cookie exists.
@@ -81,8 +94,8 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
       if (limit !== false && await limit?.({ req, unitId: userId, unitType: 'user' }) !== true) return accepted()
     }
     const events = await readEvents(req.body, options.events?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
-    const manifest = await serverManifest(proxy)
-    if (!manifest) return accepted()
+    const cached = await serverManifest(proxy)
+    if (!cached) return accepted()
     const unit = source || !useProxySession ? await proxy.getUnit?.(source ?? request) : requestUnit
     // The beacon URL is an API route, not the page whose content was rendered.
     // A referrer supplies page context only, never an identity or an assigned arm.
@@ -90,18 +103,37 @@ export async function handleEvents<TUser extends { id: string | number } = { id:
     const attributes = requestAttributes({ ...unit?.attributes, ...serverAttributes } as Attributes, source?.nextUrl.pathname)
     const unresolvedStaff = Boolean(options.attributeKeys?.staff && !user
       && (sessionUnresolved || unit?.sessionUnknown || requestUnit?.sessionUnknown))
+    const exec = events.some(isExposure) ? pooledExecutor(req.payload) : undefined
+    // A manual pause removes the entry at commit. Recheck committed routing state
+    // before accepting exposures even while the request caches still serve it.
+    const committed = exec && await readManifestRow(exec).then(row => row?.manifest, error => {
+      try { req.payload.logger.error({ err: safeError(error) }, 'Experiments: committed exposure state unavailable') } catch { /* Logging must never affect the request. */ }
+      return undefined
+    })
+    const manifest = committed ?? cached
+    const validatedAt = clock()
+    const inactive = new Set<string>()
+    const eligibleEvents = events.filter(event => {
+      if (!isExposure(event)) return true
+      const entry = committed && committed.experiments.find(exp => exp.slug === event.experiment)
+      if (entry && isEntryActive(entry, receipt) && isEntryActive(entry, validatedAt)) return true
+      inactive.add(JSON.stringify([event.experiment, event.phase]))
+      return false
+    })
+    if (inactive.size) countDrops(req.payload, inactiveDrops, receivedAt, inactive.size, 'droppedExposures',
+      'Experiments: browser exposures dropped for inactive or unavailable tests')
     const assignments = assign(manifest, { visitorId, userId }, attributes, {
-      now: Math.floor(Date.now() / 1000), method: req.method, sessionUnknown: sessionUnresolved,
+      now: validatedAt, method: req.method, sessionUnknown: sessionUnresolved,
       staff: requestUnit?.attributes.staff === true || unit?.attributes.staff === true || attributes.staff === true,
       bot: isBot(req.headers.get('user-agent')), preview: isPreview(request),
     })
     if (unresolvedStaff) for (const assignment of Object.values(assignments.bySlug)) assignment.exposable = false
     const keys = events.some(event => event && typeof event === 'object' && 'eventName' in event && validClickSource(event.eventName)) ? await clickKeys(req.payload) : undefined
     // Age measures arrival. Keep attribution at the time the round was validated.
-    const rows = eventRows(events, manifest, assignments, options, visitorId, userId, new Date().toISOString(), unitAgeMs, attributes, keys)
-    // §7.8 events insert / assignment lookup exception: pooled SQL and cached manifest,
+    const rows = eventRows(eligibleEvents, manifest, assignments, options, visitorId, userId, validatedAt.toISOString(), unitAgeMs, attributes, keys)
+    // §7.8 events insert / assignment lookup exception: pooled SQL,
     // no Local API calls (and hence no implicit overrideAccess defaults).
-    if (rows.length) await insertEvents(pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))
+    if (rows.length) await insertEvents(exec ?? pooledExecutor(req.payload), rows, message => req.payload.logger.error(message))
   } catch (error) {
     if (error instanceof EventsBodyError) return Response.json({ errors: [{ code: error.code, message: error.message }] } satisfies ErrorEnvelope, { status: error.status })
     try { req.payload.logger.error({ err: safeError(error) }, 'Experiments: events endpoint failed') } catch { /* Logging must never affect the request. */ }
