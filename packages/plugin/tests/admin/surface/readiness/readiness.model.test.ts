@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { COHORT_COPY } from '../../../../src/testSurface/copy/cohorts.js'
 import { createDateFormatter } from '../../../../src/testSurface/format/date.js'
 import type { ReadinessCode } from '../../../../src/transitions/checkStart.js'
 import { ARM_CHECK_ORDER } from '../../../../src/transitions/checkStart.js'
@@ -47,7 +48,7 @@ const fixtures = {
   'cohort-cycle': ['who', undefined, 'An earlier test in this audience also depends on this test.'],
   'cohort-source-open': ['who', undefined, 'To use people who didn\'t complete a goal, wait until 24 hours after the earlier round ends.'],
   'cohort-build-timeout': ['who', undefined, 'This audience needs more time. Build the audience, then start the test.'],
-  'cohort-lookup-missing': ['who', undefined, 'Ask your developer to connect earlier-test audiences to the experiments proxy.'],
+  'cohort-lookup-missing': ['who', undefined, COHORT_COPY.lookup],
   'invalid-targeting-rule': ['who', { attributes: ['country'] }, 'Fix the rule: country.'],
   'undeclared-targeting-key': ['who', { attributes: ['country'] }, "Remove the rule on country: it isn't available."],
   'weights-total': ['versions', [{ message: 'Group shares must total 100.' }], 'Fix the versions: Group shares must total 100.'],

@@ -14,6 +14,7 @@ import { jumpToSection } from '../../../../src/testSurface/surface/test/jumpToSe
 import { AdvancedSection } from '../../../../src/testSurface/surface/test/AdvancedSection.js'
 import { TargetingSection } from '../../../../src/testSurface/surface/test/TargetingSection.js'
 import { GoalSection } from '../../../../src/testSurface/surface/test/GoalSection.js'
+import { COHORT_EDITOR } from '../../../../src/testSurface/copy/cohorts.js'
 import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { pageParts } from '../../../../src/testSurface/surface/test/pageParts.js'
 import { pageBlockParts } from '../../../../src/testSurface/surface/pageBlock/parts.js'
@@ -845,6 +846,8 @@ test('saving an attribute rule leaves an earlier-test audience in its original p
     { attribute: 'age', op: 'gte', value: 18 }] })
   render(<TargetingSection {...p} />)
   blurChange('Value', '21')
-  expect(screen.getByText('People who saw Variant A in an earlier test (latest round)')).toBeTruthy()
+  const round = screen.getByRole('combobox', { name: COHORT_EDITOR.round })
+  expect(round).toMatchObject({ disabled: true, value: 'latest' })
+  expect(within(round).getByText(COHORT_EDITOR.chooseTestFirst)).toBeTruthy()
   expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [cohort, { attribute: 'age', op: 'gte', value: 21 }] })
 })
