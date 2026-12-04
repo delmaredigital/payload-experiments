@@ -6,16 +6,20 @@ import { bumpRevision, writeManifest } from '../db/state.js'
 import { XpRefusal } from '../errors.js'
 import { xpOptionsFromReq } from '../options/fromReq.js'
 import type { AttributeKeys } from '../runtime/targeting.js'
+import type { ActiveSpec, ExperimentSchedule, PauseInterval } from '../schedule/types.js'
 
 type TypedTargetingRule = ManifestExperiment['targeting'][number]
 export interface ManifestCompileOptions {
   attributeKeys?: AttributeKeys
+  /** @internal */
+  now?: () => Date
   onInvalid?(slug: string, reason: string): void
 }
 
 export interface ManifestPhase {
   phase: number; phaseKind: 'test' | 'rollout'; seed: string; arms: Arm[]
   allocation: number; targeting: Array<TargetingRule & { type?: TypedTargetingRule['type'] }>; endedAt?: string | null
+  startedAt?: string | null; schedule?: ExperimentSchedule | null; pauses?: PauseInterval[] | null
 }
 export interface ManifestInputExperiment {
   id: DocId; slug: string; kind: ExperimentKind; status: Status; unitType: UnitType
@@ -83,12 +87,25 @@ async function pruneDeletedDefaults(req: PayloadRequest, inputs: ManifestInputs)
   inputs.flagDefaults = defaults
 }
 
-/** Pure compiler. Assignment config comes exclusively from the frozen phase. */
+function compileActive(phase: ManifestPhase, now: Date): ActiveSpec | undefined {
+  const { schedule, startedAt } = phase
+  // The phase may open at a later instant than the configured start.
+  let from = schedule?.startAt
+  if (startedAt && Date.parse(startedAt) > now.getTime() && (!from || Date.parse(startedAt) > Date.parse(from))) from = startedAt
+  if (!schedule && !from) return undefined
+  return {
+    tz: schedule?.timeZone ?? 'UTC', windows: schedule?.windows ?? [],
+    ...(from ? { from: new Date(from).toISOString() } : {}),
+    ...(schedule?.endAt ? { to: new Date(schedule.endAt).toISOString() } : {}),
+  }
+}
+
 /**
  * Pure manifest builder (exported from `/rsc` for host tests). Pass the same `attributeKeys` as the plugin options,
  * or legacy untyped targeting rules are dropped. Its input shape may change in a pre-1.0 minor.
  */
-export function compileManifest(inputs: ManifestInputs, revision: number, { attributeKeys, onInvalid }: ManifestCompileOptions = {}): Manifest {
+export function compileManifest(inputs: ManifestInputs, revision: number, { attributeKeys, onInvalid, now = () => new Date() }: ManifestCompileOptions = {}): Manifest {
+  const compiledAt = now()
   const excluded = new Set(inputs.excludeIds?.map(String))
   const prunedDefaults = new Set(inputs.pruneFlagDefaultIds?.map(String))
   const manifest: Manifest = { v: 1, revision, experiments: [], flagDefaults: {}, archivedWinners: {}, archivedPages: {} }
@@ -135,6 +152,8 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
       }
       layer = { slug: experiment.layer.slug, slices: experiment.layerSlices }
     }
+    const active = experiment.status === 'running' ? compileActive(phase, compiledAt) : undefined
+    const resumedAt = experiment.status === 'running' ? phase.pauses?.at(-1)?.to : undefined
     const compiled: ManifestExperiment = {
       id: experiment.id, slug: experiment.slug, kind: experiment.kind, unitType: experiment.unitType,
       status: experiment.status, phase: phase.phase, phaseKind: rollout ? 'rollout' : 'test', seed: phase.seed,
@@ -147,6 +166,8 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
       deferrable: targeting.some(rule => rule.attribute === 'loggedIn' || rule.attribute === 'staff'),
       ...(experiment.flagPoint ? { flagPoint: experiment.flagPoint } : {}),
       ...(layer ? { layer } : {}),
+      ...(active ? { active } : {}),
+      ...(resumedAt ? { resumedAt: new Date(resumedAt).toISOString() } : {}),
       ...(decision?.winnerArm ? { winnerArm: decision.winnerArm } : {}),
     }
     if (rollout) {

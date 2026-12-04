@@ -55,6 +55,17 @@ test('executor and logger failures never reach the page', async () => {
   expect(error).toHaveBeenCalledOnce()
 })
 
+test('a rendered assignment reaching the writer at the scheduled end records nothing', async () => {
+  const { runtime, ctx, execute } = fixture()
+  const now = new Date('2026-12-07T05:00:00Z')
+  vi.useFakeTimers().setSystemTime(now)
+  execute.mockResolvedValue({ rows: [{ revision: 1, manifest: { experiments: [{
+    id: 1, slug: 'hero', unitType: 'visitor', active: { to: now.toISOString(), tz: 'UTC', windows: [] },
+  }] } }] })
+  await recordExposures(runtime, rendered, ctx)
+  expect(execute).toHaveBeenCalledOnce()
+})
+
 test.each(['render', 'manual'] as const)('writes a signed-in %s exposure without a visitor ID', async policy => {
   const { runtime, ctx, execute } = fixture('user')
   delete ctx.visitorId

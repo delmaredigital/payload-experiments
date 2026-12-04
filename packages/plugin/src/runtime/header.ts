@@ -35,7 +35,7 @@ export function encodeAssignmentsHeader(assignments: Assignments & { deferred?: 
 }
 
 /** A header newer than the supplied manifest returns null; callers reload the manifest and retry. */
-export function decodeAssignmentsHeader(value: string, opts: { secrets: readonly string[]; visitorId?: string; userId?: string; manifest: Manifest }): AssignmentResult | null {
+export function decodeAssignmentsHeader(value: string, opts: { secrets: readonly string[]; visitorId?: string; userId?: string; manifest: Manifest; now?: Date }): AssignmentResult | null {
   if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_BYTES) return null
   const parts = value.split('.')
   if (parts.length !== 5) return null
@@ -74,6 +74,6 @@ export function decodeAssignmentsHeader(value: string, opts: { secrets: readonly
       exposable: !nonExposable && !result.staff && !result.bot && !result.preview, source: 'header',
     }
   }
-  fillFlagPoints(result, opts.manifest)
+  fillFlagPoints(result, opts.manifest, opts.now)
   return result
 }

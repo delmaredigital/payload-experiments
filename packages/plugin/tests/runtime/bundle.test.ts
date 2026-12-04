@@ -8,6 +8,8 @@ test.each(['proxy', 'runtimeProxy'])('%s value graph stays proxy-safe', name => 
   const entry = fileURLToPath(new URL(`../../src/exports/${name}.ts`, import.meta.url))
   const graph = collectImports(entry)
   expect([...graph.bare, ...graph.dynamic].filter(name => /^(payload(?:\/|$)|@payloadcms\/|react|@puckeditor\/|drizzle-orm)/.test(name))).toEqual([])
+  expect([...graph.bare, ...graph.dynamic].filter(name => /^(date-fns(?:-tz)?|luxon|dayjs|moment(?:-timezone)?)(?:\/|$)/.test(name))).toEqual([])
+  if (name === 'proxy') expect(graph.files.some(file => file.endsWith('/schedule/activeTime.ts'))).toBe(true)
   expect(graph.files).toContain(entry)
 })
 

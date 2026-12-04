@@ -1,4 +1,5 @@
 import { findNormalisedPathKey, normalisePath } from '../runtime/normalisePath.js'
+import { isEntryActive } from '../runtime/eligibility.js'
 import type { AssignmentResult } from '../runtime/assign.js'
 import type { Manifest } from '../types/manifest.js'
 import type { NextRequest } from 'next/server'
@@ -14,9 +15,10 @@ function targetURL(path: string | undefined, requestURL: NextRequest['nextUrl'])
   } catch { return undefined }
 }
 
-export function pageRewrite(manifest: Manifest, assignments: AssignmentResult, requestURL: NextRequest['nextUrl']): URL | undefined {
+export function pageRewrite(manifest: Manifest, assignments: AssignmentResult, requestURL: NextRequest['nextUrl'], now: Date): URL | undefined {
   const experiment = manifest.experiments.find(experiment => experiment.kind === 'page'
     && (experiment.status === 'running' || experiment.status === 'decided')
+    && isEntryActive(experiment, now)
     && experiment.arms.some(arm => arm.pageTarget !== undefined && normalisePath(arm.pageTarget) === normalisePath(requestURL.pathname)))
   if (experiment) {
     const assignment = assignments.bySlug[experiment.slug]
