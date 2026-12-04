@@ -1,6 +1,5 @@
-import type { DocumentViewServerProps, ListViewServerProps } from 'payload'
+import type { DocumentViewServerProps } from 'payload'
 import { expect, test, vi } from 'vitest'
-import { CollectionListRedirect } from '../../../src/admin/views/CollectionListRedirect.js'
 import { GoalEditRedirect } from '../../../src/admin/views/GoalEditRedirect.js'
 import { CollectionEditRedirect } from '../../../src/admin/views/CollectionEditRedirect.js'
 import { fakeReq } from '../../_fakes/req.js'
@@ -9,14 +8,6 @@ import { fakeInitPageResult } from '../_helpers/fakeInitPageResult.js'
 
 const { redirect } = vi.hoisted(() => ({ redirect: vi.fn((url: string): never => { throw new Error(url) }) }))
 vi.mock('next/navigation', () => ({ redirect }))
-
-test.each(['/control', '/'])('list redirects using only list-view props with admin at %s', adminRoute => {
-  const props = { payload: fakePayload({ config: { routes: { admin: adminRoute } } }) } satisfies Pick<ListViewServerProps, 'payload'>
-  const expected = adminRoute === '/' ? '/experiments' : '/control/experiments'
-  expect(() => CollectionListRedirect(props)).toThrow(expected)
-  expect(redirect).toHaveBeenLastCalledWith(expected)
-  expect(redirect.mock.lastCall?.[0]).not.toContain('/collections/xp-experiments')
-})
 
 test.each(['/control', '/'])('document-view props redirect edit/create/results with admin at %s', async adminRoute => {
   const payload = fakePayload({ config: { routes: { admin: adminRoute } } })

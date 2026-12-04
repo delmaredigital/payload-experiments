@@ -87,8 +87,6 @@
   --xp-error-text: var(--xp-error);
   --xp-radius: var(--xp-radius-control);
   --xp-radius-large: var(--xp-radius-card);
-  --xp-dash-card-gap: 12px;
-  --xp-dash-card-gap-small: 8px;
   --xp-font-body: var(--xp-font);
   --xp-font-size-small: 13px;
   --xp-font-size-body: 15px;

@@ -2,8 +2,7 @@ import { READINESS_COPY } from './readiness.js'
 
 export const SURFACE_COPY = {
   title: 'Tests', test: 'Test', resultsTitle: 'Results', newTest: 'New test', goals: 'Goals', search: 'Search tests',
-  navAllTests: 'All tests', navGoals: 'Goals',
-  dashShowTests: 'Show all tests', dashShowGoals: 'Show all goals',
+  navAllTests: 'All tests',
   backToAdmin: 'Back to admin',
   notInstalled: "The Tests screen isn't installed yet. Run `payload generate:importmap` and reload.",
   noAccess: "You don't have access to tests.",

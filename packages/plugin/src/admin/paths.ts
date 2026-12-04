@@ -2,12 +2,8 @@ export const XP_METRIC_SOURCE_SELECT = '@delmaredigital/payload-experiments/admi
 export const XP_LAYER_USAGE = '@delmaredigital/payload-experiments/admin/client#LayerUsage'
 export const XP_ARM_SELECT = '@delmaredigital/payload-experiments/admin/client#ArmSelectField'
 export const XP_TESTS_VIEW = '@delmaredigital/payload-experiments/admin/rsc#ExperimentsRootView'
-export const XP_TESTS_LIST_REDIRECT = '@delmaredigital/payload-experiments/admin/rsc#CollectionListRedirect'
 export const XP_TEST_EDIT_REDIRECT = '@delmaredigital/payload-experiments/admin/rsc#CollectionEditRedirect'
-export const XP_TESTS_NAV_LINK = '@delmaredigital/payload-experiments/admin/rsc#TestsNavLinkServer'
-export const XP_TESTS_NAV_CLIENT = '@delmaredigital/payload-experiments/admin/client#TestsNavLink'
 export const XP_TESTS_SURFACE = '@delmaredigital/payload-experiments/admin/client#TestsSurface'
-export const XP_TESTS_DASHBOARD_CARDS = '@delmaredigital/payload-experiments/admin/client#TestsDashboardCards'
 export const XP_PLACEMENT_STATUS = '@delmaredigital/payload-experiments/admin/client#PlacementStatus'
 
 export const XP_TEST_BLOCK = '@delmaredigital/payload-experiments/admin/client#TestBlockField'
