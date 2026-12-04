@@ -50,6 +50,7 @@ export type ReadinessCode = ArmIssueCode | CohortReadinessCode
 
 export interface StartExperiment {
   id: DocId; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType; phase?: number; updatedAt?: string
+  pausedAt?: string | null; pausedBy?: string | null
   pageCollection?: string | null
   schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: import('../schedule/types.js').ScheduleWindow[] | null } | null
   arms: Arm[]; allocation: number; exposurePolicy: ExposurePolicy; flagPoint?: string | null

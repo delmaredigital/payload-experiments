@@ -75,6 +75,18 @@ test('list failure offers a retry', async () => {
   await screen.findByText('Create a test to learn what works.')
   expect(fetch).toHaveBeenCalledTimes(2)
 })
+test('a manager sees pause attribution in the list and tooltip without results access', async () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const doc = { id: 'paused', name: 'Hero test', kind: 'block', status: 'paused', pausedAt, pauseReason: 'Awaiting approval' }
+  const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/paused-by')
+    ? { paused: { name: 'Morgan Lee', pausedAt } } : { docs: [doc] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage canReadResults={false} />)
+  const line = 'Paused by Morgan Lee on Dec 12: Awaiting approval'
+  expect(await screen.findByText(line)).toBeTruthy()
+  expect(screen.getByTitle(line)).toBeTruthy()
+  expect(fetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual(['/api/xp-experiments', '/api/xp/experiments/paused-by'])
+})
 test('a failed summary keeps the cards and explains the missing summaries', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('summary?') ? new Response('{}', { status: 503 })
     : new Response(JSON.stringify({ docs: [{ id: '1', name: 'My test', kind: 'flag', status: 'draft' }] }))))

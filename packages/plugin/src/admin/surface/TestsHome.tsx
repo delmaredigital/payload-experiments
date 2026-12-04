@@ -5,7 +5,7 @@ import { DELETE_TEST } from '../../testSurface/copy/testPage.js'
 import { surfaceUrls } from '../../testSurface/surfaceUrls.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatAdminURL } from 'payload/shared'
-import type { SummaryResponse } from '../../types/endpoints.js'
+import type { PauseAttribution, SummaryResponse } from '../../types/endpoints.js'
 import { fetchAllDocs } from '../../lib/fetchAllDocs.js'
 import { createApi } from '../../testSurface/api.js'
 import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
@@ -40,6 +40,7 @@ const HOME_SELECT = HOME_FIELDS.map(field => `select[${field}]=true`).join('&')
 
 type State = { loading: true } | { loading: false; error: true } | {
   loading: false; error: false; tests: HomeTest[]; summaries: SummaryResponse; summaryError: boolean; goalNames: Record<string, string>
+  pauseAttributions: Record<string, PauseAttribution>
 }
 type Selection = { row: HomeTest; action: ExperimentAction }
 export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints, timeZone }: {
@@ -104,7 +105,10 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
         if (!response.ok) throw new Error('list')
         const docs = response.docs.sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0))
         if (!active) return
-        const summary = canReadResults ? await api.summary(docs.map(doc => doc.id)) : undefined
+        const [summary, pauses] = await Promise.all([
+          canReadResults ? api.summary(docs.map(doc => doc.id)) : undefined,
+          canManage && docs.some(doc => doc.status === 'paused') ? api.pausedBy(controller.signal) : undefined,
+        ])
         const summaries = summary?.ok ? summary.data ?? {} : {}
         const ids = [...new Set(docs.flatMap(doc => {
           const item = summaries[doc.id]
@@ -122,7 +126,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
           } catch { /* An unreadable goal keeps the neutral readiness sentence. */ }
         }
         settle({ loading: false, error: false, tests: docs.filter(doc => !deletedIds.current.has(String(doc.id))), goalNames,
-          summaries, summaryError: summary?.ok === false })
+          summaries, summaryError: summary?.ok === false, pauseAttributions: pauses?.ok ? pauses.data ?? {} : {} })
       } catch {
         settle({ loading: false, error: true })
       }
@@ -169,7 +173,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
         : <>
           {state.summaryError ? <Banner tone="error" action={retry}>{SURFACE_COPY.summaryError}</Banner> : null}
           <div ref={actionList}>{state.tests.length === 0 ? <EmptyState action={newTest}>{SURFACE_COPY.empty}</EmptyState>
-            : <TestGroups timeZone={timeZone} tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} adminRoute={adminRoute} canManage={canManage} canReadResults={canReadResults}
+            : <TestGroups timeZone={timeZone} tests={state.tests} summaries={state.summaries} goalNames={state.goalNames} pauseAttributions={state.pauseAttributions} adminRoute={adminRoute} canManage={canManage} canReadResults={canReadResults}
               onSelect={showDialog} flagPoints={flagPoints} search={search} clear={() => setSearch('')} />}</div>
         </>}
     {selection?.action.id === 'delete' ? <DeleteTest fromMenu test={dialogTest ?? selection.row} canManage={canManage}
@@ -178,9 +182,10 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
       : selection ? <ListLifecycleDialog selection={selection} surface={actionSurface} onClose={() => { closeDialog(); reload() }} /> : null}
   </SurfaceShell>
 }
-function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canReadResults, onSelect, flagPoints, search, clear, timeZone }: {
+function TestGroups({ tests, summaries, goalNames, pauseAttributions, adminRoute, canManage, canReadResults, onSelect, flagPoints, search, clear, timeZone }: {
   canManage: boolean; canReadResults: boolean; timeZone?: string; onSelect: (test: HomeTest, action: ExperimentAction) => void
   tests: HomeTest[]; summaries: SummaryResponse; goalNames: Record<string, string>; adminRoute: string; flagPoints?: ReadinessContext['flagPoints']; search: string; clear: () => void
+  pauseAttributions: Record<string, PauseAttribution>
 }) {
   const formatDate = useDateFormatter()
   const now = useScheduleClock(tests, timeZone)
@@ -191,7 +196,8 @@ function TestGroups({ tests, summaries, goalNames, adminRoute, canManage, canRea
     if (!group.tests.length) return null
     const rows = <div className="xp-tests-list">{group.tests.map(test => {
       const summary = summaries[test.id]
-      const card = homeCard(test, summary, adminRoute, { formatDate, now, flagPoints, goalNames, canReadResults, timeZone })
+      const card = homeCard(test, summary, adminRoute, { formatDate, now, flagPoints, goalNames, canReadResults, timeZone,
+        pauseAttribution: canManage ? pauseAttributions[test.id] : undefined })
       const ready = test.status === 'draft' && summary?.ready === true
       const actions = availableActions({ ...test, now, timeZone, canManage, canReadResults })
       const primary = ready ? actions.find(action => action.id === 'start') : undefined

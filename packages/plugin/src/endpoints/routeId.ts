@@ -1,12 +1,16 @@
 import type { PayloadRequest } from 'payload'
 import type { DocId } from '../types/contracts.js'
 
+export function collectionIDType(req: PayloadRequest, collection: string) {
+  return req.payload.collections?.[collection]?.customIDType ?? req.payload.db.defaultIDType
+}
+
 /** Use the stored spelling for PostgreSQL IDs before any lock or comparison. */
 export function experimentId(req: PayloadRequest, value: unknown, source: 'route' | 'payload' | 'query' = 'route'): DocId | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined
   const id = String(value)
   const customIDType = req.payload.collections?.['xp-experiments']?.customIDType
-  const idType = customIDType ?? req.payload.db.defaultIDType
+  const idType = collectionIDType(req, 'xp-experiments')
   if (idType !== 'number') {
     // The Postgres adapter reports a native UUID as text. Custom text IDs are opaque.
     const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i

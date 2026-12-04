@@ -1,5 +1,6 @@
 import { isActive, isValidTimeZone, nextActiveChange } from '../../schedule/activeTime.js'
 import type { RoundTiming } from '../../schedule/types.js'
+import type { PauseAttribution } from '../../types/endpoints.js'
 import type { TestDocument } from '../surface/testDocument.model.js'
 import { SCHEDULE_COPY as C, scheduleDate } from '../copy/schedule.js'
 import { displayStatus } from '../labels.js'
@@ -7,7 +8,7 @@ import { roundProgress } from './roundProgress.js'
 
 type ScheduleStatus = Pick<TestDocument, 'status' | 'startedAt' | 'schedule' | 'pausedAt' | 'pauseReason' | 'analysis'>
 
-export function scheduleStatus(doc: ScheduleStatus, now: number, timing?: RoundTiming | null, defaultZone?: string) {
+export function scheduleStatus(doc: ScheduleStatus, now: number, timing?: RoundTiming | null, defaultZone?: string, attribution?: PauseAttribution) {
   const status = displayStatus(doc, now)
   const saved = doc.schedule ?? timing?.schedule
   const configuredZone = saved?.timeZone || defaultZone
@@ -24,7 +25,8 @@ export function scheduleStatus(doc: ScheduleStatus, now: number, timing?: RoundT
       ? { timeZone: zone, windows: saved.windows ?? [], startAt: saved.startAt ?? undefined, endAt: saved.endAt ?? undefined } : undefined
     const progress = roundProgress(doc.startedAt, doc.analysis?.plannedDurationDays, now, undefined, { schedule, pauses })
     const pauseDate = Number.isFinite(paused) ? new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(paused) : undefined
-    return { status, line: C.paused(progress.day == null ? '' : C.day(progress.day, progress.plannedDays), pauseDate, doc.pauseReason?.trim()) }
+    const name = attribution?.pausedAt === (doc.pausedAt ?? null) ? attribution.name : undefined
+    return { status, line: C.paused(progress.day == null ? '' : C.day(progress.day, progress.plannedDays), pauseDate, doc.pauseReason?.trim(), name) }
   }
   if (status !== 'running') {
     const start = Date.parse(doc.schedule?.startAt ?? '')

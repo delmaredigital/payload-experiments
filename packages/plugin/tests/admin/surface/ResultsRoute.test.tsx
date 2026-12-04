@@ -47,6 +47,14 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
   expect(screen.getByText('Results body')).toBeTruthy()
 })
 
+test('the results header shows the pausing manager from preflight', () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const p = props({ id: 12, status: 'paused', pausedAt }, { preflight: { ...preflight(), pauseAttribution: { name: 'Morgan Lee', pausedAt } } })
+  mocks.hook.mockReturnValue(p.test)
+  render(<TestsSurface {...p.surface} route="results" id="12" />)
+  expect(screen.getByText('Paused by Morgan Lee on Dec 12').closest('header')).toBeTruthy()
+})
+
 test('navigating to another test’s results never displays the previous test in the breadcrumb', () => {
   const first = props({ id: '12', name: 'First test' })
   const second = props({ id: '13', name: 'Second test' })

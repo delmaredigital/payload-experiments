@@ -1,11 +1,9 @@
 'use client'
-import { contentLocaleURL } from '../contentLocaleURL.js'
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Arm, DocId } from '../../types/contracts.js'
 import type { PreflightResult } from '../../types/endpoints.js'
 import { API_MESSAGES } from '../copy/common.js'
-import { documentChanged, readPreflight, statusOrRoundChanged } from '../readPreflight.js'
+import { documentChanged, preflightURL, readPreflight, retainPauseAttribution, statusOrRoundChanged } from '../readPreflight.js'
 import { XP_IF_UPDATED_AT_HEADER } from '../../constants.js'
 import { classifyReadinessRead, type ReadinessRead } from '../readinessRead.js'
 import { TEST_PAGE } from '../copy/testPage.js'
@@ -192,21 +190,24 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
     }
 
     let preflightRevision = 0
+    let lastPreflight: { locale?: string; answer: PreflightResult } | undefined
     async function refreshPreflight(initial = false, supersede = false): Promise<void> {
       if (controller.signal.aborted) return
       const revision = ++preflightRevision
       const requestedLocale = observers.current.contentLocale
+      const requestPreflight = observers.current.requestPreflight
+      const previous = lastPreflight && lastPreflight.locale === requestedLocale ? lastPreflight.answer : undefined
       session.preflightLoading = true
       session.publish()
       // createApi has no signal option; this read must abort without cancelling submitted PATCHes.
       let body: unknown
       let status = 0
       try {
-        const { response, body: answerBody } = await readPreflight(signal => observers.current.requestPreflight?.(signal, supersede) ?? fetch(contentLocaleURL(`${base}/xp/experiments/${encodeURIComponent(documentId)}/preflight`, requestedLocale), {
+        const { response, body: answerBody } = await readPreflight(signal => requestPreflight?.(signal, supersede) ?? fetch(preflightURL(`${base}/xp/experiments/${encodeURIComponent(documentId)}/preflight`, requestedLocale, previous), {
           method: 'GET', credentials: 'include', cache: 'no-store', signal,
         }), controller.signal)
         status = response.status
-        body = answerBody
+        body = response.ok && !requestPreflight ? retainPauseAttribution(answerBody, previous) : answerBody
       } catch { /* Network, abort and timeout share the failed-read classification. */ }
       if (controller.signal.aborted) return
       if (revision !== preflightRevision) return
@@ -224,11 +225,13 @@ export function useTestDocument(id: DocId, { apiRoute, contentLocale, enabled = 
       session.preflightFailures = read.failed ? session.preflightFailures + 1 : 0
       const data = read.answer
       if (data) {
+        lastPreflight = { locale: requestedLocale, answer: data }
         observers.current.onPreflight?.(data)
         session.view.preflight = data
         session.view.preflightError = null
         if (initial) session.view.loadState = 'ready'
       } else {
+        if (status === 401 || status === 403 || status === 404) lastPreflight = undefined
         session.view.preflight = null
         session.view.preflightError = session.view.preflightRead.message ?? null
         if (initial) session.view.loadState = session.view.preflightRead.loadState === 'error' ? 'ready' : session.view.preflightRead.loadState

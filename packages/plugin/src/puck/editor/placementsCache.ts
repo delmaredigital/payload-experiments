@@ -1,11 +1,10 @@
-import { contentLocaleURL } from '../../testSurface/contentLocaleURL.js'
 import type { DocId } from '../../types/contracts.js'
 import type { PreflightResult } from '../../types/endpoints.js'
-import { isPreflightResult, readPreflight } from '../../testSurface/readPreflight.js'
+import { isPreflightResult, preflightURL, readPreflight, retainPauseAttribution } from '../../testSurface/readPreflight.js'
 import { classifyReadinessRead, type ReadinessRead } from '../../testSurface/readinessRead.js'
 
 type Placements = PreflightResult['placements']
-type Entry = { controller: AbortController; promise: Promise<Placements | undefined>; pending: boolean; blocking: boolean; startedAt: number; failures: number; value?: Placements; previousPreflight?: PreflightResult; preflight?: PreflightResult; response?: Response; read?: ReadinessRead; previousRead?: ReadinessRead }
+type Entry = { controller: AbortController; promise: Promise<Placements | undefined>; pending: boolean; blocking: boolean; startedAt: number; failures: number; value?: Placements; previousPreflight?: PreflightResult; preflight?: PreflightResult; lastPreflight?: PreflightResult; response?: Response; read?: ReadinessRead; previousRead?: ReadinessRead }
 const cache = new Map<string, Entry>()
 const latest = new Map<string, Entry>()
 type Consumer = (placements: Placements | undefined) => void
@@ -19,19 +18,25 @@ function read(api: string, id: DocId, fresh: boolean, blocking = false, contentL
   if (cached && (!fresh || cached.pending)) return cached
   const controller = new AbortController()
   const previous = latest.get(key)
-  const entry: Entry = { controller, pending: true, blocking, startedAt: Date.now(), failures: previous?.failures ?? 0, value: previous?.value, previousPreflight: previous?.preflight ?? (previous?.pending ? previous.previousPreflight : undefined), previousRead: previous?.read ?? previous?.previousRead, promise: undefined! }
+  const entry: Entry = { controller, pending: true, blocking, startedAt: Date.now(), failures: previous?.failures ?? 0, value: previous?.value, previousPreflight: previous?.preflight ?? (previous?.pending ? previous.previousPreflight : undefined), lastPreflight: previous?.lastPreflight, previousRead: previous?.read ?? previous?.previousRead, promise: undefined! }
   cache.set(key, entry)
   latest.set(key, entry)
   for (const notify of consumers.get(key)?.listeners ?? []) notify(entry.value)
   entry.promise = (async () => {
     try {
-      const { response, body: data } = await readPreflight(signal => fetch(contentLocaleURL(`${api}/xp/experiments/${encodeURIComponent(id)}/preflight`, contentLocale), {
+      const { response, body } = await readPreflight(signal => fetch(preflightURL(`${api}/xp/experiments/${encodeURIComponent(id)}/preflight`, contentLocale, entry.lastPreflight), {
         credentials: 'include', cache: 'no-store', signal,
       }), controller.signal)
+      const data = response.ok ? retainPauseAttribution(body, entry.lastPreflight) : body
       entry.read = classifyReadinessRead(response.status, data, entry.failures + 1, { kind: 'where-used' })
-      if (!response.ok) { entry.response = new Response(JSON.stringify(data), { status: response.status, headers: response.headers }); return }
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403 || response.status === 404) entry.lastPreflight = undefined
+        entry.response = new Response(JSON.stringify(data), { status: response.status, headers: response.headers })
+        return
+      }
       if (!isPreflightResult(data)) return
       entry.preflight = data
+      entry.lastPreflight = data
       if (data.checks?.some(check => !check.ok && check.code === 'no-placements' && check.detail !== undefined)) return
       return Array.isArray(data.placements) ? data.placements : undefined
     } catch { return undefined }

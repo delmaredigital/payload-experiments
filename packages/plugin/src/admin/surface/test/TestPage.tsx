@@ -20,7 +20,7 @@ export function TestPage({ id, surface, onTitleChange }: { id: DocId; surface: S
 function TestPageFrame({ test, surface, children }: { test: TestDocApi; surface: SurfaceProps; children: ReactNode }) {
   const doc = test.doc
   const now = useScheduleClock(doc ? [doc] : [], surface.timeZone)
-  const schedule = doc ? scheduleStatus(doc, now, test.preflight?.timing, surface.timeZone) : undefined
+  const schedule = doc ? scheduleStatus(doc, now, test.preflight?.timing, surface.timeZone, test.preflight?.pauseAttribution) : undefined
   const crumbs = [{ label: C.tests, url: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)}

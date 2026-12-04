@@ -1,4 +1,4 @@
-import { sanitizeLocales, type PayloadRequest } from 'payload'
+import { Forbidden, sanitizeLocales, type PayloadRequest } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
 import { handlePreflight } from '../../src/endpoints/preflight.js'
 import { buildEndpoints } from '../../src/endpoints/index.js'
@@ -8,7 +8,7 @@ import { sampleOptions } from '../collections/fixtures.js'
 import { defaultArms } from '../../src/collections/experiments/armInvariants.js'
 import type { PreflightResult } from '../../src/types/endpoints.js'
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 function setup(kind: 'flag' | 'code' = 'code') {
   const options = sampleOptions()
@@ -20,6 +20,105 @@ function setup(kind: 'flag' | 'code' = 'code') {
   const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'one' } })
   return { options, payload, req }
 }
+
+const pausedAt = '2026-12-12T15:00:00.000Z'
+const actorId = 'opaque-staff-id'
+function pauseSetup(useAsTitle?: string) {
+  const fixture = setup()
+  Object.assign(fixture.payload.config, { admin: { user: 'staff' }, collections: [{ slug: 'staff', admin: { useAsTitle } }] })
+  Object.assign(fixture.payload.documents['xp-experiments']![0]!, { status: 'paused', pausedAt, pausedBy: actorId })
+  fixture.payload.documents.staff = [{ id: actorId, name: ' Morgan Lee ', email: 'morgan@example.test' }]
+  return fixture
+}
+
+test.each([
+  ['name', 'name', 'Morgan Lee'],
+  [undefined, 'email', 'morgan@example.test'],
+  ['id', 'email', 'morgan@example.test'],
+] as const)('preflight resolves the pause using useAsTitle=%s', async (useAsTitle, field, name) => {
+  const { options, payload, req } = pauseSetup(useAsTitle)
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const response = await handlePreflight(req, { options })
+  const answer = await response.json() as PreflightResult
+  expect(response.status).toBe(200)
+  expect(answer.pauseAttribution).toEqual({ name, pausedAt })
+  expect(JSON.stringify(answer)).not.toContain(actorId)
+  expect(readUser).toHaveBeenCalledExactlyOnceWith({ collection: 'staff', id: actorId, req, overrideAccess: false, depth: 0, select: { [field]: true }, disableErrors: true })
+  expect(payload.calls.filter(call => call.args.collection === 'staff')).toHaveLength(1)
+})
+
+test('preflight passes a numeric host ID to the collection read rules', async () => {
+  const { options, payload, req } = pauseSetup('name')
+  Object.assign(payload.db, { defaultIDType: 'number' })
+  // This host uses text experiment IDs and numeric user IDs.
+  Object.assign(payload, { collections: { 'xp-experiments': { customIDType: 'text' } } })
+  payload.documents['xp-experiments']![0]!.pausedBy = '42'
+  payload.documents.staff![0]!.id = 42
+  const answer = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(answer.pauseAttribution).toEqual({ name: 'Morgan Lee', pausedAt })
+  expect(payload.calls.find(call => call.args.collection === 'staff')?.args.id).toBe(42)
+})
+
+test('preflight skips the lookup on a same-pause revalidation and looks up a new pause', async () => {
+  const { options, payload } = pauseSetup('name')
+  const req = fakeReq({ payload, user: { id: 1 }, routeParams: { id: 'one' }, url: `https://example.test/preflight?seenPause=${encodeURIComponent(pausedAt)}` })
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const refresh = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(refresh.document).toMatchObject({ status: 'paused', pausedAt })
+  expect(refresh.pauseLookupSkipped).toBe(true)
+  expect(refresh).not.toHaveProperty('pauseAttribution')
+  expect(readUser).not.toHaveBeenCalled()
+
+  const newPause = '2026-12-13T15:00:00.000Z'
+  payload.documents['xp-experiments']![0]!.pausedAt = newPause
+  const next = await (await handlePreflight(req, { options })).json() as PreflightResult
+  expect(next.pauseAttribution).toEqual({ name: 'Morgan Lee', pausedAt: newPause })
+  expect(readUser).toHaveBeenCalledOnce()
+})
+
+test.each(['refused', 'missing', 'field withheld'] as const)('preflight omits pause attribution when the user read is %s', async reason => {
+  const { options, payload, req } = pauseSetup('name')
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  if (reason === 'refused') readUser.mockRejectedValueOnce(new Forbidden())
+  if (reason === 'missing') payload.documents.staff = []
+  if (reason === 'field withheld') delete payload.documents.staff![0]!.name
+  const response = await handlePreflight(req, { options })
+  expect(response.status).toBe(200)
+  const answer = await response.json()
+  expect(answer).not.toHaveProperty('pauseAttribution')
+  expect(JSON.stringify(answer)).not.toContain(actorId)
+  expect(readUser).toHaveBeenCalledOnce()
+})
+
+test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('a %s test never attempts a host user read', async status => {
+  const { options, payload, req } = pauseSetup('name')
+  payload.documents['xp-experiments']![0]!.status = status
+  const readUser = vi.spyOn(req.payload, 'findByID')
+  const answer = await (await handlePreflight(req, { options })).json()
+  expect(answer).not.toHaveProperty('pauseAttribution')
+  expect(readUser).not.toHaveBeenCalled()
+  expect(payload.calls.some(call => call.args.collection === 'staff')).toBe(false)
+})
+
+test('one list request batches distinct paused actors by id and returns only readable names', async () => {
+  const { options, payload, req } = pauseSetup('name')
+  payload.documents.staff!.push({ id: 'missing-title', email: 'private@example.test' }, { id: 'running-actor', name: 'Do not look up' })
+  payload.documents['xp-experiments']!.push(
+    { id: 'two', status: 'paused', pausedAt, pausedBy: actorId },
+    { id: 'three', status: 'paused', pausedAt, pausedBy: 'missing-title' },
+    { id: 'four', status: 'running', pausedAt, pausedBy: 'running-actor' },
+  )
+  const route = buildEndpoints({ options }).find(route => route.path === '/xp/experiments/paused-by')!
+  const response = await route.handler(req)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  const attribution = { name: 'Morgan Lee', pausedAt }
+  expect(await response.json()).toEqual({ one: attribution, two: attribution })
+  expect(payload.calls.filter(call => call.args.collection === 'staff')).toEqual([{ method: 'find', args: {
+    collection: 'staff', req, overrideAccess: false, depth: 0, select: { name: true }, pagination: false, limit: 0,
+    where: { id: { in: [actorId, 'missing-title'] } },
+  } }])
+})
 test('GET preflight has the frozen shape, does not cache, and performs no writes', async () => {
   const { options, payload, req } = setup()
   const route = buildEndpoints({ options }).find(route => route.path === '/xp/experiments/:id/preflight')!

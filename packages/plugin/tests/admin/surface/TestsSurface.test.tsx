@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
-import { props as testProps } from './readiness/fixtures.js'
+import { preflight, props as testProps } from './readiness/fixtures.js'
 
 const hook = vi.hoisted(() => vi.fn())
 vi.mock('@payloadcms/ui', () => ({ useStepNav: () => ({ setStepNav: () => {} }), useLocale: () => ({}), Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
@@ -77,6 +77,14 @@ test('results-only readers retain the shared main and an unlinked Tests breadcru
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
   expect(hook).not.toHaveBeenCalled()
+})
+
+test('the test page header shows the pausing manager from preflight', () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const p = testProps({ status: 'paused', pausedAt }, { preflight: { ...preflight(), pauseAttribution: { name: 'Morgan Lee', pausedAt } } })
+  hook.mockReturnValue(p.test)
+  render(<TestsSurface {...props} route="test" />)
+  expect(screen.getByText('Paused by Morgan Lee on Dec 12').closest('header')).toBeTruthy()
 })
 
 test.each(['test', 'results'] as const)('%s has a single fallback title until the test name loads, and resets for another test', async route => {

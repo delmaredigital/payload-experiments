@@ -13,7 +13,7 @@ import { ExperimentSlotEditor } from '../../../src/puck/editor/ExperimentSlotEdi
 import { newTestBody } from '../../../src/puck/editor/editor.model.js'
 import { publishExperiment } from '../../../src/puck/editor/armsCache.js'
 import { editorCopy as C } from '../../../src/puck/editor/copy.js'
-import { subscribePlacements, watchPlacementNotice } from '../../../src/puck/editor/placementsCache.js'
+import { refreshPlacements, subscribePlacements, watchPlacementNotice } from '../../../src/puck/editor/placementsCache.js'
 import { ConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 import { useArmWrites } from '../../../src/puck/editor/VersionBuilder.js'
 import { usePageSaveReadiness } from '../../../src/puck/editor/usePageSaveReadiness.js'
@@ -23,12 +23,13 @@ import type { TestDocument } from '../../../src/testSurface/surface/testDocument
 
 const base = { ...newTestBody({ kind: 'block', name: 'Hero test', slug: 'hero', unitType: 'visitor' }),
   id: 'sidebar-test', exposurePolicy: 'render', status: 'draft' as Status, phase: 0, updatedAt: 'one' } satisfies TestDocument
-let doc: typeof base
+let doc: typeof base & Pick<TestDocument, 'pausedAt' | 'pauseReason'>
 let role: 'manager' | 'results' | 'none'
 let failed: boolean
 let testCode: number
 let checks: Array<{ code: string; ok: boolean; detail?: unknown }>
 let placements: PreflightResult['placements']
+let pauseAttribution: PreflightResult['pauseAttribution']
 let refusal: boolean
 let read!: ReturnType<typeof useGetPuck>
 const block = { type: 'ExperimentSlot', props: { id: 'sidebar-block', experiment: { id: 'sidebar-test', slug: 'hero' }, control: [], variantA: [], variantB: [], variantC: [] } }
@@ -58,11 +59,16 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
-  doc = structuredClone(base); role = 'manager'; failed = false; testCode = 200; refusal = false; checks = []; placements = []
+  doc = structuredClone(base); role = 'manager'; failed = false; testCode = 200; refusal = false; checks = []; placements = []; pauseAttribution = undefined
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/editor-surface')) return role === 'none' ? reply({}, 403) : reply({ canManage: role === 'manager', canReadResults: true, flagPoints: [], pageCollections: [], attributeKeys: {}, metricSources: [] })
     if (url.includes('/xp-experiments?')) return role === 'manager' ? reply({ docs: [doc] }) : reply({}, 403)
-    if (url.endsWith('/preflight')) return reply({ placements, checks })
+    if (url.includes('/preflight')) {
+      const seenPause = new URL(url, 'https://example.test').searchParams.get('seenPause')
+      const document = doc.status === 'paused' ? { status: doc.status, pausedAt: doc.pausedAt } : undefined
+      const pauseLookupSkipped = seenPause === doc.pausedAt
+      return reply({ placements, checks, document, pauseLookupSkipped, pauseAttribution: pauseLookupSkipped ? undefined : pauseAttribution })
+    }
     if (url.includes('/xp-metrics?')) return reply({ docs: [] })
     if (url.includes('/summary?')) return reply({})
     if (url.endsWith('/results')) return reply({})
@@ -76,6 +82,18 @@ beforeEach(() => {
   }))
 })
 afterEach(async () => { cleanup(); await act(async () => {}); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+test('the paused sidebar retains who paused when placement preflight revalidates', async () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  doc = { ...doc, status: 'paused', phase: 1, pausedAt, pauseReason: 'Awaiting approval' }
+  pauseAttribution = { name: 'Morgan Lee', pausedAt }
+  await mount()
+  const line = 'Paused by Morgan Lee on Dec 12: Awaiting approval'
+  expect(await fields().findByText(line)).toBeTruthy()
+  await act(async () => { await refreshPlacements('/api', doc.id) })
+  expect(fetch).toHaveBeenCalledWith(`/api/xp/experiments/${doc.id}/preflight?seenPause=${encodeURIComponent(pausedAt)}`, expect.anything())
+  expect(fields().getByText(line)).toBeTruthy()
+})
 
 test('a stopped test guides the editor through copying, saving and publishing a version without reloading', async () => {
   doc.status = 'stopped'

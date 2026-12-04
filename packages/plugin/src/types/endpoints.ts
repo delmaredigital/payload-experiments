@@ -37,9 +37,12 @@ export type RestoreContentEntryBody = DismissContentEntryBody
 export type RestoreContentEntryResult = Pick<TransitionSuccess, 'doc'>
 export type ContentReport = { docs: MakeContentResult['docs'] } | MakeContentResult['docs']
 export type MakeContentResult = TransitionSuccess & { docs: Array<{ collection: string; id: DocId; ok: boolean; detail?: ContentReportReason | string; error?: ContentReportReason | string; dismissedAt?: string; dismissedBy?: string | null }> }
+export type PauseAttribution = { name: string; pausedAt: string | null }
 export type PreflightResult = {
   /** Saved document version used for these checks. */
-  document?: { status: Status; phase?: number; updatedAt?: string }
+  document?: { status: Status; phase?: number; updatedAt?: string; pausedAt?: string | null }
+  pauseAttribution?: PauseAttribution
+  pauseLookupSkipped?: true
   /** Content language selection and labels when block placements are localized. */
   contentLocales?: { selected: string; labels: Record<string, string> }
   cohortSources?: CohortSourceOption[]

@@ -3,7 +3,7 @@ import { contentLocaleURL } from './contentLocaleURL.js'
 import type { DocId } from '../types/contracts.js'
 import type {
   CohortSourcesResult, CopyPagePlan, CopyPageResult, DeleteImpactResult, WrapBlockBody, PagesResult, PlacementStatusBody, PlacementStatusResult, RestoreContentEntryBody, RestoreContentEntryResult, DismissContentEntryBody, DismissContentEntryResult, AddMetricBody, AllocateBody, ArchiveBody, DecideBody, ErrorEnvelope, MakeContentResult,
-  AddMetricResult, ClickKeysResult, PauseBody, PreflightResult, PreviewTokenResult, RefusalCode, RescheduleBody, ResultsResponse, SummaryResponse, TransitionSuccess,
+  AddMetricResult, ClickKeysResult, PauseAttribution, PauseBody, PreflightResult, PreviewTokenResult, RefusalCode, RescheduleBody, ResultsResponse, SummaryResponse, TransitionSuccess,
 } from '../types/endpoints.js'
 import { API_MESSAGES, refusalMessage } from './copy/common.js'
 import { COHORT_REFUSALS } from './copy/cohorts.js'
@@ -108,6 +108,7 @@ export function createApi(apiBase: string, contentLocale?: string) {
       return `${route(id, 'results')}${qs ? `?${qs}` : ''}`
     }, 'GET', undefined, options),
     recompute: (id: DocId) => post<{ snapshotId: string }>(id, 'recompute'),
+    pausedBy: (signal: AbortSignal) => request<Record<string, PauseAttribution>>(() => `${base}/paused-by`, 'GET', undefined, undefined, signal),
     summary: async (ids: readonly DocId[]): Promise<ApiResult<SummaryResponse>> => {
       const data: SummaryResponse = {}
       // Wire format: comma-separated ids, each URI-encoded; at most 100 per request.

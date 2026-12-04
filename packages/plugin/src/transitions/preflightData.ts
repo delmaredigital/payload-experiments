@@ -1,4 +1,5 @@
 import { savedCohortSources } from '../endpoints/cohortSources.js'
+import { readPauseAttributions } from '../endpoints/pausedBy.js'
 import { isCohortRule, readCohortRule } from '../cohorts/rule.js'
 import { cohortRuleSummary } from '../testSurface/copy/cohorts.js'
 import { loadCohortFacts } from '../cohorts/readinessData.js'
@@ -274,8 +275,8 @@ async function primaryHistory(source: MetricSource | undefined, now: Date) {
   } catch { return null }
 }
 
-export async function preflightData<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options, placementLocale }: {
-  experimentId: DocId; options: ResolvedOptions<TUser>; placementLocale?: string
+export async function preflightData<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options, placementLocale, viewingReq = req, seenPause }: {
+  experimentId: DocId; options: ResolvedOptions<TUser>; placementLocale?: string; viewingReq?: PayloadRequest; seenPause?: string | null
 }, { now = new Date(), estimate = powerMetricWeeks }: PreflightDependencies = {}): Promise<PreflightResult | null> {
   const experiment = await readStartInputExperiment(req, experimentId)
   const input = experiment && (await loadStartInputsBatch(req, options, [experiment], false, false, { now })).get(String(experiment.id))
@@ -436,10 +437,16 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
   }))].filter(id => id !== String(e.id))
   const cohortSources = sourceIds.length ? await savedCohortSources(req, options, sourceIds) : []
   const [timing] = e.status === 'paused' ? await currentRoundTiming(pooledExecutor(req.payload), [e.id]) : []
+  const pausedAt = e.status === 'paused' ? e.pausedAt ?? null : undefined
+  const pauseLookupSkipped = pausedAt !== undefined && seenPause === (pausedAt ?? '')
+  const pauseAttribution = pausedAt !== undefined && !pauseLookupSkipped
+    ? (await readPauseAttributions(viewingReq, [e])).get(String(e.id)) : undefined
   return {
     ...(cohortSources.length ? { cohortSources } : {}),
     ...(cohortSummaries.length ? { cohortSummaries } : {}),
-    document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
+    document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt, ...(pausedAt === undefined ? {} : { pausedAt }) },
+    ...(pauseAttribution ? { pauseAttribution } : {}),
+    ...(pauseLookupSkipped ? { pauseLookupSkipped: true } : {}),
     ...(timing && Number(timing.phase) === e.phase ? { timing: publicRoundTiming(timing) } : {}),
     checks: checkStart(input),
     ...(e.schedule?.windows?.length && (e.schedule.timeZone || options.timeZone)

@@ -38,8 +38,11 @@ export const SCHEDULE_COPY = {
   onNow: 'On now',
   offNow: 'Off now',
   ended: (date: string) => `Off now · ended ${date}`,
-  paused: (progress: string, date?: string, reason?: string) =>
-    ['Paused', progress, date ? `paused on ${date}${reason ? `: ${reason}` : ''}` : reason].filter(Boolean).join(' · '),
+  paused: (progress: string, date?: string, reason?: string, name?: string) => {
+    const details = name || date ? `Paused${name ? ` by ${name}` : ''}${date ? ` on ${date}` : ''}` : ''
+    const note = details ? `${details}${reason ? `: ${reason}` : ''}` : reason
+    return [progress || !details ? 'Paused' : '', progress, note].filter(Boolean).join(' · ')
+  },
   day: (day: number, planned: number | null) => planned == null ? `Day ${day}` : `Day ${day} of ${planned}`,
 } as const
 

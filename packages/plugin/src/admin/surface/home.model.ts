@@ -1,6 +1,6 @@
 import type { Arm, DocId, ExperimentKind, Status, UnitType } from '../../types/contracts.js'
 import { formatAdminURL } from 'payload/shared'
-import type { SummaryResponse } from '../../types/endpoints.js'
+import type { PauseAttribution, SummaryResponse } from '../../types/endpoints.js'
 import type { DateFormatter } from '../../testSurface/format/date.js'
 import { roundProgress } from '../../testSurface/format/roundProgress.js'
 import { scheduleStatus } from '../../testSurface/format/scheduleStatus.js'
@@ -52,10 +52,11 @@ export function groupTests(tests: readonly HomeTest[], summaries: SummaryRespons
 const number = (value: number | null | undefined) => value != null && Number.isFinite(value)
   ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value) : '—'
 export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
-  formatDate, now, flagPoints, goalNames = {}, canReadResults = true, timeZone,
+  formatDate, now, flagPoints, goalNames = {}, canReadResults = true, timeZone, pauseAttribution,
 }: {
   formatDate: DateFormatter; now: number; timeZone?: string; flagPoints?: ReadinessContext['flagPoints']
   goalNames?: Readonly<Record<string, string>>; canReadResults?: boolean
+  pauseAttribution?: PauseAttribution
 }) {
   const results = canReadResults && test.status !== 'draft'
   const href = formatAdminURL({ adminRoute, path: `/experiments/${encodeURIComponent(test.id)}${results ? '/results' : ''}` })
@@ -71,7 +72,7 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
     if (sentence) line = nextCopy(next.code === 'page-no-targets' ? READINESS_COPY.choosePages : sentence)
   }
   const timing = summary?.timing?.phase === test.phase ? summary?.timing : undefined
-  const schedule = scheduleStatus(test, now, timing, timeZone)
+  const schedule = scheduleStatus(test, now, timing, timeZone, pauseAttribution)
   if (schedule.status === 'running') {
     const progress = roundProgress(test.startedAt, test.analysis?.plannedDurationDays, now, summary?.days ?? 0,
       timing)
@@ -85,8 +86,9 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
       winner ? winnerLabel || armLabel(winner) : '—')
   }
   if (test.status === 'archived') line = statusPill(test).label
+  const pill = statusPill(test, now)
   return {
-    kind: SURFACE_COPY.kinds[test.kind], pill: statusPill(test, now), status: schedule.status, line,
+    kind: SURFACE_COPY.kinds[test.kind], pill: { ...pill, tooltip: schedule.status === 'paused' ? line : pill.tooltip }, status: schedule.status, line,
     scheduleLine: schedule.status === 'running' ? schedule.line : undefined,
     health: healthDot(test, summary), href,
     action: results ? SURFACE_COPY.results : test.status !== 'draft' || summary?.ready === true ? SURFACE_COPY.open : SURFACE_COPY.continue,

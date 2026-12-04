@@ -27,7 +27,7 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
   const doc = test.doc!
   const summary = audience?.phase === doc.phase ? audience?.summary : undefined
   const now = useScheduleClock([doc], surface.timeZone)
-  const schedule = scheduleStatus(doc, now, test.preflight?.timing ?? summary?.timing, surface.timeZone)
+  const schedule = scheduleStatus(doc, now, test.preflight?.timing ?? summary?.timing, surface.timeZone, test.preflight?.pauseAttribution)
   const progress = schedule.status === 'running' ? testProgress(doc, now, summary?.timing) : null
   useEffect(() => {
     let active = true

@@ -35,7 +35,8 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const [audience, setAudience] = useState<{ phase?: number; summary: SummaryResponse[string] }>()
   const summary = audience?.phase === doc.phase ? audience?.summary : undefined
   const now = useScheduleClock([doc], surface.timeZone)
-  const schedule = scheduleStatus(doc, now, test.preflight?.timing ?? (summary?.timing?.phase === doc.phase ? summary?.timing : undefined), surface.timeZone)
+  const timing = test.preflight?.timing ?? (summary?.timing?.phase === doc.phase ? summary?.timing : undefined)
+  const schedule = scheduleStatus(doc, now, timing, surface.timeZone, test.preflight?.pauseAttribution)
   const progress = schedule.status === 'running' ? testProgress(doc, now, summary?.timing) : null
   useEffect(() => {
     let active = true

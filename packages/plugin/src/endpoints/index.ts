@@ -21,6 +21,7 @@ import { handleCohortSources } from './cohortSources.js'
 import { handlePages } from './pages.js'
 import { handlePlacementStatus } from './placementStatus.js'
 import { handleSummary } from './summary.js'
+import { handlePausedBy } from './pausedBy.js'
 
 export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: AccessKind; handler: <TUser extends { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>) => Promise<Response> }> = [
   { method: 'get', path: '/xp/manifest', access: 'manifestKey', handler: handleManifest },
@@ -48,6 +49,7 @@ export const ROUTES: Array<{ method: Endpoint['method']; path: string; access: A
   { method: 'get', path: '/xp/experiments/:id/results', access: 'readResults', handler: handleResults },
   { method: 'post', path: '/xp/experiments/:id/recompute', access: 'manage', handler: handleRecompute },
   { method: 'get', path: '/xp/experiments/summary', access: 'readResults', handler: handleSummary },
+  { method: 'get', path: '/xp/experiments/paused-by', access: 'manage', handler: handlePausedBy },
   { method: 'post', path: '/xp/blocks/wrap', access: 'manage', handler: handleWrapBlock },
   { method: 'get', path: '/xp/experiments/:id/click-keys', access: 'manage', handler: handleClickKeys },
   { method: 'get', path: '/xp/pages', access: 'manage', handler: handlePages },

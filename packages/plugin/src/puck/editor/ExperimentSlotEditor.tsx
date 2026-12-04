@@ -502,7 +502,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
   usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
   const now = useScheduleClock(experiment ? [experiment] : [], surface?.timeZone)
-  const schedule = experiment && !statusChanged ? scheduleStatus(experiment, now, currentPreflight?.timing, surface?.timeZone) : undefined
+  const schedule = experiment && !statusChanged
+    ? scheduleStatus(experiment, now, currentPreflight?.timing, surface?.timeZone, currentPreflight?.pauseAttribution) : undefined
   const runningInSidebar = !!(sidebar && showVersions && (schedule?.status === 'running' || schedule?.status === 'scheduled'))
   const runningPlacement = runningInSidebar && canManage && !quickTest.preflightRead?.message ? placementMessage : undefined
   const placementNoticeView = (inSidebar: boolean) => <>

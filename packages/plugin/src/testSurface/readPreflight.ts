@@ -1,4 +1,5 @@
 import type { PreflightResult } from '../types/endpoints.js'
+import { contentLocaleURL } from './contentLocaleURL.js'
 
 export const PREFLIGHT_TIMEOUT_MS = 15_000
 
@@ -16,6 +17,20 @@ export function isPreflightResult(value: unknown): value is PreflightResult {
   const data = value as Partial<PreflightResult> | null
   return !!data && Array.isArray(data.placements) && Array.isArray(data.checks) && data.checks.every(check =>
     check && typeof check.code === 'string' && typeof check.ok === 'boolean')
+}
+
+export function preflightURL(path: string, locale?: string, previous?: PreflightResult) {
+  const url = contentLocaleURL(path, locale)
+  const pausedAt = previous?.document?.pausedAt
+  return pausedAt === undefined ? url : `${url}${locale ? '&' : '?'}seenPause=${encodeURIComponent(pausedAt ?? '')}`
+}
+
+/** A revalidation of the same pause omits the optional user lookup. */
+export function retainPauseAttribution(answer: unknown, previous?: PreflightResult): unknown {
+  const attribution = previous?.pauseAttribution
+  if (attribution && isPreflightResult(answer) && answer.pauseLookupSkipped === true && answer.document?.status === 'paused'
+    && answer.document.pausedAt === attribution.pausedAt) return { ...answer, pauseAttribution: attribution }
+  return answer
 }
 
 /** Bound the response and body read, even when a producer ignores cancellation. */

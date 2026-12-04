@@ -798,6 +798,28 @@ test('preflight sends the content locale, changes it on navigation, and omits it
   await waitFor(() => expect(fetcher).toHaveBeenCalledWith(preflightUrl, expect.anything()))
 })
 
+test('pause attribution is reused in the same locale and read again after a locale change', async () => {
+  const pausedAt = '2026-12-12T15:00:00.000Z'
+  const doc = document({ status: 'paused', pausedAt })
+  const attribution = { name: 'Morgan Lee', pausedAt }
+  const fetcher = stubFetch(async input => {
+    if (!input.startsWith(preflightUrl)) return response(doc)
+    const params = new URL(input, 'https://example.test').searchParams
+    return response({ ...preflight, document: { status: doc.status, pausedAt },
+      ...(params.has('seenPause') ? { pauseLookupSkipped: true } : params.get('locale') === 'en' ? { pauseAttribution: attribution } : {}),
+    })
+  })
+  const { result, rerender } = renderHook(({ contentLocale }) => useTestDocument(doc.id, { apiRoute: '/cms-api', contentLocale }), { initialProps: { contentLocale: 'en' } })
+  await waitFor(() => expect(result.current.preflight?.pauseAttribution).toEqual(attribution))
+  await act(async () => { await result.current.refreshPreflight() })
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=en&seenPause=${encodeURIComponent(pausedAt)}`, expect.anything())
+  expect(result.current.preflight?.pauseAttribution).toEqual(attribution)
+
+  rerender({ contentLocale: 'fr' })
+  await waitFor(() => expect(result.current.preflight?.pauseAttribution).toBeUndefined())
+  expect(fetcher).toHaveBeenCalledWith(`${preflightUrl}?locale=fr`, expect.anything())
+})
+
 
 test('changing locale during the initial preflight replaces the old-language answer', async () => {
   const first = deferred<Response>()
