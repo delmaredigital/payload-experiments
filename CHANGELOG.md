@@ -40,6 +40,18 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
 
+## [0.5.1] - 2026-12-04
+
+### plugin
+
+#### Added
+
+- Collections with per-language publication status (`versions.drafts.localizeStatus`, the Payload 4 default for localized drafts) are supported. Each language's publish, unpublish and restore is checked against the tests that serve that language, a page counts as published while any language is published, and edits published during a test are recorded per language. The plugin no longer refuses to start on these collections. Migration impact: none.
+
+#### Changed
+
+- npm's homepage link points to the product page. Migration impact: none.
+
 ## [0.5.0] - 2026-12-04
 
 ### plugin

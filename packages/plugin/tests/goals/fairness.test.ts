@@ -160,12 +160,22 @@ test('plain-string Puck slots add no click goals or asymmetry', async () => {
   expect(asymmetricGoal(content, 'click:join', arms)).toBe(false)
 })
 
-test('localized raw fairness rows flatten host editor predicates and content once', async () => {
+test.each(['page', 'block'] as const)('localized %s fairness checks only published locales', async kind => {
   const options = sampleOptions()
   options.blocks = { collections: [{ slug: 'pages', field: 'layout', appliesTo: doc => { expect(doc.editor).toBe('blocks'); return true } }] }
+  options.pages = { collections: [{ slug: 'pages', pathOf: () => '/a', contentOf: doc => doc.layout,
+    findByPath: async () => ({ id: 7, published: true }),
+  }] }
+  const layout = (key: string) => {
+    const button = { blockType: 'cta', xpGoal: key }
+    return kind === 'page' ? [button] : [{ blockType: 'xpExperiment', experiment: 'fair', slots: [{ slot: 'control', blocks: [button] }] }]
+  }
   const payload = fakePayload({ config: { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }], fallback: true },
-    collections: [{ slug: 'pages', fields: [{ name: 'editor', type: 'text', localized: true }, { name: 'layout', type: 'json', localized: true }] }] },
-    collections: { pages: [{ id: 7, editor: { en: 'blocks', fr: 'blocks' }, layout: { fr: [{ blockType: 'xpExperiment', experiment: 'fair', slots: [{ slot: 'control', blocks: [{ blockType: 'cta', xpGoal: 'join' }] }] }] } }] } })
+    collections: [{ slug: 'pages', versions: { drafts: { localizeStatus: true } },
+      fields: [{ name: 'editor', type: 'text', localized: true }, { name: 'layout', type: 'json', localized: true }] }] },
+    collections: { pages: [{ id: 7, _status: { en: 'draft', fr: 'published' }, editor: { en: 'blocks', fr: 'blocks' },
+      layout: { en: layout('draft-only'), fr: layout('join') } }] } })
   const req = fakeReq({ payload }); req.locale = 'fr'
-  expect(await goalContent(req, options, experiment, [{ collection: 'pages', id: 7 }])).toMatchObject({ keys: [{ key: 'join', arms: ['control'] }], unchecked: [] })
+  const tested = kind === 'page' ? { ...experiment, kind, pageCollection: 'pages', arms: [{ ...arms[0]!, pageTarget: '/a' }] } : experiment
+  expect(await goalContent(req, options, tested, [{ collection: 'pages', id: 7 }])).toMatchObject({ keys: [{ key: 'join', arms: ['control'] }], unchecked: [] })
 })

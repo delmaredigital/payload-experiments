@@ -5,10 +5,13 @@ import { placementSlugs } from './bindings.js'
 import { contentBlocks, hasLocalizedFields } from '../transitions/contentFields.js'
 import { isObject } from './model.js'
 import type { DocId, ResolvedOptions } from '../types/contracts.js'
+import { isPublicationStatus, publicationStatusInLocale, publishedInLocale, usesLocalizedPublication, type PublicationStatus } from './placementPublication.js'
+import { usesRelationalBlocks } from '../db/adapter.js'
 
 export type PlacementInput = 'all-locales' | 'localized'
 
-type Transform = (data: Record<string, unknown>, write?: boolean, previous?: Record<string, unknown>) => Record<string, unknown>
+type TransformOptions = { keep?: ReadonlySet<string>; omitEmptyBlocks?: boolean }
+type Transform = (data: Record<string, unknown>, write?: boolean, previous?: Record<string, unknown>, options?: TransformOptions) => Record<string, unknown>
 const identity: Transform = data => data
 // Sanitized schemas are immutable. Weak ownership keeps separate Payload configs
 // (and test harnesses) isolated; locale transforms survive individual readers/saves.
@@ -34,7 +37,7 @@ function localeTransform(payloadConfig: SanitizedConfig, collection: string, loc
     const cached = compiled.get(fields)
     if (cached) return cached
     let project: Transform
-    const transform: Transform = (data, write, previous) => project(data, write, previous)
+    const transform: Transform = (data, write, previous, options) => project(data, write, previous, options)
     compiled.set(fields, transform)
     const steps = flattenTopLevelFields(fields).flatMap(field => {
       if (!('name' in field) || !field.name) return []
@@ -47,11 +50,22 @@ function localeTransform(payloadConfig: SanitizedConfig, collection: string, loc
         return block && hasLocalizedFields(block.fields, payloadConfig) ? [[block.slug, compile(block.fields, parent)] as const] : []
       })) : undefined
       if (!localized && !children && !variants) return []
-      return [(data: Record<string, unknown>, write: boolean, previous?: Record<string, unknown>) => {
+      return [(data: Record<string, unknown>, write: boolean, previous?: Record<string, unknown>, options?: TransformOptions) => {
         if (!(name in data)) return data
         let value = data[name]
         const prior = previous?.[name]
-        if (localized && write) value = { ...(isObject(prior) ? prior : {}), [locale]: value }
+        const keep = options?.keep
+        if (localized && keep) {
+          if (isObject(value)) value = Object.fromEntries(Object.entries(value).filter(([code]) => keep.has(code)))
+        } else if (localized && write) {
+          const existing = isObject(prior) ? prior : {}
+          // Relational blocks have no stored locale value when there are no
+          // rows. The visitor will see fallback content in that locale.
+          const storedValue = (input: unknown) => options?.omitEmptyBlocks && field.type === 'blocks' && Array.isArray(input) && input.length === 0 ? undefined : input
+          if (locale !== 'all') value = { ...existing, [locale]: storedValue(value) }
+          else if (isObject(value)) value = { ...existing, ...Object.fromEntries(Object.entries(value).map(([code, input]) => [code, storedValue(input)])) }
+          else if (Object.keys(existing).length) value = existing
+        }
         else {
           if (localized) {
             const values = isObject(value) ? value : {}
@@ -66,7 +80,7 @@ function localeTransform(payloadConfig: SanitizedConfig, collection: string, loc
           const visit = (row: unknown, old?: unknown) => {
             if (!isObject(row)) return row
             const transform = children ?? (variants && typeof row.blockType === 'string' ? variants.get(row.blockType) : undefined)
-            return transform ? transform(row, write, isObject(old) ? old : undefined) : row
+            return transform ? transform(row, write, isObject(old) ? old : undefined, options) : row
           }
           if (children || variants) {
             if (Array.isArray(value)) {
@@ -78,7 +92,7 @@ function localeTransform(payloadConfig: SanitizedConfig, collection: string, loc
         return value === data[name] ? data : { ...data, [name]: value }
       }]
     })
-    project = (data, write = false, previous) => steps.reduce((result, step) => step(result, write, previous), data)
+    project = (data, write = false, previous, options) => steps.reduce((result, step) => step(result, write, previous, options), data)
     return transform
   }
   const transform = hasLocalizedFields(config.fields ?? [], payloadConfig) ? compile(config.fields ?? []) : identity
@@ -96,7 +110,10 @@ export function placementLocaleContent(req: PayloadRequest, collection: string, 
 export function placementReader(req: PayloadRequest, collection: string, options = req.payload.config.custom?.xp as Pick<ResolvedOptions, 'puck' | 'blocks'>) {
   const views = placementLocaleViews(req, collection, options)
   const transforms = new Map<string, ReturnType<typeof localeTransform>>()
-  return { views, documentViews: schemaLocaleViews(req, collection), read(doc: Record<string, unknown> | null | undefined, input: PlacementInput, view?: PlacementLocaleView) {
+  const localizedStatus = usesLocalizedPublication(req, collection)
+  return { views, documentViews: schemaLocaleViews(req, collection), isPublished(doc: Record<string, unknown> | null | undefined, view: PlacementLocaleView) {
+    return !localizedStatus || publishedInLocale(doc, view.locale)
+  }, read(doc: Record<string, unknown> | null | undefined, input: PlacementInput, view?: PlacementLocaleView) {
     const requested = view ?? { locale: req.locale ?? '', fallbackLocale: req.fallbackLocale ?? false }
     const selected = requested.locale === 'all' ? { ...requested, locale: req.payload.config.localization ? req.payload.config.localization.defaultLocale : '' } : requested
     let content: Record<string, unknown> | undefined, resolved = false
@@ -113,6 +130,8 @@ export function placementReader(req: PayloadRequest, collection: string, options
           transforms.set(key, transform)
         }
         content = transform(doc)
+        // Content can fall back to another locale. Publication status cannot.
+        if (localizedStatus) content = { ...content, _status: publicationStatusInLocale(doc, locale) }
       }
       return content
     }
@@ -126,7 +145,7 @@ export function placementReader(req: PayloadRequest, collection: string, options
 
 export function allPlacementSlugs(req: PayloadRequest, collection: string, doc: Record<string, unknown> | undefined, input: PlacementInput): string[] {
   const reader = placementReader(req, collection)
-  return [...new Set(reader.views.flatMap(view => reader.read(doc, input, view).slugs))]
+  return [...new Set(reader.views.flatMap(view => reader.isPublished(doc, view) ? reader.read(doc, input, view).slugs : []))]
 }
 
 export interface PlacementLocaleView { locale: string; fallbackLocale: import('payload').TypedFallbackLocale }
@@ -141,7 +160,7 @@ export function localeRequest(req: PayloadRequest, view: PlacementLocaleView): P
 function schemaLocaleViews(req: PayloadRequest, collection: string): PlacementLocaleView[] {
   const localization = req.payload.config.localization
   const config = req.payload.config.collections?.find(entry => entry.slug === collection)
-  return localization && hasLocalizedFields(config?.fields ?? [], req.payload.config)
+  return localization && (usesLocalizedPublication(req, collection, config) || hasLocalizedFields(config?.fields ?? [], req.payload.config))
     ? (localization.localeCodes ?? localization.locales.map(entry => typeof entry === 'string' ? entry : entry.code)).map(locale => ({ locale, fallbackLocale: sanitizeFallbackLocale({ fallbackLocale: null, locale, localization }) }))
     : [{ locale: '', fallbackLocale: false }]
 }
@@ -152,7 +171,7 @@ export function placementLocaleViews(req: PayloadRequest, collection: string, op
   const names = new Set([...puckCollections(options).filter(entry => entry.slug === collection).map(entry => entry.field),
     ...(options.blocks?.collections ?? []).filter(entry => entry.slug === collection).map(entry => entry.field)])
   const localized = config && hasLocalizedFields(config.fields ?? [], req.payload.config) && (Boolean(options.blocks?.collections.some(entry => entry.slug === collection && entry.appliesTo)) || flattenTopLevelFields(config.fields ?? []).some(field => 'name' in field && names.has(field.name!) && ('localized' in field && field.localized || 'fields' in field && hasLocalizedFields(field.fields, req.payload.config) || field.type === 'blocks' && hasLocalizedFields(contentBlocks(field, req.payload.config.blocks).flatMap(block => block.fields), req.payload.config))))
-  return localization && localized
+  return localization && (localized || usesLocalizedPublication(req, collection, config))
     ? (localization.localeCodes ?? localization.locales.map(entry => typeof entry === 'string' ? entry : entry.code)).map(locale => ({ locale, fallbackLocale: sanitizeFallbackLocale({ fallbackLocale: null, locale, localization }) }))
     : [{ locale: '', fallbackLocale: false }]
 }
@@ -168,8 +187,9 @@ export function removedPlacementViews(req: PayloadRequest, collection: string, b
   const reader = placementReader(req, collection)
   const rawAfter = input === 'all-locales' ? after : mergedPlacementLocales(req, collection, before, after)
   for (const view of reader.views) {
+    if (!reader.isPublished(before, view)) continue
     const previous = reader.read(before, 'all-locales', view).slugs
-    const next = removingPage ? [] : reader.read(rawAfter, 'all-locales', view).slugs
+    const next = removingPage || !reader.isPublished(rawAfter, view) ? [] : reader.read(rawAfter, 'all-locales', view).slugs
     for (const slug of previous.filter(slug => !next.includes(slug))) result.set(slug, [...(result.get(slug) ?? []), view])
   }
   return result
@@ -183,12 +203,47 @@ export function mergedPlacementLocales(req: PayloadRequest, collection: string, 
   return localeTransform(req.payload.config, collection, req.locale || localization.defaultLocale, false)(after, true, before)
 }
 
+export function selectPlacementLocales(req: PayloadRequest, collection: string, doc: Record<string, unknown>, keep: ReadonlySet<string>): Record<string, unknown> {
+  return localeTransform(req.payload.config, collection, '', false)(doc, false, undefined, { keep })
+}
+
+/** Predict the main row Payload will write, keeping the stored status map
+ * separate from the locale-hoisted hook data and its validation locale.
+ */
+export function localizedPlacementAfter(req: PayloadRequest, collection: string, main: Record<string, unknown> | undefined,
+  base: Record<string, unknown> | undefined, data: Record<string, unknown>, {
+    status, all, restore,
+  }: { status: unknown; all?: { status: PublicationStatus; locales: string[] }; restore?: boolean }): Record<string, unknown> {
+  const localization = req.payload.config.localization
+  if (!localization) return data
+  const locale = req.locale || localization.defaultLocale
+  const selected = isObject(status) ? status[locale] : status
+  // Payload 4 merges a single-locale publish with the published locales of
+  // the main row. Unpublish writes from the operation's own merge base.
+  const isolatedPublish = !restore && !all && selected === 'published' && locale !== 'all'
+  let source = isolatedPublish && main ? main : base
+  const before = isObject(source?._status) ? source._status : {}
+  const statuses = { ...before }
+  if (isolatedPublish && main) {
+    source = selectPlacementLocales(req, collection, main, new Set(Object.keys(before).filter(code => before[code] === 'published')))
+  }
+  if (all) for (const code of all.locales) statuses[code] = all.status
+  else if (locale !== 'all' && isPublicationStatus(selected)) statuses[locale] = selected
+  else if (locale === 'all' && isObject(status)) Object.assign(statuses, status)
+  else if (locale === 'all' && isPublicationStatus(status) && !Object.keys(before).length) {
+    for (const code of localization.localeCodes) statuses[code] = status
+  }
+  const merged = localeTransform(req.payload.config, collection, locale, false)(data, true, source, { omitEmptyBlocks: usesRelationalBlocks(req.payload) })
+  return { ...source, ...merged, _status: statuses }
+}
+
 /** Project host document adapters before they run. Callers own path normalization
  * and use sortLockKeys for the existing experiment → page-path lock ordering. */
 export function placementDocumentPaths(req: PayloadRequest, collection: string, docs: Array<Record<string, unknown> | undefined>,
   input: PlacementInput, pathOf: (doc: Record<string, unknown>) => string | null): string[] {
   const reader = placementReader(req, collection)
   return docs.flatMap(raw => reader.documentViews.flatMap(view => {
+    if (!reader.isPublished(raw, view)) return []
     const doc = reader.read(raw, input, view).doc
     const path = doc ? pathOf(doc) : null
     return path === null ? [] : [path]

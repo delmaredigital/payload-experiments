@@ -82,6 +82,10 @@ export function assertPostgresAdapter(payload: Payload): void {
   if (payload.db.packageName !== '@payloadcms/db-postgres') throw new Error('Experiments requires @payloadcms/db-postgres')
 }
 
+export function usesRelationalBlocks(payload: Payload): boolean {
+  return payload.db.blocksAsJSON !== true
+}
+
 export async function probeTransactions(payload: Payload): Promise<void> {
   const id = await payload.db.beginTransaction()
   if (id == null) throw new Error('Experiments transactions are disabled')

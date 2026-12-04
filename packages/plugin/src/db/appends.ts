@@ -23,15 +23,12 @@ export async function storedContent(req: PayloadRequest, collection: string, id:
 
 export interface PlacementSavePath {
   versionId?: DocId; bulk?: boolean; draft?: boolean; trashing?: boolean
-  publishSpecificLocale?: string
 }
-/** Payload 3.90.2: updateByID starts from the latest version; update (bulk)
- * starts from main rows except draft/trash saves. utilities/update then replaces
- * unselected locales with the latest published version (publishSpecificLocale).
- * Localized publication status is refused at init. Restore uses the selected version. */
-export function placementMergeBase(path: PlacementSavePath): 'restore' | 'main' | 'published' | 'latest' {
+/** Payload 4 starts by-ID updates from the latest version and bulk updates
+ * from main rows except draft/trash saves. Restore uses the selected version.
+ * For a single-locale publish the caller merges the result with main. */
+export function placementMergeBase(path: PlacementSavePath): 'restore' | 'main' | 'latest' {
   if (path.versionId != null) return 'restore'
-  if (path.publishSpecificLocale) return 'published'
   return path.bulk && !path.draft && !path.trashing ? 'main' : 'latest'
 }
 export async function placementWriteContent(req: PayloadRequest, collection: string, id: DocId,
@@ -43,9 +40,9 @@ export async function placementWriteContent(req: PayloadRequest, collection: str
   // Adapter read on the guarded write's transaction; no Local API hook recursion.
   const latest = await req.payload.db.findVersions<Record<string, unknown>>({ collection, req, limit: 1, pagination: false,
     sort: '-updatedAt', where: base === 'restore' ? { id: { equals: path.versionId } }
-      : { and: [{ parent: { equals: id } }, base === 'published' ? { 'version._status': { equals: 'published' } } : { latest: { equals: true } }] }, overrideAccess: false,
+      : { and: [{ parent: { equals: id } }, { latest: { equals: true } }] }, overrideAccess: false,
   } as Parameters<PayloadRequest['payload']['db']['findVersions']>[0])
-  return latest.docs[0] ? { ...latest.docs[0].version, id } : base === 'published' ? undefined : main
+  return latest.docs[0] ? { ...latest.docs[0].version, id } : main
 }
 
 /** Read the main collection row BEFORE the host write. Draft version retention

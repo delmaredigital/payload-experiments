@@ -73,7 +73,9 @@ export async function goalContent<TUser extends { id: DocId }>(req: PayloadReque
         const doc = await clickGoalContent(req, collection.slug, page.id)
         if (!doc) { unchecked.push(placement); continue }
         const reader = placementReader(req, collection.slug, options)
-        for (const view of reader.documentViews) collect(collection.contentOf(reader.read(doc, 'all-locales', view).doc!), byArm.get(arm.key)!, '', labels)
+        for (const view of reader.documentViews) {
+          if (reader.isPublished(doc, view)) collect(collection.contentOf(reader.read(doc, 'all-locales', view).doc!), byArm.get(arm.key)!, '', labels)
+        }
         readArms.add(arm.key)
       } catch (error) { failed(error, placement) }
     }
@@ -89,6 +91,7 @@ export async function goalContent<TUser extends { id: DocId }>(req: PayloadReque
         const raw = await clickGoalContent(req, placement.collection, placement.id)
         const reader = placementReader(req, placement.collection, options)
         for (const view of reader.views) {
+          if (!reader.isPublished(raw, view)) continue
           const localized = reader.read(raw, 'all-locales', view)
           const doc = localized.doc
           if (!doc) continue

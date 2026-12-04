@@ -147,14 +147,15 @@ test('onInit reserves metric source ids starting with click:', async () => {
 })
 
 
-test.each(['puck', 'blocks', 'pages'] as const)('refuses localized publication status for %s registrations at init', async kind => {
+test.each(['puck', 'blocks', 'pages'] as const)('accepts localized publication status for %s registrations at init', async kind => {
   const options = resolveOptions(sampleOptions())
   if (kind === 'puck') options.puck = { enabled: true, collections: ['pages'] }
   if (kind === 'blocks') options.blocks = { collections: [{ slug: 'pages', field: 'layout' }] }
   if (kind === 'pages') options.pages = { collections: [{ slug: 'pages', pathOf: () => '/', findByPath: async () => null }] }
-  const payload = fakePayload({ config: { localization: { locales: ['en', 'fr'], defaultLocale: 'en' }, collections: [{ slug: 'pages', versions: { drafts: { localizeStatus: true } } }] } })
-  await expect(createOnInit(options)(payload)).rejects.toThrow('Experiments collection pages does not support versions.drafts.localizeStatus. Use a shared publication status.')
-  expect(payload.dbCalls).toEqual([])
+  const fields = [{ name: 'layout', type: 'blocks', localized: true, blocks: [{ slug: 'xpExperiment', fields: [] }] }]
+  const payload = fakePayload({ config: { localization: { locales: ['en', 'fr'], defaultLocale: 'en' }, collections: [{ slug: 'pages', fields, versions: { drafts: { localizeStatus: true } } }] } })
+  Object.assign(payload.db, { packageName: '@payloadcms/db-postgres' })
+  await expect(createOnInit(options)(payload)).resolves.toBeUndefined()
 })
 
 test('init puts the entry hook before hooks prepended by a later plugin', async () => {

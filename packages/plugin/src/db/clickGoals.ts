@@ -1,4 +1,5 @@
 import type { PayloadRequest } from 'payload'
+import { hasPublishedLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
 import type { DocId } from '../types/contracts.js'
 import type { Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
@@ -17,6 +18,8 @@ export async function clickGoalContent(req: PayloadRequest, collection: string, 
     // Adapter read: click-goal fairness reads published content raw.
     overrideAccess: true,
   } as Parameters<PayloadRequest['payload']['db']['findOne']>[0])
-  const drafts = req.payload.config.collections?.find(c => c.slug === collection)?.versions
-  return doc && (!(drafts && drafts.drafts) || doc._status === 'published') ? doc : undefined
+  const config = req.payload.config.collections?.find(c => c.slug === collection)
+  if (!doc || !config?.versions || !config.versions.drafts) return doc ?? undefined
+  const published = usesLocalizedPublication(req, collection, config) ? hasPublishedLocale(doc) : doc._status === 'published'
+  return published ? doc : undefined
 }

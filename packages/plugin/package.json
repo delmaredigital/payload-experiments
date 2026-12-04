@@ -115,7 +115,7 @@
     "directory": "packages/plugin"
   },
   "bugs": { "url": "https://github.com/delmaredigital/payload-experiments/issues" },
-  "homepage": "https://plugins.delmaredigital.com/docs/experiments",
+  "homepage": "https://plugins.delmaredigital.com/experiments",
   "devDependencies": {
     "@delmaredigital/payload-puck": "0.12.5",
     "payload": "4.0.0-beta.6",

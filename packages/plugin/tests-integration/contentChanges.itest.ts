@@ -20,6 +20,7 @@ const linkedFields: CollectionConfig['fields'] = [{ name: 'layout', type: 'block
 ] }] }]
 beforeAll(async () => {
   harness = await createIntegrationHarness({
+    localization: { locales: ['en', 'fr'], defaultLocale: 'en', fallback: false },
     collections: [{ slug: 'audit-media', upload: { disableLocalStorage: true, filesRequiredOnCreate: false }, access: { read: () => true }, fields: [] },
       // Publicly readable, like a host's media and linked pages, so default-depth reads populate them.
       { slug: 'audit-links', access: { read: () => true }, fields: [{ name: 'title', type: 'text' }] },
@@ -34,12 +35,15 @@ beforeAll(async () => {
       }, { slug: 'audit-pages', versions: { drafts: { autosave: true }, maxPerDoc: 2 },
       access: { create: () => true, read: () => true, update: () => true, delete: () => true, readVersions: () => true, unlock: () => true },
       fields: [{ name: 'title', type: 'text' }, { name: 'content', type: 'json' }],
-    }], puckCollections: [{ slug: 'audit-pages', field: 'content' }],
+    }, { slug: 'localized-audit-pages', versions: { drafts: { autosave: true } },
+      access: { create: () => true, read: () => true, update: () => true, delete: () => true, readVersions: () => true, unlock: () => true },
+      fields: [{ name: 'title', type: 'text' }, { name: 'content', type: 'json', localized: true }],
+    }], puckCollections: ['audit-pages', 'localized-audit-pages'].map(slug => ({ slug, field: 'content' })),
   })
 }, 60_000)
 afterAll(async () => { await harness?.teardown() })
 
-async function setup(name: string, initialDraft = false, startNow = true) {
+async function setup(name: string, initialDraft = false, startNow = true, collection = 'audit-pages') {
   const { payload } = harness
   const req = await createLocalReq({}, payload)
   const metric = await payload.create({ collection: 'xp-metrics', req, overrideAccess: true,
@@ -54,11 +58,11 @@ async function setup(name: string, initialDraft = false, startNow = true) {
     id: 'slot', experiment: { id: String(experiment.id), slug: name },
     control: [{ type: 'Text', props: { text: value } }], variantA: [{ type: 'Text', props: { text: 'Variant' } }],
   } }] })
-  const page = await payload.create({ collection: 'audit-pages', req, overrideAccess: false,
+  const page = await payload.create({ collection, req, overrideAccess: false,
     draft: initialDraft, data: { title: name, content: content('Published'), _status: initialDraft ? 'draft' : 'published' } })
   const begin = () => start(req, { experimentId: experiment.id, options: payload.config.custom!.xp as ResolvedOptions })
   if (startNow) await begin()
-  const save = (value: string, draft: boolean, autosave = false) => payload.update({ collection: 'audit-pages', id: page.id,
+  const save = (value: string, draft: boolean, autosave = false) => payload.update({ collection, id: page.id,
     req, overrideAccess: false, draft, autosave, data: { content: content(value), _status: draft ? 'draft' : 'published' } })
   const markers = async () => {
     const phases = await payload.find({ collection: 'xp-phases', req, overrideAccess: true,
@@ -75,6 +79,32 @@ test('autosave then publish records exactly one marker against the main publishe
   await f.save('Edited', false)
   expect(await f.markers()).toHaveLength(1)
 })
+
+test('localized drafts are skipped and single-locale and all-locale publishes each record one marker', async () => {
+  const collection = 'localized-audit-pages'
+  const f = await setup('audit-localized', false, false, collection)
+  const saveFrench = (value: string, draft: boolean) => f.payload.update({
+    collection, id: f.page.id, locale: 'fr', overrideAccess: false, draft,
+    data: { content: f.content(value), _status: draft ? 'draft' : 'published' },
+  })
+  await saveFrench('Original French', false)
+  await f.begin()
+  await saveFrench('Edited French', true)
+  expect(await f.markers()).toHaveLength(0)
+  await saveFrench('Edited French', false)
+  expect(await f.markers()).toHaveLength(1)
+
+  await saveFrench('French draft for all-locale publish', true)
+  expect(await f.markers()).toHaveLength(1)
+  const published = await f.payload.update({
+    collection, id: f.page.id, locale: 'all', overrideAccess: false, publishAllLocales: true, data: { _status: 'published' },
+  })
+  expect(published).toMatchObject({
+    _status: { en: 'published', fr: 'published' },
+    content: { en: f.content('Published'), fr: f.content('French draft for all-locale publish') },
+  })
+  expect(await f.markers()).toHaveLength(2)
+}, 15_000)
 
 test('a page save and its content audit share one isolation query', async () => {
   const f = await setup('audit-shared-isolation')
