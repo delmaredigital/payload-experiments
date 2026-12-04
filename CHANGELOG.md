@@ -11,9 +11,19 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+## [0.4.1] - 2026-12-04
+
+### stats
+
+### plugin
+
 #### Fixed
 
-- The test panel in the page editor no longer logs a React key warning.
+- The test panel in the page editor no longer logs a React key warning. Migration impact: none.
+
+#### Security
+
+- The workspace lockfile now pins patched versions of transitive build and test dependencies (cross-spawn, dompurify, esbuild, minimatch, next, undici, uuid). None of them ship in the published packages, so hosts have nothing to do. Migration impact: none.
 
 ## [0.4.0] - 2026-12-03
 
