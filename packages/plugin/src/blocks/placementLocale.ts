@@ -5,7 +5,7 @@ import { placementSlugs } from './bindings.js'
 import { contentBlocks, hasLocalizedFields } from '../transitions/contentFields.js'
 import { isObject } from './model.js'
 import type { DocId, ResolvedOptions } from '../types/contracts.js'
-import { isPublicationStatus, payloadPublishesAllByDefault, publishedInLocale, usesLocalizedPublication, type PublicationStatus } from './placementPublication.js'
+import { isPublicationStatus, payloadPublishesAllByDefault, publicationStatusInLocale, publishedInLocale, usesLocalizedPublication, type PublicationStatus } from './placementPublication.js'
 import { usesRelationalBlocks } from '../db/adapter.js'
 
 export type PlacementInput = 'all-locales' | 'localized'
@@ -131,7 +131,7 @@ export function placementReader(req: PayloadRequest, collection: string, options
         }
         content = transform(doc)
         // Content can fall back to another locale. Publication status cannot.
-        if (localizedStatus && isObject(doc._status)) content = { ...content, _status: doc._status[locale] }
+        if (localizedStatus) content = { ...content, _status: publicationStatusInLocale(doc, locale) }
       }
       return content
     }

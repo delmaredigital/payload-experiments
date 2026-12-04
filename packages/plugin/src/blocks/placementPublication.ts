@@ -24,6 +24,11 @@ export function allLocalesStatus(req: PayloadRequest, flags: PublicationFlags | 
   if (!flags?.draft && publishAll && status === 'published') return 'published'
 }
 
+export function publicationStatusInLocale(doc: Record<string, unknown> | null | undefined, locale: string): PublicationStatus | undefined {
+  const status = isObject(doc?._status) ? doc._status[locale] : undefined
+  return isPublicationStatus(status) ? status : undefined
+}
+
 export function publishedInLocale(doc: Record<string, unknown> | null | undefined, locale: string): boolean {
-  return isObject(doc?._status) && doc._status[locale] === 'published'
+  return publicationStatusInLocale(doc, locale) === 'published'
 }

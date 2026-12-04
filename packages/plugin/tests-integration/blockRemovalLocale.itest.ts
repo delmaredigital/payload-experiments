@@ -66,7 +66,7 @@ test.each(['puck', 'blocks'] as const)('localized %s Start, Decide and guards sh
   const page = await payload.create({ collection, req: await request('en'), locale: 'en', overrideAccess: false, data: { title: 'Localized page', ...empty, _status: 'published' } })
   await payload.update({ collection, id: page.id, req, locale: 'fr', overrideAccess: false, data: { title: 'Localized page', ...content, _status: 'published' } })
   await payload.update({ collection, id: page.id, req: await request('en'), locale: 'en', overrideAccess: false, data: { title: 'Localized page', ...empty, _status: 'published' } })
-  const scan = (locale: string) => request(locale).then(req => scanBlockPlacements(req, { slug: String(experiment.slug),
+  const scan = (locale: string) => request(locale).then(req => scanBlockPlacements(req, { slug: String(experiment.slug), publishedOnly: true,
     puckCollections: options().puck!.collections, blocksCollections: options().blocks!.collections }))
   for (const locale of ['en', 'fr']) expect(await scan(locale)).toEqual([expect.objectContaining({ id: page.id, published: true, localized: true, locale: 'fr' })])
   await start(await request('en'), { experimentId: experiment.id, options: options() })
@@ -110,15 +110,13 @@ test.each(['puck', 'blocks'] as const)('localized %s Start, Decide and guards sh
     data: { ...empty, _status: 'draft' } })
   await payload.update({ collection, id: other.id, req: await request('fr'), publishSpecificLocale: 'fr', overrideAccess: false,
     data: { ...empty, _status: 'published' } })
-  expect(await scanBlockPlacements(await request('en'), { slug: String(experiment.slug), publishedOnly: true,
-    puckCollections: options().puck!.collections, blocksCollections: options().blocks!.collections })).toEqual(englishViews())
+  expect(await scan('en')).toEqual(englishViews())
   // Bulk publishing uses the main rows rather than that latest draft too.
   const bulk = await payload.update({ collection, where: { id: { equals: other.id } }, req: await request('fr'), locale: 'fr', overrideAccess: false,
     data: { _status: 'published' } })
   expect(bulk.errors).toEqual([])
   expect(bulk.docs.map(doc => doc.id)).toEqual([other.id])
-  expect(await scanBlockPlacements(await request('en'), { slug: String(experiment.slug), publishedOnly: true,
-    puckCollections: options().puck!.collections, blocksCollections: options().blocks!.collections })).toEqual(englishViews())
+  expect(await scan('en')).toEqual(englishViews())
   // Restore English content in the draft before the bilingual-removal scenario.
   await payload.update({ collection, id: other.id, req: await request('en'), locale: 'en', draft: true, overrideAccess: false,
     data: { ...content, _status: 'draft' } })
@@ -140,8 +138,15 @@ test.each(['puck', 'blocks'] as const)('localized %s Start, Decide and guards sh
     data: { title: 'Localized page', ...empty, _status: 'published' } })
   expect(await scan('en')).toEqual([expect.objectContaining({ id: other.id, published: true, locale: 'fr' })])
   await stop(await request('en'), { experimentId: experiment.id })
+  if (localizeStatus) await payload.create({ collection, req: await request('en'), locale: 'en', draft: true, overrideAccess: false,
+    data: { title: 'Unpublished English copy', ...content, _status: 'draft' } })
   await expect(decide(await request('en'), { experimentId: experiment.id, winnerArm: 'variantA',
     note: 'Choose the variant', confirmation: 'Variant A' })).resolves.toMatchObject({ doc: { status: 'decided' } })
+  if (localizeStatus) {
+    const decided = await payload.find({ collection: 'xp-phases', req: await request('en'), overrideAccess: true, depth: 0,
+      where: { experiment: { equals: experiment.id } } })
+    expect(decided.docs[0]!.placementDocs).toEqual([{ collection, id: other.id }])
+  }
 }, 30_000) // Includes save-path regressions; run for both id types in the lane.
 
 test.each(['puck', 'blocks'] as const)('localized %s PublishMany checks the latest draft with only a status payload', async editor => {

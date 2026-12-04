@@ -1,37 +1,12 @@
 import type { PayloadRequest, Where } from 'payload'
-import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { localizedPlacementAfter, placementLocaleContent, mergedPlacementLocales, removedPlacementViews, placementDocumentKey, type PlacementLocaleView } from '../blocks/placementLocale.js'
 import { usesLocalizedPublication, type PublicationStatus } from '../blocks/placementPublication.js'
 import type { DocId } from '../types/contracts.js'
-import { pooledExecutor, txExecutor } from './executor.js'
-import { qualifiedTable } from './sql.js'
 
 export interface BulkPlacementRemoval {
   documents: Set<string>
   change?: { collection: string; data?: Record<string, unknown>; draft: boolean; deleting: boolean; all?: { status: PublicationStatus; locales: string[] } }
   refusals: Map<string, string>
-}
-
-/** Load the main-table locale rows on the guard's transaction, after its locks.
- * Latest-version locales can contain drafts of an already published locale.
- */
-export async function bulkPlacementStatuses(req: PayloadRequest, collection: string, ids: readonly DocId[]) {
-  const statuses = new Map<string, Record<string, PublicationStatus>>()
-  if (!ids.length) return statuses
-  const db = req.payload.db as typeof req.payload.db & Pick<PostgresAdapter, 'tableNameMap' | 'localesSuffix'>
-  // Resolve the adapter's table name, including a collection's custom dbName.
-  const camelCase = !/[_:.-]|\s/.test(collection) && /[a-z][A-Z]|[A-Z][a-z]/.test(collection)
-  const key = camelCase ? collection.replace(/(.)([A-Z]+)/g, (_match, first: string, rest: string) => `${first} ${[...rest].join(' ')}`) : collection
-  const main = db.tableNameMap.get(key.toLowerCase().replace(/[\W_]+/g, '_').replace(/^_|_$/g, ''))
-  if (!main) throw new Error(`The placement table for ${collection} was not found.`)
-  const exec = await req.transactionID == null ? pooledExecutor(req.payload) : txExecutor(req)
-  const table = qualifiedTable(exec, `${main}${db.localesSuffix}`)
-  const params = ids.map((_, i) => `$${i + 1}`).join(', ')
-  const { rows } = await exec.query<{ id: DocId; locale: string; status: PublicationStatus }>(
-    `SELECT _parent_id AS id, _locale AS locale, _status AS status FROM ${table} WHERE _parent_id IN (${params})`, [...ids],
-  )
-  for (const { id, locale, status } of rows) statuses.set(String(id), { ...statuses.get(String(id)), [locale]: status })
-  return statuses
 }
 
 // Payload starts/ends a transaction per bulk document with this adapter option.

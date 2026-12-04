@@ -169,7 +169,7 @@ export async function start<TUser extends { id: DocId }>(req: PayloadRequest, {
     const controlLabel = current.arms.find(arm => arm.kind === 'control')?.label
     let placementDocs: import('../db/placements.js').PlacementDoc[] | undefined
     if (current.kind === 'block') {
-      const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], system)
+      const rescan = await lockAndRescanPlacements(req, exec, options, current, input.placements ?? [], { system })
       placementDocs = rescan.docs
       const failure = checkStart({ ...input, experiment: current, placements: nameNestedPlacements(rescan.placements, await nestedPlacementNames(req, rescan.placements, system)) }).find(check => !check.ok && !isCohortReadiness(check.code))
       if (failure && failure.code !== 'page-targets-unchecked' && failure.code !== 'make-content-unsupported') refuse(failure.code, failure.detail, controlLabel)

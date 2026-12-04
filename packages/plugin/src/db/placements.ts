@@ -1,6 +1,8 @@
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { PayloadRequest } from 'payload'
+import type { PublicationStatus } from '../blocks/placementPublication.js'
 import type { Arm, DocId } from '../types/contracts.js'
-import type { Executor } from './executor.js'
+import { pooledExecutor, txExecutor, type Executor } from './executor.js'
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
 
@@ -35,6 +37,28 @@ export async function placementPathContent(req: PayloadRequest, collection: stri
     // Adapter read: interacting-tests computes placement paths from published rows.
     overrideAccess: true,
   } as Parameters<PayloadRequest['payload']['db']['findOne']>[0])
+}
+
+/** Read localized publication from the main collection's locale table.
+ * The caller supplies the IDs selected by the placement read.
+ */
+export async function storedPlacementStatuses(req: PayloadRequest, collection: string, ids: readonly DocId[]) {
+  const statuses = new Map<string, Record<string, PublicationStatus>>()
+  if (!ids.length) return statuses
+  const db = req.payload.db as typeof req.payload.db & Pick<PostgresAdapter, 'tableNameMap' | 'localesSuffix'>
+  // Resolve the adapter's table name, including a collection's custom dbName.
+  const camelCase = !/[_:.-]|\s/.test(collection) && /[a-z][A-Z]|[A-Z][a-z]/.test(collection)
+  const key = camelCase ? collection.replace(/(.)([A-Z]+)/g, (_match, first: string, rest: string) => `${first} ${[...rest].join(' ')}`) : collection
+  const main = db.tableNameMap.get(key.toLowerCase().replace(/[\W_]+/g, '_').replace(/^_|_$/g, ''))
+  if (!main) throw new Error(`The placement table for ${collection} was not found.`)
+  const exec = await req.transactionID == null ? pooledExecutor(req.payload) : txExecutor(req)
+  const table = qualifiedTable(exec, `${main}${db.localesSuffix}`)
+  const params = ids.map((_, i) => `$${i + 1}`).join(', ')
+  const { rows } = await exec.query<{ id: DocId; locale: string; status: PublicationStatus }>(
+    `SELECT _parent_id AS id, _locale AS locale, _status AS status FROM ${table} WHERE _parent_id IN (${params})`, [...ids],
+  )
+  for (const { id, locale, status } of rows) statuses.set(String(id), { ...statuses.get(String(id)), [locale]: status })
+  return statuses
 }
 
 /** Caller holds E. Never coalesce null: old rounds must continue to scan. */

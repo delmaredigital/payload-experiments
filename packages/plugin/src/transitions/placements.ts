@@ -13,8 +13,9 @@ import type { Arm, DocId, FlagPoint, PreviewPlacement, ResolvedOptions } from '.
 import type { ArmSlot } from '../types/puck.js'
 import { localeRequest, placementReader, type PlacementLocaleView } from '../blocks/placementLocale.js'
 import { puckCollections as normalisePuckCollections } from '../options.js'
-import { usesLocalizedPublication } from '../blocks/placementPublication.js'
-import { bulkPlacementStatuses, type BulkPlacementRemoval } from '../db/bulkPlacementRemoval.js'
+import { publishedInLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
+import { storedPlacementStatuses } from '../db/placements.js'
+import type { BulkPlacementRemoval } from '../db/bulkPlacementRemoval.js'
 
 export interface BlockPlacement extends PreviewPlacement {
   nestedTests?: Array<{ outer: string; inner: string; outerSlug?: string; innerSlug?: string }>
@@ -34,8 +35,8 @@ interface ScanOptions {
   puckCollections: NonNullable<ResolvedOptions['puck']>['collections']
   blocksCollections: NonNullable<ResolvedOptions['blocks']>['collections']
   compareVersions?: boolean
-  /** Read the current visitor surface without fetching newer unpublished drafts. */
-  publishedOnly?: boolean
+  /** Read the visitor surface, optionally keeping legacy draft discovery for scalar collections. */
+  publishedOnly?: boolean | 'localized'
   /** Hooks and manager-authorized visitor-impact reads must see every placement (CORE-21). */
   pageGuard?: true
   /** Trusted server-side Start checks placements without a manager actor. */
@@ -44,6 +45,8 @@ interface ScanOptions {
 }
 async function placementDocuments(req: PayloadRequest, query: Parameters<PayloadRequest['payload']['find']>[0], readAll?: boolean) {
   // §7.8: page guards, visitor impact and system Start need all placements to check the visitor surface.
+  // For draft:false, the adapter hydrates _status from the main locale rows
+  // alongside the localized fields. Draft versions are read separately.
   if (readAll) return req.payload.find({ ...query, req, overrideAccess: true })
   return req.payload.find({ ...query, req, overrideAccess: false })
 }
@@ -77,10 +80,12 @@ export async function hasOtherPublishedBlockPlacement(req: PayloadRequest, optio
         ...(req.payload.config.localization ? { locale: 'all' as const, fallbackLocale: false as const } : {}),
         ...(drafts && !localized ? { where: { _status: { equals: 'published' } } } : {}),
       }, true)
-      const statuses = localized && bulk?.change?.collection === collection ? await bulkPlacementStatuses(req, collection, result.docs.map(doc => doc.id)) : undefined
-      const docs = statuses ? result.docs.map(doc => ({ ...doc, _status: statuses.get(String(doc.id)) ?? {} })) : result.docs
-      if (docs.some(doc => doc._status !== 'draft' && doc.deletedAt == null && reader.views.some(view => reader.isPublished(doc, view) && reader.read(doc, 'all-locales', view).slugs.includes(slug)
-          && !excluded(collection, doc.id, view, doc)))) return true
+      const statuses = localized && bulk?.change?.collection === collection ? await storedPlacementStatuses(req, collection, result.docs.map(doc => doc.id)) : undefined
+      if (result.docs.some(doc => doc._status !== 'draft' && doc.deletedAt == null && reader.views.some(view => reader.isPublished(doc, view)
+          // The later bulk status read may veto a placement. Its newer status
+          // cannot make content from an earlier draft snapshot live.
+          && (!statuses || publishedInLocale({ _status: statuses.get(String(doc.id)) }, view.locale))
+          && reader.read(doc, 'all-locales', view).slugs.includes(slug) && !excluded(collection, doc.id, view, doc)))) return true
       if (!result.hasNextPage) break
       page++
     }
@@ -167,7 +172,8 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
     const publishedIds = new Set<string>()
     const publishedSlugs = new Map<string, string>()
     const draftsEnabled = req.payload.config.collections?.some(config => config.slug === collection && config.versions && config.versions.drafts)
-    for (const draft of args.publishedOnly ? [false] : [false, true]) {
+    const publishedOnly = args.publishedOnly === true || (args.publishedOnly === 'localized' && localizedStatus)
+    for (const draft of publishedOnly ? [false] : [false, true]) {
       let page = 1
       while (true) {
         const result = await placementDocuments(scanReq, {
@@ -196,7 +202,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
             const experiment = puckExperimentSlug(props.experiment)
             if (node.type === 'ExperimentSlot' && typeof experiment === 'string' && slugs.has(experiment)) {
               placements.get(experiment)!.push({ collection, id: doc.id, editor: 'puck', doc, nestedTests: nested.filter(pair => pair.outerSlug === experiment || pair.innerSlug === experiment).map(({ outer, inner, outerSlug, innerSlug }) => ({ outer, inner, outerSlug: outerSlug ?? '', innerSlug: innerSlug ?? '' })), ...(view.locale ? { locale: view.locale } : {}), title: String(doc.title ?? doc.name ?? doc.id),
-                published: !draft || doc._status === 'published',
+                published: !draft || (!localizedStatus && doc._status === 'published'),
                 ...(publishedSlugs.has(documentKey) ? { slug: publishedSlugs.get(documentKey)! } : {}),
                 slots: Object.fromEntries(slots.map(slot => [slot, Array.isArray(props[slot]) ? props[slot].length : 0])) as Record<ArmSlot, number>,
                 ...(hasLocalizedFields(req.payload.config.collections?.find(config => config.slug === collection)?.fields ?? [], req.payload.config) ? { localized: true } : {}),
@@ -233,7 +239,8 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
     const reader = placementReader(req, collection, { puck: { enabled: true, collections: puckCollections }, blocks: { collections: args.blocksCollections } })
     const published = new Map<string, Record<string, unknown>>()
     const draftsEnabled = req.payload.config.collections?.some(c => c.slug === collection && c.versions && c.versions.drafts)
-    for (const draft of args.publishedOnly ? [false] : [false, true]) {
+    const publishedOnly = args.publishedOnly === true || (args.publishedOnly === 'localized' && localizedStatus)
+    for (const draft of publishedOnly ? [false] : [false, true]) {
       let page = 1
       while (true) {
         const result = await placementDocuments(scanReq, { collection, req, overrideAccess: false, depth: 0, limit: 100, page, draft, includeLockStatus: true,
@@ -254,7 +261,7 @@ export async function scanBlockPlacements(req: PayloadRequest, args: ScanOptions
             const rows = Array.isArray(stored.slots) ? stored.slots : []
             const keys = rows.map(row => row?.slot)
             placements.get(block.experiment)!.push({ collection, id: doc.id, editor: 'blocks', doc, ...(view.locale ? { locale: view.locale } : {}), title: String(doc.title ?? doc.name ?? doc.id),
-              published: !draft || doc._status === 'published', ...(typeof baseline.slug === 'string' ? { slug: baseline.slug } : {}),
+              published: !draft || (!localizedStatus && doc._status === 'published'), ...(typeof baseline.slug === 'string' ? { slug: baseline.slug } : {}),
               slots: Object.fromEntries(BLOCK_SLOTS.map(slot => [slot, slotBlocks(block, slot).length])) as Record<ArmSlot, number>,
               duplicateRows: new Set(keys).size !== keys.length,
               identicalSlots: raw ? BLOCK_SLOTS.filter(slot => slot !== 'control' && slotBlocks(block, slot).length > 0 && isDeepStrictEqual(comparableContent(slotBlocks(stored, 'control')), comparableContent(slotBlocks(stored, slot)))) : [],
