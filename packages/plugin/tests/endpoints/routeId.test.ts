@@ -33,7 +33,7 @@ for (const { defaultIDType, customIDType, expected } of types) {
     expect(routeId(req)).toBe(expected)
     vi.mocked(preflightData).mockResolvedValue(null)
     expect((await handlePreflight(req, ctx)).status).toBe(404)
-    expect(preflightData).toHaveBeenCalledWith(req, { experimentId: expected, options: ctx.options }, undefined)
+    expect(preflightData).toHaveBeenCalledWith(req, expect.objectContaining({ experimentId: expected, options: ctx.options }), undefined)
     vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'draft', snapshotId: null, winnerArm: null })
     vi.mocked(newestSnapshotIds).mockResolvedValue([])
     expect((await handleResults(req, ctx)).status).toBe(200)

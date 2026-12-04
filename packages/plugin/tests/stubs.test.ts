@@ -86,6 +86,7 @@ test.each(exportsByEntry)('entry exports every contracted value (%j)', (barrel, 
 test('every route resolves a handler', () => {
   expect(ROUTES).toHaveLength(34)
   expect(ROUTES).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/cohort-sources', access: 'manage' }))
+  expect(ROUTES).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/experiments/paused-by', access: 'manage' }))
   for (const route of ROUTES) expect(typeof route.handler, route.path).toBe('function')
 })
 

@@ -15,7 +15,9 @@ test('adds collections, global, endpoints and resolved custom options without mu
   const result = await createExperimentsPlugin(sampleOptions())(config)
   expect(result.collections?.map(c => c.slug)).toEqual(['xp-experiments', 'xp-metrics', 'pages', 'xp-phases', 'xp-layers', 'xp-events', 'xp-identities', 'xp-results-snapshots', 'xp-cohort-members', 'xp-cohorts'])
   expect(result.globals?.map(g => g.slug)).toEqual(['settings', 'xp-state'])
-  expect(result.endpoints).toHaveLength(34)
+  // 34 plugin routes plus the host's own endpoint.
+  expect(result.endpoints).toHaveLength(35)
+  expect(result.endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/experiments/paused-by' }))
   expect(result.endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/editor-surface' }))
   expect(result.endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/cohort-sources' }))
   expect(result.endpoints?.[0]).toBe(endpoint)

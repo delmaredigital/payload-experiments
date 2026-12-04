@@ -108,6 +108,7 @@ test('server runtime infers the host session user without a Payload collection',
   expect(endpoints).toHaveLength(34)
   expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/editor-surface' }))
   expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/cohort-sources' }))
+  expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/experiments/paused-by' }))
   expectTypeOf(runtime).toEqualTypeOf<ExperimentsServerRuntime<typeof user>>()
   expectTypeOf<Parameters<typeof runtime.userIdOf>[0]>().toEqualTypeOf<typeof user>()
   expectTypeOf<NonNullable<ExperimentsServerRuntimeOptions<typeof user>['getUser']>>().returns.toEqualTypeOf<Promise<typeof user | null>>()
