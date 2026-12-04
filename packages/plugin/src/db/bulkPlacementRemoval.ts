@@ -1,10 +1,11 @@
 import type { PayloadRequest, Where } from 'payload'
-import { placementLocaleContent, mergedPlacementLocales, removedPlacementViews, placementDocumentKey, type PlacementLocaleView } from '../blocks/placementLocale.js'
+import { localizedPlacementAfter, placementLocaleContent, mergedPlacementLocales, removedPlacementViews, placementDocumentKey, type PlacementLocaleView } from '../blocks/placementLocale.js'
+import { usesLocalizedPublication, type PublicationStatus } from '../blocks/placementPublication.js'
 import type { DocId } from '../types/contracts.js'
 
 export interface BulkPlacementRemoval {
   documents: Set<string>
-  change?: { collection: string; data?: Record<string, unknown>; draft: boolean; deleting: boolean }
+  change?: { collection: string; data?: Record<string, unknown>; draft: boolean; deleting: boolean; all?: { status: PublicationStatus; locales: string[] } }
   refusals: Map<string, string>
 }
 
@@ -97,7 +98,9 @@ export function bulkRemoves(bulk: BulkPlacementRemoval | undefined, req: Payload
   // A single-locale write instead merges its flattened values once.
   const input = req.locale === 'all' ? 'all-locales' : 'localized'
   const pending = { ...(input === 'all-locales' ? doc : placementLocaleContent(req, collection, doc, 'all-locales')), ...change.data }
-  const after = input === 'all-locales' ? pending : mergedPlacementLocales(req, collection, doc, pending)
+  const localized = usesLocalizedPublication(req, collection)
+  const after = localized ? localizedPlacementAfter(req, collection, doc, doc, pending, { status: change.data?._status ?? pending._status, all: change.all })
+    : input === 'all-locales' ? pending : mergedPlacementLocales(req, collection, doc, pending)
   const views = removedPlacementViews(req, collection, doc, after, change.deleting || after.deletedAt != null || after._status === 'draft', 'all-locales')
   return (views.get(slug) ?? []).some(removed => placementDocumentKey(collection, doc.id, removed) === placementDocumentKey(collection, doc.id, view))
 }

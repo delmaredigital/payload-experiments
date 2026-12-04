@@ -13,6 +13,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Added
+
+- Placement guards support per-locale publication status on Payload collections with localized drafts. Migration impact: none.
+
 ## [0.5.0] - 2026-12-04
 
 ### plugin

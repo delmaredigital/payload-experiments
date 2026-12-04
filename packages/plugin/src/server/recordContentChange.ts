@@ -1,4 +1,5 @@
 import { placementReader, type PlacementInput } from '../blocks/placementLocale.js'
+import { publishedInLocale, usesLocalizedPublication } from '../blocks/placementPublication.js'
 import { puckExperimentSlug } from '../puck/experimentSlug.js'
 import { puckVisibility } from '../puck/visibility.js'
 import { EXPERIMENT_BLOCK_SLUG, hostBlocks } from '../blocks/model.js'
@@ -10,6 +11,7 @@ import { appendContentChange, contentChangeSavepoint, previousPublishedContent, 
 import { txExecutor } from '../db/executor.js'
 import { pageContentBindings } from '../db/pageBindings.js'
 import { sortLockKeys } from '../db/locks.js'
+import { writesAllPublicationLocales } from '../hooks/pageGuard.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import { comparableContent } from '../transitions/pageVersions.js'
 import { puckCollections } from '../options.js'
@@ -54,11 +56,11 @@ function bindings(data: unknown, puck: boolean): Map<string, Binding> {
   return found
 }
 
-type Baseline = { collection: string; id: DocId; doc?: Record<string, unknown> }
+type Baseline = { collection: string; id: DocId; doc?: Record<string, unknown>; publishAllLocales?: boolean }
 const baselineKey = (collection: string, id: DocId) => `${collection}:${id}`
 
 /** Paired raw beforeChange capture: previousDoc may be an autosaved draft. */
-export async function capturePublishedContent({ req, collection, originalDoc, operation }: Parameters<CollectionBeforeChangeHook>[0]): Promise<void> {
+export async function capturePublishedContent({ req, collection, originalDoc, operation, data }: Parameters<CollectionBeforeChangeHook>[0]): Promise<void> {
   if (await req.transactionID == null) {
     req.payload.logger?.debug('[payload-experiments] contentChanges baseline skipped without a transaction')
     return
@@ -71,7 +73,10 @@ export async function capturePublishedContent({ req, collection, originalDoc, op
     : collection.versions && collection.versions.drafts ? previousPublishedContent(req, collection.slug, id)
       : storedContent(req, collection.slug, id))
   if (!audit.ok) throw audit.error
-  baselines[key] = { collection: collection.slug, id, doc: audit.result }
+  // Payload 3 passes the original status map to beforeChange on Publish All,
+  // including on host collections that install the audit without the guard.
+  const publishAllLocales = data?._status === 'published' && object(originalDoc?._status)
+  baselines[key] = { collection: collection.slug, id, doc: audit.result, publishAllLocales }
 }
 
 type ContentChangeArgs = Pick<Parameters<CollectionAfterChangeHook>[0], 'doc' | 'previousDoc' | 'req' | 'collection'>
@@ -91,14 +96,20 @@ export async function recordContentChange(args: ContentChangeArgs): Promise<void
 
 async function auditContentChange({ doc, previousDoc, req, collection }: ContentChangeArgs): Promise<void> {
   const drafts = Boolean(collection.versions && collection.versions.drafts)
-  if (drafts && doc._status !== 'published') return
+  const localizedStatus = usesLocalizedPublication(req, collection.slug, collection)
+  const statusMap = localizedStatus && object(doc._status)
+  const baselines = req.context.xpPublishedContent as Record<string, Baseline> | undefined
+  const creating = previousDoc?.id == null
+  const key = baselineKey(collection.slug, creating ? '__create__' : doc.id)
+  const baseline = baselines?.[key]
+  // Restore can supply the raw previous version alongside a projected result.
+  const allLocales = localizedStatus && (statusMap || req.locale === 'all' || baseline?.publishAllLocales
+    || object(previousDoc?._status) || (creating && doc._status === 'published') || writesAllPublicationLocales(req, collection.slug))
+  if (drafts && !allLocales && doc._status !== 'published') return
   if (await req.transactionID == null) {
     req.payload.logger?.debug('[payload-experiments] contentChanges skipped without a transaction')
     return
   }
-  const baselines = req.context.xpPublishedContent as Record<string, Baseline> | undefined
-  const key = baselineKey(collection.slug, previousDoc?.id == null ? '__create__' : doc.id)
-  const baseline = baselines?.[key]
   if (baselines) delete baselines[key]
   // Missing capture must never turn an unchanged publish into a false marker.
   if (drafts && !baseline) {
@@ -126,8 +137,6 @@ async function auditContentChange({ doc, previousDoc, req, collection }: Content
       .filter(key => !isDeepStrictEqual(before.get(key)?.contents, after.get(key)?.contents))
       .map(key => after.get(key) ?? before.get(key)!)
   }
-  const changes = (previous: unknown, current: unknown, input: PlacementInput) => (input === 'all-locales' ? reader.documentViews : [undefined]).flatMap(view => changesOne(
-    reader.read(object(previous) ? previous : undefined, input, view).doc, reader.read(object(current) ? current : undefined, input, view).doc))
   // Include discovery reads in the savepoint: a SQL read error also aborts Postgres.
   // An explicit host call must supply its afterChange request's transaction.
   const executor = txExecutor(req)
@@ -135,19 +144,32 @@ async function auditContentChange({ doc, previousDoc, req, collection }: Content
     // Compare like with like. A captured baseline is adapter-raw, so it meets the stored row after the
     // write. Without one, previousDoc and doc are both afterRead documents (same locale projection,
     // hidden fields and field hooks) that differ only in depth, so only relationships are normalised.
-    const locales = req.payload.config.localization ? req.payload.config.localization.localeCodes : []
+    const localization = req.payload.config.localization
+    const locales = localization ? localization.localeCodes : []
     const normalise = (value: unknown) => normaliseContentRelationships(value, collection.fields, req.payload.config.blocks, locales)
-    let changed
     let beforeRow: unknown, afterRow: unknown
     if (baseline) {
       const current = await storedContent(req, collection.slug, doc.id)
       if (!current) throw new Error('The saved content row was not found.')
       beforeRow = baseline.doc
       afterRow = current
-      changed = changes(beforeRow, afterRow, 'all-locales')
-    } else { beforeRow = normalise(previousDoc); afterRow = normalise(doc); changed = changes(beforeRow, afterRow, 'localized') }
+    } else { beforeRow = normalise(previousDoc); afterRow = normalise(doc) }
+    const previous = object(beforeRow) ? beforeRow : undefined
+    const current = object(afterRow) ? afterRow : undefined
+    const locale = req.locale || (localization ? localization.defaultLocale : '')
+    const contentViews = (input: PlacementInput) => {
+      const views = input === 'all-locales' ? reader.documentViews : [undefined]
+      return views.flatMap(view => {
+        // Draft versions can carry published statuses for untouched locales.
+        // Compare the main row and only the views this save can publish.
+        if (localizedStatus && view && ((!allLocales && view.locale !== locale)
+          || (statusMap && !publishedInLocale(doc, view.locale)) || !publishedInLocale(current, view.locale))) return []
+        const before = localizedStatus && view && !publishedInLocale(previous, view.locale) ? undefined : previous
+        return [[reader.read(before, input, view).doc, reader.read(current, input, view).doc] as const]
+      })
+    }
     const experiments = new Map<string, DocId>()
-    for (const binding of changed) {
+    for (const binding of contentViews(baseline ? 'all-locales' : 'localized').flatMap(([before, after]) => changesOne(before, after))) {
       const experiment = await runningContentExperiment(executor, binding)
       if (experiment) experiments.set(String(experiment.id), experiment.id)
     }
@@ -155,16 +177,14 @@ async function auditContentChange({ doc, previousDoc, req, collection }: Content
     if (page?.contentOf) {
       const input: PlacementInput = baseline || req.locale === 'all' ? 'all-locales' : 'localized'
       const paths = new Set<string>()
-      for (const view of input === 'all-locales' ? reader.documentViews : [undefined]) {
-        const before = reader.read(object(beforeRow) ? beforeRow : undefined, input, view).doc
-        const after = reader.read(object(afterRow) ? afterRow : undefined, input, view).doc
+      for (const [before, after] of contentViews(input)) {
         if (isDeepStrictEqual(comparableContent(before ? page.contentOf(before) : undefined), comparableContent(after ? page.contentOf(after) : undefined))) continue
         for (const doc of [before, after]) {
           const path = doc ? page.pathOf(doc) : null
           if (path !== null) paths.add(normalisePath(path))
         }
       }
-      if (paths.size) for (const id of await pageContentBindings(executor, collection.slug, sortLockKeys([...paths]))) experiments.set(String(id), id)
+      if (paths.size) for (const id of await pageContentBindings(executor, collection.slug, sortLockKeys([...paths]), localizedStatus)) experiments.set(String(id), id)
     }
     // Successful audit locks persist until commit; acquire multiple E locks in order.
     for (const key of sortLockKeys([...experiments.keys()])) {

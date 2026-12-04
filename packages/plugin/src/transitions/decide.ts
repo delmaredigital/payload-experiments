@@ -24,7 +24,8 @@ import { requireStarted } from './scheduledRound.js'
 export async function decide(req: PayloadRequest, { experimentId, winnerArm, note, confirmation, phase: expectedPhase }: DecideBody & { experimentId: DocId }) {
   const before = await readExperiment(req, experimentId)
   const options = req.payload.config.custom?.xp as ResolvedOptions
-  const placements = before.status === 'stopped' && before.kind === 'block' ? await detached(req, () => scanPlacements(req, options, before.slug)) : []
+  const placementScan = { publishedOnly: 'localized' } as const
+  const placements = before.status === 'stopped' && before.kind === 'block' ? await detached(req, () => scanPlacements(req, options, before.slug, placementScan)) : []
   const { result: doc, revision } = await withTransition(req, {
     experimentId, layerId: relationshipId(before.layer), flagPointId: before.kind === 'flag' ? before.flagPoint : undefined,
   }, async ({ req, exec }) => {
@@ -43,7 +44,7 @@ export async function decide(req: PayloadRequest, { experimentId, winnerArm, not
     const test = await readPhaseRecord(req, experimentId, current.phase!)
     if (test.phaseKind !== 'test') refuse('invalid-status')
     if (current.kind === 'block' && current.status === 'stopped') {
-      const rescan = await lockAndRescanPlacements(req, exec, options, { ...current, arms: test.arms }, placements)
+      const rescan = await lockAndRescanPlacements(req, exec, options, { ...current, arms: test.arms }, placements, placementScan)
       if (rescan.placements.length === 0) refuse('placement-removed')
       await refreshPlacementDocs(exec, experimentId, test.phase, rescan.docs)
     }

@@ -1,7 +1,8 @@
 import { safeError } from '../../src/log.js'
-import type { CollectionAfterChangeHook, Field } from 'payload'
+import type { CollectionAfterChangeHook, CollectionBeforeOperationHook, Field } from 'payload'
 import { afterEach, expect, test, vi } from 'vitest'
 import { contentChangesBeforeHook, contentChangesHook } from '../../src/hooks/contentChanges.js'
+import { pageGuardBeforeOperation } from '../../src/hooks/pageGuard.js'
 import { captureContentBaseline } from '../../src/exports/rsc.js'
 import { recordContentChange } from '../../src/server/recordContentChange.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
@@ -18,7 +19,7 @@ function setup({ status = 'running', field = 'puckData', bound = true } = {}) {
     const result = await query<R>(text, params)
     if (text.includes("current_setting('lock_timeout')")) return { rows: [{ timeout: '5s' }] as R[], rowCount: 1 }
     if (text.startsWith('SELECT') && text.includes('FROM')) {
-      const rows = state.status === 'running' ? [{ id: 'exp', phase: state.phase }] : []
+      const rows = ['running', 'paused'].includes(state.status) ? [{ id: 'exp', phase: state.phase }] : []
       return { rows: rows as R[], rowCount: rows.length }
     }
     return text.startsWith('UPDATE') ? { ...result, rowCount: 1 } : result
@@ -512,6 +513,111 @@ test('raw localized audit baselines flatten predicates and detect a non-default 
   expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
 })
 
+function localeRow(en: string, fr: string, statuses = { en: 'published', fr: 'published' }) {
+  return { id: 1, _status: statuses, puckData: {
+    en: { content: [slot(en)] }, fr: { content: [slot(fr)] },
+  } }
+}
+
+async function localizedBaseline(args: Parameters<CollectionAfterChangeHook>[0],
+  previous: ReturnType<typeof localeRow>, current: ReturnType<typeof localeRow>) {
+  const read = await publishedBaseline(args, previous)
+  args.collection.fields = [{ name: 'puckData', type: 'json', localized: true }] as typeof args.collection.fields
+  args.collection.versions = { drafts: { localizeStatus: true } } as typeof args.collection.versions
+  Object.assign(args.req.payload.config, { collections: [args.collection],
+    localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }] } })
+  read.mockResolvedValue(current)
+  return read
+}
+
+test.each(['running', 'paused'])('a French publish records a change to a %s placement', async status => {
+  const { args, executor } = setup({ status })
+  args.req.locale = 'fr'
+  args.doc._status = 'published'
+  await localizedBaseline(args, localeRow('English', 'Old'), localeRow('English', 'New'))
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('a French draft save skips the audit even when English is published', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'fr'
+  args.doc._status = 'draft'
+  const row = localeRow('English', 'Old')
+  const read = await localizedBaseline(args, row, row)
+  await contentChangesHook(args)
+  expect(read).toHaveBeenCalledOnce()
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(0)
+})
+
+test('an all-locale draft with another locale still published does not record a marker', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'all'
+  args.doc = localeRow('English', 'French draft', { en: 'published', fr: 'draft' })
+  const row = localeRow('English', 'French live')
+  await localizedBaseline(args, row, row)
+  await contentChangesHook(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(0)
+})
+
+test('an all-locale publish records one marker when both published locales change', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'all'
+  const current = localeRow('New English', 'New French')
+  args.doc = current
+  await localizedBaseline(args, localeRow('Old English', 'Old French'), current)
+  expect(await contentChangesHook(args)).toBe(current)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('an explicit all-locale publish can return a scalar status and still change another locale', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'en'
+  args.doc._status = 'published'
+  await localizedBaseline(args, localeRow('English', 'Old'), localeRow('English', 'New'))
+  const operation = await pageGuardBeforeOperation({ args: { req: args.req, collection: { config: args.collection },
+    publishAllLocales: true }, operation: 'update' } as Parameters<CollectionBeforeOperationHook>[0])
+  args.req = operation!.req!
+  await contentChangesHook(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('the standalone audit captures Publish All from the original status map', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'en'
+  const previous = localeRow('English', 'Old')
+  args.previousDoc._status = previous._status // Payload 3's beforeChange projection on Publish All.
+  args.doc._status = 'published'
+  await localizedBaseline(args, previous, localeRow('English', 'New'))
+  args.previousDoc._status = 'published' // afterChange projects the request locale again.
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test('a restore can change a published French placement while the requested English locale is a draft', async () => {
+  const { args, executor } = setup()
+  args.req.locale = 'en'
+  args.doc._status = 'draft'
+  const previous = localeRow('English', 'Old', { en: 'draft', fr: 'published' })
+  await localizedBaseline(args, previous, localeRow('English', 'Restored', previous._status))
+  args.previousDoc = previous // Payload supplies the raw previous version on restore.
+  await recordContentChange(args)
+  expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
+})
+
+test.each(['fr', 'all'])('a publish in %s skips changes in locales the experiment does not serve', async locale => {
+  const { args, executor } = setup()
+  args.req.locale = locale
+  const previous = localeRow('Old English', 'Old French', { en: locale === 'all' ? 'draft' : 'published', fr: 'published' })
+  const current = localeRow('New English', 'New French', previous._status)
+  previous.puckData.fr.content = [slot('Old French', null)]
+  current.puckData.fr.content = [slot('New French', null)]
+  args.doc = locale === 'all' ? current : { id: current.id, _status: 'published', puckData: current.puckData.fr }
+  await localizedBaseline(args, previous, current)
+  await contentChangesHook(args)
+  expect(executor.calls.some(call => call.text.startsWith('UPDATE') || call.text.includes('FROM'))).toBe(false)
+})
+
 test('localized arm-select content outside registered editors still records non-default language changes', async () => {
   const { args, executor, payload } = setup()
   const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
@@ -527,26 +633,35 @@ test('localized arm-select content outside registered editors still records non-
   expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
 })
 
-test('page audit adapters receive locale views and bind a changed non-default path', async () => {
-  const { args, executor, payload } = setup({ bound: false })
+test.each([false, true])('page audit binds a changed non-default path (localized status=%s)', async localizedStatus => {
+  const { args, executor, payload } = setup({ bound: false, status: localizedStatus ? 'paused' : 'running' })
   Object.assign(payload.config, { localization: { defaultLocale: 'en', localeCodes: ['en', 'fr'], locales: [{ code: 'en' }, { code: 'fr' }] },
     collections: [{ slug: 'pages', fields: [{ name: 'slug', type: 'text', localized: true }, { name: 'content', type: 'text', localized: true }] }] })
   const options = payload.config.custom!.xp as ReturnType<typeof sampleOptions>
   const contentOf = vi.fn((doc: Record<string, unknown>) => { expect(typeof doc.content).toBe('string'); return doc.content })
   const pathOf = vi.fn((doc: Record<string, unknown>) => { expect(typeof doc.slug).toBe('string'); return `/${doc.slug}` })
   options.pages = { collections: [{ slug: 'pages', contentOf, pathOf, findByPath: async () => null }] }
-  const previous = { id: 1, _status: 'published', slug: { en: 'english', fr: 'francais' }, content: { en: 'Same', fr: 'Old' } }
+  const previous = { id: 1, _status: localizedStatus ? { en: 'draft', fr: 'published' } : 'published',
+    slug: { en: 'english', fr: 'francais' }, content: { en: 'Same', fr: 'Old' } }
   const current = { ...previous, content: { en: 'Same', fr: 'New' } }
   args.doc._status = 'published'
+  args.req.locale = 'fr'
   await publishedBaseline(args, previous)
+  if (localizedStatus) {
+    args.collection.versions = { drafts: { localizeStatus: true } } as typeof args.collection.versions
+    Object.assign(payload.config.collections[0]!, { versions: args.collection.versions })
+  }
   vi.mocked(payload.db.findOne).mockResolvedValue(current as never)
   const query = vi.mocked(executor.query).getMockImplementation()! as typeof executor.query
   vi.mocked(executor.query).mockImplementation(async <R>(text: string, params?: unknown[]) => {
-    if (text.includes(' AS arms')) return { rows: [{ id: 'exp', arms: [{ pageTarget: '/francais' }] }] as R[], rowCount: 1 }
+    if (text.includes(' AS arms')) {
+      expect(text.includes("'paused'")).toBe(localizedStatus)
+      return { rows: [{ id: 'exp', arms: [{ pageTarget: '/francais' }] }] as R[], rowCount: 1 }
+    }
     return query<R>(text, params)
   })
   await recordContentChange(args)
-  expect(contentOf.mock.calls.map(([doc]) => doc.content)).toEqual(['Same', 'Same', 'Old', 'New'])
+  expect(contentOf.mock.calls.map(([doc]) => doc.content)).toEqual(localizedStatus ? ['Old', 'New'] : ['Same', 'Same', 'Old', 'New'])
   expect(pathOf.mock.calls.map(([doc]) => doc.slug)).toEqual(['francais', 'francais'])
   expect(executor.calls.filter(call => call.text.startsWith('UPDATE'))).toHaveLength(1)
 })
