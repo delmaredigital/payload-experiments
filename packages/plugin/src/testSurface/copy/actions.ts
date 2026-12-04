@@ -6,9 +6,11 @@ export const ACTIONS_COPY = {
   decisionUnavailable: 'This round can no longer be decided here. Copy your note before closing.',
   start: 'Start', restart: 'Start a new round', stop: 'Stop', decide: 'Decide',
   schedule: 'Schedule', pause: 'Pause', resume: 'Resume', reschedule: 'Change end date', cancelSchedule: 'Cancel schedule',
-  pauseReason: 'Reason for pausing (optional)', endAtUtc: 'End date and time (UTC)',
+  pauseReason: 'Reason for pausing (optional)',
+  pauseCount: (count: number, limit: number) => `${count} of ${limit} characters`,
   pauseBody: 'Everyone will see the Original until you resume. Results keep counting from where they stopped.',
-  resumeBody: 'Visitors who take part will see the same versions they were assigned before the pause.',
+  resumeBody: 'Visitors in this test will see their version again.',
+  resumeEndedBody: 'The scheduled end has passed. Confirming will stop this round and keep its results.',
   rescheduleBody: 'Set a new end date and time, or leave it blank to run without an end date.',
   cancelScheduleBody: 'The scheduled round will be removed and the test will return to Draft.',
   release: 'Release holdout', makeContent: 'Make it the content', finish: 'Finish archiving',
@@ -58,7 +60,9 @@ export const ACTIONS_COPY = {
 } as const
 
 export const actionTitle = (action: string, test: string) => `${action} “${test}”?`
-export const scheduleStartCopy = (date: string) => `Visitors will start seeing test versions on ${date}.`
+export const scheduleStartCopy = (date: string, recurring = false) => recurring
+  ? `The schedule starts on ${date}. Visitors will see test versions during your recurring hours.`
+  : `Visitors will start seeing test versions on ${date}.`
 export const actionTitleFor = (action: string, test: string) => `${action} for “${test}”?`
 export const actionsForTest = (test: string) => `Actions for ${test}`
 

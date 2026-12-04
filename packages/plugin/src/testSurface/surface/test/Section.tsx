@@ -18,7 +18,7 @@ export function Section({ test, sectionId, children, surface }: { test: TestDocA
     setPrevHasAdvancedError(hasAdvancedError)
     if (hasAdvancedError) setOpen(true)
   }
-  const reason = test.doc && sectionLockNotice(test.doc.status, sectionId)
+  const reason = test.doc && sectionLockNotice(test.doc.status, sectionId, test.doc.startedAt)
   const notice = reason ? <p className="xp-ui-help xp-section-lock">{reason}</p> : null
   const setup = test.doc?.status === 'draft' || test.doc?.status === 'stopped'
   const blocked = setup && sectionBlocked(test, sectionId)

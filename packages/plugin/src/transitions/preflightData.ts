@@ -16,13 +16,15 @@ import type { PowerMetricParams, PowerWeeksInput, PowerWeeksResult } from '@delm
 import type { DocId, MetricSource, ResolvedOptions, UnitType } from '../types/contracts.js'
 import type { PreflightResult } from '../types/endpoints.js'
 import { activeWeek } from '../schedule/activeTime.js'
-import { checkStart, relationshipId } from './checkStart.js'
+import { checkStart, pageTargetPaths, relationshipId } from './checkStart.js'
 import type { CheckStartInput, PlacementFailure, StartExperiment, StartMetric } from './checkStart.js'
 import { flagPlacements, scanBlockPlacements, type BlockPlacement } from './placements.js'
 import { routedPageTests } from '../db/pageOccupancy.js'
 import { pooledExecutor, txExecutor } from '../db/executor.js'
 import { findStartDocuments, readStartPeers, readStartState } from './startReads.js'
-import { overlapsClaim } from '../db/occupancy.js'
+import { occupancyDetail, overlapsClaim } from '../db/occupancy.js'
+import { currentRoundTiming } from '../db/snapshots.js'
+import { publicRoundTiming } from '../schedule/roundTime.js'
 import { claimRange } from '../schedule/ranges.js'
 
 export interface PreflightDependencies {
@@ -115,7 +117,11 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
       if (experiment.kind === 'page') {
         if (checkOccupancy) {
           pageTestsInUse ??= loadPageTestsInUse(req)
-          input.pageTestsInUse = (await pageTestsInUse).filter(peer => overlapsClaim(peer, claim))
+          const paths = new Set(pageTargetPaths(experiment.arms))
+          const peers = (await pageTestsInUse).filter(peer => String(peer.id) !== String(experiment.id) && overlapsClaim(peer, claim))
+          input.pageTestsInUse = peers
+          const peer = peers.find(row => pageTargetPaths(row.arms).some(path => paths.has(path)))
+          if (peer?.name) input.pageOccupancy = occupancyDetail(peer, 'page')
         }
         input.pageTargetsUnchecked = options.pages === undefined
         input.unknownPageCollection = Boolean(experiment.pageCollection && !options.pages?.collections.some(entry => entry.slug === experiment.pageCollection))
@@ -161,7 +167,9 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
         if (checkOccupancy && experiment.flagPoint) {
           const key = experiment.flagPoint
           if (!busyPoints.has(key)) busyPoints.set(key, readStartPeers(req, { flagPoint: { equals: key } }, system))
-          input.flagPointBusy = (await busyPoints.get(key)!).some(doc => String(doc.id) !== String(experiment.id) && overlapsClaim(doc, claim))
+          const peer = (await busyPoints.get(key)!).find(doc => String(doc.id) !== String(experiment.id) && overlapsClaim(doc, claim))
+          input.flagPointBusy = Boolean(peer)
+          if (peer?.name) input.flagOccupancy = occupancyDetail(peer, 'setting')
         }
       }
       const layerId = relationshipId(experiment.layer)
@@ -173,8 +181,12 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
         })())
         const unitType = await layers.get(key)!
         if (unitType && checkOccupancy && !layerPeers.has(key)) layerPeers.set(key, readStartPeers(req, { layer: { equals: layerId } }, system))
-        const usedSlices = (await layerPeers.get(key))?.filter(peer => String(peer.id) !== String(experiment.id) && overlapsClaim(peer, claim))
-          .flatMap(peer => peer.layerSlices ?? []) ?? []
+        const peers = (await layerPeers.get(key))?.filter(peer => String(peer.id) !== String(experiment.id) && overlapsClaim(peer, claim)) ?? []
+        const usedSlices = peers.flatMap(peer => peer.layerSlices ?? [])
+        const occupyingPeer = peers.find(peer => peer.layerSlices?.length)
+        if (occupyingPeer?.name && 100 - new Set(usedSlices).size < experiment.allocation) {
+          input.layerOccupancy = occupancyDetail(occupyingPeer, 'traffic group')
+        }
         input.layer = unitType ? { unitType, usedSlices } : null
       }
       if ((experiment.kind === 'page' || experiment.kind === 'block') && options.pages?.collections.length) {
@@ -400,8 +412,10 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
         ...(placement.slug ? { slug: placement.slug } : {}), ...await placementUrls(options, placement, pendingPreviews, onPreviewFailure, previews) })
     }
   }
+  const [timing] = e.status === 'paused' ? await currentRoundTiming(pooledExecutor(req.payload), [e.id]) : []
   return {
     document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
+    ...(timing && Number(timing.phase) === e.phase ? { timing: publicRoundTiming(timing) } : {}),
     checks: checkStart(input),
     ...(e.schedule?.windows?.length && (e.schedule.timeZone || options.timeZone)
       ? { scheduleTimeZone: e.schedule.timeZone || options.timeZone } : {}),

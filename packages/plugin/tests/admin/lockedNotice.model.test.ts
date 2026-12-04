@@ -14,7 +14,7 @@ const fields = ['name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPo
 const reasons = {
   draft: "Can't be changed in this state.", stopped: "Can't be changed in this state.",
   running: 'Locked while the test is running. Stop the test to change this.',
-  paused: "Can't be changed in this state.",
+  paused: 'Locked while the test is paused. Stop the test to change this.',
   decided: 'Locked after the decision.', archived: "Archived tests can't be changed.",
 }
 for (const status of Object.keys(table) as Status[]) for (const field of fields) test(`${status}: ${field}`, () => {
@@ -22,5 +22,5 @@ for (const status of Object.keys(table) as Status[]) for (const field of fields)
     : (table[status] as readonly string[]).includes(field) ? null : reasons[status]
   const runningReason = field === 'allocation' ? 'To include more people, use "Let more people in" at the bottom of the page. To include fewer, stop the test; the change applies when you start it again.'
     : field === 'metrics' ? 'Use "Add a goal" to track another goal. The main goal is fixed for this round.' : expected
-  expect(lockedReason(status, field, table)).toBe(status === 'running' ? runningReason : expected)
+  expect(lockedReason(status, field, table)).toBe(status === 'running' || status === 'paused' && field === 'metrics' ? runningReason : expected)
 })

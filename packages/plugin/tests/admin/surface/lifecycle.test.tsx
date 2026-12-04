@@ -26,7 +26,9 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 const states = [
   { state: 'draft', primary: 'Continue setup', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
   { state: 'ready', primary: 'Start', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
-  { state: 'running', primary: 'View results', actions: ['Decide', 'Add a goal', 'Let more people in', 'Stop'], menu: ['Decide', 'Add a goal', 'Let more people in', 'Stop'] },
+  { state: 'running', primary: 'View results', actions: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'], menu: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'] },
+  { state: 'paused', primary: 'View results', actions: ['Resume', 'Decide', 'Add a goal', 'Stop'], menu: ['Resume', 'Decide', 'Add a goal', 'Stop'] },
+  { state: 'scheduled', primary: 'View results', actions: ['Cancel schedule'], menu: ['Cancel schedule'] },
   { state: 'stopped', primary: 'View results', actions: ['Start a new round', 'Decide', 'Archive'], menu: ['Start a new round', 'Decide', 'Archive'] },
   { state: 'decided', primary: 'View results', actions: ['Make it the content', 'Discard winner'], menu: ['Make it the content', 'Discard winner'] },
   { state: 'archived', primary: 'View results', actions: ['Delete test'], menu: ['Delete test'] },
@@ -34,9 +36,10 @@ const states = [
 const labels = new Set<string>(states.flatMap(row => [...row.actions]))
 const archivedGroup = () => screen.getByRole('heading', { name: /^Archived/ }).closest('details')!
 function setup(state: typeof states[number]['state']) {
-  const status = state === 'ready' ? 'draft' : state
+  const status = state === 'ready' ? 'draft' : state === 'scheduled' ? 'running' : state
   const phase = phaseFor(fixture('T4'))
   const p = props({ status, name: 'Registration donation ask', phase: status === 'draft' ? 0 : phase.phase,
+    ...(state === 'scheduled' ? { startedAt: '2099-12-18T14:00:00Z', schedule: { timeZone: 'America/New_York' } } : {}),
     arms: props().test.doc!.arms.map(arm => arm.key === 'control' ? { ...arm, label: 'Control' } : arm),
     decision: status === 'decided' ? { winnerArm: 'variantA' } : undefined }, {
     preflight: state === 'draft' ? preflight([{ code: 'no-primary-metric', ok: false }]) : preflight(),
@@ -76,11 +79,11 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       expect(versions.getByRole('article', { name: 'Control' })).toBeTruthy()
       const notices = [...rendered.container.querySelectorAll('.xp-section-lock')]
       expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
-        editable ? [] : [...(row.state === 'archived' ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-advanced'],
+        editable ? [] : [...(['archived', 'scheduled'].includes(row.state) ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-schedule', 'section-advanced'],
       )
       if (row.state === 'running') {
         expect(notices.map(notice => notice.textContent)).toEqual([
-          LOCKED_MESSAGES.running, LOCKED_MESSAGES.runningMetrics, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running,
+          LOCKED_MESSAGES.running, LOCKED_MESSAGES.runningMetrics, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running,
         ])
       }
     }

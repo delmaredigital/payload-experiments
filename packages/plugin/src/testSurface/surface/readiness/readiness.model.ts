@@ -11,6 +11,7 @@ import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languag
 import { METRICS_COPY } from '../../copy/metrics.js'
 import { preflightPlacementLabel } from '../../placements/placementLabels.js'
 import { hasBrowserWritablePrimary } from '../../readinessRead.js'
+import { occupancyMessage } from '../../copy/readiness.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
@@ -131,7 +132,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
     const parameter = typeof issue.field === 'string' ? point?.params[issue.field]?.label ?? issue.field : C.parameterFallback
     return parameterNext(parameter, group(issue.arm, ctx))
   }),
-  'flag-point-busy': row('what', () => C.busy),
+  'flag-point-busy': row('what', detail => occupancyMessage(object(detail).occupancy) ?? C.busy),
   'flag-placement-missing': row('versions', (detail, ctx) => {
     if (typeof detail === 'string') return placementFailureCopy(detail)
     const value = object(detail)
@@ -144,12 +145,12 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'unit-source-mismatch': row('win', (_, ctx) => goalPeopleNext(ctx.unitType === 'user' ? 'signed-in users' : 'visitors')),
   'no-planned-duration': row('length', () => C.noDuration),
   'no-reach-per-day': row('length', () => C.noReach),
-  'layer-full': row('versions', () => C.full),
+  'layer-full': row('versions', detail => occupancyMessage(object(detail).occupancy) ?? C.full),
   'layer-unit-mismatch': row('header', () => C.differentPeople),
   'page-in-use': { ...row('versions', (detail, ctx) => {
     const paths = object(detail).paths
     const path = text(Array.isArray(paths) ? paths[0] : undefined, 'this page')
-    return pageInUseCopy(path, pageArm(path, ctx)?.kind === 'variant', ctx.arms.find(arm => arm.kind === 'control')?.label)
+    return occupancyMessage(object(detail).occupancy) ?? pageInUseCopy(path, pageArm(path, ctx)?.kind === 'variant', ctx.arms.find(arm => arm.kind === 'control')?.label)
   }), nextStep: C.choosePages },
   'page-no-targets': { ...row('versions', () => C.noTargets), nextStep: 'Choose pages' },
   'unknown-collection': row('versions', () => "That page type isn't set up for tests."),
@@ -235,6 +236,7 @@ export function errorSection(path: string): SectionId | undefined {
   if (/^metrics(\.|$)/.test(path)) return 'win'
   if (/^(targeting)(\.|$)/.test(path)) return 'who'
   if (/^analysis\.(plannedDurationDays|reachPerDay)(\.|$)/.test(path)) return 'length'
+  if (/^schedule(\.|$)/.test(path)) return 'schedule'
   if (/^(analysis|exposurePolicy|layer)(\.|$)/.test(path)) return 'advanced'
 }
 export function sectionBlocked(test: { preflight: PreflightResult | null; errors?: Record<string, string> }, section: SectionId) {
@@ -259,7 +261,7 @@ export function testProgress(doc: TestDocument, now: number, timing?: import('..
   const schedule = saved?.timeZone && (saved.startAt || saved.endAt || saved.windows?.length) ? {
     startAt: saved.startAt ?? undefined, endAt: saved.endAt ?? undefined, timeZone: saved.timeZone, windows: saved.windows ?? [],
   } : undefined
-  const pauses = typeof doc.pausedAt === 'string' ? [{ from: doc.pausedAt }] : []
+  const pauses = doc.status === 'paused' && doc.pausedAt ? [{ from: doc.pausedAt }] : []
   return roundProgress(doc.startedAt, doc.analysis?.plannedDurationDays, now, undefined,
     timing && timing.phase === doc.phase ? timing : { schedule, pauses })
 }

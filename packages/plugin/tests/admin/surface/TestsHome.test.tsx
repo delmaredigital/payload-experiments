@@ -27,6 +27,7 @@ test('loading then empty state with the creation and Goals links', async () => {
     'select[name]': 'true', 'select[kind]': 'true', 'select[status]': 'true',
     'select[analysis]': 'true', 'select[arms]': 'true', 'select[decidedAt]': 'true',
     'select[startedAt]': 'true', 'select[updatedAt]': 'true', 'select[phase]': 'true', 'select[allocation]': 'true', 'select[decision]': 'true', 'select[unitType]': 'true', 'select[flagPoint]': 'true',
+    'select[schedule]': 'true', 'select[pausedAt]': 'true', 'select[pauseReason]': 'true',
   })
   expect(fetch).toHaveBeenCalledOnce()
   expect(screen.queryByText('Showing the 200 most recent tests.')).toBeNull()
@@ -139,7 +140,7 @@ test('empty groups are hidden and Goals is hidden for non-managers', async () =>
   fetchData([{ id: 'one', name: 'Only draft', kind: 'flag', status: 'draft' }])
   render(<TestsHome adminRoute="/control" apiRoute="/api" canManage={false} />)
   await screen.findByText('Only draft')
-  expect(screen.getAllByRole('region').map(region => region.getAttribute('aria-labelledby'))).toEqual(['xp-tests-group-3'])
+  expect(screen.getAllByRole('region')).toEqual([screen.getByRole('region', { name: 'Draft' })])
   expect(screen.queryByRole('link', { name: 'Goals' })).toBeNull()
   expect(screen.queryByText('Archived')).toBeNull()
   expect(screen.getByRole('searchbox', { name: 'Search tests' })).toBeTruthy()

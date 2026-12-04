@@ -18,10 +18,10 @@ export function LengthSection({ test, surface }: SectionProps) {
   const suggestion = !reason ? durationSuggestion(test.preflight, days) : null
   const windows = doc.schedule?.windows ?? []
   const week = activeWeek(windows)
-  const zone = doc.schedule?.timeZone || test.preflight?.scheduleTimeZone
+  const zone = doc.schedule?.timeZone || surface.timeZone || test.preflight?.scheduleTimeZone
   const schedule = zone && (windows.length || doc.schedule?.startAt || doc.schedule?.endAt)
     ? { startAt: doc.schedule?.startAt ?? undefined, endAt: doc.schedule?.endAt ?? undefined, timeZone: zone, windows } : undefined
-  const pauses = typeof doc.pausedAt === 'string' ? [{ from: doc.pausedAt }] : []
+  const pauses = doc.status === 'paused' && doc.pausedAt ? [{ from: doc.pausedAt }] : []
   const progress = roundProgress(doc.startedAt, days, Date.now(), undefined, { schedule, pauses })
   const required = ['manual', 'viewport'].includes(doc.exposurePolicy)
   const change = (field: 'reachPerDay' | 'plannedDurationDays', raw: string) => save(test, 'analysis', () => ({ analysis: { ...test.doc!.analysis, [field]: raw.trim() ? Number(raw) : null } }))

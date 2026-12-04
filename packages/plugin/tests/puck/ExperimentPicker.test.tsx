@@ -55,6 +55,17 @@ test('selection stores only id and slug, preserves id types, and clears to null'
   expect(onChange).toHaveBeenLastCalledWith(null)
 })
 
+test('shows paused and scheduled tests among existing blocks', async () => {
+  mockFetch({ docs: [
+    { ...docs[0], name: 'Awaiting approval', status: 'paused' },
+    { ...docs[1], name: 'Holiday promotion', startedAt: '2099-12-18T14:00:00Z' },
+  ] })
+  render(<ExperimentPicker value={null} onChange={vi.fn()} />)
+  openSelect(await screen.findByRole('combobox'))
+  expect(await screen.findByRole('option', { name: 'Awaiting approval · Paused' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'Holiday promotion · Scheduled' })).toBeTruthy()
+})
+
 test.each([
   [500, "Couldn't load tests."],
 ])('HTTP %s shows the error copy', async (status, message) => {

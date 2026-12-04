@@ -9,6 +9,7 @@ export interface TestDocument {
   id: DocId; name: string; slug: string; status: Status; kind: ExperimentKind; unitType: UnitType
   phase?: number; updatedAt?: string
   startedAt?: string | null
+  pausedAt?: string | null; pauseReason?: string | null
   schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: ScheduleWindow[] | null } | null
   hypothesis?: string | null
   arms: Arm[]; targeting?: TargetingRule[] | null; allocation: number
@@ -25,7 +26,7 @@ export interface TestDocument {
 export type TestDocumentPatch = Partial<Pick<TestDocument, EditableField>>
 
 const EDITABLE_FIELDS: readonly EditableField[] = [
-  'name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection',
+  'name', 'hypothesis', 'arms', 'targeting', 'allocation', 'flagPoint', 'metrics', 'analysis', 'exposurePolicy', 'pageCollection', 'schedule',
 ]
 
 /** Drop unknown and locked keys even when the caller is untyped. Groups replace whole groups. */

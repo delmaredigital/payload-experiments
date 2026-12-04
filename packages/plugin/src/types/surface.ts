@@ -8,6 +8,7 @@ export interface TestsSurfaceProps {
   returnToTest?: string
   adminRoute: string
   apiRoute: string
+  timeZone?: string
   contentLanguageLabels?: string[]
   contentLocale?: string
   collectionTitles?: Record<string, string>

@@ -10,7 +10,8 @@ export async function layerClaims(exec: Executor, layerId: DocId) {
   const c = COLUMNS.experiments
   const { rows } = await exec.query<OccupancyRow & { slices: number[] | null }>(
     `SELECT ${quote(c.layerSlices)} AS slices, ${quote(c.id)} AS "id", ${quote(c.name)} AS "name", ${quote(c.status)} AS "status",
-      ${quote(c.startedAt)} AS "startedAt", ${quote(c.claimFrom)} AS "claimFrom", ${quote(c.claimTo)} AS "claimTo"
+      ${quote(c.startedAt)} AS "startedAt", ${quote(c.claimFrom)} AS "claimFrom", ${quote(c.claimTo)} AS "claimTo",
+      ${quote(c.scheduleTimeZone)} AS "scheduleTimeZone"
       FROM ${qualifiedTable(exec, TABLES.experiments)}
       WHERE ${quote(c.layerId)} = $1 AND ${quote(c.status)} IN ('running', 'paused', 'decided') ORDER BY ${quote(c.id)}`, [layerId],
   )

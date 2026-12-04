@@ -46,6 +46,7 @@ export async function buildSurfaceProps({ req, route, id, searchParams }: {
   return {
     ...(typeof returnToTest === 'string' && /^[\w-]+$/.test(returnToTest) ? { returnToTest } : {}),
     route, ...(id === undefined ? {} : { id }), adminRoute, apiRoute: req.payload.config.routes.api,
+    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
     ...(req.payload.config.localization ? { contentLanguageLabels: placementLanguageNames(req, req.payload.config.localization.localeCodes) } : {}),
     canManage, canReadResults, isAdmin, flagPoints, ...(blockPageCollections.length ? { blockPageCollections } : {}),
     pageCollections: serializePageCollections(options.pages?.collections ?? [], req),

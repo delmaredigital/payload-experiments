@@ -157,6 +157,16 @@ test('Start opens a scheduled phase with its future go-live and claim start', as
   expect(payload.documents['xp-phases']).toEqual([expect.objectContaining({ startedAt: startAt, schedule: { startAt, timeZone: 'UTC', windows: [] } })])
 })
 
+test('Start saves the host time zone on both records when the draft inherits it', async () => {
+  const { req, options, experiment, payload } = fixture()
+  options.timeZone = 'America/New_York'
+  const startAt = new Date(Date.now() + 86_400_000).toISOString()
+  experiment.schedule = { startAt, timeZone: null }
+  const { doc } = await start(req, { experimentId: 1, options })
+  expect(doc.schedule).toMatchObject({ startAt, timeZone: options.timeZone })
+  expect(payload.documents['xp-phases']![0]).toMatchObject({ schedule: { startAt, timeZone: options.timeZone, windows: [] } })
+})
+
 test.each([
   ['timeZone', { startAt: '2026-12-05T12:00:00Z' }],
   ['timeZone', { timeZone: 'Invalid/Zone', startAt: '2026-12-05T12:00:00Z' }],
@@ -444,7 +454,9 @@ test.each([['running', 0], ['running', 1], ['decided', 0], ['decided', 1]] as co
     const { options, req, payload, executor, occupancy } = pageFixture()
     occupancy.push({ id: 8, name: 'Holiday test', status, startedAt: legacyStartedAt,
       arms: defaultArms('page').map((arm, index) => ({ ...arm, pageTarget: index === peerArm ? shared + '/' : '/elsewhere' })) })
-    const expected = { code: 'page-in-use', ok: false, detail: { paths: [shared] } }
+    const expected = { code: 'page-in-use', ok: false, detail: { paths: [shared], occupancy: {
+      otherTestId: 8, otherTestName: 'Holiday test', from: legacyStartedAt, to: null, place: 'page',
+    } } }
     expect((await preflightData(req, { experimentId: 1, options }))!.checks).toContainEqual(expected)
     await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({
       code: 'occupied-in-range', status: 409,

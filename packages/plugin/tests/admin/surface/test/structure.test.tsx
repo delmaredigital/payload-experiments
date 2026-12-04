@@ -14,14 +14,14 @@ vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMoc
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const bar = (p = props()) => <ReadinessBar {...p} onHeightChange={() => {}} />
 
-test('rail has five marked jump links and an unmarked Advanced link, a muted advanced item and a clicked-item fallback', () => {
+test('rail has six marked jump links and an unmarked Advanced link, a muted advanced item and a clicked-item fallback', () => {
   const p = props({}, { preflight: preflight([{ code: 'no-primary-metric', ok: false }]) })
   render(<Rail test={p.test} />)
   const links = within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link')
-  expect(links.map(link => link.getAttribute('href'))).toEqual(['what', 'versions', 'win', 'who', 'length', 'advanced'].map(id => `#section-${id}`))
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['what', 'versions', 'win', 'who', 'length', 'schedule', 'advanced'].map(id => `#section-${id}`))
   expect(links[0]!.textContent).toContain('✓Complete: ')
   expect(links[2]!.textContent).toContain('!Needs attention: ')
-  expect(links[5]!.classList.contains('xp-test-rail-item--advanced')).toBe(true)
+  expect(links[6]!.classList.contains('xp-test-rail-item--advanced')).toBe(true)
   expect(links[0]!.getAttribute('aria-current')).toBe('location')
   fireEvent.click(links[2]!)
   expect(links[2]!.getAttribute('aria-current')).toBe('location')
@@ -55,7 +55,7 @@ test('mobile rail stays visible as a horizontally scrollable chip row at 960px',
 })
 test.each([
   ['draft', ['Start']], ['stopped', ['Start a new round', 'Archive']],
-  ['running', ['Add a goal', 'Let more people in', 'Stop']],
+  ['running', ['Pause', 'Add a goal', 'Let more people in', 'Stop']],
   ['decided', ['Make it the content', 'Discard winner']], ['archived', []],
 ] as const)('readiness bar selects the existing %s action set and ordering', (status, labels) => {
   const p = props({ status, decision: status === 'decided' ? { winnerArm: 'variantA' } : undefined })

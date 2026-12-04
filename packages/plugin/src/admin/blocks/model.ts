@@ -15,7 +15,7 @@ export function statusSentence(status: BlockStatus): string {
   const winnerLabel = winner?.label || BLOCK_COPY.slotLabels[status.winnerArm ?? 'control'] || status.winnerArm || BLOCK_COPY.slotLabels.control!
   switch (status.status) {
     case 'draft': return blockDraftStatus(status.name, controlLabel)
-    case 'paused': // 0.5 T3/T8 refines
+    case 'paused': return BLOCK_COPY.paused(controlLabel)
     case 'running': return BLOCK_COPY.running
     case 'stopped': return BLOCK_COPY.stopped(controlLabel)
     case 'decided': return blockDecidedStatus(winnerLabel, status.rollout, controlLabel)

@@ -6,6 +6,7 @@ import { AddMetricAction, AllocateAction, ConfirmAction } from '../surface/readi
 import { ReleasePagesDialog } from '../surface/results/ReleasePages.js'
 import { actionGroupLabel, availableActions, type ActionDecision, type ExperimentAction } from './actions.model.js'
 import { DecideDialog } from './DecideDialog.js'
+import { useScheduleClock } from '../format/useScheduleClock.js'
 
 export function LifecycleButton({ action, reason, showReason = true, disabled, ariaDisabled, busy, onClick }: {
   action: ExperimentAction; reason?: string; showReason?: boolean; disabled?: boolean; ariaDisabled?: boolean; busy?: boolean; onClick: () => void
@@ -25,16 +26,19 @@ export function LifecycleButton({ action, reason, showReason = true, disabled, a
   </span>
 }
 
-export function LifecycleDialog({ action, test, surface, onClose }: {
-  action: ExperimentAction; test: ActionTestApi; surface: SurfaceProps; onClose: () => void
+export function LifecycleDialog({ action, test, surface, onClose, onSuccess }: {
+  action: ExperimentAction; test: ActionTestApi; surface: SurfaceProps; onClose: () => void; onSuccess?: () => void
 }) {
   const [opened] = useState(test.doc!)
   const doc = test.doc ?? opened
+  const now = useScheduleClock([doc], surface.timeZone)
   const decision = doc.decision as ActionDecision | undefined
   const winner = actionGroupLabel(decision?.winnerArm ?? 'control', doc.arms.find(arm => arm.key === decision?.winnerArm)?.label)
   const props = { test, surface, onClose }
-  const changed = !test.doc || doc.phase !== opened.phase ||
-    !availableActions({ ...doc, decision, canManage: surface.canManage, canReadResults: surface.canReadResults }).some(item => item.id === action.id)
+  const current = availableActions({ ...doc, decision, timeZone: surface.timeZone, now, canManage: surface.canManage, canReadResults: surface.canReadResults })
+    .find(item => item.id === action.id)
+  const changed = !test.doc || doc.phase !== opened.phase || !current ||
+    (action.id === 'start' && (current.label !== action.label || current.confirm.body !== action.confirm.body))
   if (action.id === 'decide') return <DecideDialog name={opened.name} id={opened.id} phase={opened.phase} checks={test.preflight?.checks}
     apiRoute={surface.apiRoute} pending={test.statusReadPending} unavailable={changed}
     onClose={onClose} onRefusal={() => { void test.reload() }}
@@ -45,5 +49,5 @@ export function LifecycleDialog({ action, test, surface, onClose }: {
     onSuccess={doc => { test.acceptTransition?.({ doc }); void test.reload() }} />
   if (action.id === 'allocate') return <AllocateAction {...props} />
   if (action.id === 'add-metric') return <AddMetricAction {...props} />
-  return <ConfirmAction {...props} action={action} winnerLabel={winner} />
+  return <ConfirmAction {...props} action={action} winnerLabel={winner} now={now} unavailable={changed} onSuccess={onSuccess} />
 }

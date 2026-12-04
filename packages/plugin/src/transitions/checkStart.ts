@@ -5,7 +5,7 @@ import { checkArms } from '../collections/experiments/armInvariants.js'
 import { normalisePath } from '../runtime/normalisePath.js'
 import { isOpValid } from '../targeting/ops.js'
 import type { Arm, DocId, ExperimentKind, ExposurePolicy, FlagPoint, MetricSource, ResolvedOptions, Status, TargetingRule, UnitType } from '../types/contracts.js'
-import type { ArmIssueCode, PreflightResult } from '../types/endpoints.js'
+import type { ArmIssueCode, OccupiedInRangeDetail, PreflightResult } from '../types/endpoints.js'
 import type { BlockPlacement, FlagPlacement } from './placements.js'
 
 export type ReadinessCode = ArmIssueCode
@@ -63,11 +63,14 @@ export interface CheckStartInput {
   placementLocale?: string
   placementDefaultLocale?: string
   placementError?: PlacementFailure; flagPlacementError?: PlacementFailure; flagPointBusy?: boolean
+  flagOccupancy?: OccupiedInRangeDetail
   goalContent?: GoalContent
   interactions?: import('./placementInteractions.js').InteractionDetail[]
   unknownPageCollection?: boolean; identicalVersions?: Array<{ arm: string; path: string; collection: string; id: DocId }>
   unpublishedPageTargets?: string[]; pageTargetsUnchecked?: boolean
   pageTestsInUse?: Pick<StartExperiment, 'id' | 'arms'>[]
+  pageOccupancy?: OccupiedInRangeDetail
+  layerOccupancy?: OccupiedInRangeDetail
   layer?: { unitType: UnitType; usedSlices: number[] } | null
   attributeKeys?: ResolvedOptions['attributeKeys']
 }
@@ -164,7 +167,7 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   const occupiedPaths = new Set((input.pageTestsInUse ?? []).filter(other => String(other.id) !== String(e.id))
     .flatMap(other => pageTargetPaths(other.arms)))
   const sharedPaths = e.kind === 'page' ? pageTargetPaths(e.arms).filter(path => occupiedPaths.has(path)) : []
-  add('page-in-use', sharedPaths.length === 0, { paths: sharedPaths })
+  add('page-in-use', sharedPaths.length === 0, { paths: sharedPaths, ...(input.pageOccupancy ? { occupancy: input.pageOccupancy } : {}) })
   add('page-target-unpublished', !input.unpublishedPageTargets?.length, input.unpublishedPageTargets?.[0])
   add('page-targets-unchecked', true)
   if (input.pageTargetsUnchecked) checks[checks.length - 1]!.warning = true
@@ -173,7 +176,7 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   add('flag-no-point', e.kind !== 'flag' || !!point)
   const params = e.kind === 'flag' && point ? invalidParams(e.arms, point) : []
   add('flag-params-invalid', params.length === 0, params)
-  add('flag-point-busy', e.kind !== 'flag' || !input.flagPointBusy)
+  add('flag-point-busy', e.kind !== 'flag' || !input.flagPointBusy, input.flagOccupancy ? { occupancy: input.flagOccupancy } : undefined)
   const missing = input.flagPlacements === undefined ? [] : e.arms.filter(arm => arm.kind !== 'holdout' && !input.flagPlacements!.some(placement => placement.arm === arm.key && placement.ok))
   const failed = input.flagPlacements?.filter(placement => !placement.ok) ?? []
   add('flag-placement-missing', e.kind !== 'flag' || !input.flagPlacementError && missing.length === 0 && failed.length === 0,
@@ -213,7 +216,8 @@ export function checkStart(input: CheckStartInput): PreflightResult['checks'] {
   if (localized) Object.assign(checks[checks.length - 1]!, { warning: true, detail: localized.title })
   add('layer-unit-mismatch', e.layer == null || input.layer?.unitType === e.unitType)
   const free = 100 - new Set(input.layer?.usedSlices).size
-  add('layer-full', e.layer == null || !!input.layer && free >= e.allocation, { available: free, requested: e.allocation })
+  add('layer-full', e.layer == null || !!input.layer && free >= e.allocation, { available: free, requested: e.allocation,
+    ...(input.layerOccupancy ? { occupancy: input.layerOccupancy } : {}) })
   for (const detail of input.goalContent?.unchecked ?? []) checks.push({ code: 'placement-unchecked', ok: true, warning: true, detail })
   const protectedGoals = [relationshipId(e.metrics?.primary), ...e.metrics?.guardrails?.map(relationshipId) ?? []].map(String)
   const asymmetric = input.metrics.filter(metric => metric.source.startsWith('click:') && input.goalContent && asymmetricGoal(input.goalContent, metric.source, e.arms))

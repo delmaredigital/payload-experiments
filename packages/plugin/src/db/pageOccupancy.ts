@@ -16,7 +16,8 @@ export async function routedPageTests(exec: Executor): Promise<Array<OccupancyRo
   const testRound = `LEFT JOIN LATERAL (SELECT ${q(p.arms)} AS arms FROM ${phases}
       WHERE ${q(p.experimentId)} = x.${q(e.id)} AND ${q(p.phaseKind)} = 'test' ORDER BY ${q(p.phase)} DESC LIMIT 1) test ON true`
   const bounds = `x.${q(e.id)} AS "id", x.${q(e.name)} AS "name", x.${q(e.status)} AS "status",
-    x.${q(e.startedAt)} AS "startedAt", x.${q(e.claimFrom)} AS "claimFrom", x.${q(e.claimTo)} AS "claimTo"`
+    x.${q(e.startedAt)} AS "startedAt", x.${q(e.claimFrom)} AS "claimFrom", x.${q(e.claimTo)} AS "claimTo",
+    x.${q(e.scheduleTimeZone)} AS "scheduleTimeZone"`
   const { rows } = await exec.query<OccupancyRow & { arms: Arm[] | null; winnerArm?: string | null }>(`
     SELECT ${bounds}, CASE WHEN latest.kind = 'rollout' THEN test.arms ELSE latest.arms END AS "arms", NULL::text AS "winnerArm"
     FROM ${experiments} x

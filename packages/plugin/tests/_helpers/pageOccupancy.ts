@@ -19,7 +19,7 @@ export async function pageOccupancyDb(idType: 'serial' | 'uuid' = 'serial') {
   try {
     await client.exec(`
       CREATE TABLE xp_experiments (id ${idType} PRIMARY KEY, kind text, status text, slug text, name text, page_collection text,
-        started_at timestamptz, claim_from timestamptz, claim_to timestamptz,
+        started_at timestamptz, claim_from timestamptz, claim_to timestamptz, schedule_time_zone text,
         decision_winner_arm text, decision_discarded_at timestamptz, decision_pages_released_at timestamptz);
       CREATE TABLE xp_experiments_arms (_parent_id ${idType === 'serial' ? 'integer' : 'uuid'} REFERENCES xp_experiments(id),
         _order integer, key text, label text, kind text, weight numeric, page_target text);

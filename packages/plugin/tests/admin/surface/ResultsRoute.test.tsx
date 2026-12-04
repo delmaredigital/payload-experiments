@@ -113,7 +113,7 @@ test.each([
 })
 
 test.each([
-  ['running', 'block', ['Decide', 'Add a goal', 'Let more people in', 'Stop']],
+  ['running', 'block', ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop']],
   ['decided', 'block', ['Make it the content', 'Discard winner']],
   ['archived', 'page', ['Delete test']],
 ] as const)('%s %s has the existing actions in the Shell header', (status, kind, labels) => {

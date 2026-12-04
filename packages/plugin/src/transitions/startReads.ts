@@ -22,7 +22,8 @@ export async function readStartPeers(req: PayloadRequest, where: { layer: { equa
   for (let page = 1; ; page++) {
     const usage = await findStartDocuments(req, { collection: 'xp-experiments', depth: 0, limit: 100, page,
       where: { and: [where, { status: { in: OCCUPYING_STATUSES } }] } }, system)
-    peers.push(...usage.docs as typeof peers)
+    peers.push(...(usage.docs as Array<typeof peers[number] & { schedule?: { timeZone?: string | null } }>).map(doc =>
+      ({ ...doc, scheduleTimeZone: doc.schedule?.timeZone })))
     if (!usage.hasNextPage) return peers
   }
 }

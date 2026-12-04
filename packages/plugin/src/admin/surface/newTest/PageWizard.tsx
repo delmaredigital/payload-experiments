@@ -17,9 +17,11 @@ import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { pageStepCopy } from '../../../testSurface/copy/pages.js'
 import { READINESS, nextStep, pageReadinessContext, readinessArm } from '../../../testSurface/surface/readiness/readiness.model.js'
 import { FieldErrors } from '../../../testSurface/surface/test/fields.js'
+import { ScheduleSection } from '../../../testSurface/surface/test/ScheduleSection.js'
+import { useScheduleClock } from '../../../testSurface/format/useScheduleClock.js'
 import { actionWaitMessage, SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
 import { availableActions, type ExperimentAction } from '../../../testSurface/actions/actions.model.js'
-import { ConfirmAction } from '../../../testSurface/surface/readiness/ActionDialogs.js'
+import { LifecycleDialog } from '../../../testSurface/actions/LifecycleAction.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { Select } from '../../../ui/Select.js'
@@ -33,6 +35,7 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
   const [confirmation, setConfirmation] = useState<ExperimentAction | null>(null)
   const [step, setStep] = useState(collections.length > 1 ? 'collection' : 'control')
   const test = useTestDocument(id, { apiRoute: surface.apiRoute, contentLocale: surface.contentLocale })
+  const now = useScheduleClock(test.doc ? [test.doc] : [], surface.timeZone)
   const testUrl = formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(id))}` })
   useEffect(() => { if (step === 'review') void test.refreshPreflight() }, [step, test.refreshPreflight])
   const leave = () => router.push(testUrl)
@@ -46,7 +49,7 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
   const ctx = pageReadinessContext(doc, test.preflight, surface)
   const next = nextStep(test.preflight, ctx)
   const ready = readyToStart(test, surface.editorPlacementMessage)
-  const start = ready ? availableActions({ ...doc, canManage: surface.canManage }).find(action => action.id === 'start') : undefined
+  const start = ready ? availableActions({ ...doc, now, timeZone: surface.timeZone, canManage: surface.canManage }).find(action => action.id === 'start') : undefined
   const busy = test.hasUnsaved || test.saving === 'saving' || copying
   const jump = (section: string, key?: string) => {
     if (section === 'versions') setStep(key ?? arms.find(item => !item.pageTarget)?.key ?? 'control')
@@ -66,6 +69,7 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
         {collections.map(entry => <option key={entry.slug} value={entry.slug}>{entry.label}</option>)}
       </Select>
     </div> : step === 'review' ? <div className="xp-page-wizard-review">
+      <ScheduleSection test={test} surface={surface} />
       <ul>{test.preflight?.checks.map((check, index) => {
         if (!Object.hasOwn(READINESS, check.code)) return check.ok ? null : <li key={`${check.code}/${index}`}>{SURFACE_COPY.next}</li>
         const row = READINESS[check.code]
@@ -76,7 +80,7 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
       {!test.statusReadPending && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
         ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
-      {confirmation ? <ConfirmAction test={test} surface={surface} action={confirmation} winnerLabel="" onClose={() => setConfirmation(null)} onSuccess={leave} /> : null}
+      {confirmation ? <LifecycleDialog test={test} surface={surface} action={confirmation} onClose={() => setConfirmation(null)} onSuccess={leave} /> : null}
     </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection && arm ? <CopyRoute key={`${collection.slug}/${arm?.key}`} collection={collection} arm={arm} test={test} surface={surface} onBusy={setCopying}>{picker}</CopyRoute> : null}
     {arm ? <FieldErrors test={test} path={`arms.${doc.arms.findIndex(item => item.key === arm.key)}.pageTarget`} /> : null}
     <div className="xp-new-test-actions">

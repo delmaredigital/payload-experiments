@@ -7,6 +7,7 @@ import type { ArmSlot } from '../../types/puck.js'
 import { slotLabels } from '../copy.js'
 import type { EditorExperiment } from './editor.model.js'
 import { editorCopy, writeRefusal } from './copy.js'
+import { displayStatus } from '../../testSurface/labels.js'
 
 export class ArmWriteError extends Error {}
 
@@ -59,7 +60,8 @@ export async function writeArms(url: string, transform: (arms: Arm[]) => Arm[], 
   if (accepted.updatedAt !== fresh.updatedAt) throw new ArmWriteError(editorCopy.staleEdit)
   if (draftOnly && fresh.status !== 'draft') throw new ArmWriteError(editorCopy.draftOnly)
   if (fresh.status !== 'draft' && fresh.status !== 'stopped') {
-    throw new ArmWriteError(editorCopy.locked[fresh.status === 'paused' ? 'running' : fresh.status]) // 0.5 T3/T8 refines
+    const status = displayStatus(fresh)
+    throw new ArmWriteError(status === 'draft' || status === 'stopped' ? editorCopy.lockedGeneric : editorCopy.locked[status])
   }
   if (!fresh.updatedAt || !Array.isArray(fresh.arms)) throw new ArmWriteError(editorCopy.writeUnreadable)
   const arms = withSlotsFor(transform(fresh.arms), 'block')

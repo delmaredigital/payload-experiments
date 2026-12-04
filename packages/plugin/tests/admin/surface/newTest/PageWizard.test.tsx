@@ -116,6 +116,21 @@ test.each([false, true])('Review either confirms Start or jumps to the affected 
     await screen.findByRole('option', { name: /Welcome/ })
   }
 })
+
+test('Review saves the schedule through the document session before enabling Schedule', async () => {
+  const api = server()
+  render(<PageWizard id="xp1" surface={{ ...surface, timeZone: 'America/New_York' }} />)
+  await screen.findByText('Choose the page visitors see today.')
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  await screen.findByRole('heading', { name: 'When it runs' })
+  fireEvent.change(screen.getByLabelText('Start date and time (optional)'), { target: { value: '2099-12-18T09:00' } })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+  const schedule = await screen.findByRole<HTMLButtonElement>('button', { name: 'Schedule' })
+  await waitFor(() => expect(schedule.disabled).toBe(false))
+  expect(api.stored().schedule).toEqual({ startAt: '2099-12-18T14:00:00.000Z', endAt: null, timeZone: 'America/New_York', windows: [] })
+})
 test.each([false, true])('Review refreshes readiness once on return and ignores a late refusal (tab hidden: %s)', async hidden => {
   const api = server()
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')

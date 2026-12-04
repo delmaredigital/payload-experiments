@@ -2,6 +2,7 @@
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../testSurface/readinessRead.js'
 import { METRICS_COPY } from '../../testSurface/copy/metrics.js'
+import { useScheduleClock } from '../../testSurface/format/useScheduleClock.js'
 import { useState } from 'react'
 import { Banner } from '../../ui/Feedback.js'
 import type { ActionTestApi, SurfaceProps } from '../../testSurface/surface/contracts.js'
@@ -13,8 +14,9 @@ import { actionWaitMessage } from '../../testSurface/surface/readiness/SaveStatu
 export function QuickTestActions({ test, surface }: { test: ActionTestApi; surface: SurfaceProps }) {
   const [confirm, setConfirm] = useState<ExperimentAction | null>(null)
   const doc = test.doc!
-  const actions = availableActions({ ...doc, canManage: surface.canManage, canReadResults: surface.canReadResults })
-    .filter(action => doc.status === 'running' || action.id === 'start')
+  const now = useScheduleClock([doc], surface.timeZone)
+  const actions = availableActions({ ...doc, now, timeZone: surface.timeZone, canManage: surface.canManage, canReadResults: surface.canReadResults })
+    .filter(action => doc.status === 'running' || doc.status === 'paused' || action.id === 'start')
   const start = actions.some(action => action.id === 'start')
   const startVisible = start && readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
   const ready = canStartTest(test, surface.editorPlacementMessage)

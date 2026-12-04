@@ -144,7 +144,7 @@ for (const code of Object.keys(fixtures) as ReadinessCode[]) {
 test('header first, then contract section order, rather than checkStart order', () => {
   const codes: ReadinessCode[] = ['no-planned-duration', 'invalid-targeting-rule', 'no-primary-metric', 'empty-slot', 'flag-no-point', 'page-user-unit']
   const checks = codes.map(code => ({ code, ok: false }))
-  const expected = ['header', ...SECTION_ORDER.filter(section => section !== 'advanced')]
+  const expected = ['header', ...SECTION_ORDER.filter(section => section !== 'advanced' && section !== 'schedule')]
   for (const section of expected) {
     const next = nextStep(preflight(checks), ctx)!
     expect(next.section).toBe(section)
@@ -154,10 +154,10 @@ test('header first, then contract section order, rather than checkStart order', 
   expect(nextStep(preflight([{ code: 'invalid-status', ok: false }]), ctx)).toBeNull()
 })
 test('sectionDone uses failing checks only and keeps the unvisited audience neutral', () => {
-  expect(sectionDone({ preflight: null })).toEqual({ what: false, versions: false, win: false, who: false, length: false, advanced: true })
+  expect(sectionDone({ preflight: null })).toEqual({ what: false, versions: false, win: false, who: false, length: false, schedule: false, advanced: true })
   expect(sectionDone({ preflight: preflight() })).toEqual(Object.fromEntries(SECTION_ORDER.map(section => [section, true])))
   expect(sectionDone({ preflight: preflight([{ code: 'empty-slot', ok: false }, { code: 'no-primary-metric', ok: true }, { code: 'undeclared-targeting-key', ok: false }]) }))
-    .toEqual({ what: true, versions: false, win: true, who: false, length: true, advanced: true })
+    .toEqual({ what: true, versions: false, win: true, who: false, length: true, schedule: true, advanced: true })
 })
 test('fills both people types, direct detail messages, and missing placement groups', () => {
   expect(READINESS['unit-source-mismatch'].next(null, { ...ctx, unitType: 'user' })).toBe("This goal can't be measured for signed-in users. Choose another goal.")

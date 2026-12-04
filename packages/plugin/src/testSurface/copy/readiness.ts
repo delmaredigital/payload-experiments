@@ -1,5 +1,5 @@
+import { isValidTimeZone } from '../../schedule/activeTime.js'
 import { controlVersionName } from '../../labels/arms.js'
-import { formatDate } from '../format/date.js'
 import type { OccupiedInRangeDetail } from '../../types/endpoints.js'
 
 export const PLACEMENT_FAILURE_COPY = {
@@ -57,8 +57,17 @@ export const unsupportedContentCopy = (page: string) => `${page} has more than o
 export const pageInUseCopy = (path: string, version = false, label?: string) => version
   ? `${path} is already in another running or decided test. Make a new copy of ${controlVersionName(label)} for this version, or finish that test first.`
   : `Another running or decided test already uses ${path}. Choose a different page, or finish that test first.`
-export const occupiedInRangeCopy = (detail: OccupiedInRangeDetail, place: 'page' | 'setting' | 'traffic group') =>
-  `${detail.otherTestName} uses this ${place} from ${formatDate(detail.from)}.`
+export function occupiedInRangeCopy(detail: Pick<OccupiedInRangeDetail, 'otherTestName' | 'from' | 'place' | 'timeZone'>, place = detail.place ?? 'page') {
+  const zone = detail.timeZone && isValidTimeZone(detail.timeZone) ? detail.timeZone : 'UTC'
+  const from = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(new Date(detail.from))
+  return `${detail.otherTestName} uses this ${place} from ${from}.`
+}
+export function occupancyMessage(value?: unknown) {
+  if (!value || typeof value !== 'object') return undefined
+  const { otherTestName, from, place, timeZone } = value as Partial<OccupiedInRangeDetail>
+  if (typeof otherTestName !== 'string' || !otherTestName.trim() || typeof from !== 'string' || !Number.isFinite(Date.parse(from))) return undefined
+  return occupiedInRangeCopy({ otherTestName, from, timeZone, place: place === 'setting' || place === 'traffic group' ? place : 'page' })
+}
 export const scheduleOccupancyCopy = {
   invalidStart: 'Choose a valid start time.',
   pastEnd: 'Choose an end time after the test starts.',

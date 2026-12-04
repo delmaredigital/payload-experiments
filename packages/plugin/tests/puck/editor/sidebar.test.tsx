@@ -285,7 +285,7 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s s
   expect(rendered).toEqual(model.filter(action => status === 'running' || action.id === 'start').map(action => action.label))
   expect(screen.queryAllByText(/Changing this content mid-test|Editing content during the test mixes/)).toHaveLength(status === 'running' ? 1 : 0)
   if (status === 'running') {
-    expect(rendered).toEqual(['Decide', 'Add a goal', 'Let more people in', 'Stop'])
+    expect(rendered).toEqual(['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'])
     expect(fields().getByRole('button', { name: 'Decide' }).classList.contains('xp-ui-button--primary')).toBe(true)
     expect(fields().getByRole('button', { name: 'Stop' }).classList.contains('xp-ui-button--danger')).toBe(true)
     const row = (await fields().findByText('Collecting')).closest<HTMLElement>('.xp-slot-readout-bar')!

@@ -10,6 +10,8 @@ import { publishOutlineVersion } from './outlineVersion.js'
 import { LeftoverVersions } from './LeftoverVersions.js'
 import type { Arm, ArmKey, DocId } from '../../types/contracts.js'
 import { Button } from '../../ui/Button.js'
+import { useScheduleClock } from '../../testSurface/format/useScheduleClock.js'
+import { scheduleStatus } from '../../testSurface/format/scheduleStatus.js'
 import { StatusChip } from '../../ui/StatusChip.js'
 import { Banner } from '../../ui/Banner.js'
 import { Tabs } from '../../ui/Tabs.js'
@@ -499,7 +501,9 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     ? editorContentNotice(currentPreflight, pageReadinessContext(quickTest.doc, currentPreflight, surface)) : undefined
   usePlacementNotice(api, experimentId, canManage ? placementNotice ?? contentNotice : undefined, contentLocale)
   usePageSaveReadiness(api, sidebar && canManage ? experimentId : undefined, editorPage, contentLocale)
-  const runningInSidebar = !!(sidebar && showVersions && experiment.status === 'running' && !statusChanged)
+  const now = useScheduleClock(experiment ? [experiment] : [], surface?.timeZone)
+  const schedule = experiment && !statusChanged ? scheduleStatus(experiment, now, currentPreflight?.timing, surface?.timeZone) : undefined
+  const runningInSidebar = !!(sidebar && showVersions && (schedule?.status === 'running' || schedule?.status === 'scheduled'))
   const runningPlacement = runningInSidebar && canManage && !quickTest.preflightRead?.message ? placementMessage : undefined
   const placementNoticeView = (inSidebar: boolean) => <>
     {nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}
@@ -520,7 +524,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         : experimentId === undefined && resultsOnly ? <p className="xp-ui-help">{editorCopy.setupForbidden}</p>
         : experimentId === undefined && noAccess ? <p className="xp-ui-help">{pickerCopy.forbiddenUnbound}</p>
         : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : runningInSidebar ? null : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
-        {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
+        {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : schedule?.status === 'scheduled'
+          ? schedule.line : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
         {!statusChanged && experiment?.status === 'archived' ? <>
           <p>{editorCopy.archivedStepsWhy}</p>
           <ol>{editorCopy.archivedSteps.map(step => <li key={step}>{step}</li>)}</ol>
@@ -528,7 +533,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
       </Banner>
 
   const versionLockMessage = editable || !experiment ? undefined : canManage
-    ? editorCopy.locked[experiment.status as keyof typeof editorCopy.locked] ?? editorCopy.lockedGeneric
+    ? editorCopy.locked[(schedule?.status ?? experiment.status) as keyof typeof editorCopy.locked] ?? editorCopy.lockedGeneric
     : editorCopy.readOnlyVersions
 
   const removeDialog = removing?.key === bindingKey ? <RemoveVersion name={experiment?.name} count={countSlotBlocks(getPuck().getItemById(props.id)?.props[removing.arm.key])} shared={locallyShared ? true : result?.shared} arm={removing.arm} writes={writes} onRemove={removeContent} onClose={() => setRemoving(null)} /> : null
@@ -541,7 +546,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     {sidebar ? <>
       {createPortal(<div onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
         <section aria-label={editorCopy.testGroup} tabIndex={-1} data-dialog-focus-scope><FieldGroup label={editorCopy.testGroup} collapsible={false}>
-          {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={experiment.status} /> : null}</div> : null}
+          {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={schedule?.status ?? experiment.status} /> : null}</div> : null}
+          {schedule?.line ? <p className="xp-ui-help" role="status">{schedule.line}</p> : null}
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView(true)}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
@@ -608,7 +614,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           }
         }}>
         <h3 className={experimentId === undefined || result?.missing ? "xp-slot-title xp-slot-title-sentence" : "xp-slot-title"} title={experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}>{experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}</h3>
-        {experiment && !statusChanged ? <StatusChip status={experiment.status} /> : null}
+        {experiment && !statusChanged ? <StatusChip status={schedule?.status ?? experiment.status} /> : null}
       </header>
       {canSetUp || result?.missing ? null : accessNotice}
       {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}

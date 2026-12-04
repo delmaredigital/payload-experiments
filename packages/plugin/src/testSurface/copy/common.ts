@@ -1,4 +1,4 @@
-import { unpublishedPlacementsCopy } from './readiness.js'
+import { occupancyMessage, unpublishedPlacementsCopy } from './readiness.js'
 
 export const API_MESSAGES = {
   testAlreadyDeleted: 'This test was already deleted. Reload the page.',
@@ -22,6 +22,8 @@ export const API_MESSAGES = {
 export const LOCKED_MESSAGES = {
   creation: 'Set when the test was created.',
   running: 'Locked while the test is running. Stop the test to change this.',
+  paused: 'Locked while the test is paused. Stop the test to change this.',
+  scheduled: 'Cancel the schedule to change this.',
   runningAllocation: 'To include more people, use "Let more people in" at the bottom of the page. To include fewer, stop the test; the change applies when you start it again.',
   runningMetrics: 'Use "Add a goal" to track another goal. The main goal is fixed for this round.',
   decided: 'Locked after the decision.',
@@ -38,6 +40,7 @@ export function refusalMessage(code: string | undefined, status: number, message
   if (code === 'commit-unverified') return API_MESSAGES.commitUnverified
   if (code === 'not-implemented' || status === 501) return API_MESSAGES.notImplemented
   if (mapped !== undefined) return mapped
+  if (code === 'occupied-in-range') return occupancyMessage(detail) ?? message ?? API_MESSAGES.failed
   if (code === 'placement-unpublished') return unpublishedPlacementsCopy(detail)
   return options?.fallback ?? (message || API_MESSAGES.failed)
 }
