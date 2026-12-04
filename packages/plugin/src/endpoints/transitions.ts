@@ -1,3 +1,4 @@
+import { buildCohortsNow } from '../transitions/buildCohorts.js'
 import type { PayloadRequest } from 'payload'
 import type { EndpointContext, ErrorEnvelope, RefusalCode } from '../types/endpoints.js'
 import { XpRefusal } from '../errors.js'
@@ -31,7 +32,7 @@ async function body(req: PayloadRequest): Promise<Record<string, unknown> | null
 }
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
 const validPhase = (phase: unknown) => phase === undefined || typeof phase === 'number' && Number.isSafeInteger(phase) && phase >= 0
-const conflictCodes = new Set<RefusalCode>(['round-changed', 'not-live', 'not-pausable', 'paused', 'schedule-started', 'occupied-in-range'])
+const conflictCodes = new Set<RefusalCode>(['round-changed', 'cohort-build-timeout', 'not-live', 'not-pausable', 'paused', 'schedule-started', 'occupied-in-range'])
 async function respond(req: PayloadRequest, action: (id: string | number) => Promise<unknown>) {
   const id = routeId(req)
   if (id === undefined) return Response.json({ errors: [{ code: 'not-found', message: 'Experiment not found' }] } satisfies ErrorEnvelope, { status: 404 })
@@ -45,6 +46,11 @@ export async function handleStart<TUser extends { id: string | number } = { id: 
   const value = await body(req)
   if (!value || !only(value, ['phase']) || !validPhase(value.phase)) return invalidBody()
   return respond(req, id => start(req, { ...value as RoundBody, experimentId: id, options: ctx.options }))
+}
+export async function handleBuildCohorts<TUser extends { id: string | number }>(req: PayloadRequest, ctx: EndpointContext<TUser>): Promise<Response> {
+  const value = await body(req)
+  if (!value || !only(value, [])) return invalidBody()
+  return respond(req, id => buildCohortsNow(req, id, ctx.options))
 }
 export async function handleAllocate<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, _ctx: EndpointContext<TUser>): Promise<Response> {
   const value = await body(req)

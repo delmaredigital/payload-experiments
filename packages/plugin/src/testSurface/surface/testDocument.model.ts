@@ -1,3 +1,4 @@
+import type { CohortRule } from '../../cohorts/rule.js'
 import { EDITABLE_BY_STATUS, isEditable } from '../../collections/experiments/editability.js'
 import { lockedReason } from '../lockedNotice.model.js'
 import type { EditableField } from '../../types/admin.js'
@@ -11,7 +12,7 @@ export interface TestDocument {
   startedAt?: string | null
   schedule?: { startAt?: string | null; endAt?: string | null; timeZone?: string | null; windows?: ScheduleWindow[] | null } | null
   hypothesis?: string | null
-  arms: Arm[]; targeting?: TargetingRule[] | null; allocation: number
+  arms: Arm[]; targeting?: Array<TargetingRule | CohortRule> | null; allocation: number
   pageCollection?: string | null
   flagPoint?: string | null; exposurePolicy: ExposurePolicy
   metrics?: { primary?: DocId | null; secondary?: DocId[] | null; guardrails?: DocId[] | null } | null

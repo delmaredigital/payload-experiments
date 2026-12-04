@@ -301,3 +301,23 @@ test('nested pairs with equal names retain distinct slug identities', () => {
   input.placements = [{ ...base, nestedTests: pairs }]
   expect(checkStart(input).find(check => check.code === 'nested-tests')?.detail).toEqual(pairs.map(pair => ({ collection: 'pages', id: 1, title: 'Home', ...pair })))
 })
+
+test('cohort readiness reports invalid source, disabled lookup, open negative goal and a cycle', () => {
+  const input = ready()
+  const goal = { metricId: '2', completed: false }
+  input.experiment.targeting = [{ kind: 'cohort', experiment: '7', phase: 'latest', arms: ['variantA'], goal, include: true }]
+  const failures = () => checkStart(input).filter(row => !row.ok)
+  expect(failures()).toContainEqual({ code: 'cohort-lookup-missing', ok: false })
+  input.cohortFacts = { proxyLookup: true, now: new Date('2026-12-01T12:00:00Z'), cutoff: new Date('2026-11-01'), rules: new Map() }
+  expect(failures()).toEqual([{ code: 'cohort-source-invalid', ok: false, detail: { rule: 0, reason: 'source' } }])
+  const phase: import('../../src/db/snapshots.js').ResultsPhase = { experiment: 7, phase: 2, phaseKind: 'test',
+    startedAt: '2026-11-29T00:00:00Z', endedAt: '2026-12-01T00:00:00Z', seed: 'source|', arms: defaultArms('code'), allocation: 100,
+    metricDefinitions: [{ metricId: 2, name: 'Signup', kind: 'binomial', role: 'primary', source: 'events:signup',
+      direction: 'increase', attributionWindowHours: 168, minSampleSize: 100 }],
+    analysis: { method: 'sequential', cuped: 'off', minExposuresPerArm: 100, plannedDurationDays: 14 } }
+  input.cohortFacts.rules.set(0, { source: { phase, unitType: 'visitor' }, cycle: true, hasExposure: true })
+  expect(failures().map(row => row.code)).toEqual(['cohort-cycle', 'cohort-source-open'])
+  input.cohortFacts.now = new Date('2026-12-02T00:00:00Z')
+  input.cohortFacts.rules.get(0)!.cycle = false
+  expect(failures()).toEqual([])
+})

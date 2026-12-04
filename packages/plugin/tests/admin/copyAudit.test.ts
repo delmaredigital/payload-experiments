@@ -107,6 +107,10 @@ const samples: Record<string, unknown[][]> = {
     ['placement-unpublished', 422, undefined, undefined, [{ title: 'Home' }]],
   ],
   decideCopy: [['Example', false, false], ['Example', true, false], ['Example', false, true]],
+  cohortRuleSummary: [
+    [{ kind: 'cohort', experiment: '7', phase: 'latest', arms: ['control'], include: false }],
+    [{ kind: 'cohort', experiment: '7', phase: 2, arms: ['variantA', 'variantB'], goal: { metricId: '4', completed: false }, include: true }],
+  ],
   makeContentCopy: [['Example', 'flag'], ['Example', 'block'], ['Example', 'page']],
   deleteStatusCopy: [['running'], ['stopped'], ['decided', 'block'], ['decided', 'code'], ['decided'], ['draft']],
   morePages: [[1], [2]], changedPages: [[1], [2]], unreadablePages: [[1, 1], [2, 2], [1, 2]],

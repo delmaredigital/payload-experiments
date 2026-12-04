@@ -10,10 +10,10 @@ const directory = new URL('../_fixtures/snapshots/', import.meta.url)
 const names = readdirSync(directory).filter(name => name.endsWith('.json'))
 const fixture = (name: string): Snapshot => JSON.parse(readFileSync(new URL(name, directory), 'utf8'))
 
-test.each(names)('shared %s validates with winnerArm and minExposuresPerArm', name => {
+test.each(names)('shared %s validates and gets a default cohort exit count', name => {
   const value = fixture(name)
   expect(() => validateSnapshot(value)).not.toThrow()
-  expect(assembleSnapshot(value)).toBe(value)
+  expect(assembleSnapshot(value)).toEqual({ ...value, exposures: { ...value.exposures, cohortExits: 0 } })
 })
 
 test('missing fields, non-finite moments and missing rollout winner are rejected', () => {

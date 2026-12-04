@@ -833,3 +833,106 @@ test('Start names both tests when nesting appears only in the locked rescan', as
     message: "On Landing: “Headline test” is inside a version of “Layout test”. A test can't go inside another test's version. Move “Headline test” out of that version before you start either test." })
   expect(f.payload.documents['xp-phases']).toEqual([])
 }, 5000)
+
+function cohortFixture() {
+  const context = fixture()
+  const { options, payload, experiment, executor } = context
+  options.cohorts = { proxyLookup: true }
+  experiment.targeting = [{ attribute: 'country', op: 'eq', value: 'US' },
+    { kind: 'cohort', sourceExperiment: 7, arms: ['variantA', 'control'], include: true }]
+  payload.documents['xp-experiments']!.push({ id: '7', status: 'stopped', kind: 'code', slug: 'earlier' })
+  const existing = executor.query
+  executor.query = async <R>(sql: string, params: unknown[] = []) => {
+    const original = await existing<R>(sql, params)
+    let rows: unknown[] | undefined
+    if (sql.includes('AS "unitType"')) rows = [{ unitType: 'visitor', phase: { phaseKind: 'test', experiment: 7, phase: 3,
+      startedAt: '2026-10-30T06:00:00Z', arms: defaultArms('code') } }]
+    if (sql.includes('AS present')) rows = [{ present: true }]
+    if (sql.includes('current_setting(\'statement_timeout\')')) rows = [{ timeout: '10s' }]
+    if (sql.includes('AS key') && sql.includes('xp_cohorts')) rows = [{ closed: true, members: 19 }]
+    return rows ? { rows: rows as R[], rowCount: rows.length } : original
+  }
+  return context
+}
+
+test('Start freezes latest test round and reuses a closed registry row, omitting the test from the manifest', async () => {
+  const { req, payload, options, manifests, executor } = cohortFixture()
+  const restRequest = Object.assign(new Request('https://example.test/api/xp/experiments/1/start', {
+    method: 'POST', headers: { 'X-Manager-Scope': 'site' },
+  }), { payload, context: req.context, user: req.user, transactionID: req.transactionID }) as unknown as typeof req
+  await start(restRequest, { experimentId: 1, options })
+  const sourceRead = payload.calls.find(call => call.method === 'find' && JSON.stringify(call.args.where) === '{"id":{"equals":"7"}}')
+  expect(sourceRead?.args.overrideAccess).toBe(false)
+  const readReq = sourceRead?.args.req as typeof req
+  expect(readReq.headers.get('X-Manager-Scope')).toBe('site')
+  expect(readReq.transactionID).toBeUndefined()
+  expect(payload.documents['xp-phases']![0]).toMatchObject({ targeting: [
+    { attribute: 'country', type: 'string' },
+    { kind: 'cohort', experiment: '7', phase: 3, arms: ['control', 'variantA'], include: true, key: expect.stringMatching(/^[a-f0-9]{16}$/) },
+  ] })
+  expect(manifests[0]).toMatchObject({ experiments: [] })
+  const sql = executor.calls.map(call => call.text)
+  expect(sql.filter(text => text.includes("hashtext('xp:cohort')"))).toHaveLength(1)
+  expect(sql.some(text => text.includes('INSERT INTO "xp_cohort_members"'))).toBe(false)
+  expect(executor.calls).toContainEqual(expect.objectContaining({ params: ['10s'] }))
+})
+
+test('Start refuses a cohort if the proxy lookup has not been declared', async () => {
+  const { req, options } = cohortFixture()
+  delete options.cohorts
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'cohort-lookup-missing', status: 422 })
+})
+
+test('scheduling builds a live cohort before publishing the future round', async () => {
+  const { req, options, payload, experiment, executor } = cohortFixture()
+  const startAt = new Date(Date.now() + 86_400_000).toISOString()
+  experiment.schedule = { timeZone: 'UTC', startAt }
+  const query = executor.query
+  executor.query = async <R>(text: string, params?: unknown[]) => {
+    const result = await query<R>(text, params)
+    if (text.includes('AS key') && text.includes('xp_cohorts')) return { rows: [], rowCount: 0 }
+    if (text.includes('AS member_count')) return { rows: [{ member_count: 19 }] as R[], rowCount: 1 }
+    return result
+  }
+
+  const result = await start(req, { experimentId: 1, options })
+  expect(result.doc).toMatchObject({ status: 'running', startedAt: startAt, claimFrom: startAt })
+  const registry = executor.calls.find(call => call.text.includes('INSERT INTO "xp_cohorts"'))!
+  expect(registry.params).toEqual([expect.stringMatching(/^[a-f0-9]{16}$/), expect.any(String), false, 19, expect.any(String)])
+  expect(payload.documents['xp-phases']![0]).toMatchObject({
+    startedAt: startAt, schedule: { startAt }, targeting: [expect.anything(), { key: registry.params[0], phase: 3 }],
+  })
+  const locks = executor.calls.filter(call => call.text.includes('pg_advisory_xact_lock')).map(call => call.text.match(/xp:[a-z-]+/)?.[0])
+  expect(locks).toEqual(['xp:experiment', 'xp:cohort-erasure', 'xp:cohort', 'xp:state'])
+  expect(executor.calls.indexOf(registry)).toBeLessThan(executor.calls.findIndex(call => call.text.includes("hashtext('xp:state')")))
+})
+
+test('Start maps a cancelled cohort statement to a conflict before writing the phase', async () => {
+  const { req, options, payload, executor } = cohortFixture()
+  const query = executor.query
+  executor.query = async <R>(text: string, params?: unknown[]) => {
+    if (text.includes("hashtext('xp:cohort')")) throw Object.assign(new Error('statement timed out'), { code: '57014' })
+    return query<R>(text, params)
+  }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code: 'cohort-build-timeout', status: 409 })
+  expect(payload.documents['xp-phases']).toEqual([])
+})
+
+test.each(['cohort-source-invalid', 'cohort-cycle', 'cohort-source-open'] as const)('Start refuses %s before creating a round', async code => {
+  const { req, options, payload, experiment, executor } = cohortFixture()
+  if (code === 'cohort-source-invalid') payload.documents['xp-experiments']!.pop()
+  if (code === 'cohort-source-open') Object.assign((experiment.targeting as Record<string, unknown>[])[1]!, {
+    goalMetric: 2, goalCompleted: 'notCompleted',
+  })
+  const query = executor.query
+  executor.query = async <R>(text: string, params?: unknown[]) => {
+    const result = await query<R>(text, params)
+    if (code === 'cohort-cycle' && text.includes('AS source')) return { rows: [{ source: '1' }] as R[], rowCount: 1 }
+    if (code === 'cohort-source-open' && text.includes('AS "unitType"')) {
+      Object.assign((result.rows[0] as { phase: object }).phase, { metricDefinitions: [{ metricId: 2 }] })
+    }
+    return result
+  }
+  await expect(start(req, { experimentId: 1, options })).rejects.toMatchObject({ code, status: 422 })
+  expect(payload.documents['xp-phases']).toEqual([])
+})

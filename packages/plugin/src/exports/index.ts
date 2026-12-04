@@ -1,3 +1,4 @@
+export type { CohortRule, FrozenCohortRule } from '../cohorts/rule.js'
 export { createExperimentsPlugin } from '../plugin.js'
 export { isValidTimeZone } from '../options.js'
 export { defineFlagPoint, defineMetricSource } from '../define.js'

@@ -1,3 +1,6 @@
+import { isCohortRule, readCohortRule } from '../cohorts/rule.js'
+import { cohortRuleSummary } from '../testSurface/copy/cohorts.js'
+import { loadCohortFacts } from '../cohorts/readinessData.js'
 import { findDraftPageByPath } from './pageAddress.js'
 import { nestedPlacementNames, nameNestedPlacements } from './nestedPlacementNames.js'
 import { placementReader } from '../blocks/placementLocale.js'
@@ -82,7 +85,7 @@ const metricIds = (experiment: StartExperiment) => [experiment.metrics?.primary,
 /** Shared, request-scoped reads for summary; a failed row is null in tolerant mode.
  * Preflight/Start use the same builder and retain their throwing read behaviour.
  */
-export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false, system = false, { checkOccupancy = true, now = new Date() } = {}): Promise<Map<string, CheckStartInput | null>> {
+export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: PayloadRequest, options: ResolvedOptions<TUser>, experiments: StartExperiment[], tolerateErrors = false, system = false, { checkOccupancy = true, now = new Date(), readCohorts = true } = {}): Promise<Map<string, CheckStartInput | null>> {
   const ids = [...new Set(experiments.flatMap(metricIds))]
   const metrics = (async () => {
     if (!ids.length) return [] as StartMetric[]
@@ -107,6 +110,9 @@ export async function loadStartInputsBatch<TUser extends { id: DocId }>(req: Pay
       const input: CheckStartInput = { placementLocaleCodes: localization ? localization.localeCodes : undefined,
         placementLocale: req.locale ?? undefined, placementDefaultLocale: localization ? localization.defaultLocale : undefined,
         experiment, metrics: (await metrics).filter(metric => ownIds.has(String(metric.id))), metricSources: options.metricSources, flagPoints: options.flagPoints, attributeKeys: options.attributeKeys }
+      if (readCohorts && experiment.targeting?.some(isCohortRule)) {
+        input.cohortFacts = await loadCohortFacts(req, pooledExecutor(req.payload), experiment, options, system, now)
+      }
       const placementFailure = (cause: unknown): PlacementFailure => {
         const collection = experiment.flagPoint ?? 'xp-experiments'
         req.payload.logger.error({ err: safeError(cause), experimentId: experiment.id, collection, id: experiment.id }, 'Experiment placement lookup failed')
@@ -258,7 +264,8 @@ async function primaryHistory(source: MetricSource | undefined, now: Date) {
 export async function preflightData<TUser extends { id: DocId }>(req: PayloadRequest, { experimentId, options, placementLocale }: {
   experimentId: DocId; options: ResolvedOptions<TUser>; placementLocale?: string
 }, { now = new Date(), estimate = powerMetricWeeks }: PreflightDependencies = {}): Promise<PreflightResult | null> {
-  const input = await loadStartInputs(req, options, experimentId)
+  const experiment = await readStartInputExperiment(req, experimentId)
+  const input = experiment && (await loadStartInputsBatch(req, options, [experiment], false, false, { now })).get(String(experiment.id))
   if (!input) return null
   // Advisory title selection never changes the request used by scans or host adapters.
   if (placementLocale !== undefined) input.placementLocale = placementLocale
@@ -400,7 +407,18 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
         ...(placement.slug ? { slug: placement.slug } : {}), ...await placementUrls(options, placement, pendingPreviews, onPreviewFailure, previews) })
     }
   }
+  const cohortSummaries = (e.targeting ?? []).flatMap((row, index) => {
+    const rule = readCohortRule(row)
+    const fact = input.cohortFacts?.rules.get(index)
+    if (!rule || !fact?.source) return []
+    const phase = fact.source.phase
+    const goal = phase.metricDefinitions?.find(definition => String(definition.metricId) === rule.goal?.metricId)?.name
+    const summary = cohortRuleSummary(rule, { experiment: fact.sourceName,
+      arms: Object.fromEntries(phase.arms.map(arm => [arm.key, arm.label])), goal })
+    return [{ rule, summary }]
+  })
   return {
+    ...(cohortSummaries.length ? { cohortSummaries } : {}),
     document: { status: e.status, phase: e.phase, updatedAt: e.updatedAt },
     checks: checkStart(input),
     ...(e.schedule?.windows?.length && (e.schedule.timeZone || options.timeZone)

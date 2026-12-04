@@ -11,6 +11,14 @@ test.each(['proxy', 'runtimeProxy'])('%s value graph stays proxy-safe', name => 
   expect([...graph.bare, ...graph.dynamic].filter(name => /^(date-fns(?:-tz)?|luxon|dayjs|moment(?:-timezone)?)(?:\/|$)/.test(name))).toEqual([])
   if (name === 'proxy') expect(graph.files.some(file => file.endsWith('/schedule/activeTime.ts'))).toBe(true)
   expect(graph.files).toContain(entry)
+  expect(graph.files.some(file => file.endsWith('/cohorts/key.ts'))).toBe(false)
+})
+
+test('the reusable cohort identity query has a proxy-safe import graph', () => {
+  const entry = fileURLToPath(new URL('../../src/db/cohortMembership.ts', import.meta.url))
+  const graph = collectImports(entry)
+  expect([...graph.bare, ...graph.dynamic]).toEqual([])
+  expect(graph.files.some(file => file.endsWith('/db/executor.ts'))).toBe(false)
 })
 
 test.each(['rsc'])('%s value graph stays server-only and free of Puck', name => {

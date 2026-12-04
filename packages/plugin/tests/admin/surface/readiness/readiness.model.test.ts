@@ -43,6 +43,11 @@ const fixtures = {
   'version-page-unchecked': ['versions', '/variant', "Couldn't check whether /variant is published. Check that it is still published, or stop the test."],
   'page-user-unit': ['header', undefined, 'Whole-page tests count visitors. Create the test again counting visitors.'],
   'block-path-rule': ['who', { rules: [1] }, 'Remove the page-path rule in Who takes part; page block tests run on their page.'],
+  'cohort-source-invalid': ['who', { rule: 0, reason: 'arms' }, 'Check the earlier test, round, versions and goal for this audience.'],
+  'cohort-cycle': ['who', undefined, 'An earlier test in this audience also depends on this test.'],
+  'cohort-source-open': ['who', undefined, 'To use people who didn\'t complete a goal, wait until 24 hours after the earlier round ends.'],
+  'cohort-build-timeout': ['who', undefined, 'This audience needs more time. Build the audience, then start the test.'],
+  'cohort-lookup-missing': ['who', undefined, 'Ask your developer to connect earlier-test audiences to the experiments proxy.'],
   'invalid-targeting-rule': ['who', { attributes: ['country'] }, 'Fix the rule: country.'],
   'undeclared-targeting-key': ['who', { attributes: ['country'] }, "Remove the rule on country: it isn't available."],
   'weights-total': ['versions', [{ message: 'Group shares must total 100.' }], 'Fix the versions: Group shares must total 100.'],
@@ -115,18 +120,21 @@ test('removed placement has authored copy without detail or a link', () => {
   }
 }, 5_000) // Measured 1.876 ms locally; cap exceeds 3×.
 
-test('covers every literal start check and every member of both source unions (45 including health)', () => {
+test('covers every literal start check and every member of both source unions (50 including health)', () => {
   const source = readFileSync(new URL('../../../../src/transitions/checkStart.ts', import.meta.url), 'utf8')
   const endpoints = readFileSync(new URL('../../../../src/types/endpoints.ts', import.meta.url), 'utf8')
   const literals = [...source.matchAll(/add\('([^']+)'/g)].map(match => match[1])
   const readinessUnion = source.split('export type ReadinessCode = ArmIssueCode')[1]!.split('export interface')[0]!
   const armUnion = endpoints.split('export type ArmIssueCode =')[1]!.split('\n')[0]!
-  const members = [...`${readinessUnion} ${armUnion}`.matchAll(/'([^']+)'/g)].map(match => match[1])
+  const cohortSource = readFileSync(new URL('../../../../src/cohorts/readiness.ts', import.meta.url), 'utf8')
+  const cohortUnion = cohortSource.split('export type CohortReadinessCode =')[1]!.split('\n')[0]!
+  const cohortCodes = [...cohortSource.matchAll(/code: '([^']+)'/g)].map(match => match[1])
+  const members = [...`${readinessUnion} ${armUnion} ${cohortUnion}`.matchAll(/'([^']+)'/g)].map(match => match[1])
   expect(literals).toHaveLength(31)
   expect(ARM_CHECK_ORDER).toHaveLength(10)
-  expect(members).toHaveLength(45)
+  expect(members).toHaveLength(50)
   expect(Object.keys(READINESS).sort()).toEqual(members.sort())
-  expect(Object.keys(READINESS).sort()).toEqual([...literals, ...ARM_CHECK_ORDER, 'placement-unchecked', 'version-identical', 'version-page-unavailable', 'version-page-unchecked'].sort())
+  expect(Object.keys(READINESS).sort()).toEqual([...literals, ...ARM_CHECK_ORDER, ...cohortCodes, 'placement-unchecked', 'version-identical', 'version-page-unavailable', 'version-page-unchecked', 'cohort-build-timeout'].sort())
   expect(Object.keys(fixtures).sort()).toEqual(Object.keys(READINESS).sort())
 }, 5_000) // Measured 1.105 ms locally; cap exceeds 3×.
 test('block path readiness names the removal step', () => {

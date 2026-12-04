@@ -82,6 +82,7 @@ test('decided defaults to decision round, retains decision snapshot and offers s
   expect(response.snapshot.computedAt).toBe('2026-10-03T00:00:00Z')
   expect(response.decisionSnapshot.computedAt).toBe('2026-10-02T00:00:00Z')
   expect(response.decision).toEqual({ phase: 1, winnerArm: 'variantA' })
+  expect(response.snapshot.exposures.cohortExits).toBe(0)
   const snapshotReads = payload.calls.filter(call => call.args.collection === 'xp-results-snapshots')
   expect(snapshotReads).toHaveLength(1)
   expect(snapshotReads[0]!.args).toMatchObject({ limit: 3, where: { id: { in: [2, 3, 1] } } })

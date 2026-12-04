@@ -1,3 +1,4 @@
+import { withCohortExitDefault } from '../results/snapshot.js'
 import type { PayloadRequest } from 'payload'
 import type { EndpointContext, ErrorEnvelope, ResultsResponse, RefusalCode, PhaseSummary } from '../types/endpoints.js'
 import type { DocId } from '../types/contracts.js'
@@ -26,7 +27,9 @@ export async function readSnapshots(req: PayloadRequest, ids: DocId[], { per = '
     pagination: false, limit: seriesPhase === undefined ? snapshotIds.length : 0, sort: '-computedAt',
     where: seriesPhase === undefined ? { id: { in: snapshotIds } }
       : { and: [{ experiment: { in: ids } }, { phase: { equals: seriesPhase } }] } })
-  return (docs as unknown as SnapshotDocument[]).sort((a, b) => Date.parse(b.computedAt) - Date.parse(a.computedAt) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
+  return (docs as unknown as SnapshotDocument[])
+    .map(doc => ({ ...doc, snapshot: withCohortExitDefault(doc.snapshot) }))
+    .sort((a, b) => Date.parse(b.computedAt) - Date.parse(a.computedAt) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }
 
 export async function handleResults<TUser extends { id: string | number } = { id: string | number }>(req: PayloadRequest, { options }: EndpointContext<TUser>): Promise<Response> {

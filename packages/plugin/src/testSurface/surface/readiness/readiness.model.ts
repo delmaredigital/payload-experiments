@@ -1,3 +1,4 @@
+import { COHORT_COPY } from '../../copy/cohorts.js'
 import { nestedTestCopy } from '../../../puck/nestedTestCopy.js'
 import { SURFACE_COPY } from '../../copy/surface.js'
 import type { ReadinessCode, PreflightResult } from '../../../types/endpoints.js'
@@ -167,6 +168,11 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'version-page-unchecked': row('versions', detail => versionPageUncheckedCopy(text(detail, 'This page'))),
   'page-user-unit': row('header', () => C.pageVisitors),
   'block-path-rule': { ...row('who', () => C.blockPathRule), nextStep: C.removeRule },
+  'cohort-source-invalid': row('who', () => COHORT_COPY.invalid),
+  'cohort-cycle': row('who', () => COHORT_COPY.cycle),
+  'cohort-source-open': row('who', () => COHORT_COPY.open),
+  'cohort-lookup-missing': row('who', () => COHORT_COPY.lookup),
+  'cohort-build-timeout': row('who', () => COHORT_COPY.timeout),
   'invalid-targeting-rule': row('who', detail => {
     const attributes = object(detail).attributes
     return ruleNext(detailText(detail, Array.isArray(attributes) && attributes.length ? attributes.map(String).join(', ') : C.ruleFallback))

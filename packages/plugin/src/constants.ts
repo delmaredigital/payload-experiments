@@ -8,3 +8,5 @@ export const XP_MANIFEST_KEY_HEADER = 'x-xp-manifest-key'
 export const XP_REQUEST_HEADER = 'x-xp-request'
 export const XP_IF_UPDATED_AT_HEADER = 'x-xp-if-updated-at'
 export const USER_BROWSER_CONVERSION_PREFIX = 'conversion:cu:'
+
+export const COHORT_START_BUDGET_MS = 20_000

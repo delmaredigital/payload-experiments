@@ -66,6 +66,11 @@ export function sanitizeReadinessDetail(code: ReadinessCode, detail: unknown, dr
         || !Array.isArray(detail.placements) || !detail.placements.every(item => object(item) && arm(item.arm))) return undefined
       return { missing: detail.missing, placements: detail.placements.map(item => ({ arm: item.arm })) }
     }
+    case 'cohort-source-invalid':
+    case 'cohort-cycle':
+    case 'cohort-source-open':
+      return typeof detail === 'object' && detail !== null && 'rule' in detail && Number.isSafeInteger(detail.rule)
+        ? { rule: detail.rule, ...('reason' in detail && typeof detail.reason === 'string' ? { reason: detail.reason } : {}) } : undefined
     case 'undeclared-targeting-key':
     case 'invalid-targeting-rule':
       return object(detail) && Array.isArray(detail.attributes) && detail.attributes.length && detail.attributes.every(key)

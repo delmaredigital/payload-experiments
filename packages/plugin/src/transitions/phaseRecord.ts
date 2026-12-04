@@ -1,3 +1,4 @@
+import type { FrozenCohortRule } from '../cohorts/rule.js'
 import type { PayloadRequest } from 'payload'
 import type { Arm, DocId, TargetingRule } from '../types/contracts.js'
 import type { AllocationChange, ContentChange } from '../db/appends.js'
@@ -21,7 +22,7 @@ export interface PhaseRecord {
   arms: Arm[]
   allocation: number
   allocationChanges?: AllocationChange[]
-  targeting: TargetingRule[]
+  targeting: Array<TargetingRule | FrozenCohortRule>
   metricDefinitions?: Array<Record<string, unknown>>
   analysis?: Record<string, unknown> & { sequentialTuningParameter?: number | null }
   placementDocs?: import('../db/placements.js').PlacementDoc[] | null

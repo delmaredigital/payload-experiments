@@ -19,11 +19,13 @@ test('erase removes all three event branches and only the target identities in o
       { ...base, dedupeKey: 'linked', userId: undefined, unitId: 'linked' },
       { ...base, dedupeKey: 'other', userId: 'other', unitId: 'other-linked' },
       { ...base, dedupeKey: 'visitor-same-id', userId: undefined, unitId: 'user' }])
+    await exec.query("INSERT INTO xp_cohort_members (cohort_key, unit_id, built_at, entered_at) VALUES ('key','user',now(),now()), ('key','linked',now(),now()), ('key','other',now(),now())")
     await db.transaction(async tx => {
       const req = { payload: { db: { sessions: { own: { db: tx } } } }, transactionID: 'own' } as unknown as PayloadRequest
-      expect(await eraseUserRows(txExecutor(req), 'user')).toEqual({ identities: 1, events: 3 })
+      expect(await eraseUserRows(txExecutor(req), 'user')).toEqual({ identities: 1, events: 3, cohortMembers: 2 })
     })
     expect((await exec.query('SELECT dedupe_key FROM xp_events ORDER BY dedupe_key')).rows).toEqual([{ dedupe_key: 'other' }, { dedupe_key: 'visitor-same-id' }])
+    expect((await exec.query('SELECT unit_id FROM xp_cohort_members')).rows).toEqual([{ unit_id: 'other' }])
     expect((await exec.query('SELECT anonymous_id, user_id FROM xp_identities')).rows).toEqual([{ anonymous_id: 'other-linked', user_id: 'other' }])
   } finally { await close() }
 }, 60_000)
@@ -35,8 +37,8 @@ test('eraseUser owns commit/rollback and stringifies user ids', async () => {
   const rollbackTransaction = vi.fn()
   const verify = vi.fn().mockResolvedValue({ rows: [{ remaining: false }] })
   const payload = { db: { drizzle: { execute: verify }, beginTransaction, commitTransaction, rollbackTransaction, sessions: { own: { db: { execute } } } } } as unknown as Payload
-  expect(await eraseUser(payload, { userId: 42 as unknown as string })).toEqual({ identities: 0, events: 0 })
-  expect(JSON.stringify(execute.mock.calls[0])).toContain('42')
+  expect(await eraseUser(payload, { userId: 42 as unknown as string })).toEqual({ identities: 0, events: 0, cohortMembers: 0 })
+  expect(JSON.stringify(execute.mock.calls[1])).toContain('42')
   expect(commitTransaction).toHaveBeenCalledWith('own')
   expect(rollbackTransaction).not.toHaveBeenCalled()
   execute.mockRejectedValue(new Error('delete failed'))
@@ -47,7 +49,8 @@ test('eraseUser owns commit/rollback and stringifies user ids', async () => {
 })
 
 test('eraseUser rejects a swallowed commit failure when linked visitor events remain', async () => {
-  const execute = vi.fn().mockResolvedValueOnce({ rows: [{ anonymousId: 'linked' }] }).mockResolvedValue({ rows: [{ id: 1 }] })
+  const execute = vi.fn().mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ anonymousId: 'linked' }] }).mockResolvedValue({ rows: [{ id: 1 }] })
   const verify = vi.fn().mockResolvedValue({ rows: [{ remaining: true }] })
   const payload = { db: { beginTransaction: async () => 'own', commitTransaction: async () => undefined,
     rollbackTransaction: vi.fn(), sessions: { own: { db: { execute } } }, drizzle: { execute: verify } } } as unknown as Payload

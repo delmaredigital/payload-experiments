@@ -32,6 +32,16 @@ export function resolveOptions<TUser extends { id: string | number }>(input: Exp
     if (typeof access !== 'function') throw new Error(`Experiments access.${name} must be a function`)
   }
 
+  if (input.cohorts !== undefined) {
+    const cohorts = input.cohorts
+    if (!cohorts || typeof cohorts !== 'object' || Array.isArray(cohorts) || typeof cohorts.proxyLookup !== 'boolean') {
+      throw new Error('Experiments cohorts requires a boolean proxyLookup option')
+    }
+    for (const key of Object.keys(cohorts)) {
+      if (key !== 'proxyLookup') throw new Error(`Unknown experiments cohorts option: ${key}`)
+    }
+  }
+
   if (input.admin !== undefined) {
     const admin = input.admin
     if (!admin || typeof admin !== 'object' || Array.isArray(admin)) throw new Error('Experiments admin must be an object')

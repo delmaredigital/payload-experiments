@@ -316,12 +316,12 @@ test.each(['in', 'nin'] as const)('fixed-list %s targeting checkboxes keep curre
   const view = render(<TargetingSection {...p} />)
   fireEvent.click(screen.getByRole('checkbox', { name: 'US' }))
   expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [{ attribute: 'country', op, value: ['US'] }] })
-  p.test.doc!.targeting![0]!.value = ['US']
+  ;(p.test.doc!.targeting![0] as import('../../../../src/types/contracts.js').TargetingRule).value = ['US']
   view.rerender(<TargetingSection {...p} />)
   p.test.doc!.targeting!.push({ attribute: 'age', op: 'gte', value: 18 })
   fireEvent.click(screen.getByRole('checkbox', { name: 'CA' }))
   expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [{ attribute: 'country', op, value: ['US', 'CA'] }, { attribute: 'age', op: 'gte', value: 18 }] })
-  p.test.doc!.targeting![0]!.value = 'US, CA'
+  ;(p.test.doc!.targeting![0] as import('../../../../src/types/contracts.js').TargetingRule).value = 'US, CA'
   view.rerender(<TargetingSection {...p} />)
   expect((screen.getByRole('checkbox', { name: 'CA' }) as HTMLInputElement).checked).toBe(true)
   fireEvent.click(screen.getByRole('checkbox', { name: 'CA' }))
@@ -337,7 +337,7 @@ test('free-text in targeting renders chips, keeps current rules and saves arrays
   changeField(screen.getByRole('textbox', { name: 'Value' }), { target: { value: 'US' } })
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Value' }), { key: 'Enter' })
   expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [{ attribute: 'path', op: 'in', value: ['US'] }] })
-  p.test.doc!.targeting![0]!.value = ['US']
+  ;(p.test.doc!.targeting![0] as import('../../../../src/types/contracts.js').TargetingRule).value = ['US']
   view.rerender(<TargetingSection {...p} />)
   p.test.doc!.targeting!.push({ attribute: 'age', op: 'gte', value: 18 })
   changeField(screen.getByRole('textbox', { name: 'Value' }), { target: { value: 'CA' } })
@@ -836,4 +836,14 @@ test('same editor URL combines two published language rows', () => {
   p.test.preflight!.placements = ['English', 'French'].map(language => ({ collection: 'pages', id: 10, title: 'Home', detail: 'Published', locales: [language], ok: true, editorUrl: '/edit/shared' }))
   render(<pageBlockParts.VersionContent {...p} armIndex={0} />)
   expect(screen.getByRole('link', { name: 'Edit on page: Home (Published) · Languages: English, French' })).toBeTruthy()
+})
+
+test('saving an attribute rule leaves an earlier-test audience in its original position', () => {
+  const cohort = { id: 'stored-row', kind: 'cohort', sourceExperiment: 7, sourcePhase: null, arms: ['variantA'], include: true }
+  const p = props({ targeting: [cohort as unknown as import('../../../../src/cohorts/rule.js').CohortRule,
+    { attribute: 'age', op: 'gte', value: 18 }] })
+  render(<TargetingSection {...p} />)
+  blurChange('Value', '21')
+  expect(screen.getByText('People who saw Variant A in an earlier test (latest round)')).toBeTruthy()
+  expect(p.test.stage).toHaveBeenLastCalledWith({ targeting: [cohort, { attribute: 'age', op: 'gte', value: 21 }] })
 })

@@ -1,3 +1,4 @@
+import { isCohortRule, type FrozenCohortRule } from '../cohorts/rule.js'
 import type { PayloadRequest } from 'payload'
 import type { Arm, DocId, ExperimentKind, ExposurePolicy, Status, TargetingRule, UnitType } from '../types/contracts.js'
 import type { Manifest, ManifestExperiment } from '../types/manifest.js'
@@ -18,7 +19,7 @@ export interface ManifestCompileOptions {
 
 export interface ManifestPhase {
   phase: number; phaseKind: 'test' | 'rollout'; seed: string; arms: Arm[]
-  allocation: number; targeting: Array<TargetingRule & { type?: TypedTargetingRule['type'] }>; endedAt?: string | null
+  allocation: number; targeting: Array<(TargetingRule & { type?: TypedTargetingRule['type'] }) | FrozenCohortRule>; endedAt?: string | null
   startedAt?: string | null; schedule?: ExperimentSchedule | null; pauses?: PauseInterval[] | null
 }
 export interface ManifestInputExperiment {
@@ -133,8 +134,13 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
     }
     if (experiment.status !== 'running' && experiment.status !== 'decided') continue
     if (!phase) throw new Error(`Missing current phase for experiment ${experiment.slug}`)
+    if (phase.targeting?.some(isCohortRule)) {
+      onInvalid?.(experiment.slug, 'cohort-rule')
+      continue
+    }
     const targeting: TypedTargetingRule[] = []
     for (const rule of phase.targeting ?? []) {
+      if (isCohortRule(rule)) continue
       // Legacy phases have no stored type. Only those consult today's registry.
       const type = rule.type ?? (attributeKeys && Object.hasOwn(attributeKeys, rule.attribute) ? attributeKeys[rule.attribute]?.type : undefined)
       if (type !== 'string' && type !== 'number' && type !== 'boolean') break
