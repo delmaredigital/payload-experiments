@@ -2,23 +2,6 @@
 
 A/B testing for Payload CMS and Next.js, from the content you already manage. Test a block on a page, a whole page against another page, or a setting your developer makes testable. Pick a goal, including click goals you name and attach to buttons and links, then compare the Original with your new versions. Results appear in the admin: they count only people who actually saw the content, warn when traffic looks wrong, and check guardrail goals (goals you don't want to hurt). You pick a winner and can make it permanent. Your data stays in your own Postgres database. There is no vendor.
 
-> ⚠️ Upgrading to 0.4?
->
-> Follow the steps for your installed version in the [upgrade guide](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-040) and see the [0.4.0 release notes](https://github.com/delmaredigital/payload-experiments/blob/main/CHANGELOG.md#040---2026-12-03).
->
-> - **Coming from 0.2 or earlier** (including npm's previous `latest`, 0.1.0-rc.3), complete [To 0.2](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-02) and [To 0.3](https://plugins.delmaredigital.com/docs/experiments/upgrading#to-03) first.
-> - **Database.** From 0.3, run `payload migrate:create` for the four plugin columns and any Test block or `xpGoal` fields you adopt. Apply it with `payload migrate` and run `payload generate:importmap`.
-> - **Startup checks.** Reserve `click:` for click goals and use a shared publication status on registered collections by disabling `localizeStatus`. Rewrite hand-built Puck `experiment` strings to `{ id, slug }`.
-> - **PostgreSQL.** Set `transactionOptions.isolationLevel` to `'read committed'` or remove the override if the default is supported, as the app refuses to start otherwise. Use `READ COMMITTED` or its equivalent `READ UNCOMMITTED` for guarded transactions.
-> - **Content and publishing.** Retry busy saves, finish interacting tests before saving, and handle `409 invalid-status` on ineligible single-test deletes by asking managers to archive first. Publish draft-only block placements before Start and publish the Original and winner before deciding a stopped whole-page test.
-> - **Browser events and visitor cookies.** Match proxy and event handler cookie settings and cap `cookie.maxAgeDays` at 400. Plan for visitor IDs issued before 0.4 (all 0.3 and earlier IDs) to expire on January 7, 2028 at 00:00 UTC by default.
-> - **Browser event routing.** Serve events on the page's origin, preserve `Sec-Fetch-Site`, `Origin`, and `Referer`, and configure `events.origin` or Payload's public `serverURL`. Forward the public host and protocol through your reverse proxy.
-> - **Next.js.** Set `skipProxyUrlNormalize: true` and disable full prefetch on covered routes.
-> - **Rate limits and signing keys.** Set `events.rateLimit` and `rateLimitUnit`, or use `false` for requests limited upstream. Use signing keys of at least 32 characters, including rotation keys.
-> - **Deploy.** Deploy proxies and event handlers together, and drain older `trackConversion` writers before upgraded writers use the same table. Adopt 0.4 before starting tests, stop active tests across the upgrade, or disable deployment pinning such as Vercel Skew Protection.
-> - **TypeScript and UI tests.** Update exhaustive handlers for `RefusalCode`, `ReadinessCode`, and `SnapshotHealth`, and pass the required `editor` argument to `admin.editorUrl`. Replace `pages` with `blockPageCollections` in direct `TestsSurface` mounts and choose combobox options in UI tests that used native selects.
-> - **Version polling.** If you filter or rate-limit plugin routes upstream, allow the test version check at its polling cadence.
-
 ## Install
 
 ```bash
