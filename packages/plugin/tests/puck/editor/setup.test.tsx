@@ -9,7 +9,7 @@ import { createExperimentSlotEditor } from '../../../src/puck/editor/ExperimentS
 import { openConfigureTestDrawer } from '../../../src/puck/editor/ConfigureTestDrawer.js'
 vi.mock('../../../src/puck/editor/ConfigureTestDrawer.js', async original => ({
   ...await original<typeof import('../../../src/puck/editor/ConfigureTestDrawer.js')>(),
-  openConfigureTestDrawer: vi.fn(() => ({ close: vi.fn() })),
+  openConfigureTestDrawer: vi.fn(() => ({ close: vi.fn(), updateVersionContent: vi.fn() })),
 }))
 const config: Config = { components: { ExperimentSlot: createExperimentSlotEditor({ routes: { api: '/host-api', admin: '/manage' } }), Text: { render: () => <p>Content</p> } } }
 const block = { type: 'ExperimentSlot', props: { id: 'setup-block', experiment: null, control: [{ type: 'Text', props: { id: 'original' } }], variantA: [], variantB: [{ type: 'Text', props: { id: 'b' } }], variantC: [] } }
@@ -66,7 +66,8 @@ test.each([false, true])('one click creates populated versions, binds and opens 
   expect(payload.name).toBe(occupied ? 'Landing test 2' : 'Landing test')
   expect(payload.arms.map((arm: { key: string; weight: number }) => [arm.key, arm.weight])).toEqual([['control', 50], ['variantB', 50]])
   expect(read().getItemById('setup-block')?.props.experiment).toEqual({ id: 'created', slug: 'landing-test' })
-  expect(openConfigureTestDrawer).toHaveBeenCalledWith(expect.any(HTMLElement), { api: '/host-api', admin: '/manage' }, 'created')
+  expect(openConfigureTestDrawer).toHaveBeenCalledWith(expect.any(HTMLElement), { api: '/host-api', admin: '/manage' }, 'created',
+    { control: 'filled', variantA: 'empty', variantB: 'filled', variantC: 'empty' })
 })
 
 test('mount and insertion never create, and the sidebar offers existing-test selection', async () => {

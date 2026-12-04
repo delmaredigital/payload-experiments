@@ -25,6 +25,8 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 
 - Fixed: status, readiness, validation, copy and block messages use the test's own control label instead of always saying "the Original". Migration impact: update host tests and screenshots that match plugin UI strings.
 
+- Fixed: the Puck **Configure test** drawer shows which versions have content on the canvas, including before the page is saved. Migration impact: none.
+
 ## [0.4.0-rc.11] - 2026-12-03
 
 ### plugin

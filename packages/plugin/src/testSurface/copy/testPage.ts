@@ -28,6 +28,7 @@ export const TEST_PAGE = {
   onPage: 'Page:', openPage: 'Open page', published: 'Published', draft: 'Draft', editedOnPage: 'Versions are edited on the page.', editOnPage: 'Edit on page',
   empty: 'Empty', pageReady: 'Page ready', addPageAddress: 'Add a page address',
   ready: 'Content ready', emptySlot: 'Nothing in this slot yet', pageBinding: 'Each version is a whole page at its own address.',
+  partialSlotContent: 'Some slots empty',
   pageAddress: 'Page address', valueColumn: 'Value', label: 'Version label', weight: 'Share (%)',
   balanceHelp: 'Changing a share balances the other versions so the total stays at 100%.',
   addVersion: 'Add a version', addHoldout: 'Add a holdout', split: 'Split evenly', remove: 'Remove version',

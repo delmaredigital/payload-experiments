@@ -2,13 +2,13 @@
 
 import { createPortal } from 'react-dom'
 import { createUsePuck, useGetPuck, FieldGroup, type ComponentConfig } from '@puckeditor/core'
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { ArmSlot, ExperimentRef, ExperimentSlotProps } from '../../types/puck.js'
 import { defaultArms } from '../../arms/model.js'
 import { BLOCK_SLOTS } from '../../blocks/model.js'
 import { publishOutlineVersion } from './outlineVersion.js'
 import { LeftoverVersions } from './LeftoverVersions.js'
-import type { Arm, ArmKey } from '../../types/contracts.js'
+import type { Arm, ArmKey, DocId } from '../../types/contracts.js'
 import { Button } from '../../ui/Button.js'
 import { StatusChip } from '../../ui/StatusChip.js'
 import { Banner } from '../../ui/Banner.js'
@@ -27,7 +27,7 @@ import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { useReadinessPolling } from '../../testSurface/useReadinessPolling.js'
 import { PlacementNotice } from './PlacementNotice.js'
 import { QuickTestActions } from './QuickTestActions.js'
-import type { ActionTestApi } from '../../testSurface/surface/contracts.js'
+import type { ActionTestApi, BlockVersionContent } from '../../testSurface/surface/contracts.js'
 import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { BlockerList } from '../../testSurface/surface/readiness/BlockerList.js'
 import { resolvePuckRoutes, type PuckRoutes } from '../routes.js'
@@ -59,6 +59,31 @@ import './editor.css'
 
 const usePuckSelector = createUsePuck()
 type RenderProps = Parameters<ComponentConfig<ExperimentSlotProps>['render']>[0]
+
+function versionContentKey(state: ReturnType<ReturnType<typeof useGetPuck>>, id: DocId, sourceId: string): string {
+  const blocks = localPlacements(state.appState.data).get(String(id))
+  // Placement discovery also walks props that Puck may not index as editable slots.
+  const items = Array.from(blocks ?? []).filter(blockId => state.getSelectorForId(blockId)).map(blockId => state.getItemById(blockId))
+  if (!items.length && state.getSelectorForId(sourceId)) {
+    const source = state.getItemById(sourceId)
+    // A hidden block still has editable content even without a visible placement.
+    if (source && String(source.props.experiment?.id) === String(id)) items.push(source)
+  }
+  if (!items.length) return ''
+  return BLOCK_SLOTS.map(slot => {
+    const filled = items.filter(item => {
+      const content: unknown = item?.props[slot]
+      return Array.isArray(content) && content.length > 0
+    }).length
+    return filled === items.length ? 'filled' : filled > 0 ? 'partial' : 'empty'
+  }).join(',')
+}
+
+function readVersionContent(key: string): BlockVersionContent | undefined {
+  if (!key) return
+  const states = key.split(',') as Array<BlockVersionContent[ArmSlot]>
+  return Object.fromEntries(BLOCK_SLOTS.map((slot, index) => [slot, states[index]]))
+}
 
 class TestReadError extends Error {
   constructor(readonly status: number) { super('load') }
@@ -131,8 +156,8 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const setupBusy = useRef(false)
   const [settingUp, setSettingUp] = useState(false)
   const [setupError, setSetupError] = useState('')
-  const configuration = useRef<ReturnType<typeof openConfigureTestDrawer>>(undefined)
-  useEffect(() => () => configuration.current?.close(), [])
+  const configuration = useRef<{ id: DocId; drawer: ReturnType<typeof openConfigureTestDrawer> }>(undefined)
+  useEffect(() => () => configuration.current?.drawer.close(), [])
   const creation = useRef<ReturnType<typeof openCreateExperimentDrawer>>(undefined)
   useEffect(() => () => creation.current?.closeIfIdle(), [])
   // A non-empty variant is only overwritten after an explicit second confirmation.
@@ -232,8 +257,11 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   })
   const hidden = blockVisibility === 'hidden'
   const visibilityNotice = hidden ? editorCopy.hidden : blockVisibility ? editorCopy.hiddenOn(blockVisibility) : undefined
-  const locallyShared = usePuckSelector(state => experimentId !== undefined &&
-    (localPlacements(state.appState.data).get(String(experimentId))?.size ?? 0) > 1)
+  const localPlacement = usePuckSelector(state => {
+    const count = experimentId === undefined ? 0 : localPlacements(state.appState.data).get(String(experimentId))?.size ?? 0
+    return count > 1 ? 'multiple' : count === 1 ? 'single' : 'none'
+  })
+  const locallyShared = localPlacement === 'multiple'
 
   const result = experimentId === undefined || loaded?.id !== experimentId ? undefined : loaded
   const shared = locallyShared || result?.shared === true
@@ -417,8 +445,11 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     setupBusy.current = true; setSettingUp(true); setSetupError('')
     try {
       const created = await createBlockTest(api, pageTitle, await newTestArms())
-      if (bind(created)) configuration.current = openConfigureTestDrawer(source, { admin, api, contentLocale }, created.id)
-      else creation.current = openCreateExperimentDrawer(source, { admin, api }, { created, onCreate: () => false })
+      if (bind(created)) {
+        const content = readVersionContent(versionContentKey(getPuck(), created.id, props.id))
+        configuration.current?.drawer.close()
+        configuration.current = { id: created.id, drawer: openConfigureTestDrawer(source, { admin, api, contentLocale }, created.id, content) }
+      } else creation.current = openCreateExperimentDrawer(source, { admin, api }, { created, onCreate: () => false })
     } catch (cause) {
       if (isCurrentBinding()) setSetupError(cause instanceof CreateRefused ? cause.message : editorCopy.createError)
     } finally { setupBusy.current = false; if (isCurrentBinding()) setSettingUp(false) }
@@ -426,24 +457,15 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const savedPlacements = placements?.id === experimentId ? placements?.value : undefined
   const editorPage = currentPuckDocument(window.location.pathname, admin, savedPlacements)
   const placementMessage = hidden || statusChanged ? undefined : editorPlacementMessage(savedPlacements, editorPage, experiment?.status)
-  const versionContent = usePuckSelector(state => {
-    if (!editable || !sidebar || !editorPage || experimentId === undefined) return ''
-    const blocks = localPlacements(state.appState.data).get(String(experimentId))
-    if (!blocks?.size) return ''
-    const items = Array.from(blocks, id => state.getItemById(id))
-    return BLOCK_SLOTS.map(version => {
-      const filled = items.filter(item => {
-        const content = item?.props[version]
-        return Array.isArray(content) && content.length > 0
-      }).length
-      return filled === items.length ? 'filled' : filled > 0 ? 'partial' : 'empty'
-    }).join(',')
-  })
+  const contentKey = usePuckSelector(state => experimentId === undefined || !canManage || (!sidebar && configuration.current?.id !== experimentId)
+    ? '' : versionContentKey(state, experimentId, props.id))
+  const versionContent = useMemo(() => readVersionContent(contentKey), [contentKey])
+  useEffect(() => {
+    const opened = configuration.current
+    if (opened && opened.id === experimentId) opened.drawer.updateVersionContent(versionContent)
+  }, [experimentId, versionContent])
   const currentPreflight = preflight && preflight.id === experimentId && Array.isArray(preflight.value?.checks) ? preflight.value : null
-  const contentStates = versionContent.split(',') as Array<'filled' | 'partial' | 'empty'>
-  const livePage = editorPage && versionContent ? { ...editorPage,
-    versionContent: Object.fromEntries(BLOCK_SLOTS.map((slot, index) => [slot, contentStates[index]])),
-  } : editorPage
+  const livePage = editorPage && editable && sidebar && localPlacement !== 'none' ? { ...editorPage, versionContent } : editorPage
   const surface = access.surface ? { ...access.surface, editorPage: livePage, apiRoute: api, adminRoute: admin, editorPlacementMessage: placementMessage, contentLocale } : undefined
   const sidebarDrafts: ActionTestApi['fieldDrafts'] = {
     ...Object.fromEntries(Object.entries(weightEdits).map(([key, draft]) => [`weight:${key}`, draft])),
@@ -522,7 +544,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           {accessNotice}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView(true)}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
-          {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} /> : null}
+          {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} versionContent={versionContent} /> : null}
           {canManage && experiment && surface ? <QuickTestActions key={experimentId} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
           {experimentId === undefined && canManage ? <Button disabled={settingUp} onClick={() => setChoosing(true)}>{editorCopy.existingTest}</Button> : null}

@@ -23,7 +23,9 @@ function VersionContent({ test, surface, armIndex, summary }: SectionProps & { a
   const arm = test.doc?.arms[armIndex]
   if (!arm) return null
   if (arm.kind === 'holdout') return <span className="xp-content-chip">{holdoutContent(actionGroupLabel('control', test.doc?.arms.find(arm => arm.key === 'control')?.label))}</span>
-  const placements = test.preflight?.placements ?? []
+  const live = summary && arm.key !== 'holdout' ? surface.editorVersionContent?.[arm.key] : undefined
+  if (summary && !live) return null
+  const placements = summary ? [] : test.preflight?.placements ?? []
   const pages = placementPages(placements)
   const localized = pages.some(page => page.allLocales || page.locales?.length)
   const editPages = new Map<string, typeof pages>()
@@ -33,13 +35,14 @@ function VersionContent({ test, surface, armIndex, summary }: SectionProps & { a
     const group = editPages.get(key) ?? []
     group.push(page); editPages.set(key, group)
   }
-  const ready = placements.length > 0 && placements.every(placement => slotReady(placement, arm))
-  return <div className="xp-version-content"><span className={`xp-content-chip ${ready ? 'xp-content-ready' : 'xp-content-empty'}`}>{ready ? C.ready : C.empty}</span>
-    <div className="xp-ui-button-group">{!summary ? [...editPages.values()].map(group => {
+  const ready = live ? live === 'filled' : placements.length > 0 && placements.every(placement => slotReady(placement, arm))
+  const label = live === 'partial' ? C.partialSlotContent : ready ? C.ready : C.empty
+  return <div className="xp-version-content"><span className={`xp-content-chip ${ready ? 'xp-content-ready' : 'xp-content-empty'}`}>{label}</span>
+    <div className="xp-ui-button-group">{[...editPages.values()].map(group => {
       const page = group[0]!
       const label = localized ? `${C.editOnPage}: ${placementGroupLabel(group, surface.contentLanguageLabels)}` : C.editOnPage
       return <Button key={page.key} variant="link" size="sm" href={page.editorUrl!}
         aria-label={localized ? label : pages.length > 1 ? `${C.editOnPage}: ${page.title}` : undefined}>{label}</Button>
-    }) : null}</div></div>
+    })}</div></div>
 }
 export const pageBlockParts: KindParts = { Binding, VersionContent }

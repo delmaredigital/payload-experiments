@@ -30,7 +30,8 @@ vi.mock('@puckeditor/core', async importOriginal => {
   ...await importOriginal<typeof import('@puckeditor/core')>(),
   FieldGroup: ({ children, label }: { children: import('react').ReactNode; label?: string }) => <div>{label}{children}</div>,
   createUsePuck: () => (selector: (state: unknown) => unknown) => {
-    const result = selector({ selectedItem: selectedItem(), getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, config: { components: {} }, appState: { data: { root: { props: { title: puck.title } }, content: [] } } })
+    const result = selector({ selectedItem: selectedItem(), getItemById: (id: string) => id === puck.item.props.id ? puck.item : undefined, getSelectorForId: puck.getSelectorForId,
+      config: { components: {} }, appState: { data: { root: { props: { title: puck.title } }, content: [] } } })
     puck.selectors.push(result)
     return result
   },
