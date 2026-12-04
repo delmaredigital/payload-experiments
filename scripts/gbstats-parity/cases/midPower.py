@@ -1,4 +1,4 @@
-"""MidExperimentPower at GrowthBook 0553a68; evaluated only on the fixture train."""
+"""MidExperimentPower at the last MIT Python ref in _common.MODULE_REF_OVERRIDES."""
 from __future__ import annotations
 
 import importlib.util

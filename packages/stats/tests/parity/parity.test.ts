@@ -1,9 +1,13 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { expectParity } from './compare.js'
-import { decode, loadFixture } from './fixtures.js'
+import { decode, FIXTURE_DIR, loadFixture } from './fixtures.js'
 import { manifest } from './manifest.js'
 import { pending } from './pending.js'
 import { runners } from './runners.js'
+
+const allowPartialFixtures = process.env.XP_FIXTURE_DIR && process.env.XP_ALLOW_PARTIAL_FIXTURES === '1'
 
 // GrowthBook packages/sdk-js/test/json.test.ts:107-109, 258-262, 292
 // floors both sides for getBucketRanges and getEqualWeights only.
@@ -20,6 +24,12 @@ for (const { key, fixture } of manifest) {
   if (pending.has(fixture)) {
     describe.skip(`${fixture} (fixture pending: generated on the lane's train)`, () => {
       it('awaits generated cases', () => {})
+    })
+    continue
+  }
+  if (allowPartialFixtures && !existsSync(join(FIXTURE_DIR, `${fixture}.json`))) {
+    describe.skip(fixture, () => {
+      it('fixture generation failed', () => {})
     })
     continue
   }

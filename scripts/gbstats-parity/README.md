@@ -4,9 +4,9 @@ Run `pnpm parity:generate` (or `python3 -I scripts/gbstats-parity/generate.py`).
 The system Python 3.9 launcher explicitly loads local modules with `importlib`;
 it does not import numerical dependencies. Generation provisions CPython 3.12
 with `uv python find --system cpython@3.12` (or `uv python install cpython@3.12`
-when absent), creates `.venv` using `uv venv --seed --python <resolved-path>`,
-and re-executes its Python with `-I`. The guard requires `sys.prefix` to resolve
-to this generator's `.venv`; a re-exec into another prefix fails without looping.
+when absent), creates `.venv/<sha>` using `uv venv --seed --python <resolved-path>`,
+and runs each case module with that environment's Python and `-I`. Each case
+process checks that `sys.prefix` matches the environment for its effective SHA.
 `XP_PYTHON` may select a CPython 3.10–3.12 interpreter instead (using that
 interpreter's `venv` module). The implementation and version are checked inside
 the venv too.
@@ -22,8 +22,8 @@ nbformat 5.10.4 and packaging 25.0), installed with
 gbstats is then installed from the Git commit with `--no-deps`, retaining pip's
 default build isolation (no `--no-build-isolation`); VCS installs cannot use pip
 requirement hashes, and upstream's isolated build backend is not hash-pinned.
-`.venv/.xp-stamp` hashes the lock bytes, the interpreter's resolved executable
-path, implementation, version and ref (including its resolved commit); a
+`.venv/<sha>/.xp-stamp` hashes the lock bytes, the interpreter's resolved executable
+path, implementation, version and resolved commit. A
 mismatch rebuilds the environment. Only a successful install writes the stamp.
 
 Flags:
@@ -42,12 +42,22 @@ Flags:
   only Node steps whose declared areas intersect the selection are run.
   For example, `--list --only capping` selects the capping module and no Node steps.
 - `--out <dir>`: output directory; defaults to `packages/stats/fixtures`.
-  Only that default destination also writes sorted `last-freeze.txt`.
+  Only that default destination also writes sorted `last-freeze.txt`, using
+  the selected ref's environment when available.
 - `--ref <sha|main>`: full commit SHA, defaulting to the pin. A different ref is
   drift mode. `main` resolves with `git ls-remote`; its resolved commit is used
-  for installation, environment invalidation, Python fixture provenance and
+  for the default Python environment, fixture provenance and
   every Node step.
   Dependency hashes remain enforced in drift mode.
+
+## Upstream moves
+
+GrowthBook commit `ca55f403f935e689730c4ca9b4e1e4958cd2ad51` moved
+mid-experiment power out of gbstats. `MODULE_REF_OVERRIDES` in `_common.py`
+always runs `midPower` in the environment for the last MIT Python source at
+`3b0604e6d0424e5aa9ba148b163c04c531ca1c10`, regardless of `--ref`. The fixture
+records that SHA. Parity generation may use only MIT-licensed upstream
+implementations. Never read, copy or port the replacement under `enterprise/`.
 
 ## Case-module contract
 
@@ -102,8 +112,9 @@ the TS spelling differs. `raises(expected_exc, fn, *args, **kw)` returns
 `{"$raises": "ExceptionName"}` only for an instance of the expected type or tuple
 of types; unexpected exceptions propagate, and no exception raises
 `AssertionError("expected <name>")`. Each selected module runs independently;
-failures print its name and traceback, other modules continue, and the final
-exit status is non-zero if any module or Node step failed.
+failures print `case module failed: <name> (<error>)` and the traceback. Other
+modules and Node steps continue. The generator prints a `failed modules:`
+summary and exits non-zero if any module or Node step failed.
 
 Fixtures contain `source: {repo, sha, module, symbol, pins}` and `cases`. `pins`
 records installed numpy/scipy/pandas/pydantic versions, with no timestamps or
@@ -130,9 +141,9 @@ Use `--ref main --out
 fixtures or `last-freeze.txt`.
 
 The weekly `gbstats-parity.yml` workflow (Monday at 06:17 UTC, or manual dispatch)
-generates against `main` into a temporary directory and compares numerically
-at the parity tolerance. It opens an issue for an environment/generation failure
-or a material change, including the last 200 log lines, then fails the job.
+generates into a temporary directory and compares the available fixtures at the
+parity tolerance. It opens an issue for an environment/generation failure or a
+material change, including up to 200 lines from each relevant log, then fails the job.
 Successful runs create no issue. Header/platform differences do not trigger
 reports, and committed fixtures are never rewritten by the workflow.
 
