@@ -105,8 +105,9 @@ test('server runtime infers the host session user without a Payload collection',
   })
   const pluginOptions = { runtime, events: { rateLimit: false }, access: { manage: () => true } } satisfies ExperimentsPluginOptions<typeof user>
   const endpoints = buildEndpoints({ options: pluginOptions })
-  expect(endpoints).toHaveLength(32)
+  expect(endpoints).toHaveLength(33)
   expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/editor-surface' }))
+  expect(endpoints).toContainEqual(expect.objectContaining({ method: 'get', path: '/xp/cohort-sources' }))
   expectTypeOf(runtime).toEqualTypeOf<ExperimentsServerRuntime<typeof user>>()
   expectTypeOf<Parameters<typeof runtime.userIdOf>[0]>().toEqualTypeOf<typeof user>()
   expectTypeOf<NonNullable<ExperimentsServerRuntimeOptions<typeof user>['getUser']>>().returns.toEqualTypeOf<Promise<typeof user | null>>()

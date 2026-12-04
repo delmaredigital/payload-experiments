@@ -2,6 +2,7 @@
 import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { ACTIONS_COPY } from '../../../../src/testSurface/copy/actions.js'
+import { COHORT_COPY } from '../../../../src/testSurface/copy/cohorts.js'
 import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -648,7 +649,7 @@ test.each([
   ['cohort-source-invalid', 'Check the earlier test, round, versions and goal for this audience.'],
   ['cohort-cycle', 'An earlier test in this audience also depends on this test.'],
   ['cohort-source-open', "To use people who didn't complete a goal, wait until 24 hours after the earlier round ends."],
-  ['cohort-lookup-missing', 'Ask your developer to connect earlier-test audiences to the experiments proxy.'],
+  ['cohort-lookup-missing', COHORT_COPY.lookup],
   ['cohort-build-timeout', 'This audience needs more time. Build the audience, then start the test.'],
 ] as const)('readiness links %s to the affected row', (code, sentence) => {
   const p = props({}, { preflight: preflight([{ code, ok: false, detail: { rule: 2 } }]) })
