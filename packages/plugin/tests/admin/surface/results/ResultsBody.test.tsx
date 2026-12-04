@@ -38,6 +38,17 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks() })
+
+// Run before other embedded renders because React deduplicates key warnings.
+test('embedded results render the Decide action without a React key warning', async () => {
+  setup()
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  render(<ResultsBody id={1} surface={surface} />)
+  expect(await screen.findByRole('button', { name: 'Decide' })).toBeTruthy()
+  const keyWarnings = consoleError.mock.calls.filter(args => args.some(arg => typeof arg === 'string' && arg.includes('unique "key"')))
+  expect(keyWarnings).toEqual([])
+})
+
 test('a missing selected round shows round-picker copy and keeps the picker available', async () => {
   const newer = { ...snapshot, phase: 2 }
   const fetcher = setup({ phases: [phase, phaseFor(newer)], snapshot: newer })
