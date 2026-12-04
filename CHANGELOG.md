@@ -11,7 +11,9 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-- Fixed: Admin dates read in American order (Dec 3, 2026) and in your own time zone; a test started in the evening no longer shows the next day.
+- Fixed: admin dates read in American order (Dec 3, 2026) and in the viewer's own time zone; a test started in the evening no longer shows the next day. Migration impact: update host tests and screenshots that match plugin date strings.
+
+- Fixed: the new-test wizard labels its steps by editor when a page type supports both the Puck editor and the page editor. For page types that use only the page editor, the wizard says to open the page before choosing a block. Migration impact: update host tests and screenshots that match plugin UI strings.
 
 ## [0.4.0-rc.11] - 2026-12-03
 
