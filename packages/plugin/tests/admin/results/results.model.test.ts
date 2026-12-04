@@ -146,8 +146,8 @@ test('inconclusive legacy snapshots use the current plan and historical results 
   expect(runningPlanLine(snapshot, roundProgress(undefined, 28, Date.now()), formatDate)).toBe(RESULTS_COPY.plannedEnd)
 })
 
-test('a collecting test past the plan gives the end in the past tense and can still estimate time', () => {
-  const snapshot = fixture('T4')
+test.each(['T4', 'T9'])('a test past the plan gives the end in the past tense for %s and can still estimate time', name => {
+  const snapshot = fixture(name)
   snapshot.power.daysRemaining = 1
   const progress = roundProgress(startedAt, 28, Date.parse('2026-12-20T00:30:00Z'))
   expect(runningPlanLine(snapshot, progress, formatDate))

@@ -26,6 +26,7 @@ import { formatCount, formatCurrency, formatPercent } from '../../results/format
 import { DataQualityPanel } from '../../results/DataQualityPanel.js'
 import { CiChart } from '../../results/CiChart.js'
 import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
+import { hasMissingRolloutWinner } from '../../results/snapshot.js'
 import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
 import { DecideDialog } from '../../actions/DecideDialog.js'
@@ -126,6 +127,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ? snapshot.health?.find(item => item.code === 'rapid-browser-events') : undefined
   const qualitySnapshot = shown && latestActivity && !shown.health?.some(item => item.code === latestActivity.code)
     ? { ...shown, health: [...(shown.health ?? []), latestActivity] } : shown
+  const qualityItems = phase && qualitySnapshot ? dataQuality(qualitySnapshot, context) : []
   const primary = phase?.metrics.find(metric => metric.role === 'primary')
   // The endpoint decides the current round; historical rounds are read-only.
   const lifecycle = managerDoc || data ? availableActions({ ...managerDoc, status, kind: managerDoc?.kind ?? 'block', decision: managerDoc?.decision as ActionDecision,
@@ -196,7 +198,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
         <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
       </details> : null}
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
-      <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={dataQuality(qualitySnapshot ?? shown, context)} />
+      {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
+        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
     </> : <>{meta}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}

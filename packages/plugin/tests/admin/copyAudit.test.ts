@@ -112,7 +112,7 @@ const samples: Record<string, unknown[][]> = {
   morePages: [[1], [2]], changedPages: [[1], [2]], unreadablePages: [[1, 1], [2, 2], [1, 2]],
   metricUnavailable: ['source-failed', 'source-unavailable', 'unit-type-unavailable', 'non-finite-values', 'non-finite-covariates', 'budget', 'not-supplied', 'analysis-failed', 'secret-value'].map(reason => ['Example', reason]),
   contentReportCopy: ['locked', 'forbidden', 'not-found', 'validation', 'update-failed', 'secret-value'].flatMap(reason => [[reason, false], [reason, true]]),
-  runningCopy: [['Example', 100, 10], [null, null, null]],
+  runningCopy: [['Example', 100, 2], ['Example', 100, 1], ['Example', 100, 0], [null, null, null]],
 }
 function strings(value: unknown, name = '', skipAdvanced = false): string[] {
   // Identity, not filename or export-name matching: no other object is exempt.

@@ -409,6 +409,18 @@ test('shipping round keeps the newest snapshot even when a decision snapshot is 
   expect(container.querySelector('.xp-stat-tile-value')?.textContent).toBe(rollout.exposures.total.toLocaleString('en-US'))
   expect(screen.getByRole('heading', { name: rollout.verdict.headline })).toBeTruthy()
 })
+test.each([0, 1])('a rollout with a missing winner and %s mismatched beacons recommends a refresh once', async armMismatch => {
+  const rollout = fixture('R3')
+  rollout.winnerArm = null
+  rollout.exposures.armMismatch = armMismatch
+  setup({ phases: [phaseFor(rollout)], snapshot: rollout }, { ...doc, status: 'decided' })
+  render(<ResultsBody id={1} surface={surface} />)
+  const message = await screen.findByText(`${RESULTS_COPY.missingWinner} ${RESULTS_COPY.missingWinnerNext}`)
+  expect(message.classList.contains('xp-recommendation')).toBe(true)
+  expect(screen.getAllByText(RESULTS_COPY.missingWinner, { exact: false })).toHaveLength(1)
+  expect(screen.queryByText(RESULTS_COPY.qualityOK)).toBeNull()
+  expect(Boolean(screen.queryByText(RESULTS_COPY.mismatch))).toBe(armMismatch > 0)
+})
 test('data quality opens automatically for Watch and stays collapsed for OK', async () => {
   setup({ ...response, snapshot: { ...snapshot, exposures: { ...snapshot.exposures, armMismatch: 1 } } })
   const { container } = render(<ResultsBody id={1} surface={surface} />)

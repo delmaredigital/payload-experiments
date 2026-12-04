@@ -77,20 +77,14 @@ test('legacy shipping keeps the winner copy and the newest live decision fallbac
 })
 
 // The writer refuses a rollout snapshot without a winner, so this covers damaged stored data only.
-test('a decided current rollout with a null stored winner reports a data problem without borrowing a winner', () => {
+test('a decided current rollout with a null stored winner recommends a refresh without borrowing a winner', () => {
   const snapshot = { ...fixture('R3'), winnerArm: null }
   const phase = phaseFor(snapshot)
   expect(isLegacySnapshot(snapshot)).toBe(false)
-  expect(display.dataQuality(snapshot, { status: 'decided', phase })).toContainEqual({
-    id: 'missing-winner', message: RESULTS_COPY.missingWinner, nextStep: RESULTS_COPY.missingWinnerNext,
-  })
+  expect(display.dataQuality(snapshot, { status: 'decided', phase })).toEqual([])
   expect(display.rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' })).toBeNull()
   const advice = recommendation({ snapshot, phase, status: 'decided', isDecidedTestRound: false })
-  expect(advice).toBe(RESULTS_COPY.missingWinner)
-  expect(JSON.stringify([
-    display.dataQuality(snapshot, { status: 'decided', phase }),
-    display.rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' }), advice,
-  ])).not.toContain('the winner')
+  expect(advice).toBe(`${RESULTS_COPY.missingWinner} ${RESULTS_COPY.missingWinnerNext}`)
 })
 
 test('a decided current test snapshot keeps its schema-required null winner without a data problem', () => {

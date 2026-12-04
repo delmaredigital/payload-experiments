@@ -29,7 +29,11 @@ First stable release. A/B testing for Payload CMS and Next.js that runs in your 
 
 - Fixed: the Days tile and Tests list count the start day as Day 1 and cap the count at the planned duration. Migration impact: update host tests and screenshots that match plugin UI strings.
 
-- Fixed: results hide the Chance to win tile and column for sequential and frequentist analyses. Migration impact: update host tests and screenshots that match plugin UI strings.
+- Fixed: Results show Chance to win only for Bayesian analyses. Migration impact: update host tests and screenshots that match plugin UI strings.
+
+#### Added
+
+- The results endpoint's `phases[]` entries include `plannedDurationDays` for test rounds. Migration impact: none.
 
 ## [0.4.0-rc.11] - 2026-12-03
 

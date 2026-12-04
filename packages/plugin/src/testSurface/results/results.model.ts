@@ -126,7 +126,7 @@ interface RoundLineInput { snapshot: DisplaySnapshot; phaseKind: Snapshot['phase
 export function runningPlanLine(snapshot: DisplaySnapshot, progress: ReturnType<typeof roundProgress>, formatDate: DateFormatter): string {
   const date = progress.end === null ? null : formatDate(progress.end)
   const planned = date === null ? RESULTS_COPY.plannedEnd
-    : progress.daysToGo === 0 && snapshot.verdict.code === 'collecting' ? pastPlannedEnd(date) : keepRunningTo(date)
+    : progress.daysToGo === 0 ? pastPlannedEnd(date) : keepRunningTo(date)
   const days = snapshot.power.daysRemaining
   return days !== null && progress.daysToGo !== null && days > progress.daysToGo
     ? `${planned} ${moreDays(formatCount(Math.ceil(days)))}` : planned
@@ -173,10 +173,6 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
     ...(item.code === 'placement-unchecked' ? { href: ctx.placementLabels?.get(placementDetailKey(item.detail))?.href } : {}),
     nextStep: item.code === 'placement-unchecked' ? `Open ${ctx.placementLabels?.get(placementDetailKey(item.detail))?.title ?? item.detail.path ?? 'the page'}` : item.code === 'goal-in-some-versions' ? 'Edit the versions' : item.code === 'version-page-unavailable' ? versionPageUnavailableCopy(item.path, ctx.status) : versionPageUncheckedCopy(item.path, ctx.status),
   }))
-  // Test snapshots store null by design; only rollout snapshots record the shipped winner.
-  if (!isLegacySnapshot(snapshot) && snapshot.phaseKind === 'rollout' && snapshot.winnerArm === null) items.push({
-    id: 'missing-winner', message: RESULTS_COPY.missingWinner, nextStep: RESULTS_COPY.missingWinnerNext,
-  })
   const srmTotal = Object.keys(snapshot.srm.expected).reduce((total, key) => total + (snapshot.exposures.perArm[key] ?? 0), 0)
   if (snapshot.srm.flagged) items.push({
     id: 'srm', message: srmP(formatProbability(snapshot.srm.p)), nextStep: RESULTS_COPY.srm,
