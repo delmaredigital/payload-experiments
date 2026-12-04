@@ -230,3 +230,12 @@ test('cohort targeting omits the test and reports a fail-closed compilation reas
   expect(compileManifest(inputs([doc]), 1, { onInvalid }).experiments).toEqual([])
   expect(onInvalid).toHaveBeenCalledExactlyOnceWith(doc.slug, 'cohort-rule')
 })
+
+test('archived routing ignores targeting, so a cohort-targeted test still serves its winner to everyone', () => {
+  const onInvalid = vi.fn()
+  const doc = experiment({ status: 'archived', decision: { winnerArm: 'variantA' }, currentPhase: phase({ targeting: [
+    { kind: 'cohort', key: 'key', experiment: '7', phase: 1, arms: ['variantA'], include: true },
+  ] }) })
+  expect(compileManifest(inputs([doc]), 1, { onInvalid }).archivedWinners).toEqual({ [doc.slug]: 'variantA' })
+  expect(onInvalid).not.toHaveBeenCalled()
+})

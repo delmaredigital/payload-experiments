@@ -104,10 +104,6 @@ export function compileManifest(inputs: ManifestInputs, revision: number, { attr
       if (experiment.kind === 'page' && decision.pagesReleasedAt) continue
       const testPhase = experiment.lastTestPhase ?? (phase?.phaseKind === 'test' ? phase : null)
       if (!testPhase) throw new XpRefusal('invalid-status', `Missing last test phase for experiment ${experiment.slug}`, undefined, 409)
-      if (testPhase.targeting?.some(isCohortRule)) {
-        onInvalid?.(experiment.slug, 'cohort-rule')
-        continue
-      }
       const winner = testPhase.arms.find(arm => arm.key === decision.winnerArm)
       if (experiment.kind === 'block' && winner && winner.kind !== 'holdout' && winner.key !== 'holdout') manifest.archivedWinners[experiment.slug] = winner.key
       if (experiment.kind === 'page' && winner?.pageTarget) {
