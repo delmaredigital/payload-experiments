@@ -61,6 +61,13 @@ const operationFrame = (req: PayloadRequest, slug: string): OperationFrame | und
   }
   return frame?.scoped && frame.collection === slug && (frame.restore || frame.request === req) ? frame : undefined
 }
+
+/** Both Publish All and Restore can return a locale-projected document. */
+export function writesAllPublicationLocales(req: PayloadRequest, collection: string): boolean {
+  const call = operationFrame(req, collection)
+  return Boolean(call && !call.draft && (call.publishAllLocales || call.restore))
+}
+
 /** Must be first: buildBeforeOperation invokes its first hook synchronously,
  * before the operation registers its await continuation. Later host hooks may
  * await nested operations; those keep separate async contexts. No IO here.
