@@ -5,9 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, test, vi } from 'vitest'
 import { NewTest } from '../../../../src/admin/surface/newTest/NewTest.js'
 import { PageWizard } from '../../../../src/admin/surface/newTest/PageWizard.js'
-import { VersionContent } from '../../../../src/testSurface/surface/test/pageParts.js'
+import { pageParts, VersionContent } from '../../../../src/testSurface/surface/test/pageParts.js'
 import { VersionsSection } from '../../../../src/testSurface/surface/test/VersionsSection.js'
-import { pageParts } from '../../../../src/testSurface/surface/test/pageParts.js'
 import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import { props, preflight } from '../readiness/fixtures.js'
 const push = vi.hoisted(() => vi.fn())
@@ -130,6 +129,22 @@ test('Review saves the schedule through the document session before enabling Sch
   const schedule = await screen.findByRole<HTMLButtonElement>('button', { name: 'Schedule' })
   await waitFor(() => expect(schedule.disabled).toBe(false))
   expect(api.stored().schedule).toEqual({ startAt: '2099-12-18T14:00:00.000Z', endAt: null, timeZone: 'America/New_York', windows: [] })
+})
+
+test('Review keeps each readiness action with its own checklist item', async () => {
+  server([{ code: 'page-no-targets', ok: false }, { code: 'no-primary-metric', ok: false }])
+  render(<PageWizard id="xp1" surface={surface} />)
+  await screen.findByText('Choose the page visitors see today.')
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  const choosePages = await screen.findByRole('button', { name: 'Choose pages' })
+  const list = choosePages.closest('ul')!
+  const items = within(list).getAllByRole('listitem')
+  expect(items).toHaveLength(2)
+  expect(items[0]!.textContent).toContain('Choose pages')
+  expect(items[1]!.contains(choosePages)).toBe(false)
+  fireEvent.click(choosePages)
+  expect(screen.getByText('Choose the page visitors see today.')).toBeTruthy()
 })
 test.each([false, true])('Review refreshes readiness once on return and ignores a late refusal (tab hidden: %s)', async hidden => {
   const api = server()

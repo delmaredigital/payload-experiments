@@ -28,9 +28,9 @@ export function LengthSection({ test, surface }: SectionProps) {
   return <Section surface={surface} test={test} sectionId="length">
     <div className="xp-field-grid">
       {!reason || test.fieldDrafts?.['analysis.reachPerDay'] ? <div key="reach">
-        <TextEdit test={test} draftKey="analysis.reachPerDay" label={required ? `${C.reach} ${C.required}` : C.reach} value={doc.analysis?.reachPerDay ?? ''} type="number" min={1} reason={reason}
+        <TextEdit test={test} draftKey="analysis.reachPerDay" label={required ? `${C.reach} ${C.required}` : C.reach} value={doc.analysis?.reachPerDay ?? ''} type="number" min={1} reason={reason} help={!reason ? C.reachHelp : undefined}
           required={required && !reason} onCommit={value => change('reachPerDay', value)} />
-        {!reason ? <p className="xp-ui-help">{C.reachHelp}</p> : null}<FieldErrors test={test} path="analysis.reachPerDay" />
+        <FieldErrors test={test} path="analysis.reachPerDay" />
       </div> : null}
       <div key="duration"><TextEdit test={test} label={schedule ? C.activeDuration : C.duration} value={days} type="number" min={1} reason={reason} isValid={positiveInteger}
         onCommit={value => change('plannedDurationDays', value)} help={!reason ? weeksHint(days, week.days, week.weekendsOnly) : undefined} />

@@ -16,6 +16,7 @@
 .xp-new-test-choice span { display: block; margin-inline-start: var(--xp-space-6); color: var(--xp-text-2); }
 .xp-new-test summary { cursor: pointer; margin-bottom: var(--xp-space-2); }
 .xp-new-test-kind, .xp-new-test-actions { display: flex; gap: var(--xp-space-2); align-items: center; }
+.xp-new-test-actions { flex-wrap: wrap; }
 .xp-new-test-actions > .xp-ui-button--primary { margin-inline-start: auto; }
 .xp-new-test-collection { max-width: 16rem; }
 .xp-new-test-help { color: var(--xp-text-2); max-width: 65ch; }
@@ -26,3 +27,6 @@
 .xp-page-wizard .xp-copy-route ol { margin-block: 0; }
 .xp-page-wizard-review { display: grid; gap: var(--xp-space-3); }
 .xp-page-wizard-review > .xp-ui-button { justify-self: start; }
+.xp-page-wizard-checks { display: grid; gap: var(--xp-space-2); margin-block: 0; overflow-wrap: anywhere; }
+.xp-page-wizard-checks:empty { display: none; }
+.xp-page-wizard-checks > li > .xp-ui-button-group { align-items: center; gap: var(--xp-space-2); }

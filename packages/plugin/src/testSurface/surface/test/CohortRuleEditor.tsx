@@ -185,7 +185,7 @@ function CohortSourceCombobox({ apiRoute, exclude, value, disabled, focusOnMount
         </div>)}
       </div>
       {!result ? <p className="xp-page-message" role="status">{C.loading}</p>
-        : !result.rows ? <div className="xp-page-message" role="alert">{C.searchError}{' '}
+        : !result.rows ? <div className="xp-page-message xp-ui-button-group" role="alert"><span>{C.searchError}</span>
           <Button size="sm" onClick={() => { root.current?.querySelector('input')?.focus(); setRetry(count => count + 1) }}>{PAGE_COPY.retry}</Button>
         </div> : !rows.length ? <p className="xp-page-message" role="status">{query ? C.noMatches : C.empty}</p> : null}
     </div></div> : null}

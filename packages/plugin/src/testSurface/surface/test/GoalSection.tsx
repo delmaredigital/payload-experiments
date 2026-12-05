@@ -125,7 +125,9 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   const baseline = test.preflight?.baseline && String(test.preflight.baseline.metricId) === String(doc.metrics?.primary)
     ? reviewView(test.preflight, { primaryMetricKind: kind }).baseline : null
   return <Section surface={surface} test={test} sectionId="win">
-    {failed ? <p role="alert">{C.goalsError} <span className="xp-ui-button-group"><Button onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button></span></p> : null}
+    {failed ? <div role="alert" className="xp-goal-retry xp-ui-button-group"><span>{C.goalsError}</span>
+      <Button onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>
+    </div> : null}
     <p>{C.goalHelp}</p>
     <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
     {primary && isClickSource(primary.source) ? <p>{C.clickGoalHelp}</p> : null}
