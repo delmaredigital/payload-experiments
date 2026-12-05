@@ -13,6 +13,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Fixed
+
+- Start and end date pickers show hours and minutes. Saving other schedule settings preserves the exact times already saved.
+
 ## [0.5.3] - 2026-12-04
 
 ### plugin

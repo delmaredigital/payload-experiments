@@ -50,7 +50,7 @@ test('paused progress excludes earlier pauses and pause details disappear after 
 })
 
 test('wall-clock dates use the selected zone, reject spring gaps and choose the first repeated hour', () => {
-  expect(formatLocalDateTime(startedAt, timeZone)).toBe('2026-12-18T09:00:00.000')
+  expect(formatLocalDateTime(startedAt, timeZone)).toBe('2026-12-18T09:00')
   expect(parseLocalDateTime('2026-12-18T09:00', timeZone)).toBe('2026-12-18T14:00:00.000Z')
   expect(parseLocalDateTime('2026-03-08T02:30', timeZone)).toBeNull()
   expect(parseLocalDateTime('2026-11-01T01:30', timeZone)).toBe('2026-11-01T05:30:00.000Z')
@@ -60,9 +60,13 @@ test('the editor blocks empty days and saves a weekend window and zoned dates to
   const p = props()
   render(<ScheduleSection {...p} surface={{ ...p.surface, timeZone }} />)
   expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Time zone' }).value).toBe(timeZone)
-  expect(screen.getByLabelText('Start date and time (optional)').getAttribute('aria-describedby')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Start date and time (optional)'), { target: { value: '2026-12-18T09:00' } })
-  fireEvent.change(screen.getByLabelText('End date and time (optional)'), { target: { value: '2027-01-02T21:00' } })
+  const start = screen.getByLabelText<HTMLInputElement>('Start date and time (optional)')
+  const end = screen.getByLabelText<HTMLInputElement>('End date and time (optional)')
+  expect(start.getAttribute('aria-describedby')).toBeTruthy()
+  expect(start.step).toBe('60')
+  expect(end.step).toBe('60')
+  fireEvent.change(start, { target: { value: '2026-12-18T09:00' } })
+  fireEvent.change(end, { target: { value: '2027-01-02T21:00' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add hours' }))
   const save = screen.getByRole('button', { name: 'Save schedule' })
   fireEvent.click(save)
@@ -79,6 +83,21 @@ test('the editor blocks empty days and saves a weekend window and zoned dates to
   fireEvent.click(save)
   expect(p.test.stage).toHaveBeenCalledWith({ schedule: { startAt: '2026-12-18T14:00:00.000Z',
     endAt: '2027-01-03T02:00:00.000Z', timeZone, windows } })
+  expect(p.test.commit).toHaveBeenCalledOnce()
+})
+
+test('saving recurring hours preserves both saved instants in a repeated wall-clock minute', () => {
+  const startAt = '2026-11-01T05:30:43.287Z'
+  const endAt = '2026-11-01T06:30:59.999Z'
+  const p = props({ schedule: { timeZone, startAt, endAt } })
+  render(<ScheduleSection {...p} />)
+  expect(screen.getByLabelText<HTMLInputElement>('Start date and time (optional)').value).toBe('2026-11-01T01:30')
+  expect(screen.getByLabelText<HTMLInputElement>('End date and time (optional)').value).toBe('2026-11-01T01:30')
+  fireEvent.click(screen.getByRole('button', { name: 'Add hours' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Weekends' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+  expect(p.test.stage).toHaveBeenCalledWith({ schedule: { startAt, endAt, timeZone,
+    windows: [{ days: ['sat', 'sun'], from: '09:00', to: '17:00' }] } })
   expect(p.test.commit).toHaveBeenCalledOnce()
 })
 
@@ -123,6 +142,23 @@ test.each(['pause', 'resume', 'reschedule', 'cancel-schedule'] as const)('the sh
   const [url, input] = fetch.mock.calls[0]!
   expect(url).toBe(`/custom-api/xp/experiments/xp1/${action}`)
   expect(JSON.parse(input.body as string)).toEqual(body)
+})
+
+test('confirming a reschedule with an untouched end preserves the saved instant', async () => {
+  const endAt = '2099-12-19T02:00:59.999Z'
+  const p = props({ status: 'running', phase: 4, startedAt: '2020-12-18T14:00:00Z', schedule: { timeZone, endAt } })
+  const doc = p.test.doc!
+  const action = availableActions({ ...doc, canManage: true }).find(item => item.id === 'reschedule')!
+  const fetch = vi.fn(async (_url: string, _input: RequestInit) => Response.json({ doc, revision: 3 }))
+  vi.stubGlobal('fetch', fetch)
+  const onClose = vi.fn()
+  render(<LifecycleDialog {...p} action={action} onClose={onClose} />)
+  const end = screen.getByLabelText<HTMLInputElement>('End date and time (optional)')
+  expect(end.value).toBe('2099-12-18T21:00')
+  expect(end.step).toBe('60')
+  fireEvent.click(screen.getByRole('button', { name: action.label }))
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toEqual({ phase: 4, endAt })
 })
 
 test.each(['page', 'setting', 'traffic group'] as const)('occupancy uses the returned test name and date for a %s', place => {
