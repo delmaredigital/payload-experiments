@@ -16,6 +16,8 @@ export function LengthSection({ test, surface }: SectionProps) {
   const reason = reasonFor(test, 'analysis')
   const days = doc.analysis?.plannedDurationDays ?? 28
   const suggestion = !reason ? durationSuggestion(test.preflight, days) : null
+  const noEstimateHint = doc.analysis?.reachPerDay == null ? C.noSuggestion
+    : doc.metrics?.primary == null ? C.chooseGoalSuggestion : C.insufficientGoalData
   const windows = doc.schedule?.windows ?? []
   const week = activeWeek(windows)
   const zone = doc.schedule?.timeZone || surface.timeZone || test.preflight?.scheduleTimeZone
@@ -42,7 +44,7 @@ export function LengthSection({ test, surface }: SectionProps) {
       <Button onClick={() => save(test, 'analysis', () => ({ analysis: { ...test.doc!.analysis,
         plannedDurationDays: suggestion.plannedDurationDays, sequentialTuningParameter: suggestion.sequentialTuningParameter,
       } }))}>{C.apply}</Button>{!suggestion.feasible ? <p>{C.infeasible}</p> : null}</div>
-      : !reason && !test.preflight?.estimate ? <p>{doc.analysis?.reachPerDay == null ? C.noSuggestion : C.chooseGoalSuggestion}</p> : null}
+      : !reason && !test.preflight?.estimate ? <p>{noEstimateHint}</p> : null}
     {test.errors.analysis ? <p role="alert">{test.errors.analysis}</p> : null}
   </Section>
 }

@@ -19,6 +19,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Start and end date pickers show hours and minutes. Saving other schedule settings preserves the exact times already saved.
 - Schedule fields, setup controls, and Review checklist actions have more room, including on narrow screens.
+- When a chosen goal has too little past data to suggest a test length, How long explains why and suggests the four-week default.
 
 ## [0.5.3] - 2026-12-04
 
