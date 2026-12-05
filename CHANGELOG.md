@@ -13,6 +13,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+## [0.20.0-next.3] - 2026-12-04
+
+### plugin
+
+- Includes [plugin 0.5.4](#054---2026-12-04) for Payload 4: minute-precision schedule pickers, more room in setup and Review, and a clearer length hint. Migration impact: none.
+
 ## [0.20.0-next.2] - 2026-12-04
 
 ### plugin
@@ -46,6 +52,17 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host step: upgrade Node and install `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` at the same exact v4 release (the beta packages pin each other). Pin this plugin to `0.20.0-next.0` and regenerate the host import map.
 - Migration impact: hosts own migrations. Run `payload migrate:create` and review the v4 adapter diff. The plugin's own tables and enums (`xp_*`, `_xp_experiments_v*`, `enum_xp_*`, `enum__xp_*`) are unchanged from 0.2.x; any plugin DDL in your migration is unexpected. The upgrade diff comes from Payload core 4 and v4's default authorship and versions on the host's own collections. Plugin collections other than Tests, and `xp-state`, must have no version tables; Tests keep `_xp_experiments_v`.
 - Payload 4 peers `graphql ^16.8.1`. This plugin uses `graphQL: false` and never imports GraphQL, so it adds no GraphQL peer; hosts that enable GraphQL must satisfy Payload's peer themselves.
+## [0.5.4] - 2026-12-04
+
+### plugin
+
+#### Fixed
+
+- Start and end date pickers show hours and minutes. Saving other schedule settings preserves the exact times already saved.
+- Schedule fields, setup controls, and Review checklist actions have more room, including on narrow screens.
+- When a chosen goal has too little past data to suggest a test length, How long explains why and suggests the four-week default.
+
+Migration impact: none.
 
 ## [0.5.3] - 2026-12-04
 

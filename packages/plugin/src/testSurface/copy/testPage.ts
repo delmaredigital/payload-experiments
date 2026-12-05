@@ -48,7 +48,9 @@ export const TEST_PAGE = {
   attribute: 'Attribute', comparison: 'Comparison', value: 'Value', yes: 'Yes', no: 'No',
   reach: 'About how many people will see this per day?', reachHelp: 'A rough number is fine. It only sets the suggested length.',
   duration: 'Planned length (days)', activeDuration: 'Planned length (active days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
-  chooseGoalSuggestion: 'Choose a goal to get a suggestion.', required: '(required)',
+  chooseGoalSuggestion: 'Choose a goal to get a suggestion.',
+  insufficientGoalData: "There isn't enough past data for this goal to suggest a length yet. 4 weeks is a safe default.",
+  required: '(required)',
   apply: 'Apply', infeasible: 'This may need more people than are available.',
 } as const
 

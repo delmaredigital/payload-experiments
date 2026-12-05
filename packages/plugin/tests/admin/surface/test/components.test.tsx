@@ -358,7 +358,7 @@ test('read-only goals show None selected or a neutral label while goals are unav
   expect(screen.queryByText('missing-uuid')).toBeNull()
   await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
 })
-test('reach controls the no-estimate hint and required label', () => {
+test('reach without a primary goal shows the choose-a-goal hint and the right required label', () => {
   const p = props()
   const view = render(<LengthSection {...p} />)
   expect(screen.getByText('Enter a daily number above to get a suggestion. 4 weeks is a safe default.')).toBeTruthy()
@@ -372,6 +372,11 @@ test('reach controls the no-estimate hint and required label', () => {
     view.rerender(<LengthSection {...p} />)
     expect((screen.getByLabelText('About how many people will see this per day? (required)') as HTMLInputElement).required).toBe(true)
   }
+})
+test('reach with a primary goal and no estimate shows the past-data hint', () => {
+  render(<LengthSection {...props({ metrics: { primary: 'signup-goal' }, analysis: { reachPerDay: 100, plannedDurationDays: 28 } })} />)
+  expect(screen.getByText("There isn't enough past data for this goal to suggest a length yet. 4 weeks is a safe default.")).toBeTruthy()
+  expect(screen.queryByText('Choose a goal to get a suggestion.')).toBeNull()
 })
 test.each(['', '0', '-1'])('required numeric edits %j stay visible without saving', value => {
   const p = props()

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeDays, inactiveIntervals, isActive, isValidTimeZone, nextActiveChange } from '../../src/schedule/activeTime.js'
+import { activeDays, formatLocalDateTime, inactiveIntervals, isActive, isValidTimeZone, nextActiveChange, parseLocalDateTime } from '../../src/schedule/activeTime.js'
 import type { ActiveSpec, PauseInterval } from '../../src/schedule/types.js'
 
 const always: ActiveSpec = { tz: 'America/New_York', windows: [] }
@@ -117,4 +117,10 @@ test('validates named IANA zones', () => {
   expect(isValidTimeZone('Mars/Olympus_Mons')).toBe(false)
   expect(isValidTimeZone('+01:00')).toBe(false)
   expect(isValidTimeZone('')).toBe(false)
+})
+
+test('wall-clock input drops sub-minute precision while the parser still accepts it', () => {
+  const instant = '2026-12-18T14:00:59.999Z'
+  expect(formatLocalDateTime(instant, always.tz)).toBe('2026-12-18T09:00')
+  expect(parseLocalDateTime('2026-12-18T09:00:59.999', always.tz)).toBe(instant)
 })

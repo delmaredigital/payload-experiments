@@ -31,7 +31,7 @@ export function ReadinessReadStatus({ test, messageInBlockerList = false }: Prop
   }
   const read = test.preflightRead ?? (test.preflightError ? readinessRead(test) : undefined)
   return <>
-    {read?.message ? <div>{!messageInBlockerList ? <span role="alert">{read.message}</span> : null}{' '}
+    {read?.message ? <div className="xp-ui-button-group">{!messageInBlockerList ? <span role="alert">{read.message}</span> : null}
       {read.retry ? <Button disabled={retrying || test.preflightPending} onClick={() => { void retry() }}>{C.retry}</Button> : null}</div> : null}
   </>
 }

@@ -25,6 +25,7 @@ import { LifecycleDialog } from '../../../testSurface/actions/LifecycleAction.js
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { Select } from '../../../ui/Select.js'
+import '../../../testSurface/surface/test/testPage.css'
 import './newTest.css'
 
 /** One session stays mounted across Collection, all page steps and Review. */
@@ -70,12 +71,16 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
       </Select>
     </div> : step === 'review' ? <div className="xp-page-wizard-review">
       <ScheduleSection test={test} surface={surface} />
-      <ul>{test.preflight?.checks.map((check, index) => {
+      <ul className="xp-page-wizard-checks">{test.preflight?.checks.map((check, index) => {
         if (!Object.hasOwn(READINESS, check.code)) return check.ok ? null : <li key={`${check.code}/${index}`}>{SURFACE_COPY.next}</li>
         const row = READINESS[check.code]
         const sentence = row.next(check.detail, ctx)
         const label = typeof row.nextStep === 'function' ? row.nextStep(check.detail, ctx) : row.nextStep
-        return sentence && !check.ok ? <li key={`${check.code}/${index}`}>{sentence}{label ? <Button onClick={() => jump(row.section, readinessArm(check.code, check.detail, ctx))}>{label}</Button> : null}</li> : null
+        return sentence && !check.ok ? <li key={`${check.code}/${index}`}>
+          <div className="xp-ui-button-group"><span>{sentence}</span>
+            {label ? <Button onClick={() => jump(row.section, readinessArm(check.code, check.detail, ctx))}>{label}</Button> : null}
+          </div>
+        </li> : null
       })}</ul>
       {!test.statusReadPending && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
         ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}

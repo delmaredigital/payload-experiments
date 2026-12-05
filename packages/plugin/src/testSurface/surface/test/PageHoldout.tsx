@@ -15,7 +15,7 @@ export function PageHoldout({ test }: SectionProps) {
   const index = doc.arms.findIndex(item => item.kind === 'holdout')
   const reason = reasonFor(test, 'arms')
   if (reason && !arm) return null
-  return <div>
+  return <div className="xp-page-holdout">
     {arm ? <>
       <TextEdit test={test} label={`${C.holdoutPrefix}${C.label}`} value={arm.label} reason={reason} onCommit={label => save(test, 'arms', () => ({ arms: doc.arms.map(item => item.key === arm.key ? { ...item, label } : item) }))} />
       <TextEdit test={test} label={`${C.holdoutPrefix}${C.weight}`} type="number" scope={trafficSplit(doc.arms)} min={0} max={100} value={arm.weight} reason={reason}
