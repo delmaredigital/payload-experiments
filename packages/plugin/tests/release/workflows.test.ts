@@ -4,6 +4,7 @@ import { parse } from 'yaml'
 
 type Step = {
   uses?: string
+  run?: string
   with?: Record<string, unknown>
 }
 
@@ -59,10 +60,11 @@ test.each(workflows)('$file grants no workflow-wide write permissions', ({ file,
 test.each(workflows)('$file declares only the required permissions on every job', ({ file, workflow }) => {
   expect(Object.keys(workflow.jobs).length).toBeGreaterThan(0)
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    const expected: Record<string, string> = { contents: 'read' }
+    let expected: Record<string, string> = { contents: 'read' }
     if (file === 'publish.yml' && name === 'publish') {
-      expected.contents = 'write' // gh release create
-      expected['id-token'] = 'write' // npm trusted publishing
+      expected = { 'id-token': 'write' } // npm trusted publishing
+    } else if (file === 'publish.yml' && name === 'release') {
+      expected = { contents: 'write' } // gh release create
     } else if (file === 'gbstats-parity.yml' && name === 'drift') {
       expected.issues = 'write' // gh issue create
     }
@@ -78,5 +80,26 @@ test.each(workflows)('$file disables persisted credentials on every checkout', (
         expect(step.with?.['persist-credentials'], `${file}: ${name}`).toBe(false)
       }
     }
+  }
+})
+
+test('the jobs that can publish run no repository or dependency code', () => {
+  const { jobs } = workflows.find(({ file }) => file === 'publish.yml')!.workflow
+  const privileged = Object.values(jobs).filter(job => Object.values(job.permissions ?? {}).includes('write'))
+  expect(privileged).toHaveLength(2)
+  for (const step of privileged.flatMap(job => job.steps ?? [])) {
+    expect(step.uses ?? '').not.toMatch(/checkout|pnpm/)
+    expect(step.run ?? '').not.toMatch(/pnpm |npm (ci|install|run)|scripts\//)
+    if (step.run?.startsWith('npm publish')) expect(step.run).toContain('--ignore-scripts')
+  }
+})
+
+test('a release restores no shared cache', () => {
+  const { jobs } = workflows.find(({ file }) => file === 'publish.yml')!.workflow
+  const setups = Object.values(jobs).flatMap(job => job.steps ?? []).filter(step => step.uses?.startsWith('actions/setup-node@'))
+  expect(setups).toHaveLength(2)
+  for (const step of setups) {
+    expect(step.with?.cache).toBeUndefined()
+    expect(step.with?.['package-manager-cache']).toBe(false)
   }
 })

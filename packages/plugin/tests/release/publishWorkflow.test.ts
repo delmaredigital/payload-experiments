@@ -176,7 +176,7 @@ describe('release workflow wiring', () => {
     expect(validation).toBeGreaterThan(-1)
     expect(validation).toBeLessThan(workflow.indexOf('pnpm install --frozen-lockfile'))
     expect(validation).toBeLessThan(workflow.indexOf('pnpm build'))
-    expect(workflow).toContain('npm publish "$TARBALL" --access public --provenance --tag "$NPM_TAG"')
+    expect(workflow).toContain('npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --provenance --ignore-scripts --tag "$NPM_TAG"')
     expect(workflow).not.toContain('NPM_TAG=next')
     expect(workflow).toContain('gh release create "$TAG" --notes-file release-notes.md $PRERELEASE_ARG --generate-notes')
   })
