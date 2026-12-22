@@ -14,13 +14,15 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
-  publish:
+  # Installs and builds, and has no right to publish anything.
+  build:
     permissions:
-      id-token: write
-      contents: write
+      contents: read
     needs: ci
     runs-on: ubuntu-latest
-    environment: npm
+    outputs:
+      npm_tag: ${{ steps.release.outputs.npm_tag }}
+      prerelease_arg: ${{ steps.release.outputs.prerelease_arg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (target of the v7 tag)
         with:
@@ -29,27 +31,21 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (target of the v7 tag)
         with:
           node-version: '24'
-          cache: 'pnpm'
-          registry-url: 'https://registry.npmjs.org'
+          # No cache in a release: other runs can write to it.
+          package-manager-cache: false
       - name: Validate release
         run: scripts/release/validate-release.sh "$TAG"
         env:
           TAG: ${{ github.ref_name }}
+      # Handed to the jobs below before any installed code has run.
+      - name: Keep the release settings
+        id: release
+        run: |
+          echo "npm_tag=$NPM_TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease_arg=$PRERELEASE_ARG" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       # Build the workspace because the plugin's declaration build resolves stats through its workspace link to packages/stats/dist.
       - run: pnpm build
-      # npm itself performs trusted publishing (OIDC, id-token: write) from 11.5.1;
-      # `pnpm publish` was not known to, and exits 0 when the version already
-      # exists. `npm publish` fails loudly on an existing version.
-      - name: Require npm >= 11.5.1
-        run: |
-          v="$(npm --version)"
-          echo "npm $v"
-          node -e '
-            const [a, b, c] = process.argv[1].split(".").map(x => parseInt(x, 10))
-            const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)))
-            if (!ok) { console.error(`npm ${process.argv[1]} is below 11.5.1 (no OIDC trusted publishing)`); process.exit(1) }
-          ' "$v"
       # Pack with pnpm (rewrites workspace:/catalog: specifiers to real versions; npm
       # would publish them verbatim, e.g. the plugin's dependency on the stats
       # package), refuse a tarball that still has one, then publish that tarball.
@@ -62,10 +58,65 @@ jobs:
           if tar -xOzf "$TARBALL" package/package.json | grep -E '"(workspace|catalog):'; then
             echo "::error::packed package.json still contains a workspace:/catalog: specifier"; exit 1
           fi
-          echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # Can publish to npm, and runs none of our code or our dependencies' code.
+  publish:
+    permissions:
+      id-token: write
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (target of the v7 tag)
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          registry-url: 'https://registry.npmjs.org'
+      # npm itself performs trusted publishing (OIDC, id-token: write) from 11.5.1;
+      # `pnpm publish` was not known to, and exits 0 when the version already
+      # exists. `npm publish` fails loudly on an existing version.
+      - name: Require npm >= 11.5.1
+        run: |
+          v="$(npm --version)"
+          echo "npm $v"
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map(x => parseInt(x, 10))
+            const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)))
+            if (!ok) { console.error(`npm ${process.argv[1]} is below 11.5.1 (no OIDC trusted publishing)`); process.exit(1) }
+          ' "$v"
       - name: Publish (npm trusted publishing)
-        run: npm publish "$TARBALL" --access public --provenance --tag "$NPM_TAG"
+        run: npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --provenance --ignore-scripts --tag "$NPM_TAG"
+        env:
+          NPM_TAG: ${{ needs.build.outputs.npm_tag }}
+
+  release:
+    permissions:
+      contents: write
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
       - run: gh release create "$TAG" --notes-file release-notes.md $PRERELEASE_ARG --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          PRERELEASE_ARG: ${{ needs.build.outputs.prerelease_arg }}
