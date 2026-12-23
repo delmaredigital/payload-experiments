@@ -1,4 +1,4 @@
-/** SQL identifiers from the Payload 3.90.2 generated-schema fixture (2026-12-04).
+/** SQL identifiers from the Payload 3.97.0 generated-schema fixture (2026-12-22).
  * All main, array, relationship and version tables are included. Access through
  * these literal keys is checked by TypeScript; names.test.ts checks fixture parity.
  */

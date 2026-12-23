@@ -1,5 +1,5 @@
 /**
- * Payload 3.90.2 — regenerated 2026-12-04, without a database connection.
+ * Payload 3.97.0 — regenerated 2026-12-22, without a database connection.
  * Built directly from src/collections (including its global factory) and the Experiment block host.
  * Regenerate from packages/plugin:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
@@ -508,12 +508,7 @@ export const xp_experiments_targeting = pgTable(
     attribute: varchar("attribute"),
     op: enum_xp_experiments_targeting_op("op"),
     value: jsonb("value"),
-    sourceExperiment: integer("source_experiment_id").references(
-      () => xp_experiments.id,
-      {
-        onDelete: "set null",
-      },
-    ),
+    sourceExperiment: integer("source_experiment_id"),
     sourcePhase: numeric("source_phase", { mode: "number" }),
     goalMetric: integer("goal_metric_id").references(() => xp_metrics.id, {
       onDelete: "set null",
@@ -534,6 +529,11 @@ export const xp_experiments_targeting = pgTable(
       foreignColumns: [xp_experiments.id],
       name: "xp_experiments_targeting_parent_id_fk",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["sourceExperiment"]],
+      foreignColumns: [xp_experiments.id],
+      name: "xp_experiments_targeting_source_experiment_id_xp_ex_65b22de8_fk",
+    }).onDelete("set null"),
   ],
 );
 
@@ -795,16 +795,9 @@ export const _xp_experiments_v_version_targeting = pgTable(
     attribute: varchar("attribute"),
     op: enum__xp_experiments_v_version_targeting_op("op"),
     value: jsonb("value"),
-    sourceExperiment: integer("source_experiment_id").references(
-      () => xp_experiments.id,
-      {
-        onDelete: "set null",
-      },
-    ),
+    sourceExperiment: integer("source_experiment_id"),
     sourcePhase: numeric("source_phase", { mode: "number" }),
-    goalMetric: integer("goal_metric_id").references(() => xp_metrics.id, {
-      onDelete: "set null",
-    }),
+    goalMetric: integer("goal_metric_id"),
     goalCompleted:
       enum__xp_experiments_v_version_targeting_goal_completed("goal_completed"),
     include: boolean("include").default(true),
@@ -826,6 +819,16 @@ export const _xp_experiments_v_version_targeting = pgTable(
       foreignColumns: [_xp_experiments_v.id],
       name: "_xp_experiments_v_version_targeting_parent_id_fk",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["sourceExperiment"]],
+      foreignColumns: [xp_experiments.id],
+      name: "_xp_experiments_v_version_targeting_source_experime_1154ecc1_fk",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [columns["goalMetric"]],
+      foreignColumns: [xp_metrics.id],
+      name: "_xp_experiments_v_version_targeting_goal_metric_id__dc9b0111_fk",
+    }).onDelete("set null"),
   ],
 );
 

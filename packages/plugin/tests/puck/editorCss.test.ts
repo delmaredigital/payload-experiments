@@ -147,12 +147,12 @@ test.each(['light', 'dark'] as const)('every %s token equals theme.css resolved 
   }
 })
 
-test('reference generation is pinned independently to Payload UI 3.90.2 and known palette literals', () => {
+test('reference generation is pinned independently to Payload UI 3.97.0 and known palette literals', () => {
   const require = createRequire(import.meta.url)
   const entry = require.resolve('@payloadcms/ui')
   const dist = entry.slice(0, entry.lastIndexOf('/dist/') + 5)
   const installed = JSON.parse(readFileSync(join(dirname(dist), 'package.json'), 'utf8')) as { version: string }
-  expect(installed.version).toBe('3.90.2')
+  expect(installed.version).toBe('3.97.0')
   const css = readFileSync(new URL('puck/editor/editor.css', source), 'utf8')
   const blocks = [...css.matchAll(/\.xp-slot-root\s*\{([^}]+)\}/g)]
   const light = declarations(blocks[0]![1]!), dark = declarations(blocks[1]![1]!)
