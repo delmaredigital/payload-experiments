@@ -7,17 +7,21 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### plugin
-
-#### Fixed
-
-- Lists in the editor's test panel, such as Main goal, can be used with a mouse again. A click on an option closed the list without choosing it; only the keyboard worked. Migration impact: none.
-
 ### stats
 
 #### Changed
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
+## [0.5.6] - 2026-12-23
+
+### plugin
+
+#### Fixed
+
+- Lists in the editor's test panel, such as Main goal, can be used with a mouse again. A click on an option closed the list without choosing it; only the keyboard worked.
+
+Migration impact: none.
 
 ## [0.5.5] - 2026-12-23
 
