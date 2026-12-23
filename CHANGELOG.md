@@ -7,6 +7,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### plugin
+
+#### Fixed
+
+- Lists in the editor's test panel, such as Main goal, can be used with a mouse again. A click on an option closed the list without choosing it; only the keyboard worked. Migration impact: none.
+
 ### stats
 
 #### Changed
