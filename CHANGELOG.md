@@ -26,6 +26,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Fixed
 
 - A bulk edit or bulk delete that would remove every published place of a running test is refused for all of those pages again. Payload 4.0.0-beta.12 began copying the query of bulk operations, so the plugin checked the pages one at a time: some pages changed before the last one was refused. Migration impact: none.
+- Lists in the editor's test panel, such as Main goal, can be used with a mouse again. A click on an option closed the list without choosing it; only the keyboard worked. Migration impact: none.
 
 ### stats
 

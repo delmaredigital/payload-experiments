@@ -220,7 +220,9 @@ export function SelectControl({ id, value, defaultValue, options: supplied, chil
     setOpen(true); if (match !== undefined) setActive(match)
   }
   const menu = <div ref={popup} hidden={!open || disabled} style={{ position: 'fixed', inset: 'auto', right: 'auto', bottom: 'auto', margin: 0, background: 'var(--xp-surface, Canvas)', color: 'var(--xp-text, CanvasText)', overflow: 'auto', boxSizing: 'border-box', zIndex: 2147483647, ...(!open || disabled ? { display: 'none' } : {}) }} id={listId} role="listbox" aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? (props['aria-label'] ? undefined : `${id}-label`)}
-    popover={portalHost ? undefined : 'manual'} className="xp-ui-combobox-popup" onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}>
+    popover={portalHost ? undefined : 'manual'} className="xp-ui-combobox-popup" onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
+    // Puck stops pointerdown inside editor drawers; without this the press takes focus and closes the list before the click.
+    onMouseDown={event => event.preventDefault()}>
     {groups.map(group => <div key={group.start} role={group.label ? 'group' : undefined} aria-labelledby={group.label ? `${id}-group-${group.start}` : undefined}>
       {group.label ? <div id={`${id}-group-${group.start}`} className="xp-ui-combobox-group">{group.label}</div> : null}
       {group.options.map((option, offset) => {

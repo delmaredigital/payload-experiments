@@ -528,6 +528,28 @@ test('the real editor drawer uses one other-goal list and moves a role exclusive
 })
 
 
+// Puck stops `pointerdown` on its way into the drawer, so the list cannot rely on it to
+// keep focus. jsdom does not move focus on a press; this follows the browser's order.
+function press(target: HTMLElement) {
+  fireEvent.pointerDown(target)
+  if (fireEvent.mouseDown(target)) act(() => { (document.activeElement as HTMLElement | null)?.blur() })
+  fireEvent.pointerUp(target)
+  fireEvent.mouseUp(target)
+  // A closed list stays in the page, hidden, where a mouse cannot reach it.
+  if (!target.closest('[hidden]')) fireEvent.click(target)
+}
+test('a mouse press on a goal selects it in the real editor drawer', async () => {
+  setup()
+  const { drawer } = await open()
+  const goal = await within(drawer).findByRole('combobox', { name: 'Main goal' })
+  await waitFor(() => expect((goal as HTMLButtonElement).disabled).toBe(false))
+  goal.focus()
+  fireEvent.click(goal)
+  press(within(screen.getByRole('listbox')).getByRole('option', { name: 'Donations · donations' }))
+  await waitFor(() => expect(goal.textContent).toContain('Donations'))
+  expect(document.activeElement).toBe(goal)
+  await waitFor(() => expect(saved.metrics?.primary).toBe(3))
+})
 test('a detached drawer preserves the localized editor preflight scope', async () => {
   const fetcher = vi.fn(async (url: string) => response(url.endsWith('/xp/editor-surface') ? surface : url.includes('/preflight') ? preflight() : base))
   vi.stubGlobal('fetch', fetcher)
