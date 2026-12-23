@@ -9,6 +9,7 @@ import * as locks from '../../src/db/locks.js'
 import * as placements from '../../src/transitions/placements.js'
 import { pendingBlockRemovalCopy, bulkBlockRemovalCopy, pageGuardCopy } from '../../src/testSurface/copy/readiness.js'
 import { fakePayload } from '../_fakes/payload.js'
+import { cloneWhere } from '../_fakes/cloneWhere.js'
 import { fakeReq } from '../_fakes/req.js'
 import { createFakeExecutor } from '../_fakes/executor.js'
 import { sampleOptions } from './fixtures.js'
@@ -521,7 +522,7 @@ async function beginBulk(f: ReturnType<typeof blockSetup>, docs: Array<typeof f.
   const result = await pageGuardBeforeOperation({ args, operation } as never) as unknown as typeof args
   const req = result.req
   // The real adapter selection, after access/limit filtering, precedes hooks.
-  await req.payload.db.find({ req, collection: 'pages', where: { and: [where] } } as never)
+  await req.payload.db.find({ req, collection: 'pages', where: { and: [cloneWhere(result.where)] } } as never)
   expect(find).toHaveBeenCalledOnce()
   return req
 }
@@ -884,8 +885,9 @@ test.each(['find', 'queryDrafts'] as const)('bulk selection observes only the ac
   pageGuardEnterOperation({ args, operation: 'update' } as never)
   const result = await pageGuardBeforeOperation({ args, operation: 'update' } as never) as unknown as typeof args
   const req = result.req
-  const selectedWhere = method === 'find' ? { and: [where, { id: { equals: 1 } }] }
-    : { and: [{ parent: where.id }, { parent: { equals: 1 } }] }
+  const selected = cloneWhere(result.where)
+  const selectedWhere = method === 'find' ? { and: [selected, { id: { equals: 1 } }] }
+    : { and: [{ parent: selected.id }, { parent: { equals: 1 } }] }
   await (req.payload.db[method] as (args: unknown) => Promise<unknown>)({ req, collection: 'pages', where: selectedWhere, limit: 1, pagination: false })
   await expect(pageGuardBeforeChange({ req, collection: f.collection, originalDoc: f.published, operation: 'update', data: { ...f.empty, _status: 'published' } } as never)).resolves.toBeDefined()
   expect(read).toHaveBeenCalledOnce()
@@ -900,7 +902,7 @@ test('draft=true bulk publishing still excludes all pages that remove the block'
   pageGuardEnterOperation({ args, operation: 'update' } as never)
   const result = await pageGuardBeforeOperation({ args, operation: 'update' } as never) as unknown as typeof args
   const req = result.req
-  await req.payload.db.find({ req, collection: 'pages', where: { and: [where] } } as never)
+  await req.payload.db.find({ req, collection: 'pages', where: { and: [cloneWhere(result.where)] } } as never)
   for (const doc of [f.published, other]) {
     f.read.mockResolvedValue(doc)
     await expect(pageGuardBeforeChange({ req, collection: f.collection, originalDoc: doc, operation: 'update', data: args.data } as never))
@@ -952,7 +954,7 @@ test('an empty bulk filter does not capture a different empty query from an acce
   const result = await pageGuardBeforeOperation({ args, operation: 'update' } as never) as unknown as typeof args
   const req = result.req
   await req.payload.db.find({ req, collection: 'pages', where: { and: [{}] } } as never) // unrelated access read
-  await req.payload.db.find({ req, collection: 'pages', where: { and: [where] } } as never) // actual bulk selection
+  await req.payload.db.find({ req, collection: 'pages', where: { and: [cloneWhere(result.where)] } } as never) // actual bulk selection
   await expect(pageGuardBeforeChange({ req, collection: f.collection, originalDoc: f.published, operation: 'update', data: args.data } as never)).resolves.toBeDefined()
   expect(find).toHaveBeenCalledTimes(2)
 })

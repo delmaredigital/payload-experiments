@@ -19,7 +19,13 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3. Run `payload migrate:create --file @payloadcms/db-postgres/row-ids`, before you create any other migration.
   4. Run `payload migrate:create` for the remaining schema changes, review both files, then run `payload migrate`.
 
+  Coming from Payload 3 with localization and drafts, first add the status copy from the upgrade guide to the second migration. Without it, Payload 4 turns every published document in those collections into a draft.
+
   Host SQL that reads a block or array row's public ID must read `_uuid`. See the [Payload 4 upgrade guide](https://plugins.delmaredigital.com/docs/experiments/payload-4).
+
+#### Fixed
+
+- A bulk edit or bulk delete that would remove every published place of a running test is refused for all of those pages again. Payload 4.0.0-beta.12 began copying the query of bulk operations, so the plugin checked the pages one at a time: some pages changed before the last one was refused. Migration impact: none.
 
 ### stats
 
