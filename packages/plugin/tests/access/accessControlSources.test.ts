@@ -11,7 +11,7 @@ const pluginRoot = fileURLToPath(new URL('../../', import.meta.url))
 // auth/verifyEmail remain conservative additions. updateByID/deleteByID are
 // internal operation exports, not BasePayload methods (update/delete dispatch them).
 const operationMethods = [
-  'find', 'findByID', 'findDistinct', 'findVersions', 'findVersionByID', 'restoreVersion',
+  'find', 'findOne', 'findByID', 'findDistinct', 'findVersions', 'findVersionByID', 'restoreVersion',
   'count', 'countVersions', 'create', 'update', 'delete',
   'duplicate', 'findGlobal', 'updateGlobal', 'findGlobalVersions',
   'findGlobalVersionByID', 'restoreGlobalVersion', 'countGlobalVersions',
@@ -23,6 +23,8 @@ const nonOperationMethods = [
   '_initializeCrons', 'bin', 'decrypt', 'destroy', 'encrypt', 'getAdminURL', 'getAPIURL', 'init',
   // Payload 4: re-encrypts a value from the old secret to the current one (auth/crypto); no collection access.
   'reencrypt',
+  // Payload 4 beta.15: calls the host's generateFrontendURL with a document the caller already holds; reads nothing.
+  'generateFrontendURL',
   // Assigned during init rather than by the constructor; no access-controlled operation.
   'sendEmail',
 ]
@@ -85,13 +87,16 @@ function scan(text: string, file: string, allowList = OVERRIDE_ACCESS_ALLOW_LIST
     const symbol = checker.getSymbolAtLocation(name)
     if (symbol) aliases.set(symbol, alias)
   }
+  // Read comments from the parsed tree: a bare scanner loses its place after a template literal with substitutions.
   const comments: Array<{ end: number; line: number }> = []
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.JSX, text)
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) {
-      comments.push({ end: scanner.getTextPos(), line: source.getLineAndCharacterOfPosition(scanner.getTextPos()).line })
-    }
+  const collectComments = (node: ts.Node) => {
+    for (const { end } of [
+      ...ts.getTrailingCommentRanges(text, node.getFullStart()) ?? [], ...ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [],
+      ...ts.getTrailingCommentRanges(text, node.getEnd()) ?? [],
+    ]) comments.push({ end, line: source.getLineAndCharacterOfPosition(end).line })
+    ts.forEachChild(node, collectComments)
   }
+  collectComments(source)
   const unwrap = (expression: ts.Expression): ts.Expression => {
     while (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) ||
       ts.isSatisfiesExpression(expression) || ts.isTypeAssertionExpression(expression) || ts.isNonNullExpression(expression)) {

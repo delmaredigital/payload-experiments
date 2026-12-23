@@ -132,7 +132,7 @@ test('b: replace a host row when another row has empty lists', async () => {
   mountRows([carousel, emptyRow])
   const next = { ...carousel, title: 'Updated courses' }
   await replace([next])
-  await assertData([next, { ...emptyRow, items: 0, children: 0 }])
+  await assertData([next, emptyRow])
 })
 test('c: sync versions when another row has empty lists', async () => {
   const wrapped = wrapExperimentBlock(carousel, 'carousel-test', field)
@@ -140,7 +140,7 @@ test('c: sync versions when another row has empty lists', async () => {
   const expectedBlock = probe.getDataByPath<ExperimentBlock>('layout.0')
   const next = syncExperimentSlots(expectedBlock, [{ key: 'control' }, { key: 'variantA' }, { key: 'variantB' }], field)
   await act(async () => replaceBlockRow({ form: probe, getFormState: getState, collectionSlug: 'pages', field: 'layout', index: 0, rows: [next], expectedBlock }))
-  await assertData([next, { ...emptyRow, items: 0, children: 0 }])
+  await assertData([next, emptyRow])
 })
 
 test('a real target edit still refuses Copy Original before the server call', async () => {
@@ -181,8 +181,8 @@ test('object key order alone is accepted by both guards and getData input is unc
   const expectedBlock = Object.fromEntries(Object.entries(probe.getDataByPath<HostBlock>('layout.0')).reverse()) as HostBlock
   await act(async () => replaceBlockRow({ form: probe, getFormState: getState, collectionSlug: 'pages', field: 'layout', index: 0,
     rows: [carousel], expectedBlock }))
-  expect(server.mock.calls[0]![0].args.data.layout[1]).toEqual({ ...emptyRow, items: 0, children: 0 })
-  await assertData([carousel, { ...emptyRow, items: 0, children: 0 }])
+  expect(server.mock.calls[0]![0].args.data.layout[1]).toEqual(emptyRow)
+  await assertData([carousel, emptyRow])
 })
 test('draft unwrap restores the carousel Original in real Form data and createFormData', async () => {
   const wrapped = wrapExperimentBlock(carousel, 'draft-carousel', field)

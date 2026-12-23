@@ -30,15 +30,15 @@ function resolve(value, variables, stack = []) {
 export function referencePalette(mode) {
   const rootDeclarations = file => {
     const css = readFileSync(join(dist, 'css', file), 'utf8')
-    return declarations(css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '')
+    return declarations(css.match(/:root(?:,\s*:host)?\s*\{([^}]+)\}/)?.[1] ?? '')
   }
   const colors = readFileSync(join(dist, 'css/colors.css'), 'utf8')
   const split = colors.indexOf("[data-theme='dark']")
   const enhanced = colors.indexOf('html[data-enhanced-contrast]')
   if (split < 0 || enhanced < split) throw new Error('Payload palette selectors changed')
   return {
-    ...rootDeclarations('design-tokens.css'), ...rootDeclarations('app.css'),
-    ...rootDeclarations('utilities.css'), ...rootDeclarations('typography.css'), ...rootDeclarations('spacing.css'),
+    ...rootDeclarations('color-ramps.css'), ...rootDeclarations('app.css'),
+    ...rootDeclarations('theme.css'), ...rootDeclarations('typography.css'), ...rootDeclarations('spacing.css'),
     ...declarations(colors.slice(0, split)),
     ...(mode === 'dark' ? declarations(colors.slice(split, enhanced)) : {}),
   }
@@ -67,7 +67,7 @@ export function resolvedTokens(mode) {
 }
 export function generateEditorCss() {
   const block = (selector, mode) => `${selector} {\n${Object.entries(resolvedTokens(mode)).map(([name, value]) => `  ${name}: ${value};`).join('\n')}\n}\n`
-  return '/* generated — do not edit. Run pnpm generate:editor-css. Reference: Payload 4.0.0-beta.6. */\n'
+  return '/* generated — do not edit. Run pnpm generate:editor-css. Reference: Payload 4.0.0-beta.15. */\n'
     + block('.xp-slot-root', 'light') + '\n' + block("[data-theme='dark'] .xp-slot-root,\n.dark .xp-slot-root", 'dark')
     + '\n' + block('[class*="_PuckFields"] .xp-slot-root', 'light')
     + '\n' + readFileSync(join(src, 'ui/ui.css'), 'utf8') + '\n' + readFileSync(join(src, 'puck/editor/editor.chrome.css'), 'utf8')

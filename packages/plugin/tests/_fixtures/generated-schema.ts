@@ -1,5 +1,5 @@
 /**
- * Payload 4.0.0-beta.6 — regenerated 2026-12-04, without a database connection.
+ * Payload 4.0.0-beta.15 — regenerated 2026-12-22, without a database connection.
  * Built directly from src/collections (including its global factory) and the Experiment block host.
  * Regenerate from packages/plugin:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
@@ -20,13 +20,13 @@ import {
   uniqueIndex,
   foreignKey,
   integer,
+  serial,
   varchar,
   timestamp,
-  serial,
   numeric,
+  jsonb,
   text,
   boolean,
-  jsonb,
   pgEnum,
 } from "@payloadcms/db-postgres/drizzle/pg-core";
 import { sql, relations } from "@payloadcms/db-postgres/drizzle";
@@ -192,7 +192,8 @@ export const users_sessions = pgTable(
   {
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
+    _uuid: varchar("_uuid").notNull(),
     createdAt: timestamp("created_at", {
       mode: "string",
       withTimezone: true,
@@ -203,10 +204,23 @@ export const users_sessions = pgTable(
       withTimezone: true,
       precision: 3,
     }).notNull(),
+    refreshCount: numeric("refresh_count", { mode: "number" }),
+    refreshedAt: timestamp("refreshed_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    label: varchar("label"),
+    type: varchar("type"),
+    metadata: jsonb("metadata"),
   },
   (columns) => [
     index("users_sessions_order_idx").on(columns._order),
     index("users_sessions_parent_id_idx").on(columns._parentID),
+    uniqueIndex("users_sessions_parent_uuid_idx").on(
+      columns._parentID,
+      columns._uuid,
+    ),
     foreignKey({
       columns: [columns["_parentID"]],
       foreignColumns: [users.id],
@@ -294,8 +308,9 @@ export const fixture_pages_blocks_text = pgTable(
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
     _path: text("_path").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
     text: varchar("text"),
+    _uuid: varchar("_uuid"),
     blockName: varchar("block_name"),
   },
   (columns) => [
@@ -314,9 +329,10 @@ export const fixture_pages_blocks_xp_experiment_slots = pgTable(
   "fixture_pages_blocks_xp_experiment_slots",
   {
     _order: integer("_order").notNull(),
-    _parentID: varchar("_parent_id").notNull(),
-    id: varchar("id").primaryKey(),
+    _parentID: integer("_parent_id").notNull(),
+    id: serial("id").primaryKey(),
     slot: enum_fixture_pages_blocks_xp_experiment_slots_slot("slot"),
+    _uuid: varchar("_uuid"),
   },
   (columns) => [
     index("fixture_pages_blocks_xp_experiment_slots_order_idx").on(
@@ -324,6 +340,10 @@ export const fixture_pages_blocks_xp_experiment_slots = pgTable(
     ),
     index("fixture_pages_blocks_xp_experiment_slots_parent_id_idx").on(
       columns._parentID,
+    ),
+    uniqueIndex("fixture_pages_blocks_xp_experiment_slots_parent_uuid_idx").on(
+      columns._parentID,
+      columns._uuid,
     ),
     foreignKey({
       columns: [columns["_parentID"]],
@@ -339,8 +359,9 @@ export const fixture_pages_blocks_xp_experiment = pgTable(
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
     _path: text("_path").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
     experiment: varchar("experiment"),
+    _uuid: varchar("_uuid"),
     blockName: varchar("block_name"),
   },
   (columns) => [
@@ -566,7 +587,7 @@ export const xp_experiments_targeting_arms = pgTable(
   "xp_experiments_targeting_arms",
   {
     order: integer("order").notNull(),
-    parent: varchar("parent_id").notNull(),
+    parent: integer("parent_id").notNull(),
     value: enum_xp_experiments_targeting_arms("value"),
     id: serial("id").primaryKey(),
   },
@@ -586,19 +607,14 @@ export const xp_experiments_targeting = pgTable(
   {
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
     kind: enum_xp_experiments_targeting_kind("kind")
       .notNull()
       .default("attribute"),
     attribute: varchar("attribute"),
     op: enum_xp_experiments_targeting_op("op"),
     value: jsonb("value"),
-    sourceExperiment: integer("source_experiment_id").references(
-      () => xp_experiments.id,
-      {
-        onDelete: "set null",
-      },
-    ),
+    sourceExperiment: integer("source_experiment_id"),
     sourcePhase: numeric("source_phase", { mode: "number" }),
     goalMetric: integer("goal_metric_id").references(() => xp_metrics.id, {
       onDelete: "set null",
@@ -606,10 +622,15 @@ export const xp_experiments_targeting = pgTable(
     goalCompleted:
       enum_xp_experiments_targeting_goal_completed("goal_completed"),
     include: boolean("include").default(true),
+    _uuid: varchar("_uuid"),
   },
   (columns) => [
     index("xp_experiments_targeting_order_idx").on(columns._order),
     index("xp_experiments_targeting_parent_id_idx").on(columns._parentID),
+    uniqueIndex("xp_experiments_targeting_parent_uuid_idx").on(
+      columns._parentID,
+      columns._uuid,
+    ),
     index("xp_experiments_targeting_source_experiment_idx").on(
       columns.sourceExperiment,
     ),
@@ -619,6 +640,11 @@ export const xp_experiments_targeting = pgTable(
       foreignColumns: [xp_experiments.id],
       name: "xp_experiments_targeting_parent_id_fk",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["sourceExperiment"]],
+      foreignColumns: [xp_experiments.id],
+      name: "xp_experiments_targeting_source_experiment_id_xp_ex_65b22de8_fk",
+    }).onDelete("set null"),
   ],
 );
 
@@ -627,7 +653,7 @@ export const xp_experiments_arms = pgTable(
   {
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
     key: enum_xp_experiments_arms_key("key").notNull(),
     label: varchar("label").notNull(),
     weight: numeric("weight", { mode: "number" }).notNull(),
@@ -635,10 +661,15 @@ export const xp_experiments_arms = pgTable(
     slot: enum_xp_experiments_arms_slot("slot"),
     params: jsonb("params"),
     pageTarget: varchar("page_target"),
+    _uuid: varchar("_uuid"),
   },
   (columns) => [
     index("xp_experiments_arms_order_idx").on(columns._order),
     index("xp_experiments_arms_parent_id_idx").on(columns._parentID),
+    uniqueIndex("xp_experiments_arms_parent_uuid_idx").on(
+      columns._parentID,
+      columns._uuid,
+    ),
     foreignKey({
       columns: [columns["_parentID"]],
       foreignColumns: [xp_experiments.id],
@@ -652,15 +683,20 @@ export const xp_experiments_schedule_windows = pgTable(
   {
     _order: integer("_order").notNull(),
     _parentID: integer("_parent_id").notNull(),
-    id: varchar("id").primaryKey(),
+    id: serial("id").primaryKey(),
     days: jsonb("days").notNull(),
     from: varchar("from").notNull(),
     to: varchar("to").notNull(),
+    _uuid: varchar("_uuid"),
   },
   (columns) => [
     index("xp_experiments_schedule_windows_order_idx").on(columns._order),
     index("xp_experiments_schedule_windows_parent_id_idx").on(
       columns._parentID,
+    ),
+    uniqueIndex("xp_experiments_schedule_windows_parent_uuid_idx").on(
+      columns._parentID,
+      columns._uuid,
     ),
     foreignKey({
       columns: [columns["_parentID"]],
@@ -880,16 +916,9 @@ export const _xp_experiments_v_version_targeting = pgTable(
     attribute: varchar("attribute"),
     op: enum__xp_experiments_v_version_targeting_op("op"),
     value: jsonb("value"),
-    sourceExperiment: integer("source_experiment_id").references(
-      () => xp_experiments.id,
-      {
-        onDelete: "set null",
-      },
-    ),
+    sourceExperiment: integer("source_experiment_id"),
     sourcePhase: numeric("source_phase", { mode: "number" }),
-    goalMetric: integer("goal_metric_id").references(() => xp_metrics.id, {
-      onDelete: "set null",
-    }),
+    goalMetric: integer("goal_metric_id"),
     goalCompleted:
       enum__xp_experiments_v_version_targeting_goal_completed("goal_completed"),
     include: boolean("include").default(true),
@@ -911,6 +940,16 @@ export const _xp_experiments_v_version_targeting = pgTable(
       foreignColumns: [_xp_experiments_v.id],
       name: "_xp_experiments_v_version_targeting_parent_id_fk",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [columns["sourceExperiment"]],
+      foreignColumns: [xp_experiments.id],
+      name: "_xp_experiments_v_version_targeting_source_experime_1154ecc1_fk",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [columns["goalMetric"]],
+      foreignColumns: [xp_metrics.id],
+      name: "_xp_experiments_v_version_targeting_goal_metric_id__dc9b0111_fk",
+    }).onDelete("set null"),
   ],
 );
 

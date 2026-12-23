@@ -7,6 +7,13 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### plugin
+
+#### Changed
+
+- Tested with Payload `4.0.0-beta.15` (was `4.0.0-beta.6`). Payload beta.15 contains security fixes, so upgrade Payload soon.
+- Migration impact: Payload beta.14 changed how SQL adapters store array and block rows, including the plugin's `xp_experiments_arms`, `xp_experiments_targeting`, `xp_experiments_targeting_arms` and `xp_experiments_schedule_windows` tables. The row's public ID moves to `_uuid`, and `id` becomes a serial key. Back up the database, set `push: false`, run `payload migrate:create --file @payloadcms/db-postgres/row-ids`, then `payload migrate`. Create any other schema migration separately afterward. This is Payload's own migration; see its v4 migration guide. Host SQL that reads a block or array row's public ID must read `_uuid`.
+
 ### stats
 
 #### Changed

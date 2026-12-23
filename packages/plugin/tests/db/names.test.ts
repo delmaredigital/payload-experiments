@@ -65,10 +65,12 @@ describe('SQL identifiers match the generated Payload schema', () => {
     expect(schema.relations_xp_experiments).toBeDefined()
   })
 
-  test('array children cascade and version array row ids are serial, not varchar', () => {
+  test('array children cascade and store their public row id apart from a serial key', () => {
     const arms = getTableConfig(schema.xp_experiments_arms)
     expect(arms.foreignKeys[0]?.onDelete).toBe('cascade')
-    expect(schema.xp_experiments_arms.id.getSQLType()).toBe('varchar')
+    // Payload 4 beta.14 moved the public row id to _uuid; SQL must not read `id` as a row's public id.
+    expect(schema.xp_experiments_arms.id.getSQLType()).toBe('serial')
+    expect(schema.xp_experiments_arms._uuid.getSQLType()).toBe('varchar')
     expect(schema._xp_experiments_v_version_arms.id.getSQLType()).toBe('serial')
   })
 

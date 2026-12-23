@@ -3,7 +3,7 @@ import { collectionOperations, globalOperations, payloadOperations } from './pay
 
 test('Payload default access operation sets are visible when the dependency changes', async () => {
   const defaults = await payloadOperations()
-  // Payload 4.0.0-beta.6 defaults: readVersions and validate join the 3.90.2 set.
+  // Payload 4.0.0-beta.15 defaults: readVersions and validate join the 3.90.2 set.
   expect(defaults.collectionOperations.sort()).toEqual(['create', 'delete', 'read', 'readVersions', 'unlock', 'update', 'validate'])
   expect(defaults.globalOperations.sort()).toEqual(['read', 'readVersions', 'update', 'validate'])
 })

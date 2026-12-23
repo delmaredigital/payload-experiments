@@ -1,4 +1,4 @@
-/** SQL identifiers from the Payload 4.0.0-beta.6 generated-schema fixture (2026-12-04).
+/** SQL identifiers from the Payload 4.0.0-beta.15 generated-schema fixture (2026-12-22).
  * All main, array, relationship and version tables are included. Access through
  * these literal keys is checked by TypeScript; names.test.ts checks fixture parity.
  */
@@ -64,6 +64,7 @@ export const COLUMNS = {
     days: 'days',
     from: 'from',
     to: 'to',
+    _uuid: '_uuid',
   },
   experimentsVersionsVersionTargetingArms: {
     order: 'order',
@@ -99,6 +100,7 @@ export const COLUMNS = {
     attribute: 'attribute',
     op: 'op',
     value: 'value',
+    _uuid: '_uuid',
   },
   experimentsArms: {
     _order: '_order',
@@ -111,6 +113,7 @@ export const COLUMNS = {
     slot: 'slot',
     params: 'params',
     pageTarget: 'page_target',
+    _uuid: '_uuid',
   },
   experiments: {
     scheduleStartAt: 'schedule_start_at',
