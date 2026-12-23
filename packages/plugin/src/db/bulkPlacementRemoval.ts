@@ -39,6 +39,28 @@ export function placementOperationRequest(req: PayloadRequest, fields: Map<Prope
   } })
 }
 
+/** Payload copies plain `where` objects before a bulk operation selects its
+ * documents (3.95.0, 4.0.0-beta.12), but keeps class instances by reference.
+ * bulkPlacementRequest recognizes the selection by this object's identity.
+ */
+class BulkWhere {}
+
+function copyWhere(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyWhere)
+  if (!value || typeof value !== 'object') return value
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, copyWhere(entry)]))
+}
+
+/** The operation's own query. Payload rewrites it in place while validating, so
+ * nested values are copied to leave the caller's object untouched.
+ */
+export function bulkPlacementWhere(where: Where): Where {
+  const copy = Object.fromEntries(Object.entries(where).map(([key, entry]) => [key, copyWhere(entry)]))
+  return Object.assign(new BulkWhere(), copy) as Where
+}
+
 /** Observe Payload's actual, access-filtered bulk selection before it dispatches
  * any document hooks. This request-only proxy adds no reads and never replaces
  * the shared adapter. Matching the original Where node avoids capturing nested

@@ -18,7 +18,7 @@ import { isObject } from '../blocks/model.js'
 import { placementTests, removableBlockTests, appendPlacementDoc, type PlacementTest } from '../db/placements.js'
 import { isPageBusy } from '../db/pageBusy.js'
 import { blockRemovalRule, releaseRemovalClaim, observeUnpublishedRemoval, releaseRestoredRemovalClaims, type RemovalClaims } from './blockRemovalRule.js'
-import { bulkPlacementRequest, placementOperationRequest, usesBulkDocumentTransactions, type BulkPlacementRemoval } from '../db/bulkPlacementRemoval.js'
+import { bulkPlacementRequest, bulkPlacementWhere, placementOperationRequest, usesBulkDocumentTransactions, type BulkPlacementRemoval } from '../db/bulkPlacementRemoval.js'
 
 // beforeChange has no draft argument. Each operation owns a frame, including
 // nested same-collection updates and restores on a reused Local API request.
@@ -113,7 +113,9 @@ export const pageGuardBeforeOperation: CollectionBeforeOperationHook = ({ args, 
     if (isBulk && usesBulkDocumentTransactions(req)) detachOperation(req, frame)
     else finishOperation(req, frame)
   })
-  return { ...args, req: bulk ? bulkPlacementRequest(scoped, slug, call.where!, call.data, call.draft === true, operation === 'delete', bulk) : scoped }
+  if (!bulk) return { ...args, req: scoped }
+  const where = bulkPlacementWhere(call.where!)
+  return { ...args, where, req: bulkPlacementRequest(scoped, slug, where, call.data, call.draft === true, operation === 'delete', bulk) }
 }
 function detachOperation(req: PayloadRequest, frame: OperationFrame): void {
   const collections = operations(req), stack = collections?.get(frame.collection)

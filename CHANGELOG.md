@@ -7,6 +7,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### plugin
+
+#### Fixed
+
+- A bulk edit or bulk delete that would remove every published place of a running test is refused for all of those pages again. Payload 3.95.0 began copying the query of bulk operations, so the plugin checked the pages one at a time: some pages changed before the last one was refused.
+
+Migration impact: none.
+
 ### stats
 
 #### Changed
