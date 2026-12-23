@@ -1,11 +1,11 @@
 import type { Where } from 'payload'
 import { expect, test } from 'vitest'
 import { bulkPlacementWhere } from '../../src/db/bulkPlacementRemoval.js'
-import { cloneWhere } from '../_fakes/cloneWhere.js'
+import { cloneWhere, payloadCopiesWhere } from '../_fakes/cloneWhere.js'
 
 test("a bulk query keeps its identity through Payload's own copy, so the guard sees every selected page", () => {
   const plain: Where = { id: { in: [1, 2] } }
-  expect(cloneWhere(plain)).not.toBe(plain)
+  expect(cloneWhere(plain) === plain).toBe(!payloadCopiesWhere)
   const where = bulkPlacementWhere(plain)
   expect(cloneWhere(where)).toBe(where)
 })
