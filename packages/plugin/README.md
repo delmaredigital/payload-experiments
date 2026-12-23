@@ -1,6 +1,6 @@
 # @delmaredigital/payload-experiments
 
-> ⚠️ Upgrading to 0.20? This is the Payload 4 `next` line. Install a matching set of Payload 4 packages, regenerate the host import map, and create, review, and apply your migration for the 0.5.0 schema changes. [Upgrade instructions](https://plugins.delmaredigital.com/docs/experiments/upgrading)
+> ⚠️ Upgrading to 0.20? This is the Payload 4 `next` line, and it requires Payload `4.0.0-beta.15` or later, which contains critical security fixes. Coming from Payload 3 or an earlier beta, run Payload's row ID migration before any other migration, then regenerate the host import map. [Payload 4 upgrade guide](https://plugins.delmaredigital.com/docs/experiments/payload-4)
 
 A/B testing for Payload CMS and Next.js, from the content you already manage. Test a block on a page, a whole page against another page, or a setting your developer makes testable. Pick a goal, including click goals you name and attach to buttons and links, then compare the Original with your new versions. Results appear in the admin: they count only people who actually saw the content, warn when traffic looks wrong, and check guardrail goals (goals you don't want to hurt). You pick a winner and can make it permanent. Your data stays in your own Postgres database. There is no vendor.
 
@@ -17,7 +17,8 @@ pnpm add @delmaredigital/payload-experiments@next
 This line tracks Payload 4. For Payload 3, install the `latest` tag.
 
 Install a **matching set** of all four Payload packages: beta packages pin each
-other to the exact same release. Canaries 0–36 are excluded. This line lives
+other to the exact same release. Use beta.15 or later: it contains security
+fixes, and canary builds are not supported. This line lives
 on `payload-4`; shared fixes flow from main into that branch.
 The admin theme uses v4 tokens, and every plugin collection and global except
 Tests opts out of v4's default versioning (Tests keep their version history). Local API calls keep explicit `overrideAccess`
@@ -27,13 +28,13 @@ and does not import or peer it. A host using GraphQL must satisfy that peer.
 
 ### Requirements
 
-Use Node.js `>=24.22.1`, the Next.js App Router, and Postgres through `@payloadcms/db-postgres` with transactions enabled and `READ COMMITTED` (or its PostgreSQL equivalent, `READ UNCOMMITTED`) as the default isolation level. Puck is optional. Install the peers your application uses:
+Use Node.js `^24.22.3 || >=26.13.1`, the Next.js App Router, and Postgres through `@payloadcms/db-postgres` with transactions enabled and `READ COMMITTED` (or its PostgreSQL equivalent, `READ UNCOMMITTED`) as the default isolation level. Puck is optional. Install the peers your application uses:
 
 | Peer | Version |
 | --- | --- |
-| `payload`, `@payloadcms/db-postgres`, `@payloadcms/next`, `@payloadcms/ui` | `>=4.0.0-beta.0 <4.0.0-canary.0 \|\| >=4.0.0-canary.37 <5` |
-| `next` | `>=16.4.1 <17` |
-| `react`, `react-dom` | `>=19.2.1 <20` |
+| `payload`, `@payloadcms/db-postgres`, `@payloadcms/next`, `@payloadcms/ui` | `>=4.0.0-beta.15 <4.0.0-canary.0 \|\| >=4.0.0-rc.0 <5` |
+| `next` | `>=16.4.5 <17` |
+| `react`, `react-dom` | `>=19.3.1 <20` |
 | `pg` | `>=8.13.0 <9` |
 | `@puckeditor/core` (optional) | `>=0.24.0` |
 

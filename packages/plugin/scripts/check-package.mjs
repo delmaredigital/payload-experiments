@@ -11,13 +11,13 @@ const releaseVersion = sourcePackage.version
 const packageFiles = Object.freeze(['dist', 'LICENSE', 'README.md'])
 // Release contract: changes require a separately reviewed compatibility decision.
 const peerRanges = Object.freeze({
-  payload: '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
-  '@payloadcms/next': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
-  '@payloadcms/ui': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
-  '@payloadcms/db-postgres': '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5',
-  next: '>=16.4.1 <17',
-  react: '>=19.2.1 <20',
-  'react-dom': '>=19.2.1 <20',
+  payload: '>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5',
+  '@payloadcms/next': '>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5',
+  '@payloadcms/ui': '>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5',
+  '@payloadcms/db-postgres': '>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5',
+  next: '>=16.4.5 <17',
+  react: '>=19.3.1 <20',
+  'react-dom': '>=19.3.1 <20',
   '@puckeditor/core': '>=0.24.0',
   pg: '>=8.13.0 <9',
 })

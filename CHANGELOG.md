@@ -9,10 +9,17 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
-#### Changed
+#### BREAKING
 
-- Tested with Payload `4.0.0-beta.15` (was `4.0.0-beta.6`). Payload beta.15 contains security fixes, so upgrade Payload soon.
-- Migration impact: Payload beta.14 changed how SQL adapters store array and block rows, including the plugin's `xp_experiments_arms`, `xp_experiments_targeting`, `xp_experiments_targeting_arms` and `xp_experiments_schedule_windows` tables. The row's public ID moves to `_uuid`, and `id` becomes a serial key. Back up the database, set `push: false`, run `payload migrate:create --file @payloadcms/db-postgres/row-ids`, then `payload migrate`. Create any other schema migration separately afterward. This is Payload's own migration; see its v4 migration guide. Host SQL that reads a block or array row's public ID must read `_uuid`.
+- Requires Payload `>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5` (was `>=4.0.0-beta.0`, and canary.37 or later). Payload published beta.15 with critical security fixes, so earlier betas and all canary builds are no longer supported. The other minimums now match beta.15's own: Next `>=16.4.5 <17` (was `>=16.4.1`), React / React DOM `>=19.3.1 <20` (was `>=19.2.1`) and Node `^24.22.3 || >=26.13.1` (was `>=24.22.1`; Node 25 is no longer accepted). `@payloadcms/translations` follows the same range.
+- Host step: upgrade `payload`, `@payloadcms/db-postgres`, `@payloadcms/next` and `@payloadcms/ui` to the same exact release, along with Next, React and Node, then run `payload generate:importmap`.
+- Migration impact: an existing database needs Payload's own row ID migration, because beta.14 changed how array and block rows are stored. It affects the plugin's `xp_experiments_arms`, `xp_experiments_targeting`, `xp_experiments_targeting_arms` and `xp_experiments_schedule_windows` tables, your own array and block tables, and the `<collection>_sessions` table of collections that use Payload's login. The row's public ID moves to `_uuid`, and `id` becomes a generated key.
+  1. While still on your old Payload version, make sure the latest migration snapshot matches the database. Back up the database.
+  2. Set `push: false` on the adapter and upgrade the packages.
+  3. Run `payload migrate:create --file @payloadcms/db-postgres/row-ids`, before you create any other migration.
+  4. Run `payload migrate:create` for the remaining schema changes, review both files, then run `payload migrate`.
+
+  Host SQL that reads a block or array row's public ID must read `_uuid`. See the [Payload 4 upgrade guide](https://plugins.delmaredigital.com/docs/experiments/payload-4).
 
 ### stats
 

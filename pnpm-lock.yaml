@@ -39,8 +39,8 @@ importers:
         specifier: workspace:*
         version: link:../stats
       '@payloadcms/translations':
-        specifier: '>=4.0.0-beta.0 <4.0.0-canary.0 || >=4.0.0-canary.37 <5'
-        version: 4.0.0-beta.6
+        specifier: '>=4.0.0-beta.15 <4.0.0-canary.0 || >=4.0.0-rc.0 <5'
+        version: 4.0.0-beta.15
     devDependencies:
       '@delmaredigital/payload-puck':
         specifier: 0.12.5
@@ -94,10 +94,10 @@ importers:
         specifier: 8.20.0
         version: 8.20.0
       react:
-        specifier: ^19.2.8
+        specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.8
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       yaml:
         specifier: 2.9.1
@@ -1156,9 +1156,6 @@ packages:
 
   '@payloadcms/translations@4.0.0-beta.15':
     resolution: {integrity: sha512-Wb/dC7Qjrkd5a346kJ0AUKzkan/1TuBkOKFzZBsMzY20qv2Zkll50WCPvhsCaDqwmWcUiDf9WW4ABshUkp0l7A==}
-
-  '@payloadcms/translations@4.0.0-beta.6':
-    resolution: {integrity: sha512-0ytC7Sioj+F5deIHYMgwGLmU7cAJccLAS2GufNY6/rvsaAp4QfsIWbgI9sk4zofe0/0VIe9OcPHEghq1rGx6Fg==}
 
   '@payloadcms/ui@4.0.0-beta.15':
     resolution: {integrity: sha512-Et/bqFZ2zyXZ7y24XdSYcM/02iKjdt4Lyba70xUdDHNmBBHW0IvmYeR9qQFfgrkN68D70Dj2MfWGMykGjLHyTA==}
@@ -5053,10 +5050,6 @@ snapshots:
       - typescript
 
   '@payloadcms/translations@4.0.0-beta.15':
-    dependencies:
-      date-fns: 4.4.0
-
-  '@payloadcms/translations@4.0.0-beta.6':
     dependencies:
       date-fns: 4.4.0
 
