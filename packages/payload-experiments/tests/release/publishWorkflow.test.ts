@@ -51,7 +51,7 @@ describe('release validation against an isolated repository fixture', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'xp-release-'))
-    for (const [pkg, version] of [['plugin', pluginVersion], ['stats', statsVersion]] as const) {
+    for (const [pkg, version] of [['payload-experiments', pluginVersion], ['stats', statsVersion]] as const) {
       const directory = join(root, 'packages', pkg)
       mkdirSync(directory, { recursive: true })
       writeFileSync(join(directory, 'package.json'), JSON.stringify({ version }))
