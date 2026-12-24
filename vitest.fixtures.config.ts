@@ -12,7 +12,7 @@ export default defineConfig({
           name: 'plugin-fixtures',
           // The public UI barrel imports the cropper's stylesheet. Let Vite handle it.
           server: { deps: { inline: ['@payloadcms/ui', 'react-image-crop'] } },
-          root: 'packages/plugin',
+          root: 'packages/payload-experiments',
           globals: true,
           environment: 'node',
           include: ['tests-fixtures/**/*.fixture.tsx'],

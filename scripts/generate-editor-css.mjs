@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const src = join(root, 'packages/plugin/src')
+const src = join(root, 'packages/payload-experiments/src')
 const require = createRequire(join(src, 'options.ts'))
 const entry = require.resolve('@payloadcms/ui')
 const dist = entry.slice(0, entry.lastIndexOf('/dist/') + 5)

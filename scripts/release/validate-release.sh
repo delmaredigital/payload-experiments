@@ -13,8 +13,8 @@ fi
 cd -- "$ROOT"
 
 case "$TAG" in
-  stats-v*) PKG=packages/stats; VER=${TAG#stats-v} ;;
-  plugin-v*) PKG=packages/plugin; VER=${TAG#plugin-v} ;;
+  stats-v*) PKG=packages/stats; SECTION=stats; VER=${TAG#stats-v} ;;
+  plugin-v*) PKG=packages/payload-experiments; SECTION=plugin; VER=${TAG#plugin-v} ;;
   *) echo "::error::Unknown release tag '$TAG'." >&2; exit 1 ;;
 esac
 
@@ -48,8 +48,8 @@ if ! grep -q '[^[:space:]]' release-notes.md; then
   exit 1
 fi
 # The CHANGELOG is shared: this package's own subsection must be present and non-empty.
-if ! awk -v want="### ${PKG#packages/}" '$0 == want {flag=1; next} flag && /^### / {flag=0} flag && /[^[:space:]]/ {found=1} END {exit !found}' release-notes.md; then
-  echo "::error::CHANGELOG section [$VER] has no non-empty '### ${PKG#packages/}' subsection." >&2
+if ! awk -v want="### $SECTION" '$0 == want {flag=1; next} flag && /^### / {flag=0} flag && /[^[:space:]]/ {found=1} END {exit !found}' release-notes.md; then
+  echo "::error::CHANGELOG section [$VER] has no non-empty '### $SECTION' subsection." >&2
   exit 1
 fi
 

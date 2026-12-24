@@ -25,7 +25,7 @@ export default defineConfig({
         test: {
           name: 'plugin',
           exclude: [...configDefaults.exclude, 'tests/admin/blocks/formApi.v3.test.tsx', 'tests/admin/goals/pickerForm.v3.test.tsx'],
-          root: 'packages/plugin',
+          root: 'packages/payload-experiments',
           globals: true,
           environment: 'node',
           include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
@@ -36,7 +36,7 @@ export default defineConfig({
         ssr: { resolve: { conditions: ['@delmaredigital/source', 'module', 'node', 'development|production'] } },
         test: {
           name: 'plugin-form-api',
-          root: 'packages/plugin',
+          root: 'packages/payload-experiments',
           // Only the real-Form probe needs Vite to handle the public UI's CSS.
           // Keep dependency handling in the other plugin tests unchanged.
           server: { deps: { inline: ['@payloadcms/ui', 'react-image-crop'] } },

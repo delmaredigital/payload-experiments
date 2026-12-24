@@ -112,7 +112,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/delmaredigital/payload-experiments.git",
-    "directory": "packages/plugin"
+    "directory": "packages/payload-experiments"
   },
   "bugs": { "url": "https://github.com/delmaredigital/payload-experiments/issues" },
   "homepage": "https://plugins.delmaredigital.com/experiments",
