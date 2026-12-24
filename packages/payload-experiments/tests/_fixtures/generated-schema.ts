@@ -1,7 +1,7 @@
 /**
  * Payload 3.97.0 — regenerated 2026-12-22, without a database connection.
  * Built directly from src/collections (including its global factory) and the Experiment block host.
- * Regenerate from packages/plugin:
+ * Regenerate from packages/payload-experiments:
  * NODE_OPTIONS=--conditions=@delmaredigital/source PAYLOAD_CONFIG_PATH=tests/_fixtures/schema/config.ts pnpm exec payload generate:db-schema
  * The CLI uses disableDBConnect + disableOnInit. Restore this provenance header afterwards.
  */

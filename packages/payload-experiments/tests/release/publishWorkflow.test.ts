@@ -77,7 +77,7 @@ describe('release validation against an isolated repository fixture', () => {
     const result = validate(`plugin-v${pluginVersion}`)
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toBe(
-      `PKG=packages/plugin\nVER=${pluginVersion}\nNPM_TAG=rc\nPRERELEASE_ARG=--prerelease\n`,
+      `PKG=packages/payload-experiments\nVER=${pluginVersion}\nNPM_TAG=rc\nPRERELEASE_ARG=--prerelease\n`,
     )
     expect(readFileSync(join(root, 'release-notes.md'), 'utf8')).toBe(notes)
   })
@@ -123,7 +123,7 @@ describe('release validation against an isolated repository fixture', () => {
     ['0.20.0', 1, ''],
     ['0.20.0-next.0', 0, 'NPM_TAG=next\n'],
   ])('Payload 4 line %s publishes only under next', (version, status, output) => {
-    writeFileSync(join(root, 'packages/plugin/package.json'), JSON.stringify({ version }))
+    writeFileSync(join(root, 'packages/payload-experiments/package.json'), JSON.stringify({ version }))
     writeFileSync(join(root, 'CHANGELOG.md'), `## [${version}]\n${notes}`)
     const result = validate(`plugin-v${version}`)
     expect(result.status, result.stderr).toBe(status)
@@ -164,7 +164,7 @@ describe('release validation against an isolated repository fixture', () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toBe('')
     expect(readFileSync(githubEnv, 'utf8')).toBe(
-      `EXISTING=value\nPKG=packages/plugin\nVER=${pluginVersion}\nNPM_TAG=rc\nPRERELEASE_ARG=--prerelease\n`,
+      `EXISTING=value\nPKG=packages/payload-experiments\nVER=${pluginVersion}\nNPM_TAG=rc\nPRERELEASE_ARG=--prerelease\n`,
     )
   })
 })

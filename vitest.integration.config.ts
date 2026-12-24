@@ -14,7 +14,7 @@ export default defineConfig({
         },
         test: {
           name: 'plugin-integration',
-          root: 'packages/plugin',
+          root: 'packages/payload-experiments',
           include: ['tests-integration/**/*.itest.ts'],
           environment: 'node',
           globals: true,

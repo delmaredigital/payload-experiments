@@ -1,6 +1,6 @@
 name: Publish to npm
 
-# Tags: stats-vX.Y.Z publishes packages/stats; plugin-vX.Y.Z publishes packages/plugin.
+# Tags: stats-vX.Y.Z publishes packages/stats; plugin-vX.Y.Z publishes packages/payload-experiments.
 # Prereleases use their identifier as the npm dist-tag (rc, next, beta); plain X.Y.Z uses latest.
 on:
   push:

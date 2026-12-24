@@ -37,7 +37,7 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.1.3)(vite@8.4.5(@types/node@26.6.6)(esbuild@0.28.2)(sass@1.77.4)(tsx@4.23.15)(yaml@2.9.1))
 
-  packages/plugin:
+  packages/payload-experiments:
     dependencies:
       '@delmaredigital/experiments-stats':
         specifier: workspace:*
