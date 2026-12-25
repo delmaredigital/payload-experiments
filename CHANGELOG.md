@@ -19,6 +19,10 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On phones, the test setup page no longer scrolls sideways.
 
+#### Changed
+
+- Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
+
 Migration impact: none.
 
 ## [0.5.6] - 2026-12-23
