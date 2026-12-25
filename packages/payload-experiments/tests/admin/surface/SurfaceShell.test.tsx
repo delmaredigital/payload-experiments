@@ -14,6 +14,9 @@ test('shell renders breadcrumbs, title, status, actions and a custom admin root'
   const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' })
   expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe('/control/experiments')
   expect(within(crumbs).getByText('Donation ask').getAttribute('aria-current')).toBe('page')
+  // A crumb that truncates on a phone keeps its full name on hover.
+  expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('title')).toBe('Tests')
+  expect(within(crumbs).getByText('Donation ask').getAttribute('title')).toBe('Donation ask')
   const title = screen.getByRole('heading', { level: 1, name: 'Donation ask' })
   expect(within(title.parentElement!).getByText('Running')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Back to admin' }).getAttribute('href')).toBe('/control')

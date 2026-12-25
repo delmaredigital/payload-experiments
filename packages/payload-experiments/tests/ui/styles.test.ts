@@ -182,3 +182,16 @@ test('the Configure test drawer aligns section numbers to their heading, wraps i
   expect(editor).toContain('.xp-ui-drawer-body[inert] .xp-configure-panel .xp-test-readiness-bar { display: none; }')
   expect(editor).toMatch(/\.xp-ui-section-head \{[^}]*align-items: baseline/)
 })
+
+test('the breadcrumb stays on one line: a middle crumb truncates first, the first never shrinks', () => {
+  expect(rule('.xp-ui-breadcrumb ol')).toContain('flex-wrap: nowrap')
+  expect(rule('.xp-ui-breadcrumb li')).toContain('white-space: nowrap')
+  expect(rule('.xp-ui-breadcrumb li:first-child')).toContain('flex-shrink: 0')
+  expect(rule('.xp-ui-breadcrumb li:not(:first-child):not(:last-child)')).toContain('flex-shrink: 100')
+  expect(rule('.xp-ui-breadcrumb li > a')).toContain('text-overflow: ellipsis')
+  expect(rule('.xp-ui-breadcrumb li > [aria-current]')).toContain('text-overflow: ellipsis')
+  // "Back to admin" keeps its full width beside the crumbs.
+  const surface = readFileSync(new URL('../../src/admin/surface/surface.css', import.meta.url), 'utf8')
+  expect(surface).toMatch(/\.xp-tests-shell-top > \.xp-ui-button \{[^}]*flex-shrink: 0/)
+  expect(surface).toMatch(/\.xp-tests-shell-top \.xp-ui-breadcrumb \{[^}]*min-width: 0/)
+})

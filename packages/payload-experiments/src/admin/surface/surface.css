@@ -5,7 +5,7 @@
 .xp-tests-container { box-sizing: border-box; width: 100%; max-width: 1120px; margin-inline: auto; padding-inline: var(--xp-space-8); }
 .xp-tests-shell-header { background: var(--xp-surface); border-bottom: 1px solid var(--xp-border); }
 .xp-tests-shell-top { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-4); min-height: 48px; }
-.xp-tests-shell-top .xp-ui-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
+.xp-tests-shell-top .xp-ui-breadcrumb { flex: 1 1 auto; min-width: 0; }
 .xp-tests-shell-top > .xp-ui-button { flex-shrink: 0; }
 .xp-tests-shell-main { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--xp-space-6); padding-top: var(--xp-space-3); padding-bottom: var(--xp-space-6); }
 .xp-tests-shell-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
