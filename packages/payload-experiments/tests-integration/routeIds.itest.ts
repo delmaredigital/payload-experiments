@@ -50,6 +50,8 @@ test('HTTP handlers accept string route ids and a re-encoded summary list', asyn
   expect(response.status).toBe(200)
   const summary = await response.json()
   expect(Object.keys(summary).sort()).toEqual(ids.map(String).sort())
+  // The list rewords the stored verdict with this round's version names; the verdict and its numbers stay.
+  expect(fixture.verdict.headline).toBe('Shorter form is statistically better: +12% (CI +1% to +23%).')
   for (const id of ids) expect(summary[String(id)]).toMatchObject({ exposures: fixture.exposures.total,
-    verdict: { code: fixture.verdict.code, headline: fixture.verdict.headline } })
+    verdict: { code: fixture.verdict.code, headline: 'Variant A is winning: Registrations 12% higher (likely between 1% and 23%).' } })
 })
