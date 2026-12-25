@@ -21,7 +21,7 @@ import { DeleteGoalDialog } from './DeleteGoalDialog.js'
 import './goals.css'
 
 export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; returnToTest?: string }) {
-  useXpStepNav([{ label: C.title }])
+  useXpStepNav([{ label: SURFACE_COPY.title, url: surfaceUrls.home(surface.adminRoute) }, { label: C.title }])
   const router = useRouter()
   const [data, setData] = useState<{ goals: Goal[]; tests: GoalUsageTest[] }>()
   const [error, setError] = useState('')
@@ -44,7 +44,7 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
   const goals = data?.goals.filter(goal => goal.name.toLocaleLowerCase('en-US').includes(query)) ?? []
   const newGoal = surface.canManage ? <Button variant="primary" href={url(`/experiments/goals/new${returnQuery}`)}>{C.newGoal}</Button> : null
   return <SurfaceShell adminRoute={surface.adminRoute} title={C.title}
-    crumbs={[{ label: SURFACE_COPY.title, href: surfaceUrls.home(surface.adminRoute) }, { label: C.title }]}
+    crumbs={null}
     actions={<>
       <div className="xp-tests-search">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
@@ -69,7 +69,7 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
               ]
               return <article className="xp-tests-row" key={`${typeof goal.id}:${goal.id}`}>
                 <div className="xp-tests-row-main">
-                  <div className="xp-tests-row-name"><a href={href}>{goal.name}</a>{label ? <span className="xp-tests-kind">{label[0]!.toUpperCase() + label.slice(1)}</span> : null}</div>
+                  <div className="xp-tests-row-name"><a className="xp-tests-row-link" href={href}>{goal.name}</a>{label ? <span className="xp-tests-kind">{label[0]!.toUpperCase() + label.slice(1)}</span> : null}</div>
                   <div className="xp-tests-row-line"><span>{goal.direction === 'decrease' ? C.decrease : C.increase}</span><span aria-hidden="true">·</span><span>{count ? goalUsedBy(count) : C.unused}</span></div>
                 </div>
                 {actions.length ? <RowMenu label={`Actions for ${goal.name}`} actions={actions} onSelect={action => {

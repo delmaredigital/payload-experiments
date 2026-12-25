@@ -12,7 +12,7 @@ import './surface.css'
 export interface SurfaceShellProps {
   adminRoute: string
   children: ReactNode
-  crumbs?: Array<{ label: string; href?: string }>
+  crumbs?: Array<{ label: string; href?: string }> | null
   title?: string
   status?: ReactNode
   actions?: ReactNode
@@ -37,10 +37,10 @@ export function SurfaceShell({ adminRoute, children, crumbs = [{ label: SURFACE_
   }, [title, dynamicTitle, route])
   return <div className={`xp-tests-surface xp-test-surface${className ? ` ${className}` : ''}`} data-dialog-focus-scope>
     <header className="xp-tests-shell-header">
-      <div className="xp-tests-container xp-tests-shell-top">
-        <Breadcrumb items={items} />
+      {crumbs && <div className="xp-tests-container xp-tests-shell-top">
+        <Breadcrumb items={items ?? []} />
         <Button variant="quiet" size="sm" href={formatAdminURL({ adminRoute })}>{SURFACE_COPY.backToAdmin}</Button>
-      </div>
+      </div>}
       <div className="xp-tests-container xp-tests-shell-main">
         <div className="xp-tests-shell-heading"><div className="xp-tests-shell-title"><h1 tabIndex={-1} data-dialog-focus-fallback>{title}</h1>{status}</div>
           {subtitle ? <div className="xp-tests-shell-subtitle">{subtitle}</div> : null}</div>

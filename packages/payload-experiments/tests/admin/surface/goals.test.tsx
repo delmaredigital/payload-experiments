@@ -11,6 +11,8 @@ import type { SurfaceProps } from '../../../src/testSurface/surface/contracts.js
 import { GoalForm } from '../../../src/admin/surface/goals/GoalForm.js'
 import { GoalsList } from '../../../src/admin/surface/goals/GoalsList.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
+import { TestsSurface as AdminTestsSurface } from '../../../src/admin/views/TestsSurfaceClient.js'
+import { setStepNav } from '../_helpers/payloadUiMock.js'
 import type { Goal, GoalUsageTest } from '../../../src/admin/surface/goals/goals.model.js'
 import { serializeMetricSources } from '../../../src/collections/serialize.js'
 import { resolveOptions } from '../../../src/options.js'
@@ -62,7 +64,10 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   vi.stubGlobal('fetch', fetch)
   render(<GoalsList surface={surface} returnToTest="test/1" />)
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
-  expect(within(row).getByRole('link', { name: 'Register' }).tagName).toBe('A')
+  const link = within(row).getByRole('link', { name: 'Register' })
+  expect(link.matches('a.xp-tests-row-link')).toBe(true)
+  expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
+  expect(fireEvent.click(link)).toBe(true)
   expect(within(row).getByText('Yes/no')).toBeTruthy()
   expect(within(row).getByText('More is better')).toBeTruthy()
   expect(within(row).getByText('Used by 2 tests')).toBeTruthy()
@@ -321,8 +326,10 @@ test('surface dispatches goals and form routes with sources and the shared shell
   }
   const view = render(<TestsSurface {...surface} route="goals" />)
   await screen.findByText('No goals yet. A goal is what a test tries to improve.')
-  expect(screen.getAllByRole('link', { name: 'Tests' })).toHaveLength(1)
-  expectShell(['Tests', 'Goals'])
+  // Payload's own header carries Tests › Goals on the list view.
+  expect(screen.queryByRole('link', { name: 'Tests' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Back to admin' })).toBeNull()
+  expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
   view.rerender(<TestsSurface {...surface} route="goalNew" returnToTest="abc" />)
   await screen.findByLabelText('Name')
   const crumbs = expectShell(['Tests', 'Goals', 'New goal'])
@@ -738,4 +745,12 @@ test('edits committed during a save still PATCH after the goal page closes', asy
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init?.body)).toEqual([
     '{"name":"Renamed"}', '{"attributionWindowHours":336}',
   ])
+})
+
+test('the goals list hands Tests › Goals to the admin header instead of a second breadcrumb row', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ docs: [], hasNextPage: false })))
+  render(<AdminTestsSurface {...surface} route="goals" />)
+  await screen.findByText('No goals yet. A goal is what a test tries to improve.')
+  expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' }, { label: 'Goals' }])
+  expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
 })

@@ -6,6 +6,8 @@ import type { TestsSurfaceProps } from '../../../src/types/surface.js'
 import { TestsHome } from '../../../src/admin/surface/TestsHome.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
 import { API_MESSAGES } from '../../../src/testSurface/copy/common.js'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL as NodeURL } from 'node:url'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 function fetchData(docs: unknown[], summaries = {}, totalDocs = docs.length) {
@@ -47,14 +49,22 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   expect(screen.getAllByRole('region').map(region => region.querySelector('h2')?.textContent)).toEqual(['Needs attention', 'Running', 'Ready to start', 'Stopped', 'Decided'])
   expect(screen.getByText('Day 4 of 28 · 42 people so far')).toBeTruthy()
   expect(screen.queryByText('Check the data')).toBeNull()
-  expect(within(screen.getByText('Trouble').closest('article')!).getByText('Needs attention')).toBeTruthy()
+  expect(container.querySelectorAll('article .xp-ui-status')).toHaveLength(1)
+  expect(container.querySelector('.xp-ui-status')?.textContent).toBe('Running')
+  expect(container.querySelector('details .xp-tests-row-line')).toBeNull()
   const archived = container.querySelector('details')!
   expect(archived.open).toBe(false)
   expect(archived.querySelector('summary')?.textContent).toBe('Archived1›')
   const trouble = screen.getByText('Trouble').closest('article')!
   expect(within(trouble).getByRole('link', { name: 'View results' }).getAttribute('href')).toBe('/admin/experiments/a/results')
   const draft = screen.getByText('Ready draft').closest('article')!
-  expect(within(draft).getByRole('button', { name: 'Start' })).toBeTruthy()
+  expect(draft.querySelector('.xp-tests-row-line')).toBeNull()
+  expect(draft.querySelector('.xp-tests-row-actions .xp-tests-row-action')?.textContent).toBe('Start')
+  expect(draft.querySelector('.xp-tests-row-menu-trigger')).toBeTruthy()
+  const link = within(draft).getByRole('link', { name: 'Ready draft' })
+  expect(link.matches('a.xp-tests-row-link')).toBe(true)
+  expect(fireEvent.click(link)).toBe(true)
+  expect(link.getAttribute('href')).toBe('/admin/experiments/c')
   expect(fetch.mock.calls[1]?.[0]).toBe('/api/xp/experiments/summary?ids=a,b,c,d,e,f')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HEALTHY' } })
   expect(screen.queryByText('Trouble')).toBeNull()
@@ -84,7 +94,7 @@ test('a manager sees pause attribution in the list and tooltip without results a
   render(<TestsHome adminRoute="/admin" apiRoute="/api" canManage canReadResults={false} />)
   const line = 'Paused by Morgan Lee on Dec 12: Awaiting approval'
   expect(await screen.findByText(line)).toBeTruthy()
-  expect(screen.getByTitle(line)).toBeTruthy()
+  expect(screen.queryByTitle(line)).toBeNull()
   expect(fetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual(['/api/xp-experiments', '/api/xp/experiments/paused-by'])
 })
 test('a failed summary keeps the cards and explains the missing summaries', async () => {
@@ -143,7 +153,7 @@ test('home and shell links support the root admin route', async () => {
   render(<TestsSurface {...props} />)
   await screen.findByText('Stopped test')
   expect(screen.getByRole('heading', { level: 1, name: 'Tests' })).toBeTruthy()
-  for (const [name, href] of [['Back to admin', '/'], ['New test', '/experiments/new'], ['Goals', '/collections/xp-metrics'], ['View results', '/experiments/123/results'], ['Stopped test', '/experiments/123/results']]) {
+  for (const [name, href] of [['New test', '/experiments/new'], ['Goals', '/collections/xp-metrics'], ['View results', '/experiments/123/results'], ['Stopped test', '/experiments/123/results']]) {
     expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href)
   }
 })
@@ -174,9 +184,10 @@ test('compact rows show all health labels, sentences and custom-route links', as
   })
   const { container } = render(<TestsHome adminRoute="/control" apiRoute="/api" canManage />)
   await screen.findByText('Data trouble')
-  for (const [name, health] of [['Data trouble', 'Needs attention'], ['Past end', 'Needs attention'], ['Healthy test', 'On track']] as const) {
-    expect(within(screen.getByRole('link', { name }).closest('article')!).getByText(health)).toBeTruthy()
-  }
+  expect(container.querySelectorAll('.xp-tests-health')).toHaveLength(2)
+  expect(container.querySelector('.xp-tests-health--red')).toBeTruthy()
+  expect(container.querySelector('.xp-tests-health--amber')).toBeTruthy()
+  expect(screen.queryByText('On track')).toBeNull()
   const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
   expect(attention.getByRole('link', { name: 'Past end' })).toBeTruthy()
   expect(screen.getByText('Day 28 of 28 · 2,940 people so far')).toBeTruthy()
@@ -475,4 +486,12 @@ test('home route passes the selected content language through list rows to the d
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=fr', expect.objectContaining({ method: 'GET' })))
   rerender(<TestsSurface {...props} contentLocale="en" />)
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/xp/experiments/draft/delete-impact?locale=en', expect.objectContaining({ method: 'GET' })))
+})
+
+test('the name link covers the whole row while the row button and menu stay above it', () => {
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../src/admin/surface/surface.css', import.meta.url)), 'utf8')
+  const rule = (selector: string) => css.split('\n').find(line => line.startsWith(`${selector} {`)) ?? ''
+  expect(rule('.xp-tests-row')).toContain('position: relative')
+  expect(rule('.xp-tests-row-link::after')).toMatch(/position: absolute; inset: 0/)
+  expect(rule('.xp-tests-row .xp-tests-row-action, .xp-tests-row .xp-tests-row-menu-trigger')).toMatch(/position: relative; z-index: 1/)
 })
