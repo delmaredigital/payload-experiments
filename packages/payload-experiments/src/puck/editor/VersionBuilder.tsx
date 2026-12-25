@@ -15,16 +15,14 @@ import { SavedValueChanged, useDraftAnnouncement } from '../../testSurface/surfa
 
 const VersionLockContext = createContext<string | undefined>(undefined)
 
-/** A pointer shortcut supplements the explicit, keyboard-accessible open marker. */
+/** One stretched button selects the version. Editing controls are siblings above it. */
 export function VersionCard({ label, openLabel = label, active, dragging, interactive = true, onSelect, children }: {
   label: string; openLabel?: string; active: boolean; dragging: boolean; interactive?: boolean; onSelect: () => void; children: ReactNode
 }) {
-  return <div className="xp-slot-version-group" data-active={active} role="group" aria-label={label} aria-current={active ? 'true' : undefined}
-    onClick={event => {
-      if (interactive && !dragging && event.currentTarget.ownerDocument.getSelection()?.isCollapsed !== false && !(event.target as Element).closest('button, input, label, select, textarea, a, [role="button"], [contenteditable="true"]')) onSelect()
-    }}>
+  return <div className="xp-slot-version-group" data-active={active} role="group" aria-label={label} aria-current={active ? 'true' : undefined}>
+    {interactive ? <button type="button" className="xp-slot-version-open" aria-label={C.showVersion(openLabel)}
+      aria-pressed={active} disabled={dragging} onClick={onSelect} /> : null}
     <div className="xp-slot-version-row">
-      {interactive ? <button type="button" className="xp-slot-version-open" aria-label={C.showVersion(openLabel)} aria-pressed={active} disabled={dragging} onClick={onSelect} /> : <span className="xp-slot-version-open" aria-hidden="true" style={{ cursor: 'default' }} />}
       {children}
     </div>
   </div>

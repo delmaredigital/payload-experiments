@@ -18,6 +18,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Changed
 
 - In Puck's sidebar, Configure test is a secondary button whenever Start, Resume or Decide is offered, so each state has one main action.
+- In Puck's sidebar, click anywhere on a version's card to show that version; the open version has a shaded background instead of a thin bar at its edge.
 - In Puck's Configure test drawer, Start, Stop, Pause, Add a goal, Decide and the other test actions now ask for confirmation at the bottom of the drawer instead of opening a second window on top of it. Escape or Cancel returns you to the drawer.
 
 #### Fixed

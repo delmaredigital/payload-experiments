@@ -198,7 +198,7 @@ test('unbound and deleted sentences wrap and Puck uses shared confirmation spaci
 
 test('compact version rows wrap by available width and preserve accessible labels', () => {
   const rules = generatedRules()
-  expect(properties(rules.get('.xp-slot-version-row')!)).toMatchObject({ display: 'grid', 'grid-template-columns': '24px minmax(0,1fr) 72px', 'min-width': '0' })
+  expect(properties(rules.get('.xp-slot-version-row')!)).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0,1fr) 72px', 'min-width': '0' })
   expect(properties(rules.get('.xp-slot-version-name')!)).toMatchObject({ display: 'contents' })
   expect(properties(rules.get('.xp-slot-version-traffic')!).display).toBe('contents')
   expect(properties(rules.get('.xp-slot-version-row .xp-ui-field>label')!)).toMatchObject({ position: 'absolute', 'clip-path': 'inset(50%)' })
@@ -216,9 +216,16 @@ test('locked fields remain legible and attention never requires animation', () =
 })
 
 
-test('open markers have a focus ring and at least a 24px hit target; feedback spans the row', () => {
+test('version buttons cover the card and have a focus ring; feedback spans the row', () => {
   const rules = generatedRules()
-  expect(properties(rules.get('.xp-slot-version-open')!)).toMatchObject({ 'min-width': '24px', 'min-height': '32px' })
+  expect(properties(rules.get('.xp-slot-version-open')!)).toMatchObject({ position: 'absolute', inset: '0' })
+  expect(properties(rules.get('.xp-slot-version-group')!).position).toBe('relative')
+  expect(rules.has('.xp-slot-version-open::before')).toBe(false)
+  expect(properties(rules.get('.xp-slot-version-group[data-active="true"]')!).background).toBe('var(--xp-surface-2)')
+  // No colored stripe; hover reads on the card's own border, and editable controls stay above the card button.
+  expect([...rules.keys()].some(selector => selector.startsWith('.xp-slot-version-open:enabled:hover'))).toBe(false)
+  expect([...rules.keys()].find(selector => selector.includes('.xp-slot-version-open:enabled:hover'))).toMatch(/^\.xp-slot-version-group:has\(/)
+  expect([...rules.keys()].find(selector => selector.startsWith('.xp-slot-version-open+.xp-slot-version-row'))).toContain('input:not([readonly])')
   expect(properties(rules.get('.xp-slot-version-open:focus-visible')!).outline).toBe('2px solid var(--xp-focus)')
   expect(properties(rules.get('.xp-slot-version-row .xp-ui-error')!)['grid-column']).toBe('1/-1')
   expect(properties(rules.get('.xp-slot-version-saved')!)).toMatchObject({ 'grid-column': '1/-1', 'min-height': '16px' })
