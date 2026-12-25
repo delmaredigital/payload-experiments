@@ -1,3 +1,5 @@
+'use client'
+
 import { Skeleton, SkeletonBar } from '../../ui/Skeleton.js'
 
 const NAME_WIDTHS = ['42%', '30%', '36%'] as const

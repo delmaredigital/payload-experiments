@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { statusPill } from '../../../src/admin/status.model.js'
+import { displayStatus, statusLabel } from '../../../src/testSurface/labels.js'
 import { groupTests } from '../../../src/admin/surface/home.model.js'
 import { QuickTestActions } from '../../../src/puck/editor/QuickTestActions.js'
 import { LifecycleDialog } from '../../../src/testSurface/actions/LifecycleAction.js'
@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 test('scheduled tests have a distinct chip, group and go-live line', () => {
   const doc = props({ status: 'running', startedAt, schedule: { timeZone, windows } }).test.doc!
   const now = Date.parse('2026-12-17T14:00:00Z')
-  expect(statusPill(doc, now)).toMatchObject({ label: 'Scheduled', tone: 'info' })
+  expect(statusLabel(displayStatus(doc, now))).toBe('Scheduled')
   expect(groupTests([doc], {}, '', now).find(group => group.key === 'scheduled')?.tests).toEqual([doc])
   expect(scheduleStatus(doc, now).line).toBe('Starts Dec 18, 9:00 AM ET')
   expect(scheduleStatus(doc, Date.parse(startedAt)).line).toBe('Off now · back Sat 9:00 AM ET')
