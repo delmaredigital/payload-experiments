@@ -737,3 +737,54 @@ test('the page\'s own readiness read gives Edit on page from the first frame, an
   const decide = screen.getByRole('button', { name: 'Decide' }) as HTMLButtonElement
   expect(decide.disabled).toBe(true)
 }, 5_000) // Measured well under 1 s locally; cap exceeds 3×.
+
+test('too few people in a running round is normal: no badge anywhere, and Data quality starts closed', async () => {
+  const collecting = fixture('T4')
+  setup({ experiment: response.experiment, phases: [phaseFor(collecting)], snapshot: collecting }, doc)
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  const quality = container.querySelector<HTMLDetailsElement>('.xp-data-quality')!
+  expect(quality.open).toBe(false)
+  expect(quality.querySelector('summary')?.textContent).toBe('Data qualityOK')
+  expect(within(quality).getByText(RESULTS_COPY.tooFew)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.tooFewNext)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.methodNotes.sequential)).toBeTruthy()
+  // The guardrail is still filling up, which is expected while the round runs.
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+  expect(screen.queryByText(RESULTS_COPY.guardrails.insufficient)).toBeNull()
+})
+
+const stoppedAt = '2026-10-30T20:00:00.000Z'
+function stoppedRound(computedAt: string, status = 'stopped') {
+  const collecting = { ...fixture('T4-stopped'), computedAt }
+  setup({ experiment: { ...response.experiment!, status: status as 'stopped' }, phases: [{ ...phaseFor(collecting), endedAt: stoppedAt }], snapshot: collecting }, { ...doc, status })
+  return render(<ResultsBody id={1} surface={surface} />)
+}
+test.each(['stopped', 'archived'])('a %s round speaks in the past, with nothing left to collect and one badge', async status => {
+  const { container } = stoppedRound('2026-10-30T21:00:00.000Z', status)
+  await screen.findByRole('table', { name: 'Registrations' })
+  const quality = container.querySelector<HTMLDetailsElement>('.xp-data-quality')!
+  expect(container.textContent).not.toContain(RESULTS_COPY.tooFewNext)
+  expect(container.textContent).not.toContain(RESULTS_COPY.methodNotes.sequential)
+  expect(within(quality).getByText(RESULTS_COPY.tooFewEnded)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.methodNotesEnded.sequential)).toBeTruthy()
+  expect(container.textContent).not.toMatch(/keep collecting|while the test runs/i)
+  // One signal: the heading's badge, not a second one on its only row.
+  expect(quality.open).toBe(true)
+  expect(quality.querySelectorAll('.xp-quality-chip')).toHaveLength(1)
+  expect(quality.querySelector('summary .xp-quality-chip')?.textContent).toBe('Watch')
+  // A guardrail that ended without enough data is worth saying.
+  expect(screen.getByText(RESULTS_COPY.guardrails.insufficient).classList.contains('xp-quality-chip')).toBe(true)
+})
+test('a stopped round keeps Refresh results during the late-beacon grace, while its results can still change', async () => {
+  stoppedRound('2026-10-31T19:00:00.000Z')
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.getByRole('button', { name: 'Refresh results' })).toBeTruthy()
+})
+test('a stopped round whose results are final has no Refresh results', async () => {
+  const { container } = stoppedRound('2026-10-31T21:00:00.000Z')
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.queryByRole('button', { name: 'Refresh results' })).toBeNull()
+  expect(container.querySelector('.xp-results-refresh')).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
+})

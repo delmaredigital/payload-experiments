@@ -40,6 +40,7 @@ import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 import { notifyTestDocument } from '../watchTestDocument.js'
 import type { RefreshMode } from '../../../results/verdictWording.js'
+import { resultsAreFinal } from '../../../results/lateBeacons.js'
 
 export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; released: ReactNode; data?: ResultsResponse
   /** Opens Release pages from the page header's menu; undefined when it is not available. */
@@ -132,8 +133,11 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
   // A round that is over no longer "collects data", even before the next results run.
   const roundEnded = phase?.endedAt != null || (round === newestRound && ['stopped', 'decided', 'archived'].includes(status))
+  // Refresh results is offered only while the results can still change: an ended round keeps taking late
+  // beacons for the grace after its end, then the next results run freezes it (resultsAreFinal).
+  const finalResults = roundEnded && resultsAreFinal(phase?.endedAt, snapshot?.computedAt)
   // The unavailable result's next step names a refresh only where the Refresh results button is.
-  const canRefresh = manage && !showingDecision && currentStatus !== 'scheduled'
+  const canRefresh = manage && !showingDecision && currentStatus !== 'scheduled' && !finalResults
   const refreshMode: RefreshMode = canRefresh ? 'here' : manage || showingDecision ? 'developer' : 'ask'
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
@@ -144,7 +148,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
     details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
     apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
   })
-  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels, refresh: refreshMode }
+  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels, refresh: refreshMode, ended: roundEnded }
   // A late browser-activity warning can reach the same round after a decision.
   const lateHealth = showingDecision && snapshot && shown && snapshot.phase === shown.phase
     ? snapshot.health?.filter(item => (item.code === 'rapid-browser-events' || item.code === 'paused-share' || item.code === 'schedule-population')
@@ -229,9 +233,9 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
       {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
         ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems}
-          notes={qualityNotes({ method: manage ? shown.method : undefined, clickGoal: primary?.clickGoal, browserWritable: primary?.browserWritable })} /> : null}
+          notes={qualityNotes({ method: manage ? shown.method : undefined, clickGoal: primary?.clickGoal, browserWritable: primary?.browserWritable, ended: roundEnded })} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
-        <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
+        <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} running={!roundEnded} />))}
     </> : <>{meta}{state === 'loading' ? <ResultsSkeleton meta={false} /> : <>{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}</>}
     {placements && pages.length > 0 && (editorUrls.length !== 1 || pages.some(page => page.url)) ? <section id={previewId} className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks showEditLinks={editorUrls.length !== 1 || !renderPage} apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
@@ -250,11 +254,13 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   </div>
 }
 
-function MetricTable({ metric, snapshot, phase, leader }: {
+function MetricTable({ metric, snapshot, phase, leader, running = false }: {
   metric: import('../../../types/endpoints.js').PhaseSummary['metrics'][number]
   snapshot: import('../../../types/snapshot.js').Snapshot
   phase: import('../../../types/endpoints.js').PhaseSummary
   leader?: string | null
+  /** Too little data is normal while the round runs, so it gets no badge then. */
+  running?: boolean
 }) {
   const rows = armRows({ snapshot, phase, metricId: metric.metricId })
   const guardrail = snapshot.guardrails.find(item => item.metricId === metric.metricId)
@@ -270,8 +276,8 @@ function MetricTable({ metric, snapshot, phase, leader }: {
   }
   return <section className="xp-results-block"><div className="xp-results-block-head">
     <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}
-      {/* Badges are for exceptions: a guardrail that is fine says nothing extra. */}
-      {metric.role === 'guardrail' && guardrail && guardrail.status !== 'ok' ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
+      {/* Badges are for exceptions: a guardrail that is fine, or still filling up while the round runs, says nothing extra. */}
+      {metric.role === 'guardrail' && guardrail && guardrail.status !== 'ok' && !(running && guardrail.status === 'insufficient') ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
     </div></div>
     <DataTable caption={metric.name} method={snapshot.method} metricKind={metric.kind} rows={rows} primary={metric.role === 'primary'} leader={leader} />
     {notices.map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>)}

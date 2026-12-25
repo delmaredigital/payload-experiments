@@ -10,6 +10,7 @@ import { withStatementTimeout, ResultsBudgetError, RESULTS_TIMEOUT_MARGIN_MS, ty
 import { COLUMNS, TABLES } from './names.js'
 import { qualifiedTable, quoteIdentifier as q } from './sql.js'
 import type { RoundTiming } from '../schedule/types.js'
+import { LATE_BEACON_GRACE_MS } from '../results/lateBeacons.js'
 
 export interface ResultsPhase extends AnalysisPhase {
   arms: Array<AnalysisPhase['arms'][number] & Pick<Arm, 'pageTarget'>>
@@ -49,9 +50,8 @@ export function resultsExecutor(payload: Payload, timeoutMs: () => number): Exec
   }, { schemaName: db.schemaName })
 }
 
-// CORE-16 README: allow late beacons for 24 hours after a phase ends, then keep
-// its final snapshot frozen. This is internal scheduling policy, not public API.
-export const LATE_BEACON_GRACE_MS = 24 * 60 * 60 * 1000
+// The late-beacon grace lives with the results code so the results page can read it.
+export { LATE_BEACON_GRACE_MS }
 
 /** The claim end mirrors the frozen schedule. Stop verifies the phase under its locks. */
 export async function dueScheduledStops(exec: Executor, now: string, experimentId?: DocId) {

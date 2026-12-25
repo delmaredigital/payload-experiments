@@ -64,10 +64,14 @@ export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, wi
 }
 
 /** Plain notes for the Data quality panel: never a badge, never opens the panel. */
-export function qualityNotes({ method, clickGoal, browserWritable }: { method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean }): string[] {
+export function qualityNotes({ method, clickGoal, browserWritable, ended = false }: {
+  method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean
+  /** The round is over (stopped, decided or archived): the notes speak in the past. */
+  ended?: boolean
+}): string[] {
   return [
     ...(clickGoal ? [METRICS_COPY.clickPrimary] : browserWritable ? [RESULTS_COPY.browserBots] : []),
-    ...(method ? [RESULTS_COPY.methodNotes[method]] : []),
+    ...(method ? [(ended ? RESULTS_COPY.methodNotesEnded : RESULTS_COPY.methodNotes)[method]] : []),
   ]
 }
 
@@ -167,6 +171,8 @@ export interface ResultsContext {
   inLayer?: boolean; layerSlices?: number | readonly number[]; allocation?: number
   /** Whether this screen has a Refresh results button (see RefreshMode). */
   refresh?: RefreshMode
+  /** The round is over, so nothing is still being collected. */
+  ended?: boolean
 }
 function comparedKeys(snapshot: DisplaySnapshot, phase?: PhaseSummary): string[] {
   return phase ? phase.arms.filter(arm => arm.kind !== 'holdout' || snapshot.phaseKind === 'rollout').map(arm => arm.key)
@@ -190,7 +196,9 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
   )
 }
 
-export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
+export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[]
+  /** How much it needs attention, when the item's kind alone does not say (see DataQualityPanel). */
+  quality?: 'ok' | 'watch' | 'problem' }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
   const items: DataQualityItem[] = (snapshot.health ?? []).map(item => {
     if (item.code === 'cohort-no-exposures') return { id: item.code, message: COHORT_COPY.noExposures, nextStep: '' }
@@ -229,7 +237,8 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
   })
   if (isLegacySnapshot(snapshot) ? legacyTooFew(snapshot)
     : snapshot.verdict.code === 'collecting' || snapshot.verdict.code === 'rollout-collecting') items.push({
-    id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext,
+    // Too few people early in a running round is normal, not an exception: no badge.
+    id: 'too-few', ...(ctx.ended ? { message: RESULTS_COPY.tooFewEnded, nextStep: '' } : { message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext, quality: 'ok' as const }),
   })
   const slices = typeof ctx.layerSlices === 'number' ? ctx.layerSlices : ctx.layerSlices?.length
   if (ctx.inLayer && slices !== undefined && ctx.allocation !== undefined && slices < ctx.allocation) items.push({

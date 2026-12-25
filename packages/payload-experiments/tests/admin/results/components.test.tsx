@@ -226,3 +226,27 @@ test('a revenue group nobody has seen shows a plain muted "—" in place of the 
   expect(cells[1]!.textContent).toBe('—')
   expect(cells[1]!.classList.contains('muted')).toBe(true)
 })
+
+test('quality rows repeat a badge only when several need attention', () => {
+  const one = [{ id: 'mismatch', message: 'Mismatch', nextStep: '' }]
+  const { container, rerender } = render(<DataQualityPanel items={one} />)
+  expect(container.querySelectorAll('.xp-quality-chip')).toHaveLength(1)
+  expect(container.querySelector('summary .xp-quality-chip')?.textContent).toBe('Watch')
+  expect(container.querySelector('.xp-quality-row')?.classList.contains('xp-quality-row--plain')).toBe(true)
+  rerender(<DataQualityPanel items={[...one, { id: 'srm', message: 'Split', nextStep: '' }, { id: 'too-few', message: 'Few', nextStep: '', quality: 'ok' }]} />)
+  expect([...container.querySelectorAll('.xp-quality-row .xp-quality-chip')].map(chip => chip.textContent)).toEqual(['Watch', 'Problem'])
+  expect(container.querySelector('summary .xp-quality-chip')?.textContent).toBe('Problem')
+})
+test('an item marked normal neither badges nor opens the panel', () => {
+  const { container } = render(<DataQualityPanel items={[{ id: 'too-few', message: 'Few', nextStep: 'Keep going', quality: 'ok' }]} />)
+  expect(container.querySelector('details')?.open).toBe(false)
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+  expect(screen.getByText('OK').classList.contains('xp-results-quality-ok')).toBe(true)
+})
+test('ended rounds word the method note and too-few item in the past, with no next step', () => {
+  expect(qualityNotes({ method: 'sequential', ended: true })).toEqual([RESULTS_COPY.methodNotesEnded.sequential])
+  expect(qualityNotes({ method: 'sequential' })).toEqual([RESULTS_COPY.methodNotes.sequential])
+  const snapshot = fixture('T4')
+  expect(dataQuality(snapshot, { ended: true }).find(item => item.id === 'too-few')).toEqual({ id: 'too-few', message: RESULTS_COPY.tooFewEnded, nextStep: '' })
+  expect(dataQuality(snapshot).find(item => item.id === 'too-few')).toEqual({ id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext, quality: 'ok' })
+})

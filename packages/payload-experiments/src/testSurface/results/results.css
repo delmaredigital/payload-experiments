@@ -48,6 +48,8 @@
 :where(.xp-test-surface) .xp-results-quality-note { color: var(--xp-text-2); font: var(--xp-text-small); }
 :where(.xp-test-surface) .xp-quality-row { padding: 14px 20px; border-top: 1px solid var(--xp-border); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; }
 :where(.xp-test-surface) .xp-quality-row > :not(:first-child) { grid-column: 2; }
+:where(.xp-test-surface) .xp-quality-row--plain { grid-template-columns: minmax(0, 1fr); }
+:where(.xp-test-surface) .xp-quality-row--plain > :not(:first-child) { grid-column: 1; }
 :where(.xp-test-surface) .xp-quality-row ul { margin: 0; padding-left: 20px; }
 :where(.xp-test-surface) .xp-quality-detail, :where(.xp-test-surface) .xp-quality-next, :where(.xp-test-surface) .xp-results-cap-help { color: var(--xp-text-2); font: var(--xp-text-small); }
 :where(.xp-test-surface) .xp-quality-chip { display: inline-flex; align-self: start; padding: 2px 8px; border-radius: var(--xp-radius-chip); font: var(--xp-text-small); color: var(--xp-success); background: var(--xp-success-bg); }
