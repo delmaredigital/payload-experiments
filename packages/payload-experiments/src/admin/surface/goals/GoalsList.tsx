@@ -59,7 +59,8 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
             : <div className="xp-tests-list">{goals.map(goal => {
               const count = usage.get(goal.id) ?? 0
               const kind = sourceFor(goal.source, surface.metricSources)?.kind
-              const label = kind && Object.hasOwn(METRIC_KIND_LABELS, kind) ? METRIC_KIND_LABELS[kind] : undefined
+              // "Once per person" is the usual way a goal counts, so only "every time" and "amount" are said.
+              const label = kind && kind !== 'binomial' && Object.hasOwn(METRIC_KIND_LABELS, kind) ? METRIC_KIND_LABELS[kind] : undefined
               const href = url(`/experiments/goals/${encodeURIComponent(String(goal.id))}${returnQuery}`)
               const returnHref = returnToTest ? url(`/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(goal.id) })}`) : undefined
               // Rows are alike: a "…" menu on every row while choosing a goal for a test, none otherwise (delete from the goal's own page).

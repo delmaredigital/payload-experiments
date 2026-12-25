@@ -68,7 +68,9 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   expect(link.matches('a.xp-tests-row-link')).toBe(true)
   expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(fireEvent.click(link)).toBe(true)
-  expect(within(row).getByText('Once per person')).toBeTruthy()
+  // "Once per person" is the usual way a goal counts and goes unsaid; "every time" and "amount" show.
+  expect(within(row).queryByText('Once per person')).toBeNull()
+  expect(row.querySelector('.xp-tests-kind')).toBeNull()
   // "More is better" is the usual case and goes unsaid; only "Less is better" shows.
   expect(within(row).queryByText('More is better')).toBeNull()
   expect(row.querySelector('.xp-tests-row-line')!.textContent).toBe('Used by 2 tests')
@@ -580,7 +582,7 @@ test('a repeated server slug error reopens Advanced after the click goal disclos
   await act(async () => { resolveSave(duplicateResponse()) })
   expect(details.open).toBe(true)
 })
-test('a saved click source selects the shared click option and list uses its kind badge', async () => {
+test('a saved click source selects the shared click option and the list resolves its kind, the usual one unsaid', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.includes('/xp-experiments?') ? { docs: [] } : { ...goal, source: 'click:hero-cta' })))
   const view = render(<GoalForm surface={clickSurface} id="7" />)
   await screen.findByLabelText('Name')
@@ -590,7 +592,8 @@ test('a saved click source selects the shared click option and list uses its kin
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('/xp-experiments?') ? [] : [{ ...goal, source: 'click:hero-cta' }] })))
   render(<GoalsList surface={clickSurface} />)
   await screen.findByRole('link', { name: 'Register' })
-  expect(screen.getByText('Once per person')).toBeTruthy()
+  // The click source resolves to the shared once-per-person kind, which is the usual case and goes unsaid.
+  expect(screen.queryByText('Once per person')).toBeNull()
   expect(screen.queryByText('click:hero-cta')).toBeNull()
 })
 
