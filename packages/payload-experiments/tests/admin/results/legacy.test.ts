@@ -31,7 +31,6 @@ test.each(Object.keys(fixtures))('latest writer shape %s never takes a fallback 
     display.armRows({ snapshot, phase, metricId: metric.metricId })
     for (const arm of metric.perArm) display.cappedCell({ metric, arm, caps: snapshot.params.caps })
   }
-  display.guardrailChips(snapshot)
   display.powerLine(input, RESULTS_COPY.plannedEnd)
   expect(display.collectingLine(input, ctx)).toBe(name === 'R2' ? '360 of 1,000 people, 144 of 150 conversions' : null)
   display.dataQuality(snapshot, ctx)

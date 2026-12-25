@@ -9,7 +9,7 @@ import { Select } from '../../../ui/Inputs.js'
 import type { DocId } from '../../../types/contracts.js'
 import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.js'
 import type { SurfaceProps } from '../contracts.js'
-import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
+import { RESULTS_COPY as C, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
 import { relativeTime } from '../../format/date.js'
 import { roundProgress } from '../../format/roundProgress.js'
 import { useDateFormatter } from '../../format/useDateFormatter.js'
@@ -23,10 +23,10 @@ import { actionablePreviewPages } from '../../previewLinks.model.js'
 import { VerdictHero } from '../../results/VerdictHero.js'
 import { StatTile } from '../../results/StatTile.js'
 import { DataTable, Swatch } from '../../results/DataTable.js'
-import { formatCount, formatCurrency, formatPercent } from '../../results/format.js'
+import { formatCurrency, formatPercent } from '../../results/format.js'
 import { DataQualityPanel } from '../../results/DataQualityPanel.js'
 import { CiChart } from '../../results/CiChart.js'
-import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
+import { armRows, collectingLine, dataQuality, defaultRound, powerLine, qualityNotes, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
 import { hasMissingRolloutWinner } from '../../results/snapshot.js'
 import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
@@ -39,7 +39,9 @@ import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 import { notifyTestDocument } from '../watchTestDocument.js'
 
-export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; refresh: ReactNode; released: ReactNode; data?: ResultsResponse }
+export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; released: ReactNode; data?: ResultsResponse
+  /** Opens Release pages from the page header's menu; undefined when it is not available. */
+  releasePages?: () => void }
 type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
 type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
 
@@ -119,9 +121,12 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
     lineStatus === 'running' || status === 'paused' && round === newestRound ? now : Date.parse(shown?.window.to ?? ''), undefined, phase)
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
+  // A round that is over no longer "collects data", even before the next results run.
+  const roundEnded = phase?.endedAt != null || (round === newestRound && ['stopped', 'decided', 'archived'].includes(status))
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
-    controlLabel: control?.label, keepRunningAction: planLine,
+    controlLabel: control?.label, keepRunningAction: planLine, ended: roundEnded,
+    groups: phase?.arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind })),
   }) : null
   const placementLabels = usePlacementLabels({
     details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
@@ -154,10 +159,12 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
         if (decisionRound) setDeciding({ ...decisionRound, results: data && round === decisionRound.phase && 'arms' in decisionRound && (state === 'ready' || state === 'empty') ? data : undefined })
       }} />
     if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton key={action.id} action={action}
-      disabled={busy || !!deciding} onClick={() => {
-        setActionError(null)
-        setReleasing({ phase: managerDoc?.phase })
-      }} />
+      disabled={busy || !!deciding} onClick={openReleasePages} />
+  }
+  function openReleasePages() {
+    if (busy || deciding) return
+    setActionError(null)
+    setReleasing({ phase: managerDoc?.phase })
   }
   const pages = manage && placements ? actionablePreviewPages(placements, doc?.flagPoint) : []
   const editorUrls = [...new Set(pages.flatMap(page => page.editorUrl ? [page.editorUrl] : []))]
@@ -173,8 +180,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const meta = <><div className="xp-round-meta">
     {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || !!releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
       {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
-    </div></>
+    </Select> : null}{showingDecision ? <span className="xp-results-as-of">{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
+    </div>{refresh}</>
   const participation = phase?.cohortSummaries?.length ? <section aria-label={COHORT_EDITOR.whoTookPart} className="xp-results-block">
     <h2>{COHORT_EDITOR.whoTookPart}</h2>
     <ul>{phase.cohortSummaries.map((line, index) => <li key={index}>{line}</li>)}</ul>
@@ -185,7 +192,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ? leadingComparison?.chanceToWin : undefined
   const content = <div className="xp-results" style={{ color: theme.color.text }}>
     {actionError ? <Banner tone="error">{actionError}</Banner> : null}
-    {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{refresh}{Object.values(roundActions)}</div>{released}</> : null}
+    {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{Object.values(roundActions)}</div>{released}</> : null}
     {state === 'loading' ? <p role="status">{data ? C.refreshing : C.loading}</p>
       : state === 'forbidden' ? <p role="alert">{C.forbidden}</p>
       : state === 'missing' ? <p role="alert">{results.error}</p>
@@ -193,24 +200,22 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
       : null}
     {phase && shown ? <>
       <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound })}
-        guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
+        power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
-        browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
       {participation}
-      {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
-      <div className="xp-stat-tiles">
-        <StatTile label={C.people} value={formatCount(shown.exposures.total)} />
-        <StatTile label={C.days} value={progress.plannedDays === null ? formatCount(progress.day) : daysOfPlan(formatCount(progress.day), formatCount(progress.plannedDays))} />
-        {shown.method === 'bayesian' ? <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} /> : null}
-      </div>
+      {/* People and days are already in the page header; the chance to win is not. */}
+      {shown.method === 'bayesian' ? <div className="xp-stat-tiles">
+        <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} />
+      </div> : null}
       {phase.metrics.filter(metric => metric.role === 'primary').map(metric => <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} leader={leader} />)}
       {primary ? <details className="xp-results-panel xp-chart-details"><summary>{C.chart}</summary>
         <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
       </details> : null}
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
       {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
-        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
+        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems}
+          notes={qualityNotes({ method: manage ? shown.method : undefined, clickGoal: primary?.clickGoal, browserWritable: primary?.browserWritable })} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
     </> : <>{meta}{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
@@ -220,7 +225,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
       onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
   return <div className="xp-test-surface">
-    {renderPage ? renderPage({ children: content, roundActions, editOnPage, refresh, released, data }) : content}
+    {renderPage ? renderPage({ children: content, roundActions, editOnPage, released, data, releasePages: roundActions['release-pages'] ? openReleasePages : undefined }) : content}
     {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} name={managerDoc?.name ?? data?.experiment?.name} phase={deciding.phase} arms={deciding.arms} results={deciding.results} checks={checks}
       pending={statusReadPending} unavailable={!lifecycle.some(action => action.id === 'decide') || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
       onClose={() => setDeciding(null)} onRefusal={() => refreshDocument()} onSuccess={onChanged ? doc => { setDeciding(null); refreshDocument({ doc }) } : undefined} /> : null}
@@ -246,8 +251,9 @@ function MetricTable({ metric, snapshot, phase, leader }: {
     }
   }
   return <section className="xp-results-block"><div className="xp-results-block-head">
-    <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}<span className="xp-tests-kind">{C.kinds[metric.kind]}</span>
-      {metric.role === 'guardrail' && guardrail ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : guardrail.status === 'ok' ? 'ok' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
+    <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}
+      {/* Badges are for exceptions: a guardrail that is fine says nothing extra. */}
+      {metric.role === 'guardrail' && guardrail && guardrail.status !== 'ok' ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
     </div></div>
     <DataTable caption={metric.name} method={snapshot.method} metricKind={metric.kind} rows={rows} primary={metric.role === 'primary'} leader={leader} />
     {notices.map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>)}

@@ -3,6 +3,8 @@ import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
 import { isLongDuration } from '../../results/verdict.js'
+import { METRICS_COPY } from '../copy/metrics.js'
+import { snapshotWordingFacts, wordVerdict, type VerdictWordingFacts } from '../../results/verdictWording.js'
 import { createDateFormatter, type DateFormatter } from '../format/date.js'
 import { pausedShareCopy, schedulePopulationCopy } from '../copy/schedule.js'
 import type { roundProgress } from '../format/roundProgress.js'
@@ -10,7 +12,7 @@ import { READINESS_COPY, placementUncheckedCopy, versionPageUnavailableCopy, ver
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
   RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
-  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
+  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
@@ -38,19 +40,33 @@ export type VerdictCardModel =
   | { title: string; finding: string | null; detail: string | null }
   | { headline: string; detail: string; guardrailLine?: string }
 
-export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel, keepRunningAction }: {
+/** The verdict card shows wording derived from the stored numbers (wordVerdict), never a
+ * different verdict: code, recommended version and numbers come from the snapshot as stored. */
+export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel, keepRunningAction, groups = [], ended = false }: {
   controlLabel?: string; snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
   keepRunningAction?: string | null
+  /** The round's versions (key, name, kind), so the wording can name them. */
+  groups?: VerdictWordingFacts['groups']
+  /** The round is over, so a "collecting" result reads as stopped early. */
+  ended?: boolean
 }): VerdictCardModel {
-  const copy = (text: string) => controlLabel ? verdictControlCopy(text, controlLabel) : text
-  if (isDecidedTestRound) return {
-    title: decidedTitle(winnerLabel), finding: decisionSnapshot ? copy(decisionSnapshot.verdict.finding) : null,
-    detail: decisionSnapshot ? copy(decisionSnapshot.verdict.detail) : null,
+  const word = (stored: DisplaySnapshot, roundEnded: boolean) => wordVerdict(stored.verdict, snapshotWordingFacts(stored, { groups, controlLabel, ended: roundEnded }))
+  if (isDecidedTestRound) {
+    const decided = decisionSnapshot ? word(decisionSnapshot, true) : null
+    return { title: decidedTitle(winnerLabel), finding: decided?.finding ?? null, detail: decided?.detail || null }
   }
-  const { code, finding, detail, guardrailLine } = snapshot.verdict
-  const headline = code === 'keep-running' && !isLongDuration(snapshot.power) && keepRunningAction !== undefined
-    ? [finding, keepRunningAction].filter(Boolean).join(' ') : snapshot.verdict.headline
-  return { headline: copy(headline), detail: copy(detail), ...(guardrailLine === undefined ? {} : { guardrailLine }) }
+  const { code, finding, headline, detail, guardrailLine } = word(snapshot, ended)
+  const shown = code === 'keep-running' && !isLongDuration(snapshot.power) && keepRunningAction !== undefined
+    ? [finding, keepRunningAction].filter(Boolean).join(' ') : headline
+  return { headline: shown, detail, ...(guardrailLine === undefined ? {} : { guardrailLine }) }
+}
+
+/** Plain notes for the Data quality panel: never a badge, never opens the panel. */
+export function qualityNotes({ method, clickGoal, browserWritable }: { method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean }): string[] {
+  return [
+    ...(clickGoal ? [METRICS_COPY.clickPrimary] : browserWritable ? [RESULTS_COPY.browserBots] : []),
+    ...(method ? [RESULTS_COPY.methodNotes[method]] : []),
+  ]
 }
 
 export function rolloutLine(snapshot: DisplaySnapshot, phase: PhaseSummary, phases: PhaseSummary[], decision?: Pick<Decision, 'winnerArm'>): string | null {
@@ -114,13 +130,6 @@ export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapsh
       }
     return row
   })
-}
-
-export function guardrailChips(snapshot: DisplaySnapshot) {
-  return snapshot.guardrails.map(guardrail => ({
-    name: snapshot.metrics.find(metric => metric.metricId === guardrail.metricId)?.name ?? '—',
-    status: RESULTS_COPY.guardrails[guardrail.status],
-  }))
 }
 
 interface RoundLineInput { snapshot: DisplaySnapshot; phaseKind: Snapshot['phaseKind']; status: Status }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Profiler, useCallback, useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 vi.mock('@payloadcms/ui', async () => ({
@@ -25,7 +25,7 @@ function usePersistentStepNav() {
 
 const mocks = vi.hoisted(() => ({ hook: vi.fn(), body: vi.fn(), data: undefined as ResultsResponse | undefined }))
 vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: mocks.hook }))
-vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: (input: { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => { mocks.body(input); return input.renderPage ? input.renderPage({ children: <p>Results body</p>, roundActions: { decide: <button>Decide</button> }, editOnPage: null, refresh: null, released: null, data: mocks.data }) : <p>Results body</p> } }))
+vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: (input: { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => { mocks.body(input); return input.renderPage ? input.renderPage({ children: <p>Results body</p>, roundActions: { decide: <button>Decide</button> }, editOnPage: null, released: null, data: mocks.data }) : <p>Results body</p> } }))
 vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   Banner: () => <p>Readiness banner</p>, SaveStatus: () => <span>Save status</span>,
 } }))
@@ -41,8 +41,11 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
     { label: 'Tests', url: '/admin/collections/xp-experiments' }, { label: 'Headline', url: '/admin/experiments/12' }, { label: 'Results' },
   ])
   expect(screen.getAllByText('Running')).toHaveLength(2)
-  expect(screen.getByRole('button', { name: 'Stop' }).closest('header')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Back to setup' }).getAttribute('href')).toBe('/admin/experiments/12')
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Headline' }))
+  expect(screen.getByRole('menuitem', { name: 'Stop' }).closest('header')).toBeTruthy()
+  // The breadcrumb is the way back to setup; the header no longer repeats it.
+  expect(screen.queryByRole('link', { name: 'Back to setup' })).toBeNull()
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Headline' }).getAttribute('href')).toBe('/admin/experiments/12')
   expect(screen.queryByRole('link', { name: 'Results' })).toBeNull()
   expect(screen.getByText('Results body')).toBeTruthy()
 })
@@ -100,11 +103,11 @@ test('a manager can retry a failed document read while results remain available'
   expect(screen.getByText('Results body')).toBeTruthy()
 })
 
-test('the results header setup link supports the root admin route', () => {
+test('the breadcrumb link back to setup supports the root admin route', () => {
   const p = props({ id: 12, status: 'running' })
   mocks.hook.mockReturnValue(p.test)
   render(<ResultsRoute id={12} surface={{ ...p.surface, adminRoute: '/' }} />)
-  expect(screen.getByRole('link', { name: 'Back to setup' }).getAttribute('href')).toBe('/experiments/12')
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Headline' }).getAttribute('href')).toBe('/experiments/12')
 })
 
 
@@ -121,19 +124,49 @@ test.each([
 })
 
 test.each([
-  ['running', 'block', ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop']],
-  ['decided', 'block', ['Make it the content', 'Discard winner']],
-  ['archived', 'page', ['Delete test']],
-] as const)('%s %s has the existing actions in the Shell header', (status, kind, labels) => {
+  ['running', 'block', ['Decide'], ['Pause', 'Add a goal', 'Let more people in', 'Stop']],
+  ['decided', 'block', ['Make it the content'], ['Discard winner']],
+  ['archived', 'page', [], ['Delete test']],
+] as const)('%s %s shows one action and keeps every other action in the header menu', (status, kind, visible, menu) => {
   const p = props({ id: 12, status, kind, decision: { phase: 1, winnerArm: 'variantA' } })
   mocks.hook.mockReturnValue(p.test)
   const { container } = render(<ResultsRoute id={12} surface={{ ...p.surface, canReadResults: true }} />)
   const header = container.querySelector('.xp-tests-shell-header')!
-  expect(Array.from(header.querySelectorAll('.xp-tests-shell-actions button')).map(el => el.textContent)).toEqual(labels)
-  expect(header.querySelector('.xp-ui-button-group a')?.textContent).toBe('Back to setup')
+  const trigger = within(header as HTMLElement).getByRole('button', { name: 'Actions for Headline' })
+  expect(Array.from(header.querySelectorAll('.xp-tests-shell-actions button')).filter(el => el !== trigger).map(el => el.textContent)).toEqual(visible)
+  fireEvent.click(trigger)
+  expect(within(header as HTMLElement).getAllByRole('menuitem').map(el => el.getAttribute('aria-label'))).toEqual(menu)
+  expect(header.querySelector('.xp-ui-button-group a')).toBeNull()
   expect(screen.getByRole('link', { name: 'Headline' }).getAttribute('href')).toBe('/admin/experiments/12')
   expect(header.querySelector('.xp-tests-shell-subtitle')).toBeTruthy()
-  if (status === 'running') expect(screen.getByRole('button', { name: 'Stop' }).classList.contains('xp-ui-button--danger')).toBe(true)
+  if (status === 'running') {
+    expect(screen.getByRole('menuitem', { name: 'Stop' }).classList.contains('xp-tests-menu-item--danger')).toBe(true)
+  }
+})
+
+function stubDialogs() {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.removeAttribute('open') }
+}
+test('choosing Stop from the header menu opens its confirmation', () => {
+  stubDialogs()
+  const p = props({ id: 12, status: 'running' })
+  mocks.hook.mockReturnValue(p.test)
+  render(<ResultsRoute id={12} surface={{ ...p.surface, canReadResults: true }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Headline' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(screen.queryByRole('menu')).toBeNull()
+})
+
+test('choosing Delete test from the header menu opens the delete dialog', () => {
+  stubDialogs()
+  const p = props({ id: 12, status: 'archived', kind: 'page' })
+  mocks.hook.mockReturnValue(p.test)
+  render(<ResultsRoute id={12} surface={{ ...p.surface, canReadResults: true }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Headline' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete test' }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
 })
 
 
@@ -175,4 +208,12 @@ test('manager title and crumb keep the document name when the response has a nam
   expect(document.title).toBe('Headline · Tests')
   expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Headline')).toBeTruthy()
   expect(screen.queryByText('Response name')).toBeNull()
+})
+
+test.each(['draft', 'stopped'] as const)('a %s results header has no goal reporting banner; results mention it once in Data quality', status => {
+  const p = props({ id: 12, status }, { preflight: { ...preflight(), browserWritablePrimaryId: 1 } })
+  mocks.hook.mockReturnValue(p.test)
+  const { container } = render(<ResultsRoute id={12} surface={{ ...p.surface, canReadResults: true }} />)
+  expect(container.querySelector('header')?.textContent).not.toContain("Visitors' browsers report this goal")
+  expect(container.querySelector('.xp-ui-banner--warning')).toBeNull()
 })

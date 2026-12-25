@@ -66,7 +66,14 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
     const rendered = render(view)
     if (view.type === ResultsRoute) {
       const header = within(rendered.container.querySelector<HTMLElement>('.xp-tests-shell-header')!)
-      await waitFor(() => expect(header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))).toEqual(row.actions))
+      // The results header shows at most one action; every other one is in its "…" menu.
+      const visible = () => header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))
+      await waitFor(() => expect(visible().length).toBeLessThanOrEqual(1))
+      const menu = header.queryByRole('button', { name: `Actions for ${doc.name}` })
+      if (menu) fireEvent.click(menu)
+      const items = menu ? header.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')) : []
+      expect([...visible(), ...items].sort()).toEqual([...row.actions].sort())
+      if (menu) fireEvent.keyDown(header.getAllByRole('menuitem')[0]!, { key: 'Escape' })
     }
     if (view.type === TestPage) {
       const bar = within(screen.getByRole('region', { name: 'Readiness' }))
@@ -89,7 +96,7 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote, ...(goalNotice ? [LOCKED_MESSAGES.runningMetrics] : [])])
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
-    if (row.state === 'stopped') {
+    if (row.state === 'stopped' && view.type === TestPage) {
       const archive = screen.getByRole('button', { name: 'Archive' })
       const note = screen.getByText(DELETE_TEST.archiveFirst)
       expect(archive.parentElement).toBe(note.parentElement)
@@ -185,7 +192,8 @@ test('Cancel schedule in the results header replaces the canceled round in place
   const view = render(<ResultsRoute id={doc.id} surface={surface} />)
   const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
   await waitFor(() => expect(round.value).toBe(String(upcoming.phase)))
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel schedule' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Actions for / }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel schedule' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel schedule' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(reload).toHaveBeenCalledOnce()
