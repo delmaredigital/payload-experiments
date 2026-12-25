@@ -6,6 +6,7 @@ import type { ArmRow } from './results.model.js'
 export interface DataTableProps { rows: ArmRow[]; caption: string; method: 'sequential' | 'bayesian'; metricKind: 'binomial' | 'count' | 'revenue' }
 import { RESULTS_COPY as C } from '../copy/results.js'
 import { CappedCell } from './CappedCell.js'
+import { MISSING } from './format.js'
 import './results.css'
 
 export const seriesColor = (key: string) => key === 'variantA' ? 'var(--xp-series-a)' : key === 'variantB' ? 'var(--xp-series-b)' : key === 'variantC' ? 'var(--xp-series-c)' : 'var(--xp-series-muted)'
@@ -41,15 +42,16 @@ export function DataTable({ rows, caption, method, metricKind, leader, primary =
     window.addEventListener('resize', update)
     return () => { observer?.disconnect(); window.removeEventListener('resize', update) }
   }, [rows])
-  const columns: Array<{ key: string; head: string; cell: (row: ArmRow) => ReactNode; muted?: boolean }> = [
+  const columns: Array<{ key: string; head: string; cell: (row: ArmRow) => ReactNode }> = [
     { key: 'people', head: C.people, cell: row => row.n },
     ...(primary && metricKind === 'binomial' ? [{ key: 'conversions', head: C.conversions, cell: (row: ArmRow) => row.value }] : []),
     { key: 'value', head: metricKind === 'binomial' ? C.rate : C.average,
-      cell: row => metricKind === 'revenue' ? <CappedCell model={{ ...row.capped, notice: undefined }} /> : row.rate ?? row.capped.statistic },
-    { key: 'change', head: C.lift, muted: true, cell: row => row.baseline ? '—' : row.lift ?? '—' },
-    { key: 'range', head: C.ci, muted: true, cell: row => row.baseline ? '—'
-      : row.comparison?.method === 'sequential' ? row.comparison.adjustedCI ?? row.comparison.ci : row.comparison?.ci ?? '—' },
-    ...(showChance ? [{ key: 'chance', head: C.chanceToWin, cell: (row: ArmRow) => row.baseline ? '—' : row.chanceToWin ?? '—' }] : []),
+      cell: row => metricKind === 'revenue' && !(row.capped.statistic === MISSING && !row.capped.totalLine)
+        ? <CappedCell model={{ ...row.capped, notice: undefined }} /> : row.rate ?? row.capped.statistic },
+    { key: 'change', head: C.lift, cell: row => row.baseline ? MISSING : row.lift ?? MISSING },
+    { key: 'range', head: C.ci, cell: row => row.baseline ? MISSING
+      : row.comparison?.method === 'sequential' ? row.comparison.adjustedCI ?? row.comparison.ci : row.comparison?.ci ?? MISSING },
+    ...(showChance ? [{ key: 'chance', head: C.chanceToWin, cell: (row: ArmRow) => row.baseline ? MISSING : row.chanceToWin ?? MISSING }] : []),
   ]
   const ordered = phone ? [...columns.filter(column => column.key === 'change'), ...columns.filter(column => column.key !== 'change')] : columns
   return <div className="xp-data-table-frame"><div ref={scrollRef} className="xp-data-table-wrap" tabIndex={0} role="region" aria-label={caption}
@@ -59,7 +61,9 @@ export function DataTable({ rows, caption, method, metricKind, leader, primary =
       {ordered.map(column => <th key={column.key} scope="col" className="num">{column.head}</th>)}
     </tr></thead><tbody>{rows.map(row => <tr key={row.key} className={primary && leader && row.key === leader ? 'is-lead' : undefined}>
       <th scope="row"><span className="xp-results-group"><Swatch arm={row.key} />{row.label}</span>{row.key === 'holdout' && row.baseline ? <div className="muted">{row.baseline}</div> : null}</th>
-      {ordered.map(column => <td key={column.key} className={`num${column.muted && row.baseline ? ' muted' : ''}`}>{column.cell(row)}</td>)}
+      {/* Every empty cell, in any row or column, has the same muted "—". */}
+      {ordered.map(column => { const value = column.cell(row)
+        return <td key={column.key} className={`num${value === MISSING ? ' muted' : ''}`}>{value}</td> })}
     </tr>)}</tbody>
   </table></div></div>
 }

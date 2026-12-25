@@ -14,7 +14,7 @@ import {
   RESULTS_COPY, VERDICT_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
   ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
 } from '../copy/results.js'
-import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
+import { MISSING, formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
 import { isLegacySnapshot, type DisplaySnapshot } from './snapshot.js'
 
@@ -107,18 +107,27 @@ export interface ArmRow {
 }
 export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapshot; phase: PhaseSummary; metricId: DocId }): ArmRow[] {
   const metric = snapshot.metrics.find(metric => metric.metricId === metricId)
+  const people = (key: string) => metric?.perArm.find(arm => arm.arm === key)?.n ?? snapshot.exposures.perArm[key]
+  // Only a stored zero counts as "nobody yet"; a count the snapshot lacks keeps its stored values.
+  const nobody = (key: string | undefined) => key !== undefined && people(key) === 0
+  // A test compares with the Original; a rollout with the holdout.
+  const baselineKey = phase.arms.find(arm => arm.kind === (snapshot.phaseKind === 'rollout' ? 'holdout' : 'control'))?.key
   return phase.arms.map(group => {
     const arm = metric?.perArm.find(arm => arm.arm === group.key)
-    const cell = cappedCell({ metric: metric ?? phase.metrics.find(metric => metric.metricId === metricId) ?? { metricId, kind: 'count' }, arm, caps: snapshot.params.caps })
+    const empty = nobody(group.key)
+    const computed = cappedCell({ metric: metric ?? phase.metrics.find(metric => metric.metricId === metricId) ?? { metricId, kind: 'count' }, arm, caps: snapshot.params.caps })
+    // A group nobody has seen has no rate yet: "—", never "0.0%" (display only; stored numbers are untouched).
+    const cell = empty ? { statistic: MISSING, ...(computed.notice ? { notice: computed.notice } : {}) } : computed
     const row: ArmRow = {
-      key: group.key, label: group.label, n: formatCount(arm?.n ?? snapshot.exposures.perArm[group.key]),
+      key: group.key, label: group.label, n: formatCount(people(group.key)),
       rate: cell.statistic,
       value: metric?.kind === 'binomial' ? formatCount(arm?.converters) : cell.statistic, capped: cell,
     }
     if (group.kind === 'holdout') return { ...row, baseline: snapshot.phaseKind === 'rollout' ? RESULTS_COPY.holdoutBaseline : RESULTS_COPY.holdout }
     if (group.kind === 'control' && snapshot.phaseKind === 'test') return { ...row, baseline: group.label }
     const comparison = metric?.comparisons.find(comparison => comparison.arm === group.key)
-    if (!comparison) return row
+    // No change can be read until both this group and the one it is compared with have people.
+    if (!comparison || empty || nobody(baselineKey)) return row
     row.lift = formatPercent(comparison.lift, true)
     if (snapshot.method === 'bayesian' && Number.isFinite(comparison.chanceToWin)) row.chanceToWin = formatPercent(comparison.chanceToWin)
     const common = { ci: formatCI(comparison.ci), significance: RESULTS_COPY.significance[comparison.significant] }

@@ -35,7 +35,7 @@
 :where(.xp-test-surface) .xp-data-table thead tr > :first-child { z-index: 2; }
 :where(.xp-test-surface) .xp-data-table tbody th { font-weight: 400; }
 :where(.xp-test-surface) .xp-data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
-:where(.xp-test-surface) .xp-data-table .muted { color: var(--xp-text-3); }
+:where(.xp-test-surface) .xp-data-table .muted, :where(.xp-test-surface) .xp-data-table tr.is-lead > .muted { color: var(--xp-text-3); font-weight: 400; }
 :where(.xp-test-surface) .xp-data-table tr:last-child > * { border-bottom: 0; }
 :where(.xp-test-surface) .xp-data-table tr.is-lead > * { background: var(--xp-surface-2); font-weight: 600; }
 :where(.xp-test-surface) .xp-results-group { display: inline-flex; align-items: center; gap: 8px; }

@@ -2,7 +2,9 @@ import type { MetricSource } from '../../types/contracts.js'
 import { atLeast, atMost, intervalCopy } from '../copy/results.js'
 
 const locale = 'en-US'
-const missing = '—'
+/** The one mark for a cell with no value; the results tables give it one muted style. */
+export const MISSING = '—'
+const missing = MISSING
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const minus = (value: string) => value.replace(/-/g, '−')
 
