@@ -808,18 +808,20 @@ test('a stopped round whose results are final has no Refresh results', async () 
   expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
 })
 
-test.each([['running', 2], ['stopped', 1]] as const)('the first-load skeleton of a %s test has the verdict card lines that load (%i)', async (status, lines) => {
+// One line for every status: a running card's headline wraps where an ended card has a reason line,
+// so a second skeleton line made the table jump up about 28 px when the running card loaded.
+test.each([['running', 1], ['stopped', 1]] as const)('the first-load skeleton of a %s test has one verdict line under the headline (%i)', async (status, lines) => {
   const fetcher = setup(response, { ...doc, status })
   const original = fetcher.getMockImplementation()!
   fetcher.mockImplementation(async (url, init) => url.includes('/results') ? new Promise<Response>(() => {}) : original(url, init))
   const { container } = render(<ResultsBody id={1} surface={surface} liveDocument={{ ...doc, status } as never} />)
   expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(lines)
 })
-test('the first-load skeleton without the test document assumes the running card', () => {
+test('the first-load skeleton without the test document has the same one-line card', () => {
   const fetcher = setup()
   fetcher.mockImplementation(() => new Promise<Response>(() => {}))
   const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
-  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(2)
+  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(1)
 })
 
 test('a re-scheduled test keeps the round picker for its ended round, and the upcoming round reads plainly', async () => {
