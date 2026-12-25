@@ -237,7 +237,7 @@ export function PageCombobox({ collection, test, armKey = '', apiRoute, contentL
           {rows.map(row => {
             if (block) return <a className="xp-page-option xp-page-option--link" key={row.id} href={row.editorUrl}
               onKeyDown={event => navigateLinks(event, event.currentTarget)}>
-              <RowDetails row={row} editor now={current!.receivedAt} /><span className="xp-page-option-arrow" aria-hidden="true" />
+              <RowDetails row={row} editor={collection.editors.length > 1} now={current!.receivedAt} /><span className="xp-page-option-arrow" aria-hidden="true" />
             </a>
             const reason = disabled(row)
             const selected = currentId != null ? String(row.id) === String(currentId) : matches(row.path)

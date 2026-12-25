@@ -242,6 +242,8 @@ test.each([
   payload.documents['xp-metrics']![0]!.source = source
   const result = await preflightData(req, { experimentId: 1, options }, { now })
   expect(result?.browserWritablePrimaryId).toBe(writable ? 2 : undefined)
+  // Only a click goal takes the shorter click wording.
+  expect(result?.browserWritablePrimaryClick).toBe(source.startsWith('click:') ? true : undefined)
   expect(result?.checks.every(check => check.ok)).toBe(true)
 })
 

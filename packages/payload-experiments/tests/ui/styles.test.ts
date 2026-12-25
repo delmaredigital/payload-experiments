@@ -170,3 +170,15 @@ test('setup warnings have no stripe and only missing content has a badge', () =>
   expect(page).not.toMatch(/\.xp-content-chip(?:\.xp-content-ready)?\s*\{[^}]*background/)
   expect(page).toMatch(/\.xp-content-chip\.xp-content-empty\s*\{[^}]*background/)
 })
+
+test('the Configure test drawer aligns section numbers to their heading, wraps its rail, and hides its action bar behind an open confirmation', () => {
+  expect(rule('.xp-ui-section-head')).toContain('align-items: baseline')
+  const chrome = readFileSync(new URL('../../src/puck/editor/editor.chrome.css', import.meta.url), 'utf8')
+  expect(chrome).toMatch(/\.xp-configure-panel \.xp-test-rail-list \{[^}]*flex-wrap: wrap/)
+  expect(chrome).not.toMatch(/\.xp-configure-panel \.xp-test-rail-list \{[^}]*overflow-x/)
+  expect(chrome).toMatch(/\.xp-ui-drawer-body\[inert\] \.xp-configure-panel \.xp-test-readiness-bar \{ display: none; \}/)
+  // The shipped editor stylesheet is regenerated from these sources.
+  const editor = readFileSync(new URL('../../src/puck/editor/editor.css', import.meta.url), 'utf8')
+  expect(editor).toContain('.xp-ui-drawer-body[inert] .xp-configure-panel .xp-test-readiness-bar { display: none; }')
+  expect(editor).toMatch(/\.xp-ui-section-head \{[^}]*align-items: baseline/)
+})

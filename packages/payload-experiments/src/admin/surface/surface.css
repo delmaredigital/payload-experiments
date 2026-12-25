@@ -13,6 +13,8 @@
 /* Setup page: the kind and routine statuses read as plain text, as on the lists; Paused and Needs attention keep their badge. */
 .xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, .xp-test-setup-shell .xp-tests-shell-title .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention) { height: auto; padding: 0; border: 0; background: transparent; color: var(--xp-text-2); font: 400 14px/20px var(--xp-font); }
 .xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind + .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)::before { content: '·' / ''; margin-inline-end: 4px; }
+/* The kind and status stay together as one unit: on a narrow screen it wraps under the title whole, never splitting "· Running" onto its own line. */
+.xp-tests-shell-meta { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .xp-tests-shell-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--xp-space-2); min-width: 0; }
 .xp-tests-main { padding-block: var(--xp-space-8) 48px; }
 .xp-tests-search { position: relative; width: 260px; max-width: 100%; }

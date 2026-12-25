@@ -304,7 +304,9 @@ test('Set up test shows live version content before and after a page save', asyn
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Set up test' }))
     const drawer = within(await screen.findByRole('dialog'))
-    await drawer.findByRole('link', { name: 'Save this page to put the test on it.' })
+    // The section says what to do; the action bar points to it.
+    await drawer.findByText('Save this page to put the test on it.')
+    expect(within(drawer.getByRole('region', { name: 'Readiness' })).getByRole('link', { name: 'Fix 1 thing before you can start' })).toBeTruthy()
     expect(drawer.queryAllByText('Empty')).toHaveLength(0)
     expect(drawer.getAllByText('Content ready')).toHaveLength(2)
     expect((drawer.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
@@ -353,7 +355,8 @@ test('Configure test agrees with the canvas when a saved empty version has unsav
     const guidance = 'Short headline has unsaved content. Save and publish the page.'
     expect(await versions.findByText(guidance)).toBeTruthy()
     expect(variant.getByText('Content ready')).toBeTruthy()
-    expect(readiness.getByRole('link', { name: guidance })).toBeTruthy()
+    expect(readiness.queryByText(guidance)).toBeNull()
+    expect(readiness.getByRole('link', { name: 'Fix 1 thing before you can start' })).toBeTruthy()
     expect(within(drawer).queryAllByText(/Add content for/)).toHaveLength(0)
     expect((readiness.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
   } finally { window.history.replaceState({}, '', '/') }
@@ -449,7 +452,7 @@ test('setup reads share the response body as well as the headers', async () => {
   await act(async () => finish({}))
 })
 
-test('unsaved page guidance appears in chrome, section and footer, then refreshes after save and publish on focus', async () => {
+test('unsaved page guidance appears in chrome, sidebar and section (the footer points to it), then refreshes after save and publish on focus', async () => {
   let now = Date.now()
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   window.history.replaceState({}, '', '/manage/puck/pages/7')
@@ -461,13 +464,13 @@ test('unsaved page guidance appears in chrome, section and footer, then refreshe
   try {
     const { drawer } = await open()
     const save = 'Save this page to put the test on it.'
-    await waitFor(() => expect(screen.getAllByText(save).length).toBe(4))
+    await waitFor(() => expect(screen.getAllByText(save).length).toBe(3))
     expect((within(drawer).getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
     placements = [{ collection: 'pages', id: 7, title: 'Page', ok: true, detail: 'Draft' }]
     now += 10_001
     fireEvent.focus(window)
     const publish = 'Publish this page to start the test.'
-    await waitFor(() => expect(screen.getAllByText(publish).length).toBe(4))
+    await waitFor(() => expect(screen.getAllByText(publish).length).toBe(3))
     placements = [{ ...placements[0]!, detail: 'Published' }]
     // Focus refreshes are debounced by the shared document reader.
     await new Promise(resolve => setTimeout(resolve, 110))
@@ -481,7 +484,7 @@ test('unsaved page guidance appears in chrome, section and footer, then refreshe
     now += 10_001
     const reopened = await open()
     await within(reopened.drawer).findByLabelText('Test name')
-    await waitFor(() => expect(screen.getAllByText(publish)).toHaveLength(4))
+    await waitFor(() => expect(screen.getAllByText(publish)).toHaveLength(3))
   } finally { window.history.replaceState({}, '', '/') }
 })
 
@@ -524,7 +527,9 @@ test('failed placement discovery keeps its failure guidance and never pretends t
     const { drawer } = await open()
     await within(drawer).findByLabelText('Test name')
     expect(screen.queryByText('Save this page to put the test on it.')).toBeNull()
-    expect(within(drawer).getAllByText("Couldn't check where this test is used. Try again.")).toHaveLength(2)
+    // A failed read is said once, in the action bar beside its Try again.
+    expect(within(drawer).getAllByText("Couldn't check where this test is used. Try again.")).toHaveLength(1)
+    expect(within(within(drawer).getByRole('region', { name: 'Readiness' })).getByText("Couldn't check where this test is used. Try again.")).toBeTruthy()
     expect((within(drawer).getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
   } finally { window.history.replaceState({}, '', '/') }
 })
@@ -551,7 +556,7 @@ test('the real editor drawer uses one other-goal list and moves a role exclusive
   expect(within(other).getAllByRole('combobox')).toHaveLength(2)
   expect(win.queryByRole('checkbox')).toBeNull()
   expect(win.getByRole('combobox', { name: 'Main goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
-  changeField(await within(other).findByRole('combobox', { name: 'Lessons · lessons' }), { target: { value: 'guardrails' } })
+  changeField(await within(other).findByRole('combobox', { name: 'Lessons' }), { target: { value: 'guardrails' } })
   await waitFor(() => expect(saved.metrics).toEqual({ primary: 1, guardrails: [3, 2], secondary: [] }))
   const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!
   expect(JSON.parse(String(patch.body))).toEqual({ metrics: { primary: 1, guardrails: [3, 2], secondary: [] } })
@@ -575,7 +580,7 @@ test('a mouse press on a goal selects it in the real editor drawer', async () =>
   await waitFor(() => expect((goal as HTMLButtonElement).disabled).toBe(false))
   goal.focus()
   fireEvent.click(goal)
-  press(within(screen.getByRole('listbox')).getByRole('option', { name: 'Donations · donations' }))
+  press(within(screen.getByRole('listbox')).getByRole('option', { name: 'Donations' }))
   await waitFor(() => expect(goal.textContent).toContain('Donations'))
   expect(document.activeElement).toBe(goal)
   await waitFor(() => expect(saved.metrics?.primary).toBe(3))

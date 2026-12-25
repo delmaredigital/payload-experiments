@@ -27,6 +27,14 @@ test('usage rows keep all roles, dedupe readable tests and retain statuses', () 
   ])
   expect(goalUsageRows([], 7)).toEqual([])
 })
+test('usage rows read a running test whose start is still ahead as Scheduled, as the Tests list does', () => {
+  const now = Date.parse('2026-12-25T00:00:00Z')
+  const rows = goalUsageRows([
+    { id: 1, name: 'Later', status: 'running', startedAt: '2026-12-26T00:00:00Z', metrics: { primary: 7 } },
+    { id: 2, name: 'Live', status: 'running', startedAt: '2026-12-24T00:00:00Z', metrics: { primary: 7 } },
+  ], 7, now)
+  expect(rows.map(row => row.status)).toEqual(['scheduled', 'running'])
+})
 test('usage roles use the shared plain labels', () => {
   const [row] = goalUsageRows([{ id: 1, name: 'First', metrics: { guardrails: [7], secondary: [7] } }], 7)
   expect(row!.roles).toEqual([TEST_PAGE.secondaryShort, TEST_PAGE.guardrailsShort])

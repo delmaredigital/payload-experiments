@@ -10,9 +10,8 @@ import { roundProgress } from '../../format/roundProgress.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
-import { METRICS_COPY } from '../../copy/metrics.js'
 import { preflightPlacementLabel } from '../../placements/placementLabels.js'
-import { hasBrowserWritablePrimary } from '../../readinessRead.js'
+import { browserWritablePrimaryCopy, hasBrowserWritablePrimary } from '../../readinessRead.js'
 import { occupancyMessage } from '../../copy/readiness.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
@@ -189,18 +188,21 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
   'duplicate-slot': versions,
 }
 
-type ReadinessCaveat = { key: string; sentence: string; href?: string; emphasized?: boolean }
+export type ReadinessCaveat = { key: string; sentence: string; href?: string; emphasized?: boolean
+  /** The setup section the caveat concerns; the page shows it there, never in the action bar. */
+  section: 'versions' | 'win'; metricId?: string }
 
-export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<ActionTestApi, 'doc' | 'preflight' | 'statusReadPending'>, adminRoute: string, location: 'bar' | 'start' = 'bar'): ReadinessCaveat[] {
+/** Notes that don't block starting. The page shows each in the section it concerns ('page'); the Start dialog lists them all. */
+export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<ActionTestApi, 'doc' | 'preflight' | 'statusReadPending'>, adminRoute: string, location: 'page' | 'start' = 'page'): ReadinessCaveat[] {
   if (!doc || !preflight) return []
   const caveats: ReadinessCaveat[] = []
   const setup = doc.status === 'draft' || doc.status === 'stopped'
   if (setup) {
     if (preflight.checks.some(check => check.code === 'page-targets-unchecked' && check.warning)) {
-      caveats.push({ key: 'page-targets-unchecked', sentence: C.uncheckedPages })
+      caveats.push({ key: 'page-targets-unchecked', sentence: C.uncheckedPages, section: 'versions' })
     }
     if (location === 'start' && !statusReadPending && hasBrowserWritablePrimary(preflight, doc.metrics?.primary)) {
-      caveats.push({ key: 'browser-writable-primary', sentence: METRICS_COPY.browserWritablePrimary, emphasized: true })
+      caveats.push({ key: 'browser-writable-primary', sentence: browserWritablePrimaryCopy(preflight), emphasized: true, section: 'win' })
     }
   }
   for (const [index, check] of preflight.checks.entries()) {
@@ -208,14 +210,14 @@ export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<Act
     const key = `${check.code}:${index}`
     if (check.code === 'placement-unchecked') {
       const { title, href } = preflightPlacementLabel(check.detail, preflight, adminRoute)
-      caveats.push({ key, sentence: placementUncheckedCopy(title), href })
+      caveats.push({ key, sentence: placementUncheckedCopy(title), href, section: 'versions' })
     } else if (check.code === 'goal-in-some-versions' || check.code === 'make-content-unsupported' || (setup && check.code === 'version-identical')) {
       const sentence = READINESS[check.code].next(check.detail, doc)
-      if (sentence) caveats.push({ key, sentence })
+      if (sentence) caveats.push({ key, sentence, section: check.code === 'goal-in-some-versions' ? 'win' : 'versions' })
     }
   }
   for (const [metricId, note] of new Map(preflight.goalNotes?.map(note => [String(note.metricId), note]))) {
-    caveats.push({ key: `goal-note:${metricId}`, sentence: note.message, emphasized: true })
+    caveats.push({ key: `goal-note:${metricId}`, sentence: note.message, emphasized: true, section: 'win', metricId })
   }
   return caveats
 }

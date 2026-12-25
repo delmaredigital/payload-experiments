@@ -15,14 +15,13 @@ export const RUNNING_SAVE_PAGE = "This test is running, but visitors won't see i
 
 export const READINESS_COPY = {
   beforeStart: 'Before you can start:',
-  label: 'Readiness', refresh: 'Refresh readiness', addGoal: 'Add a goal',
+  label: 'Readiness', refresh: 'Check again', addGoal: 'Add a goal',
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
   addMissingVersionContent: 'Add content to the empty versions.',
   summaryMissingVersionContent: 'Add or publish the missing version content.',
   saveGeneralError: "Couldn't save. Reload to check the saved test.",
   changing: 'Saving this change…', reloadAfterError: "Couldn't save the test. Reload to check its saved settings before starting.",
-  chooseGoalToAdd: 'Choose a goal to add it to this test.',
   reloadFirst: 'Reload to see the latest settings and discard your unfinished edits.',
   ready: 'Ready to start.', saveFirst: 'Wait for your changes to save.',
   finishEdits: 'Finish your edits before starting the test.',
@@ -30,8 +29,7 @@ export const READINESS_COPY = {
   invalidRequest: "This test's setup couldn't be checked.",
   checkError: "Couldn't check readiness. Try again.", checking: 'Checking readiness…', retry: 'Try again',
   archived: 'Archived.', running: 'Running', stopped: 'Stopped', decided: 'Decided',
-  addMetric: 'Add a goal to track alongside the main goal.', allocate: 'Let more people in',
-  everyone: 'Everyone already takes part.',
+  allocate: 'Let more people in',
   participation: 'How many people take part (%)',
   noPlacements: 'This test needs a block on a page. Add it to a Test block.',
   placementRemoved: "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page.",
@@ -170,6 +168,8 @@ export function asymmetricGoalsCopy(detail: unknown): string {
 export const placementUncheckedCopy = (page: string) => `${page} couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.`
 
 export const moreBlockers = (count: number) => `and ${count} more`
+/** The action bar's pointer to the problems its sections already show. */
+export const fixBeforeStart = (count: number) => count === 1 ? 'Fix 1 thing before you can start' : `Fix ${count} things before you can start`
 
 export const unpublishedPlacementsCopy = (detail?: unknown) => (Array.isArray(detail) && detail.length ? detail : [detail]).map(placement => {
   const title = placement && typeof placement === 'object' && typeof placement.title === 'string' && placement.title.trim() ? placement.title.trim() : 'this page'

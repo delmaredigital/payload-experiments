@@ -104,7 +104,8 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
       </div>
       {!collection && !surface.flagPoints.length && !surface.pageCollections?.length ? <p>{C.unavailable}</p> : null}
     </> : step === 'block' ? <>
-      <h2>{C.block}</h2>
+      {/* With one kind the choice step is skipped, so its name would be a leftover heading. */}
+      {kinds > 1 ? <h2>{C.block}</h2> : null}
       {collection ? <>
         {blockPageCollections.length > 1 ? <div className="xp-new-test-collection">
           <Select id={`${id}-page-type`} label={C.pageType} value={collection.slug} onChange={event => setBlockCollection(event.currentTarget.value)}>
@@ -150,11 +151,12 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
       {error ? <p role="alert">{error}</p> : null}
     </form>}
     <div className="xp-new-test-actions">
-      <Button variant="secondary" disabled={pending} onClick={() => {
-        if (step === 'kind' || (kinds === 1 && !(step === 'name' && kind === 'flag'))) router.push(surfaceUrls.home(surface.adminRoute))
+      {/* With one kind there is no earlier step: Back would only leave, which the breadcrumb already does. */}
+      {kinds === 1 && !(step === 'name' && kind === 'flag') ? null : <Button variant="secondary" disabled={pending} onClick={() => {
+        if (step === 'kind') router.push(surfaceUrls.home(surface.adminRoute))
         else if (step === 'name' && kind === 'flag') { setError(''); setStep('setting') }
         else changeKind()
-      }}>{C.back}</Button>
+      }}>{C.back}</Button>}
       {step === 'setting' ? <Button variant="primary" disabled={!point} onClick={() => setStep('name')}>{C.next}</Button> : step === 'name'
         ? <Button type="submit" form={`${id}-details`} variant="primary" busy={pending} disabled={!name.trim()}>{pending ? C.creating : C.createTest}</Button> : null}
     </div>

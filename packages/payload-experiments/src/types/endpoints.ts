@@ -50,6 +50,8 @@ export type PreflightResult = {
   goalNotes?: Array<{ metricId: DocId; message: string }>
   /** Advisory only. This does not affect Start readiness. */
   browserWritablePrimaryId?: DocId
+  /** Advisory only: that browser-written main goal is a click goal, so the shorter click wording applies. */
+  browserWritablePrimaryClick?: true
   checks: Array<{ code: ReadinessCode; ok: boolean; detail?: unknown; warning?: boolean }>
   pagePlacements?: Array<{ arm: string; path: string; collection?: string; id?: DocId | null; title?: string; published: boolean; slug?: string; url?: string; editorUrl?: string }>
   placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; localeCodes?: string[]; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; partlyFilledSlots?: ArmSlot[]; ok: boolean; detail?: string }>

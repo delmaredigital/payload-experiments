@@ -91,18 +91,20 @@ test.each(['becoming visible', 'delete impact'] as const)('a stale draft page re
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveProperty('textContent', DELETE_TEST.archiveFirst))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
   }
-  await screen.findByText(DELETE_TEST.archiveFirst)
+  // The reloaded stopped test offers Archive in the bar, and no Delete.
+  await screen.findByRole('button', { name: 'Archive' })
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
   expect(screen.getByLabelText<HTMLInputElement>('Test name').value).toBe('Unfinished name')
   expect(screen.getByText('Newer saved name', { selector: '.xp-field-draft-notice strong' })).toBeTruthy()
 })
 
-test.each(['stopped', 'decided'] as const)('a %s test explains delete after archiving only on its own page', async status => {
+test.each(['stopped', 'decided'] as const)('a %s test offers no Delete and no help line under the bar buttons (the archive confirmation says it can be deleted later)', async status => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ docs: [] })))
   const p = props({ status })
   hook.mockReturnValue(p.test)
   const { unmount } = render(<TestPage id={doc.id} surface={p.surface} />)
-  expect(screen.getByText(DELETE_TEST.archiveFirst)).toBeTruthy()
+  expect(screen.queryByText(DELETE_TEST.archiveFirst)).toBeNull()
+  expect(document.querySelector('.xp-readiness__actions .xp-ui-help')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
   unmount()
   render(<TestSurface id={doc.id} surface={p.surface} embedded />)

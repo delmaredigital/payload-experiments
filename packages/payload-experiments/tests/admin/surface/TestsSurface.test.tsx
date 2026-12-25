@@ -50,7 +50,7 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
       expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe(`${root}/collections/xp-experiments`)
       if (route === 'new') {
         expect(within(main).queryByText('What do you want to test?')).toBeNull()
-        expect(within(main).getAllByText('A block on a page')).toHaveLength(1)
+        expect(within(main).queryByText('A block on a page')).toBeNull()
         expect((await within(main).findByRole('link', { name: /Welcome/ })).getAttribute('href')).toBe('/editor/2')
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
