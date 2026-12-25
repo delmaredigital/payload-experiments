@@ -12,6 +12,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Changed
 
 - The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
+- Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. Back returns to the kind choice, or to Tests when there is only one kind.
 
 ### stats
 

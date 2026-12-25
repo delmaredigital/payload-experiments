@@ -43,7 +43,7 @@ async function choose(title: string) {
 test('Name posts a complete page body via createTest; single collection skips its step and saves page choices across leaving', async () => {
   const api = server()
   const view = render(<NewTest surface={surface} />)
-  fireEvent.click(screen.getByRole('button', { name: /A whole page/ }))
+  expect(screen.queryByText('What do you want to test?')).toBeNull()
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Whole welcome' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await screen.findByText('Choose the page visitors see today.')

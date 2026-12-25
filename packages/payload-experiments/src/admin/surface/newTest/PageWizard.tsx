@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId } from '../../../types/contracts.js'
@@ -29,7 +29,7 @@ import '../../../testSurface/surface/test/testPage.css'
 import './newTest.css'
 
 /** One session stays mounted across Collection, all page steps and Review. */
-export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: SurfaceProps; kindChip?: (busy: boolean) => ReactNode }) {
+export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }) {
   const router = useRouter()
   const collections = surface.pageCollections ?? []
   const [copying, setCopying] = useState(false)
@@ -58,7 +58,6 @@ export function PageWizard({ id, surface, kindChip }: { id: DocId; surface: Surf
   }
   const picker = arm && collection ? <PageCombobox key={`${collection.slug}/${arm.key}`} collection={collection} test={test} armKey={arm.key} apiRoute={surface.apiRoute} contentLocale={surface.contentLocale} standalone /> : null
   return <div className="xp-new-test xp-page-wizard">
-    {kindChip?.(busy)}
     <div className="xp-page-wizard-heading"><h2>{step === 'collection' ? C.collection : step === 'review' ? C.review : arm?.kind === 'control' ? C.original : pageStepCopy(arm?.label ?? '')}</h2>
     <SaveStatus test={test} messageInBlockerList={step === 'review' && !!test.preflight && !test.preflightError} /></div>
     {test.errors._section ? <p role="alert">{test.errors._section}</p> : null}
