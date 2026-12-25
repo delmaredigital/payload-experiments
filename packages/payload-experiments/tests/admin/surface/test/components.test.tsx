@@ -692,7 +692,7 @@ test('click goals found on the page lead every role picker, with block labels an
   expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a goal', 'Hero interest · Hero', 'Registration · yes/no', 'Other clicks · yes/no'])
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
+  expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
   expect(screen.queryByText('+ New click goal')).toBeNull()
 })
 test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal list', async status => {
@@ -702,20 +702,20 @@ test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal
   openSelect(screen.getByRole('combobox', { name: 'Main goal' }))
   expect(screen.queryByRole('group', { name: "On this test's page" })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByText('A click shows interest, not the result you want.')).toBeTruthy()
+  expect(screen.getByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeTruthy()
 })
 test('click-key reads refetch once on a visible tab return and are manager only', async () => {
   const fetcher = clickGoalsFetch()
   const p = clickProps(3)
   const view = render(<GoalSection {...p} />)
-  await screen.findByText('A click shows interest, not the result you want.')
+  await screen.findByText('Clicks can include bots. For big decisions, use a goal your server records.')
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/click-keys'))).toHaveLength(1)
   fireEvent(document, new Event('visibilitychange')); fireEvent.focus(window)
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/click-keys'))).toHaveLength(2))
   view.unmount()
   fetcher.mockClear()
   render(<GoalSection {...p} surface={{ ...p.surface, canManage: false }} />)
-  await screen.findByText('A click shows interest, not the result you want.')
+  await screen.findByText('Clicks can include bots. For big decisions, use a goal your server records.')
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/click-keys'))).toBe(false)
 })
 test('no click goals means no linked-document note and no click-primary help', async () => {
@@ -723,7 +723,7 @@ test('no click goals means no linked-document note and no click-primary help', a
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registered · yes/no'))
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
-  expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
+  expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
 })
 test.each([
   { primary: 3, clientWritable: false, warns: true },
@@ -735,7 +735,8 @@ test.each([
   p.surface.metricSources = p.surface.metricSources.map(source => source.id === 'signup' ? { ...source, clientWritable } : source)
   render(<GoalSection {...p} />)
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toContain(primary === 3 ? 'Hero interest' : 'Registration'))
-  expect(Boolean(screen.queryByText(METRICS_COPY.browserWritablePrimary))).toBe(warns)
+  expect(Boolean(screen.queryByText(primary === 3 ? METRICS_COPY.clickPrimary : METRICS_COPY.browserWritablePrimary))).toBe(warns)
+  if (primary === 3) expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull() // one warning, the short one
 })
 test('grouped and plain SelectEdit and the targeting CheckboxList retain values and commit behaviour', () => {
   const commit = vi.fn(), toggle = vi.fn()

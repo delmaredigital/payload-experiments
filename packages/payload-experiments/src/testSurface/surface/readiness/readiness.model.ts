@@ -191,7 +191,7 @@ export const READINESS: Record<ReadinessCode, { section: SectionId | 'header'; n
 
 type ReadinessCaveat = { key: string; sentence: string; href?: string; emphasized?: boolean }
 
-export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<ActionTestApi, 'doc' | 'preflight' | 'statusReadPending'>, adminRoute: string): ReadinessCaveat[] {
+export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<ActionTestApi, 'doc' | 'preflight' | 'statusReadPending'>, adminRoute: string, location: 'bar' | 'start' = 'bar'): ReadinessCaveat[] {
   if (!doc || !preflight) return []
   const caveats: ReadinessCaveat[] = []
   const setup = doc.status === 'draft' || doc.status === 'stopped'
@@ -199,7 +199,7 @@ export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<Act
     if (preflight.checks.some(check => check.code === 'page-targets-unchecked' && check.warning)) {
       caveats.push({ key: 'page-targets-unchecked', sentence: C.uncheckedPages })
     }
-    if (!statusReadPending && hasBrowserWritablePrimary(preflight, doc.metrics?.primary)) {
+    if (location === 'start' && !statusReadPending && hasBrowserWritablePrimary(preflight, doc.metrics?.primary)) {
       caveats.push({ key: 'browser-writable-primary', sentence: METRICS_COPY.browserWritablePrimary, emphasized: true })
     }
   }

@@ -130,9 +130,8 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     </div> : null}
     <p>{C.goalHelp}</p>
     <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
-    {primary && isClickSource(primary.source) ? <p>{C.clickGoalHelp}</p> : null}
-    {validClickSource(primary?.source) || primarySource?.clientWritable && primarySource.kind !== 'revenue'
-      ? <p>{METRICS_COPY.browserWritablePrimary}</p> : null}
+    {validClickSource(primary?.source) ? <p>{METRICS_COPY.clickPrimary}</p>
+      : primarySource?.clientWritable && primarySource.kind !== 'revenue' ? <p>{METRICS_COPY.browserWritablePrimary}</p> : null}
     {baseline ? <p>{primary?.name ? `${primary.name}: ` : ''}{baseline}</p> : null}
     <FieldErrors test={test} path="metrics.primary" />
     {otherGoals.length ? <details className="xp-other-goals" open={otherOpen} onToggle={event => setOtherOpen(event.currentTarget.open)}>

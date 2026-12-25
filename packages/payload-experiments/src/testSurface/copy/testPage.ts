@@ -9,7 +9,6 @@ export const TEST_PAGE = {
   noAudienceRules: 'No audience choices are available here. Everyone eligible takes part; leave this section as it is.',
   editVersionsOnCanvas: 'Edit version content on the canvas.',
   clickPageGroup: "On this test's page",
-  clickGoalHelp: 'A click shows interest, not the result you want.',
   staleEdit: 'This test changed. Reload to see the latest settings and discard your unfinished edits.', reload: 'Reload',
   reloadAfterError: 'Reload to discard your unfinished edits and try again.',
   draftNotSaved: 'Your edit is still unsaved.',

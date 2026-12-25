@@ -525,8 +525,13 @@ test('Banner renders click fairness warnings, unchecked placements and outside-g
   expect(screen.getByText(checked.goalNotes[0]!.message)).toBeTruthy()
 }, 5_000) // Measured 6 ms locally; cap exceeds 3×.
 
+test('the setup bar leaves the browser warning to the goal and Start dialog', () => {
+  render(<Banner {...props({}, { preflight: { ...preflight(), browserWritablePrimaryId: 1 } })} />)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(button('Start').disabled).toBe(false)
+})
+
 test.each([
-  { surface: 'test page', Readiness: Banner },
   { surface: 'editor sidebar', Readiness: QuickTestActions },
   { surface: 'results header', Readiness: (p: SectionProps) => <ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null}>Results content</ResultsHeader> },
 ])('the $surface goal reporting warning follows the current status and selected goal', ({ Readiness }) => {
