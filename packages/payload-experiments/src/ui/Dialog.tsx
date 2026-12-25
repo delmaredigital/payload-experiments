@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from './Button.js'
 import './ui.css'
@@ -23,7 +24,7 @@ function inertBackground(dialog: HTMLDialogElement) {
   }
 }
 
-function focusable(node: HTMLDialogElement): HTMLElement[] {
+function focusable(node: HTMLElement): HTMLElement[] {
   return [...node.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(el => {
     if (el.tabIndex < 0 || el.matches(':disabled, input[type="hidden"]') || el.closest('[hidden], [inert]') || el.getAttribute('aria-disabled') === 'true') return false
     for (let parent: HTMLElement | null = el; parent && parent !== node; parent = parent.parentElement) {
@@ -33,10 +34,52 @@ function focusable(node: HTMLDialogElement): HTMLElement[] {
     return true
   })
 }
+/** Set by `Drawer`: a dialog opened inside a drawer confirms in the drawer's footer
+ * instead of stacking a second modal over it (one layer over the editor). */
+export const DrawerFooter = createContext<HTMLElement | null>(null)
+
+function DrawerConfirmation({ footer, initialFocus, children, title, descriptionId, dismissible, onClose }: {
+  footer: HTMLElement; initialFocus?: 'cancel'; children: ReactNode; title: string
+  descriptionId?: string; dismissible: boolean; onClose: () => void | false
+}) {
+  const heading = useId()
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const doc = footer.ownerDocument
+    const previous = doc.activeElement as HTMLElement | null
+    const scope = previous?.closest<HTMLElement>('[data-dialog-focus-scope]')
+    // The drawer's form stays mounted but unreachable until this choice is made.
+    const body = footer.parentElement?.querySelector<HTMLElement>(':scope > .xp-ui-drawer-body')
+    const wasInert = body?.hasAttribute('inert')
+    body?.setAttribute('inert', '')
+    const node = panel.current!
+    const elements = focusable(node)
+    const preferred = initialFocus === 'cancel' ? elements.find(element => element.hasAttribute('data-dialog-cancel')) : undefined
+    ;(preferred ?? elements[0] ?? node).focus()
+    node.scrollIntoView?.({ block: 'nearest' })
+    return () => {
+      if (!wasInert) body?.removeAttribute('inert')
+      if (previous?.isConnected) previous.focus()
+      if (doc.activeElement === doc.body) (scope?.isConnected ? scope : footer.closest<HTMLElement>('dialog'))?.focus()
+    }
+  }, [footer, initialFocus])
+  return createPortal(<section ref={panel} className="xp-ui-drawer-confirm" tabIndex={-1}
+    aria-labelledby={heading} aria-describedby={descriptionId} onKeyDown={event => {
+      // Escape answers this choice only; it never closes the drawer behind it.
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (dismissible) onClose()
+    }}>
+    <h2 id={heading}>{title}</h2>{children}
+  </section>, footer)
+}
+
 /** Native modal stays in its rendering document, including a Puck canvas iframe.
  * `initialFocus="cancel"` targets the focusable control marked `data-dialog-cancel`.
  */
 export function Dialog({ open, title, descriptionId, onClose, children, dismissible = true, initialFocus, className = '', headerActions, closeOnBackdrop = false }: { open: boolean; className?: string; headerActions?: ReactNode; closeOnBackdrop?: boolean; dismissible?: boolean; initialFocus?: 'cancel'; title: string; descriptionId?: string; onClose: () => void | false; children: ReactNode }) {
+  const footer = useContext(DrawerFooter)
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const backdropPress = useRef(false)
@@ -83,6 +126,8 @@ export function Dialog({ open, title, descriptionId, onClose, children, dismissi
       }
     }
   }, [open, initialFocus])
+  if (footer) return open ? <DrawerConfirmation footer={footer} title={title} descriptionId={descriptionId}
+    initialFocus={initialFocus} dismissible={dismissible} onClose={onClose}>{children}</DrawerConfirmation> : null
   return <dialog ref={ref} aria-labelledby={heading} aria-describedby={descriptionId} className={`xp-ui-dialog ${className}`} tabIndex={-1} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); requestClose() }}
     onClick={event => {
       const startedOnBackdrop = backdropPress.current

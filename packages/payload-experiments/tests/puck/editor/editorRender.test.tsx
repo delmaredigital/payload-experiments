@@ -99,6 +99,25 @@ test.each([false, 'other'] as const)('clicking non-interactive chrome selects th
   expect(screen.getByText('Original content').closest('[data-puck-overlay-portal]')).toBeNull()
 })
 
+test.each(['running', 'scheduled'] as const)('selecting a %s block leaves the canvas notice in place', async status => {
+  const startAt = status === 'scheduled' ? new Date(Date.now() + 86_400_000).toISOString() : undefined
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.endsWith('/preflight') ? { placements: [], checks: [] }
+    : { ...doc, status: status === 'scheduled' ? 'running' : status, schedule: startAt ? { startAt } : undefined })))
+  puck.selected = false
+  const Editor = ExperimentSlotEditor.render
+  const view = render(<Editor {...props()} />)
+  await screen.findByRole('heading', { name: 'Example' })
+  const chrome = document.querySelector<HTMLElement>('.xp-slot-chrome')!
+  await waitFor(() => expect(chrome.querySelector('.xp-ui-banner')).toBeTruthy())
+  const before = chrome.innerHTML
+  showSidebar()
+  puck.selected = true
+  view.rerender(<Editor {...props()} />)
+  await waitFor(() => expect(targets!.test.textContent).toContain('Example'))
+  expect(chrome.dataset.selected).toBe('true')
+  expect(chrome.innerHTML).toBe(before)
+})
+
 test.each(['Enter', ' '])('focused chrome selects this block with %j and ignores other keys', key => {
   puck.selected = false
   const Editor = ExperimentSlotEditor.render

@@ -7,6 +7,7 @@ import { Button } from '../../src/ui/Button.js'
 import { TextInput, NumberInput, SearchInput, Select, Toggle } from '../../src/ui/Inputs.js'
 import { Tabs } from '../../src/ui/Tabs.js'
 import { Dialog } from '../../src/ui/Dialog.js'
+import { Drawer } from '../../src/ui/Drawer.js'
 import { StatusChip, statusLabels } from '../../src/ui/Feedback.js'
 afterEach(cleanup)
 beforeEach(() => {
@@ -80,6 +81,34 @@ test('dialog traps focus, closes on Escape, and restores its trigger', () => {
   expect(document.activeElement).toBe(trigger)
   expect(dialog.hasAttribute('open')).toBe(false)
   trigger.remove()
+})
+test('a dialog opened inside a drawer confirms in the drawer footer, never as a second modal', () => {
+  const closeDrawer = vi.fn()
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return <Drawer title="Configure test" closeLabel="Close" onClose={closeDrawer}>
+      <button onClick={() => setOpen(true)}>Stop</button>
+      <Dialog open={open} title="Stop the test?" initialFocus="cancel" onClose={() => setOpen(false)}>
+        <p>Visitors go back to Original.</p><button data-dialog-cancel onClick={() => setOpen(false)}>Cancel</button><button>Stop now</button>
+      </Dialog>
+    </Drawer>
+  }
+  render(<Harness />)
+  const drawer = screen.getByRole('dialog', { name: 'Configure test' })
+  const trigger = within(drawer).getByRole('button', { name: 'Stop' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  expect(document.querySelectorAll('dialog')).toHaveLength(1)
+  const panel = screen.getByRole('region', { name: 'Stop the test?' })
+  expect(panel.closest('.xp-ui-drawer-footer')?.parentElement).toBe(drawer)
+  expect(drawer.querySelector('.xp-ui-drawer-body')?.hasAttribute('inert')).toBe(true)
+  expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Cancel' }))
+  // Escape answers the confirmation only; the drawer stays open and focus returns to the action.
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.queryByRole('region', { name: 'Stop the test?' })).toBeNull()
+  expect(closeDrawer).not.toHaveBeenCalled()
+  expect(drawer.querySelector('[inert]')).toBeNull()
+  expect(document.activeElement).toBe(trigger)
 })
 test('dialog uses its iframe document for focus', () => {
   const iframe = document.createElement('iframe'); document.body.append(iframe)

@@ -149,9 +149,13 @@ test.each(['draft', 'stopped', 'running', 'decided', 'archived'])('chrome, sideb
   await act(async () => {})
   if (expected) {
     // Loading the heading does not mean the separate placement read settled.
-    await waitFor(() => expect(screen.getAllByText(expected)).toHaveLength(status === 'running' ? 1 : 2))
-    for (const notice of screen.getAllByText(expected)) expect(notice.closest(status === 'running' ? '.xp-slot-lock-notice' : '.xp-ui-banner--error')).toBeTruthy()
-    if (status === 'running') expect(document.querySelector('.xp-slot-chrome')?.textContent).not.toContain(expected)
+    await waitFor(() => expect(screen.getAllByText(expected)).toHaveLength(2))
+    const [chrome, sidebar] = screen.getAllByText(expected)
+    // The canvas keeps its notice while the block is selected, so content never moves on selection.
+    if (status === 'running') {
+      expect(chrome!.closest('.xp-slot-chrome .xp-ui-banner--warning')).toBeTruthy()
+      expect(sidebar!.closest('.xp-slot-lock-notice')).toBeTruthy()
+    } else for (const notice of [chrome!, sidebar!]) expect(notice.closest('.xp-ui-banner--error')).toBeTruthy()
   }
   else expect(screen.queryByText(SAVE_PAGE)).toBeNull()
   view.unmount()

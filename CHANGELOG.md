@@ -9,6 +9,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### plugin
 
+#### Fixed
+
+- A scheduled test's main button is Open until the test starts, instead of View results, which led to an empty results page.
+- On phones, the test setup page no longer scrolls sideways.
+- In Puck, selecting a running or scheduled Test block no longer moves the page under the pointer. The block's notice stays in the page in both states, so a warning about editing mid-test is shown even while you edit a block inside a version.
+
 #### Changed
 
 - The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
@@ -19,31 +25,22 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Click anywhere on a test or goal row to open it. The row's button and its … menu still work on their own.
 - The Tests list says each status once, in the group heading. Status badges and colored dots appear only under Needs attention, the test type is plain gray text, and a row no longer repeats its group's name.
 - The Tests and Goals lists no longer show a second breadcrumb row and Back to admin under the admin header. On the Goals list, the admin header now reads Tests › Goals.
+- Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
+- A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, and the Start dialog still warns.
+- A stopped test has one main button, Decide, with Start a new round beside it as a secondary button. A paused test's main button is Resume.
+- The setup page says less: a section's status shows only in the section list (a blocked section still gets "!"), the share of people taking part is shown once, the time zone hint appears once, How long has one help line, and a locked test explains why once at the top instead of in every section.
+- In Puck's sidebar, Configure test is a secondary button whenever Start, Resume or Decide is offered, so each state has one main action.
+- In Puck's sidebar, click anywhere on a version's card to show that version; the open version has a shaded background instead of a thin bar at its edge.
+- In Puck's Test block and sidebar, routine statuses such as Running or Draft show as plain text; only Paused and Needs attention keep a colored badge.
+- In Puck's Configure test drawer, Start, Stop, Pause, Add a goal, Decide and the other test actions now ask for confirmation at the bottom of the drawer instead of opening a second window on top of it. Escape or Cancel returns you to the drawer.
 
-#### Fixed
-
-- A scheduled test's main button is Open until the test starts, instead of View results, which led to an empty results page.
+Migration impact: none.
 
 ### stats
 
 #### Changed
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
-
-### plugin
-
-#### Fixed
-
-- On phones, the test setup page no longer scrolls sideways.
-
-#### Changed
-
-- Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
-- A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, and the Start dialog still warns.
-- A stopped test has one main button, Decide, with Start a new round beside it as a secondary button. A paused test's main button is Resume.
-- The setup page says less: a section's status shows only in the section list (a blocked section still gets "!"), the share of people taking part is shown once, the time zone hint appears once, How long has one help line, and a locked test explains why once at the top instead of in every section.
-
-Migration impact: none.
 
 ## [0.5.6] - 2026-12-23
 
