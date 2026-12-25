@@ -6,10 +6,11 @@ import type { SurfaceProps, TestDocApi } from '../contracts.js'
 import { useTestDocument } from '../useTestDocument.js'
 import type { ReadinessRead } from '../../readinessRead.js'
 import { API_MESSAGES } from '../../copy/common.js'
-import { TEST_PAGE as C } from '../../copy/testPage.js'
+import { TEST_PAGE as C, pageLockNote } from '../../copy/testPage.js'
 import { pageBlockParts } from '../pageBlock/parts.js'
 import { settingParts } from '../setting/parts.js'
 import { pageParts } from './pageParts.js'
+import { sectionLockNotice } from '../../lockedNotice.model.js'
 import { Section } from './Section.js'
 import { Hypothesis, TestName } from './fields.js'
 import { VersionsSection } from './VersionsSection.js'
@@ -91,12 +92,14 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     {(test.preflightRead?.retry ?? test.loadState === 'error') ? <Button onClick={() => void test.reload()}>{C.retry}</Button> : null}
   </div>)
   const parts = test.doc.kind === 'block' ? pageBlockParts : test.doc.kind === 'page' ? pageParts : settingParts
+  const lock = sectionLockNotice(test.doc.status, 'versions', test.doc.startedAt)
   const props = { test, surface }
   return frame(
     <div className="xp-test-page xp-test-page--setup" style={{ paddingBottom: embedded || barHeight === undefined ? undefined : `${barHeight}px` }}>
     <div className="xp-test-layout"><Rail test={test} /><div className="xp-test-content">
     {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload({ discardDrafts: true })}>{C.reload}</Button>}>{test.errors._section}{test.stale ? null : <> {C.reloadAfterError}</>}</Banner> : null}
     {detachedEdits}
+    {lock ? <p className="xp-ui-help xp-section-lock">{pageLockNote(lock)}</p> : null}
     <Section surface={surface} test={test} sectionId="what">
       <TestName {...props} /><parts.Binding {...props} /><Hypothesis {...props} />
     </Section>

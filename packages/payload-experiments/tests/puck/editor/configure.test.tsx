@@ -507,7 +507,7 @@ test('drawer uses danger marks for blockers and renders a named outside-goal war
   const { drawer } = await open()
   await within(drawer).findByLabelText('Test name')
   expect(drawer.querySelector('#section-win')?.classList.contains('xp-ui-section--blocked')).toBe(true)
-  expect(drawer.querySelector('#section-what')?.classList.contains('xp-ui-section--complete')).toBe(true)
+  expect(drawer.querySelector('#section-what .xp-ui-section-complete')).toBeNull()
   expect(within(drawer).getAllByText(message)).toHaveLength(1)
   expect(drawer.querySelector('.xp-readiness__warning')?.textContent).toContain(message)
 })

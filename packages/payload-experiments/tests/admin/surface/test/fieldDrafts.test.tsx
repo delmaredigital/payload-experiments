@@ -253,8 +253,19 @@ test('a 409 while saving a name shows Running and removes Delete, keeping the ed
   expect(editor.server().name).toBe('Newer saved name')
 })
 
-test('a read while a share is still focused shows the new status and explains the lock', async () => {
+test('a locked slider keeps the unsaved percentage visible beside the saved split', async () => {
   const editor = setup()
+  await act(async () => { editor.render() })
+  act(() => input(slider(), '65'))
+  editor.saveElsewhere({ status: 'running', allocation: 40 })
+  await act(async () => { returnToTab() })
+  expect(slider().disabled).toBe(true)
+  expect(screen.getByText('65%')).toBeTruthy()
+  expect(screen.getByText(/^40% of visitors/)).toBeTruthy()
+})
+
+test('a read while a share is still focused shows the new status and explains the lock', async () => {
+  const editor = setup({ fullPage: true })
   await act(async () => { editor.render() })
   act(() => input(originalShare(), '40'))
   editor.saveElsewhere({ status: 'running' })
@@ -265,7 +276,7 @@ test('a read while a share is still focused shows the new status and explains th
   expect(within(screen.getByRole('article', { name: 'Short headline' })).getByText('50')).toBeTruthy()
   const notice = screen.getByRole('alert')
   expect(notice.textContent).toContain(C.draftNotSaved)
-  expect(screen.getAllByText('Locked while the test is running. Stop the test to change this.')).toHaveLength(1)
+  expect(screen.getAllByText('Settings are locked while the test is running. Stop the test to change them.')).toHaveLength(1)
   expect(screen.queryByRole('button', { name: C.keepEdit })).toBeNull()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: C.useSavedValue })) })
   expect(within(screen.getByRole('article', { name: 'Original' })).getByText('50')).toBeTruthy()

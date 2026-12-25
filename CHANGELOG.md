@@ -13,6 +13,21 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Fixed
+
+- On phones, the test setup page no longer scrolls sideways.
+
+#### Changed
+
+- Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
+- A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, and the Start dialog still warns.
+- A stopped test has one main button, Decide, with Start a new round beside it as a secondary button. A paused test's main button is Resume.
+- The setup page says less: a section's status shows only in the section list (a blocked section still gets "!"), the share of people taking part is shown once, the time zone hint appears once, How long has one help line, and a locked test explains why once at the top instead of in every section.
+
+Migration impact: none.
+
 ## [0.5.6] - 2026-12-23
 
 ### plugin
