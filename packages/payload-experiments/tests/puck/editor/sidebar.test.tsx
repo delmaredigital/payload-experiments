@@ -301,7 +301,9 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s s
   const model = availableActions({ ...doc, canManage: true, canReadResults: true })
   const rendered = Array.from(screen.getByTestId('sidebar').querySelectorAll('.xp-slot-lifecycle button'), button => button.textContent)
   expect(rendered).toEqual(model.filter(action => status === 'running' || action.id === 'start').map(action => action.label))
-  expect(screen.queryAllByText(/Changing this content mid-test|Editing content during the test mixes/)).toHaveLength(status === 'running' ? 1 : 0)
+  // The canvas keeps its notice when the block is selected (no layout shift); the sidebar explains the lock.
+  const midTest = screen.queryAllByText(/Changing this content mid-test|Editing content during the test mixes/)
+  expect(midTest.map(node => !!node.closest('.xp-slot-chrome'))).toEqual(status === 'running' ? [true, false] : [])
   if (status === 'running') {
     expect(rendered).toEqual(['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'])
     expect(fields().getByRole('button', { name: 'Decide' }).classList.contains('xp-ui-button--primary')).toBe(true)
@@ -611,6 +613,13 @@ test('removing an empty variant does not ask for a page save afterward', async (
 })
 
 
+/** The drawer confirms in its footer; the sidebar opens one dialog. */
+function confirmation(scope: ReturnType<typeof within>, drawer: boolean) {
+  if (!drawer) return within(scope.getByRole('dialog'))
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1)
+  return within(document.querySelector<HTMLElement>('.xp-ui-drawer-footer .xp-ui-drawer-confirm')!)
+}
+
 test.each([false, true])('a refused Start refreshes readiness and names the publishing step (drawer: %s)', async drawer => {
   if (drawer) render(<ConfigureTestDrawer id={doc.id} routes={{ api: '/api', admin: '/admin' }} onClose={() => {}} />)
   else await mount()
@@ -626,7 +635,7 @@ test.each([false, true])('a refused Start refreshes readiness and names the publ
     return original(url, init)
   })
   fireEvent.click(start)
-  const dialog = within(scope.getByRole('dialog'))
+  const dialog = confirmation(scope, drawer)
   const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
   fireEvent.click(confirm)
   const sentence = "The block you're testing is only on a draft of Landing. Publish the page before you start."
@@ -662,7 +671,7 @@ test.each([false, true])('a hanging post-refusal read releases saving, guards st
   })
   const start = scope.getByRole('button', { name: 'Start' })
   fireEvent.click(start)
-  const dialog = within(scope.getByRole('dialog'))
+  const dialog = confirmation(scope, drawer)
   const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
   fireEvent.click(confirm)
   await act(async () => {})
@@ -700,7 +709,7 @@ test.each([false, true])('a named refusal with a ready reread stays visible unti
   vi.mocked(fetch).mockImplementation((url, init) => String(url).endsWith('/start')
     ? Promise.resolve(reply({ errors: [{ code: 'placement-unpublished', detail: [{ title: 'Landing' }, { title: 'Checkout' }] }] }, 422)) : original(url, init))
   fireEvent.click(start)
-  const dialog = within(scope.getByRole('dialog'))
+  const dialog = confirmation(scope, drawer)
   fireEvent.click(dialog.getByRole('button', { name: 'Start' }))
   const alert = await dialog.findByRole('alert')
   expect(alert.textContent).toBe("The block you're testing is only on a draft of Landing. Publish the page before you start.\nThe block you're testing is only on a draft of Checkout. Publish the page before you start.")
@@ -775,7 +784,7 @@ test.each([false, true])('unpublished refusal clears permanently through publish
     return original(url, init)
   })
   fireEvent.click(start)
-  const dialog = within(scope.getByRole('dialog'))
+  const dialog = confirmation(scope, drawer)
   const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Start' })
   fireEvent.click(confirm)
   await scope.findAllByText("The block you're testing is only on a draft of Landing. Publish the page before you start.", { exact: false })
