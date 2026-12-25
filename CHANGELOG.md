@@ -13,6 +13,9 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
 - Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. Back returns to the kind choice, or to Tests when there is only one kind.
+- New goals fill in their short name from the name you type. The short name now sits under Advanced for every kind of goal and stays fixed once the goal is saved; its rules are unchanged.
+- The goal form asks "Which is better?" with More or Less, instead of "Better when it goes".
+- A goal's page lists the tests that use it with their status as plain text, and the header no longer repeats how many tests use it.
 
 ### stats
 

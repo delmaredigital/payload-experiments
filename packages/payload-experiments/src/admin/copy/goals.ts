@@ -2,14 +2,13 @@ import { CLICK_GOAL_COPY } from '../../goals/picker/copy.js'
 import { percentileTail } from '../../testSurface/copy/metrics.js'
 export const GOALS_COPY = {
   slugRule: CLICK_GOAL_COPY.slugRule, duplicateSlug: CLICK_GOAL_COPY.duplicateSlug,
-  duplicateSlugMain: 'Another goal already uses this short name. Choose another.',
   title: 'Goals', goal: 'Goal', newGoal: 'New goal', name: 'Name', source: 'Measured by', directionColumn: 'Better when',
   nameRequired: 'Enter a name for this goal.',
-  direction: 'Better when it goes', increase: 'More is better', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
+  direction: 'Which is better?', more: 'More', less: 'Less', increase: 'More is better', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
   showLess: 'Show less',
   inUse: 'In use', unused: 'Not used yet', empty: 'No goals yet. A goal is what a test tries to improve.',
   loading: 'Loading goals…', loadError: "Couldn't load goals. Try again.", retry: 'Try again',
-  slug: 'Short name', slugHelp: 'A unique short name for this goal.', slugLocked: 'The short name stays the same once a test uses this goal.',
+  slug: 'Short name',
   sourceLocked: 'What this goal measures stays the same once a test uses it.',
   chooseSource: 'Choose an outcome', window: 'Count results for (days)', windowError: 'Enter a whole number of days, at least 1.',
   minimum: 'Minimum completions before deciding', minimumError: 'Enter a number of at least 1.',
@@ -27,7 +26,6 @@ export const GOALS_COPY = {
 
 export function goalUsedBy(count: number) { return `Used by ${count} ${count === 1 ? 'test' : 'tests'}` }
 
-export function goalInUse(count: number) { return `In use by ${count} ${count === 1 ? 'test' : 'tests'}` }
 export function goalDeleteLockedStart(count: number) { return `${goalUsedBy(count)}. Remove it from ` }
 export function goalsNoMatches(search: string) { return `No goals match “${search}”.` }
 
