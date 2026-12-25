@@ -82,33 +82,107 @@ test('dialog traps focus, closes on Escape, and restores its trigger', () => {
   expect(dialog.hasAttribute('open')).toBe(false)
   trigger.remove()
 })
-test('a dialog opened inside a drawer confirms in the drawer footer, never as a second modal', () => {
-  const closeDrawer = vi.fn()
-  function Harness() {
-    const [open, setOpen] = useState(false)
-    return <Drawer title="Configure test" closeLabel="Close" onClose={closeDrawer}>
-      <button onClick={() => setOpen(true)}>Stop</button>
-      <Dialog open={open} title="Stop the test?" initialFocus="cancel" onClose={() => setOpen(false)}>
-        <p>Visitors go back to Original.</p><button data-dialog-cancel onClick={() => setOpen(false)}>Cancel</button><button>Stop now</button>
-      </Dialog>
-    </Drawer>
-  }
-  render(<Harness />)
+function DrawerHarness({ closeDrawer, dismissible = true, panels = 1 }: { closeDrawer: () => void; dismissible?: boolean; panels?: number }) {
+  const [open, setOpen] = useState(0)
+  return <Drawer title="Configure test" closeLabel="Close" onClose={closeDrawer}>
+    <h2>Setup</h2>
+    <button onClick={() => setOpen(panels)}>Stop</button>
+    {Array.from({ length: 2 }, (_, index) => <Dialog key={index} open={open > index} title={index ? 'Second choice?' : 'Stop the test?'} descriptionId={`consequence-${index}`} initialFocus="cancel" dismissible={dismissible}
+      onClose={() => setOpen(index)}>
+      <p id={`consequence-${index}`}>Visitors go back to Original.</p><button data-dialog-cancel onClick={() => setOpen(index)}>Cancel</button><button>Stop now</button>
+    </Dialog>)}
+  </Drawer>
+}
+function openPanel(name = 'Stop the test?') {
   const drawer = screen.getByRole('dialog', { name: 'Configure test' })
   const trigger = within(drawer).getByRole('button', { name: 'Stop' })
   trigger.focus()
   fireEvent.click(trigger)
+  return { drawer, trigger, panel: screen.getByRole('alertdialog', { name }) }
+}
+const backdropPress = (drawer: HTMLElement) => {
+  for (const type of ['pointerDown', 'pointerUp', 'click'] as const) fireEvent[type](drawer, { clientX: -10, clientY: -10 })
+}
+test('a dialog opened inside a drawer confirms in the drawer footer, never as a second modal', () => {
+  const closeDrawer = vi.fn()
+  render(<DrawerHarness closeDrawer={closeDrawer} />)
+  const { drawer, trigger, panel } = openPanel()
   expect(document.querySelectorAll('dialog')).toHaveLength(1)
-  const panel = screen.getByRole('region', { name: 'Stop the test?' })
+  expect(screen.getAllByRole('dialog')).toEqual([drawer])
   expect(panel.closest('.xp-ui-drawer-footer')?.parentElement).toBe(drawer)
+  // A non-modal alert dialog: its consequence is announced with the focused Cancel.
+  expect(panel.hasAttribute('aria-modal')).toBe(false)
+  expect(panel.getAttribute('aria-describedby')).toBe('consequence-0')
   expect(drawer.querySelector('.xp-ui-drawer-body')?.hasAttribute('inert')).toBe(true)
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  expect(drawer.querySelector('.xp-ui-drawer-footer')?.hasAttribute('inert')).toBe(false)
   expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Cancel' }))
   // Escape answers the confirmation only; the drawer stays open and focus returns to the action.
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
-  expect(screen.queryByRole('region', { name: 'Stop the test?' })).toBeNull()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(closeDrawer).not.toHaveBeenCalled()
   expect(drawer.querySelector('[inert]')).toBeNull()
   expect(document.activeElement).toBe(trigger)
+})
+test('with a confirmation open, the drawer\'s Escape, cancel, backdrop and Close answer the confirmation or nothing', () => {
+  const closeDrawer = vi.fn()
+  render(<DrawerHarness closeDrawer={closeDrawer} />)
+  const { drawer } = openPanel()
+  backdropPress(drawer)
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.getByRole('alertdialog', { name: 'Stop the test?' })).toBeTruthy()
+  // Escape that reaches the drawer itself (focus outside the panel) closes the panel, not the drawer.
+  fireEvent.keyDown(drawer, { key: 'Escape' })
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  openPanel()
+  fireEvent(drawer, new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(closeDrawer).not.toHaveBeenCalled()
+  expect(drawer.hasAttribute('open')).toBe(true)
+  // With the panel answered, the drawer closes normally again.
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(closeDrawer).toHaveBeenCalledOnce()
+})
+test('a confirmation that cannot be dismissed keeps the drawer open through Escape and backdrop', () => {
+  const closeDrawer = vi.fn()
+  render(<DrawerHarness closeDrawer={closeDrawer} dismissible={false} />)
+  const { drawer, panel } = openPanel()
+  fireEvent.keyDown(drawer, { key: 'Escape' })
+  fireEvent.keyDown(within(panel).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+  fireEvent(drawer, new Event('cancel', { cancelable: true }))
+  backdropPress(drawer)
+  expect(screen.getByRole('alertdialog', { name: 'Stop the test?' })).toBe(panel)
+  expect(closeDrawer).not.toHaveBeenCalled()
+})
+test('overlapping confirmations keep the drawer paused until the last one closes', () => {
+  render(<DrawerHarness closeDrawer={() => {}} panels={2} />)
+  const { drawer } = openPanel('Second choice?')
+  const body = drawer.querySelector('.xp-ui-drawer-body')!
+  fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Second choice?' })).getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('alertdialog', { name: 'Stop the test?' })).toBeTruthy()
+  expect(body.hasAttribute('inert')).toBe(true)
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Stop the test?' })).getByRole('button', { name: 'Cancel' }))
+  expect(drawer.querySelector('[inert]')).toBeNull()
+})
+test('when the trigger is gone, focus lands on the drawer content, never on the drawer itself', () => {
+  function Gone() {
+    const [open, setOpen] = useState(false)
+    const [trigger, setTrigger] = useState(true)
+    return <Drawer title="Configure test" closeLabel="Close" onClose={() => {}}>
+      <h2>Setup</h2>
+      {trigger ? <button onClick={() => setOpen(true)}>Stop</button> : null}
+      <Dialog open={open} title="Stop the test?" initialFocus="cancel" onClose={() => setOpen(false)}>
+        <button data-dialog-cancel onClick={() => { setTrigger(false); setOpen(false) }}>Stop now</button>
+      </Dialog>
+    </Drawer>
+  }
+  render(<Gone />)
+  const { drawer, panel } = openPanel()
+  fireEvent.click(within(panel).getByRole('button', { name: 'Stop now' }))
+  const heading = within(drawer).getByRole('heading', { name: 'Setup' })
+  expect(document.activeElement).toBe(heading)
+  expect(heading.getAttribute('tabindex')).toBe('-1')
 })
 test('dialog uses its iframe document for focus', () => {
   const iframe = document.createElement('iframe'); document.body.append(iframe)

@@ -1557,21 +1557,21 @@ test('locked holdout cards have no empty actions row', async () => {
 })
 
 
-test.each([false, true])('selecting text in a version card does not open it (leftover: %s)', async leftover => {
+test.each([false, true])('the card button marks the shown version for the ring and for assistive tech (leftover: %s)', async leftover => {
   await mount(false, leftover)
   const label = leftover ? C.outsideTest('Variant C') : 'Variant A'
   const card = fields().getByRole('group', { name: label })
-  const text = card.querySelector(leftover ? '.xp-slot-version-help' : '.xp-slot-percent')!
-  const range = document.createRange(); range.selectNodeContents(text)
-  const selection = document.getSelection()!; selection.removeAllRanges(); selection.addRange(range)
-  try {
-    expect(selection.isCollapsed).toBe(false)
-    fireEvent.click(text)
-    expect(screen.getByRole('tab', { name: 'Original' }).getAttribute('aria-selected')).toBe('true')
-    selection.removeAllRanges()
-    fireEvent.click(within(card).getByRole('button', { name: /^Show / }))
-    expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true')
-  } finally { selection.removeAllRanges() }
+  const original = fields().getByRole('group', { name: 'Original' })
+  const show = within(card).getByRole('button', { name: /^Show / })
+  // The shown card's ring hangs off data-active; the button states the same thing.
+  expect(original.getAttribute('data-active')).toBe('true')
+  expect(within(original).getByRole('button', { name: /^Show / }).getAttribute('aria-pressed')).toBe('true')
+  expect([card.getAttribute('data-active'), show.getAttribute('aria-pressed'), card.hasAttribute('aria-current')]).toEqual(['false', 'false', false])
+  fireEvent.click(show)
+  expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true')
+  expect([card.getAttribute('data-active'), show.getAttribute('aria-pressed'), card.getAttribute('aria-current')]).toEqual(['true', 'true', 'true'])
+  expect(original.getAttribute('data-active')).toBe('false')
+  expect(fields().getAllByRole('group').filter(group => group.getAttribute('data-active') === 'true')).toEqual([card])
 })
 
 test.each(['draft', 'running'] as const)('holdout has a plain marker and only the open content card is current (%s)', async status => {

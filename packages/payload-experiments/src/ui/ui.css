@@ -119,6 +119,11 @@
 /* A dialog opened from drawer content confirms here, below the form it pauses, instead of as a second modal. */
 .xp-ui-drawer-footer { flex-shrink: 1; min-height: 0; max-height: 80%; overflow: auto; overscroll-behavior: contain; background: var(--xp-surface); }
 .xp-ui-drawer-confirm { padding: var(--xp-space-5); border-top: 1px solid var(--xp-border); }
+/* The paused form and header read as unavailable while the choice below is open. */
+.xp-ui-drawer-body[inert], .xp-ui-drawer > .xp-ui-dialog-header[inert] .xp-ui-button-group { opacity: .5; }
+/* A tall choice scrolls inside the footer; its actions stay pinned in view. */
+.xp-ui-drawer-confirm:has(> .xp-ui-confirm-actions:last-child) { padding-block-end: 0; }
+.xp-ui-drawer-confirm > .xp-ui-confirm-actions:last-child { position: sticky; bottom: 0; padding-block: var(--xp-space-3) var(--xp-space-5); margin-block-start: var(--xp-space-1); background: var(--xp-surface); }
 .xp-ui-drawer-confirm:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: -2px; }
 .xp-ui-drawer-confirm > [id]:has(+ :is(.xp-ui-field, .xp-ui-banner)), .xp-ui-drawer-confirm > .xp-ui-banner:has(+ .xp-ui-field) { margin-block-end: var(--xp-space-4); }
 .xp-ui-drawer-confirm > .xp-ui-field + .xp-ui-field { margin-block-start: var(--xp-space-2); }

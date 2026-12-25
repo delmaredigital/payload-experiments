@@ -373,6 +373,11 @@
 /* A dialog opened from drawer content confirms here, below the form it pauses, instead of as a second modal. */
 .xp-ui-drawer-footer { flex-shrink: 1; min-height: 0; max-height: 80%; overflow: auto; overscroll-behavior: contain; background: var(--xp-surface); }
 .xp-ui-drawer-confirm { padding: var(--xp-space-5); border-top: 1px solid var(--xp-border); }
+/* The paused form and header read as unavailable while the choice below is open. */
+.xp-ui-drawer-body[inert], .xp-ui-drawer > .xp-ui-dialog-header[inert] .xp-ui-button-group { opacity: .5; }
+/* A tall choice scrolls inside the footer; its actions stay pinned in view. */
+.xp-ui-drawer-confirm:has(> .xp-ui-confirm-actions:last-child) { padding-block-end: 0; }
+.xp-ui-drawer-confirm > .xp-ui-confirm-actions:last-child { position: sticky; bottom: 0; padding-block: var(--xp-space-3) var(--xp-space-5); margin-block-start: var(--xp-space-1); background: var(--xp-surface); }
 .xp-ui-drawer-confirm:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: -2px; }
 .xp-ui-drawer-confirm > [id]:has(+ :is(.xp-ui-field, .xp-ui-banner)), .xp-ui-drawer-confirm > .xp-ui-banner:has(+ .xp-ui-field) { margin-block-end: var(--xp-space-4); }
 .xp-ui-drawer-confirm > .xp-ui-field + .xp-ui-field { margin-block-start: var(--xp-space-2); }
@@ -659,7 +664,8 @@
   container-type: inline-size;
 }
 .xp-slot-version-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: start; gap: var(--xp-space-half) var(--xp-space-2); min-width: 0; }
-.xp-slot-version-group[data-active='true'] { background: var(--xp-surface-2); }
+/* The shown version: a full ring in the focus color on top of the tint, never a stripe. */
+.xp-slot-version-group[data-active='true'] { background: var(--xp-surface-2); border-color: var(--xp-focus); box-shadow: inset 0 0 0 1px var(--xp-focus); }
 .xp-slot-version-open {
   position: absolute;
   inset: 0;
@@ -670,8 +676,10 @@
   cursor: pointer;
 }
 /* The whole card selects its version; editable controls sit above the stretched button. */
-.xp-slot-version-group:has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
-.xp-slot-version-open + .xp-slot-version-row :is(button, a, input:not([readonly]), .xp-field-draft-notice) { position: relative; }
+.xp-slot-version-group:not([data-active='true']):has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
+/* Stacking never follows `readonly`: a busy save must not send the next click to the card,
+ * and a locked value stays focusable and copyable, so its lock notice can still explain it. */
+.xp-slot-version-open + .xp-slot-version-row :is(button, a, input, textarea, .xp-field-draft-notice) { position: relative; }
 .xp-slot-version-open:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
 .xp-slot-version-open:disabled { cursor: not-allowed; }
 /* Flatten only field layout boxes so their feedback uses the entire card row. */

@@ -229,7 +229,8 @@
   container-type: inline-size;
 }
 .xp-slot-version-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: start; gap: var(--xp-space-half) var(--xp-space-2); min-width: 0; }
-.xp-slot-version-group[data-active='true'] { background: var(--xp-surface-2); }
+/* The shown version: a full ring in the focus color on top of the tint, never a stripe. */
+.xp-slot-version-group[data-active='true'] { background: var(--xp-surface-2); border-color: var(--xp-focus); box-shadow: inset 0 0 0 1px var(--xp-focus); }
 .xp-slot-version-open {
   position: absolute;
   inset: 0;
@@ -240,8 +241,10 @@
   cursor: pointer;
 }
 /* The whole card selects its version; editable controls sit above the stretched button. */
-.xp-slot-version-group:has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
-.xp-slot-version-open + .xp-slot-version-row :is(button, a, input:not([readonly]), .xp-field-draft-notice) { position: relative; }
+.xp-slot-version-group:not([data-active='true']):has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
+/* Stacking never follows `readonly`: a busy save must not send the next click to the card,
+ * and a locked value stays focusable and copyable, so its lock notice can still explain it. */
+.xp-slot-version-open + .xp-slot-version-row :is(button, a, input, textarea, .xp-field-draft-notice) { position: relative; }
 .xp-slot-version-open:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
 .xp-slot-version-open:disabled { cursor: not-allowed; }
 /* Flatten only field layout boxes so their feedback uses the entire card row. */
