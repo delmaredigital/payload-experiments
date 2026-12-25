@@ -15,6 +15,8 @@ import { FieldErrors, reasonFor, save, SavedValueChanged, TextEdit, useDraftAnno
 import { PAGE_COPY } from '../../copy/pages.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
 import { Section } from './Section.js'
+import { readinessCaveats } from '../readiness/readiness.model.js'
+import { Caveats } from '../readiness/Caveats.js'
 
 const COLOURS = { control: 'var(--xp-series-muted)', variantA: 'var(--xp-series-a)', variantB: 'var(--xp-series-b)', variantC: 'var(--xp-series-c)', holdout: 'var(--xp-series-muted)' }
 export function VersionsSection({ test, surface, parts, contentOnCanvas = false }: SectionProps & { parts: KindParts; contentOnCanvas?: boolean }) {
@@ -45,6 +47,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   return <Section surface={surface} test={test} sectionId="versions">
     {doc.kind === 'page' && testPageCollection(surface.pageCollections, doc, test.preflight?.pagePlacements)?.contentChecks === false ? <p>{PAGE_COPY.contentChecksOff}</p> : null}
     {contentOnCanvas ? <p>{C.editVersionsOnCanvas}</p> : null}
+    <Caveats caveats={readinessCaveats(test, surface.adminRoute).filter(caveat => caveat.section === 'versions')} />
     <div className={`xp-version-rows${setting ? ' xp-version-rows--setting' : ''}`}>
       <div className="xp-version-grid-head" aria-hidden="true"><span>{C.label}</span>{setting ? <span>{C.valueColumn}</span> : <><span>{C.weight}</span><span /><span /></>}</div>
     {ordered.filter(({ arm }) => doc.kind !== 'page' || arm.kind !== 'holdout').map(({ arm, index }) => {

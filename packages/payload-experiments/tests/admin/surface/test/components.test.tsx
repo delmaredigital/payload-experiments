@@ -307,6 +307,22 @@ test('empty list audience rule shows the model hint', () => {
   expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
   expect(screen.getByText("Add at least one value — an empty list can't be saved.")).toBeTruthy()
 })
+test('goal warnings sit under the goal they concern in What counts as a win', async () => {
+  metricsFetch()
+  const p = props({ metrics: { primary: 1, guardrails: [], secondary: [2] } })
+  p.test.preflight!.checks = [{ code: 'goal-in-some-versions', ok: true, warning: true, detail: [{ metricId: 1, name: 'Registered' }] }]
+  p.test.preflight!.goalNotes = [{ metricId: 1, message: 'Main goal is outside the block.' }, { metricId: 2, message: 'Completed is outside the block.' }]
+  render(<GoalSection {...p} />)
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
+  const other = screen.getByText('Other goals · 1').closest('details')!
+  const primaryNote = screen.getByText('Main goal is outside the block.')
+  expect(primaryNote.className).toBe('xp-readiness__warning')
+  expect(other.contains(primaryNote)).toBe(false)
+  expect(screen.getByText(/Registered appears in some versions but not all/)).toBeTruthy()
+  const otherNote = within(other).getByText('Completed is outside the block.')
+  // The note follows its goal's role picker.
+  expect(otherNote.previousElementSibling?.textContent).toContain('Completed')
+})
 test('goals load via the host API and preserve the current metrics group on selection', async () => {
   metricsFetch()
   const p = props({ metrics: { primary: 1, guardrails: [], secondary: [] } })

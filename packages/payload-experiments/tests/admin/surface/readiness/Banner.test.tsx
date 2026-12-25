@@ -18,6 +18,15 @@ import { readinessParts } from '../../../../src/testSurface/surface/readiness/pa
 import { expectedConfirm } from '../../../../src/transitions/confirmPhrases.js'
 import { resetPayloadUiMock } from '../../_helpers/payloadUiMock.js'
 import { props, preflight, doc } from './fixtures.js'
+import { readinessCaveats } from '../../../../src/testSurface/surface/readiness/readiness.model.js'
+import { Caveats } from '../../../../src/testSurface/surface/readiness/Caveats.js'
+
+/** The bar plus the notes its sections show: the notes never sit in the bar itself. */
+function BannerWithNotes(p: SectionProps) {
+  return <><Banner {...p} /><div data-testid="notes"><Caveats caveats={readinessCaveats(p.test, p.surface.adminRoute)} /></div></>
+}
+const bar = () => within(screen.getByRole('region', { name: 'Readiness' }))
+const notes = () => within(screen.getByTestId('notes'))
 
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 beforeEach(() => {
@@ -63,19 +72,22 @@ test('exports the complete parts and a ready primary Start for a draft', () => {
   expect(button('Start').disabled).toBe(false)
   expect(button('Start').closest('.xp-readiness--ready')).toBeTruthy()
 })
-test('missing items are linked in section order and disable Start with a visible reason', () => {
+test('missing items stay in their sections: the bar counts them, links the first in section order and disables Start with a visible reason', () => {
   render(<Banner {...props({}, { preflight: preflight([{ code: 'no-planned-duration', ok: false }, { code: 'no-primary-metric', ok: false }]) })} />)
-  expect(screen.getAllByRole('link')[0]!.getAttribute('href')).toBe('#section-win')
-  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain('Before you can start:')
+  expect(screen.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Fix 2 things before you can start', '#section-win']])
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('Choose a goal.')
-  expect(screen.getByText('Choose how long to run it.')).toBeTruthy()
+  expect(screen.queryByText('Choose how long to run it.')).toBeNull()
+  expect(screen.queryByText('Before you can start:')).toBeNull()
+  // The re-check is named in plain words.
+  expect(button('Check again')).toBeTruthy()
 })
 test('block path refusal shows its message and removal line in Who takes part and disables Start', () => {
   render(<Banner {...props({}, { preflight: preflight([{ code: 'block-path-rule', ok: false, detail: { rules: [1] } }]) })} />)
   const message = 'Remove the page-path rule in Who takes part; page block tests run on their page.'
-  expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toContain(message)
-  expect(screen.getByText(message).closest('a')?.getAttribute('href')).toBe('#section-who')
+  // The message itself is in Who takes part; the bar points there once.
+  expect(screen.queryByText(message)).toBeNull()
+  expect(screen.getByRole('link', { name: 'Fix 1 thing before you can start' }).getAttribute('href')).toBe('#section-who')
   expect(button('Start').disabled).toBe(true)
   expect(button('Start').closest('[title]')?.getAttribute('title')).toBe(message)
 })
@@ -396,9 +408,11 @@ test('Start stays disabled while the readiness check after a save is still runni
 })
 
 
-test('unchecked version pages warn while Start stays enabled', () => {
-  render(<Banner {...props({}, { preflight: preflight([{ code: 'page-targets-unchecked', ok: true, warning: true }]) })} />)
-  expect(screen.getByText("Version pages aren't checked; make sure each one is published.")).toBeTruthy()
+test('unchecked version pages warn in Versions while Start stays enabled', () => {
+  render(<BannerWithNotes {...props({}, { preflight: preflight([{ code: 'page-targets-unchecked', ok: true, warning: true }]) })} />)
+  expect(notes().getByText("Version pages aren't checked; make sure each one is published.")).toBeTruthy()
+  expect(bar().queryByText("Version pages aren't checked; make sure each one is published.")).toBeNull()
+  expect(readinessCaveats(props({}, { preflight: preflight([{ code: 'page-targets-unchecked', ok: true, warning: true }]) }).test, '/admin')[0]!.section).toBe('versions')
   expect(button('Start').disabled).toBe(false)
 })
 
@@ -407,9 +421,10 @@ test.each(['draft', 'running', 'decided'] as const)('readiness warnings apply to
     { code: 'make-content-unsupported', ok: true, warning: true, detail: 'Landing page' },
     { code: 'version-identical', ok: true, warning: true, detail: { arm: 'variantA' } },
   ]) })
-  render(<Banner {...p} />)
-  expect(screen.getByText("Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.")).toBeTruthy()
-  expect(Boolean(screen.queryByText(/Short headline looks the same as Original/))).toBe(status === 'draft')
+  render(<BannerWithNotes {...p} />)
+  expect(notes().getByText("Landing page has more than one language, so Make it the content isn't available for it; you'll copy the winning version by hand.")).toBeTruthy()
+  expect(Boolean(notes().queryByText(/Short headline looks the same as Original/))).toBe(status === 'draft')
+  expect(bar().queryByText(/more than one language/)).toBeNull()
   if (status === 'draft') expect((screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
@@ -513,16 +528,23 @@ test('Add a goal lists all 150 unattached metrics across two pages', async () =>
   expect(fetch).toHaveBeenCalledTimes(2)
 })
 
-test('Banner renders click fairness warnings, unchecked placements and outside-goal notes', () => {
+test('click fairness warnings and outside-goal notes belong to What counts as a win, unchecked placements to Versions, and none sit in the bar', () => {
   const checked = preflight([
     { code: 'goal-in-some-versions', ok: true, warning: true, detail: [{ metricId: 4, name: 'Join' }] },
     { code: 'placement-unchecked', ok: true, warning: true, detail: { path: '/landing' } },
   ])
   checked.goalNotes = [{ metricId: 5, message: "Heads up: the click goal “Sign up” is outside this test's block, so every version shows the same button. The test can still start. To compare different buttons, move the goal inside each version." }]
-  render(<Banner {...props({}, { preflight: checked })} />)
-  expect(screen.getByText("Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal.")).toBeTruthy()
-  expect(screen.getByText("/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.")).toBeTruthy()
-  expect(screen.getByText(checked.goalNotes[0]!.message)).toBeTruthy()
+  const p = props({}, { preflight: checked })
+  render(<BannerWithNotes {...p} />)
+  const fairness = "Join appears in some versions but not all, so the comparison wouldn't be fair. Add it to every version, or choose another goal."
+  const placement = "/landing couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it."
+  for (const sentence of [fairness, placement, checked.goalNotes[0]!.message]) {
+    expect(notes().getByText(sentence)).toBeTruthy()
+    expect(bar().queryByText(sentence)).toBeNull()
+  }
+  expect(readinessCaveats(p.test, '/admin').map(({ sentence, section, metricId }) => [sentence, section, metricId])).toEqual([
+    [fairness, 'win', undefined], [placement, 'versions', undefined], [checked.goalNotes[0]!.message, 'win', '5'],
+  ])
 }, 5_000) // Measured 6 ms locally; cap exceeds 3×.
 
 test('the setup bar leaves the browser warning to the goal and Start dialog', () => {
@@ -589,10 +611,11 @@ test('placement warnings name and link page and block placements from preflight 
     { code: 'placement-unchecked', ok: true, warning: true, detail: { collection: 'posts', id: 9 } },
     { code: 'placement-unchecked', ok: true, warning: true, detail: {} },
   ]), pagePlacements: [{ collection: 'pages', arm: 'control', path: '/landing', title: 'Landing title', id: 1, published: true, editorUrl: '/edit/landing' }], placements: [{ collection: 'posts', id: 9, title: 'Article title', ok: true }] } })
-  render(<Banner {...p} />)
-  expect(screen.getByRole('link', { name: /Landing title couldn't be checked/ }).getAttribute('href')).toBe('/edit/landing')
-  expect(screen.getByRole('link', { name: /Article title couldn't be checked/ }).getAttribute('href')).toBe('/admin/collections/posts/9')
-  expect(screen.getByText(/This page couldn't be checked/)).toBeTruthy()
+  render(<BannerWithNotes {...p} />)
+  expect(notes().getByRole('link', { name: /Landing title couldn't be checked/ }).getAttribute('href')).toBe('/edit/landing')
+  expect(notes().getByRole('link', { name: /Article title couldn't be checked/ }).getAttribute('href')).toBe('/admin/collections/posts/9')
+  expect(notes().getByText(/This page couldn't be checked/)).toBeTruthy()
+  expect(bar().queryByText(/couldn't be checked/)).toBeNull()
   expect(fetcher).not.toHaveBeenCalled()
 })
 
@@ -614,7 +637,8 @@ test('add-goal warnings use preflight titles and document links without a placem
 test('an unknown failing readiness code links Review setup to the first section', () => {
   const p = props({}, { preflight: preflight([{ code: 'future-code', ok: false }] as unknown as ReturnType<typeof preflight>['checks']) })
   render(<Banner {...p} />)
-  expect(screen.getByRole('link', { name: 'Review setup' }).getAttribute('href')).toBe('#section-what')
+  expect(screen.getByRole('link', { name: 'Fix 1 thing before you can start' }).getAttribute('href')).toBe('#section-what')
+  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe('Review setup')
   expect((screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
@@ -658,7 +682,8 @@ test.each([
 ] as const)('readiness links %s to the affected row', (code, sentence) => {
   const p = props({}, { preflight: preflight([{ code, ok: false, detail: { rule: 2 } }]) })
   render(<><Banner {...p} /><div id="section-who"><div id="xp-targeting-2" tabIndex={-1} /></div></>)
-  const link = screen.getByRole('link', { name: sentence })
+  expect(button('Start').closest('[title]')?.getAttribute('title')).toBe(sentence)
+  const link = screen.getByRole('link', { name: 'Fix 1 thing before you can start' })
   expect(link.getAttribute('href')).toBe('#xp-targeting-2')
   fireEvent.click(link)
   expect(document.activeElement?.id).toBe('xp-targeting-2')

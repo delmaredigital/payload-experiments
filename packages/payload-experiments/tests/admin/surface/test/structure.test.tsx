@@ -68,7 +68,10 @@ test('readiness bar links and focuses its blocking section heading; Advanced is 
   render(<><Section test={p.test} sectionId="win">Choose a goal</Section><Section test={p.test} sectionId="advanced">Developer controls</Section>{bar(p)}</>)
   const scroll = vi.fn()
   document.getElementById('section-win')!.scrollIntoView = scroll
-  fireEvent.click(screen.getByRole('link', { name: 'Choose a goal.' }))
+  // The section states the problem once; the bar only points to it.
+  expect(screen.getAllByText('Choose a goal.')).toHaveLength(1)
+  expect(screen.getByText('Choose a goal.').closest('#section-win')).not.toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Fix 1 thing before you can start' }))
   expect(scroll).toHaveBeenCalledWith({ block: 'start' })
   expect(document.activeElement).toBe(document.getElementById('title-win'))
   expect(document.activeElement?.getAttribute('tabindex')).toBe('-1')
@@ -151,7 +154,7 @@ test('blocking cards and chips have danger marks; completed sections only have r
   view.rerender(<Section test={{ ...p.test, preflight: null }} sectionId="win">Goal</Section>)
   expect(document.querySelector('.xp-ui-section--blocked, .xp-ui-section--complete')).toBeNull()
 })
-test('footer lists three blockers and counts the remainder, while warning notes render once separately', () => {
+test('the bar counts the section problems in one link, and leaves goal notes to the goal section', () => {
   const p = props({}, { preflight: preflight([
     { code: 'no-placements', ok: false }, { code: 'empty-slot', ok: false },
     { code: 'no-primary-metric', ok: false }, { code: 'no-planned-duration', ok: false },
@@ -159,12 +162,10 @@ test('footer lists three blockers and counts the remainder, while warning notes 
   const message = 'Heads up: the click goal “Sign up” is outside this test’s block. The test can still start.'
   p.test.preflight!.goalNotes = [{ metricId: 1, message }, { metricId: 1, message }]
   render(bar(p))
-  const blockers = document.querySelector('.xp-readiness__blockers')!
-  expect(blockers.querySelectorAll('a')).toHaveLength(3)
-  expect(blockers.textContent).toContain('and 1 more')
-  expect(screen.getAllByText(message)).toHaveLength(1)
-  expect(screen.getByText(message).classList.contains('xp-readiness__warning')).toBe(true)
-  expect(blockers.textContent).not.toContain(message)
+  const region = within(screen.getByRole('region', { name: 'Readiness' }))
+  expect(region.getAllByRole('link').map(link => link.textContent)).toEqual(['Fix 4 things before you can start'])
+  expect(document.querySelector('.xp-readiness__blockers')).toBeNull()
+  expect(region.queryByText(message)).toBeNull()
 })
 
 test('field validation errors override completed marks, including Advanced', () => {

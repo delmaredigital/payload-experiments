@@ -109,7 +109,8 @@ test('an open drawer clears the save notice through the same cache without focus
   const view = render(<ConfigureTestDrawer id={doc.id} routes={{ api: '/api', admin: '/admin' }} onClose={() => {}} />)
   await act(async () => {})
   const drawer = screen.getByRole('dialog')
-  expect(within(drawer).getAllByText(SAVE_PAGE)).toHaveLength(2)
+  // Said once in the section; the action bar only points to it.
+  expect(within(drawer).getAllByText(SAVE_PAGE)).toHaveLength(1)
   saved = published = true
   await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
   expect(within(drawer).queryAllByText(SAVE_PAGE)).toHaveLength(0)

@@ -15,7 +15,7 @@ export const RUNNING_SAVE_PAGE = "This test is running, but visitors won't see i
 
 export const READINESS_COPY = {
   beforeStart: 'Before you can start:',
-  label: 'Readiness', refresh: 'Refresh readiness', addGoal: 'Add a goal',
+  label: 'Readiness', refresh: 'Check again', addGoal: 'Add a goal',
   needsAttention: 'Needs attention', needsAttentionPrefix: 'Needs attention: ',
   missingVersions: 'This test is missing its saved versions. Open the test and check its setup before changing this page.',
   addMissingVersionContent: 'Add content to the empty versions.',
@@ -169,6 +169,8 @@ export function asymmetricGoalsCopy(detail: unknown): string {
 export const placementUncheckedCopy = (page: string) => `${page} couldn't be checked, so the test can't confirm every version shows the same goals. Check that you can open it.`
 
 export const moreBlockers = (count: number) => `and ${count} more`
+/** The action bar's pointer to the problems its sections already show. */
+export const fixBeforeStart = (count: number) => count === 1 ? 'Fix 1 thing before you can start' : `Fix ${count} things before you can start`
 
 export const unpublishedPlacementsCopy = (detail?: unknown) => (Array.isArray(detail) && detail.length ? detail : [detail]).map(placement => {
   const title = placement && typeof placement === 'object' && typeof placement.title === 'string' && placement.title.trim() ? placement.title.trim() : 'this page'

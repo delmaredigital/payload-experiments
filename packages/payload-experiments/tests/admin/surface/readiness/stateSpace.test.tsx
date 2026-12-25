@@ -178,7 +178,12 @@ test.each(rows)('$surface / $status / $outcome.name / $pageState / pending=$pend
     const expected = row.pageState === 'published' ? 'Ready to start.' : row.surface === 'admin'
       ? row.pageState === 'unsaved' ? 'This test needs a block on a page. Add it to a Test block.' : row.pageState === 'another page only' ? otherPage : "The block you're testing is only on a draft of Landing. Publish the page before you start."
       : local!
-    expect(text).toContain(expected)
+    // A setup problem is spelled out in its section; the bar only points to it (and Start names it as its reason).
+    if (expected === 'Ready to start.' || row.surface === 'sidebar') expect(text).toContain(expected)
+    else {
+      expect(text).toMatch(/Fix (1 thing|\d+ things) before you can start/)
+      if (!scope().queryByRole('dialog')) expect(text).not.toContain(expected)
+    }
   } else if (local && (row.surface === 'sidebar' || row.surface === 'chrome')) expect(text).toContain(local)
   if (row.surface === 'chrome' || row.surface === 'sidebar') expect(text).toContain({ draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' }[row.status])
   else if (!setup) expect(text).toContain({ running: 'Running', decided: 'Decided: Original.', archived: 'Archived.' }[row.status as 'running' | 'decided' | 'archived'])
