@@ -821,3 +821,37 @@ test('the first-load skeleton without the test document assumes the running card
   const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
   expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(2)
 })
+
+test('a re-scheduled test keeps the round picker for its ended round, and the upcoming round reads plainly', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  const stored = fixture('T4-stopped')
+  const previous = { ...phaseFor(stored), endedAt: stored.window.to }
+  const upcoming = { ...previous, phase: previous.phase + 1, startedAt: new Date(start).toISOString(), endedAt: null }
+  const fetcher = setup({ ...response, phases: [previous, upcoming], snapshot: null })
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, init) => String(url).includes(`phase=${previous.phase}`)
+    ? Promise.resolve(json({ ...response, phases: [previous, upcoming], snapshot: stored })) : original(url, init))
+  const live = { ...doc, phase: upcoming.phase, startedAt: upcoming.startedAt } as never
+  const { container } = render(<ResultsBody id="rescheduled" surface={surface} liveDocument={live} />)
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
+  await waitFor(() => expect(round.value).toBe(String(upcoming.phase)))
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByText(/No results yet|within the hour/)).toBeNull()
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
+  changeField(round, { target: { value: String(previous.phase) } })
+  expect(await screen.findByRole('table', { name: 'Registrations' })).toBeTruthy()
+  expect(screen.queryByText(RESULTS_COPY.notStarted)).toBeNull()
+})
+test('a first-time scheduled test with no ended round shows only the plain line', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  const fetcher = setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  render(<ResultsBody id="first-schedule" surface={surface} liveDocument={{ ...doc, startedAt: new Date(start).toISOString() } as never} />)
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/results'))).toBe(true))
+  await act(async () => {})
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
+})

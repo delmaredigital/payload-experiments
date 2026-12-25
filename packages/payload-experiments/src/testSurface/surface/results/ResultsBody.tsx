@@ -122,6 +122,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   // ADM-06b: an older round never inherits the live test's running status.
   // A scheduled test has no results and no round to pick yet, only a plain line.
   const notStarted = currentStatus === 'scheduled' && !statusReadPending
+  // A re-scheduled test keeps its ended rounds viewable, so the picker stays when one exists.
+  const earlierRound = phases.some(item => item.endedAt != null)
   const lineStatus = !statusReadPending && currentStatus === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
   const showingDecision = isDecidedTestRound && Boolean(data?.decisionSnapshot)
@@ -209,6 +211,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   const leadingComparison = shown?.metrics.find(metric => metric.role === 'primary')?.comparisons.find(item => item.arm === leader)
   const chance = shown?.method === 'bayesian' && !['collecting', 'rollout-collecting'].includes(shown.verdict.code)
     ? leadingComparison?.chanceToWin : undefined
+  // The plain line is for the upcoming round only; an ended round picked while it loads uses the usual frame.
+  const upcomingShown = notStarted && !(phase && shown) && (phase == null || phase.endedAt == null)
   const content = <div className="xp-results" style={{ color: theme.color.text }}>
     {actionError ? <Banner tone="error">{actionError}</Banner> : null}
     {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{Object.values(roundActions)}</div>{released}</> : null}
@@ -218,7 +222,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
       : state === 'missing' ? <p role="alert">{results.error}</p>
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
-    {notStarted && !(phase && shown) ? <p>{C.notStarted}</p> : phase && shown ? <>
+    {upcomingShown ? <>{earlierRound ? meta : null}<p>{C.notStarted}</p></> : phase && shown ? <>
       <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound, refresh: refreshMode })}
         power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
