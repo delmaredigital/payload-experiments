@@ -276,7 +276,7 @@ test('a read while a share is still focused shows the new status and explains th
   expect(within(screen.getByRole('article', { name: 'Short headline' })).getByText('50')).toBeTruthy()
   const notice = screen.getByRole('alert')
   expect(notice.textContent).toContain(C.draftNotSaved)
-  expect(screen.getAllByText('Versions, audience and length are locked while the test is running. Stop the test to change them.')).toHaveLength(1)
+  expect(screen.getAllByText('Most settings are locked while the test is running. Stop the test to change them.')).toHaveLength(1)
   expect(screen.queryByRole('button', { name: C.keepEdit })).toBeNull()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: C.useSavedValue })) })
   expect(within(screen.getByRole('article', { name: 'Original' })).getByText('50')).toBeTruthy()

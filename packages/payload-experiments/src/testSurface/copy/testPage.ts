@@ -61,10 +61,10 @@ export const suggestedWeeks = (weeks: number, weekends = false) => `Suggested: a
 export const scheduledEstimateCopy = (weeks: number, weekends: boolean, windows: ScheduleWindow[], zone: string, at: Date) =>
   `Runs ${scheduleWindowsCopy(windows, zone, at)}. About ${weeksLabel(weeks, weekends)} to reach a reliable answer.`
 /** The one page-level lock note: replaces the section notes that would all say the same thing.
- * It names only what it locks: the name and reason stay editable, goals keep their own note, and "Let more people in" sits at the bottom. */
+ * "Most": the name and reason stay editable, goals keep their own note, and "Let more people in" sits at the bottom. */
 const PAGE_LOCK: Partial<Record<string, string>> = {
-  [LOCKED_MESSAGES.running]: 'Versions, audience and length are locked while the test is running. Stop the test to change them.',
-  [LOCKED_MESSAGES.paused]: 'Versions, audience and length are locked while the test is paused. Stop the test to change them.',
+  [LOCKED_MESSAGES.running]: 'Most settings are locked while the test is running. Stop the test to change them.',
+  [LOCKED_MESSAGES.paused]: 'Most settings are locked while the test is paused. Stop the test to change them.',
   [LOCKED_MESSAGES.scheduled]: 'Cancel the schedule to change these settings.',
   [LOCKED_MESSAGES.decided]: 'Only the name and the reason for testing can change after the decision.',
 }
