@@ -73,10 +73,21 @@ test('page load states are clear and the ready view has stacked anchored section
   const p = props()
   hook.mockReturnValue({ ...p.test, doc: null, loadState: 'loading' })
   const view = render(<TestPage id={1} surface={surface} />)
-  expect(screen.getByText('Loading test…')).toBeTruthy()
+  // One skeleton in the page's shape: the section rail and section cards; the words are for screen readers.
+  expect(screen.getByRole('status').textContent).toBe('Loading test…')
+  expect(screen.getByRole('status').className).toBe('xp-ui-sr-only')
+  const skeleton = view.container.querySelector('.xp-test-page--setup [data-skeleton] > .xp-test-layout')!
+  expect(skeleton.querySelectorAll('.xp-test-rail .xp-test-rail-item > .xp-ui-skeleton-bar')).toHaveLength(7)
+  const cards = skeleton.querySelectorAll('.xp-test-content > .xp-ui-section')
+  expect(cards).toHaveLength(3)
+  for (const card of cards) expect(card.querySelector('.xp-ui-section-head > .xp-ui-skeleton-bar--mark + .xp-ui-skeleton-bar--title')).not.toBeNull()
+  // No stand-in "Test" title or crumb while the name loads.
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(view.container.querySelector('.xp-tests-shell-title > .xp-ui-skeleton-bar--display')).not.toBeNull()
   const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
   expect(within(breadcrumb).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe('/cms/collections/xp-experiments')
-  expect(within(breadcrumb).getByText('Test').getAttribute('aria-current')).toBe('page')
+  expect(breadcrumb.textContent).toBe('Tests›')
+  expect(breadcrumb.querySelector('li:last-child > .xp-ui-skeleton-bar')).not.toBeNull()
   for (const [status, message] of [[403, "You don't have access to this test."], [404, 'This test no longer exists.'], [400, "Couldn't load this test."], [501, "Couldn't load this test."], [401, 'Your session has expired. Sign in again.'], [503, "Couldn't load this test."]] as const) {
     // A readiness refusal can decide the page state after the document loaded.
     const preflightRead = classifyReadinessRead(status, undefined, 1, { kind: status === 403 ? 'readiness' : 'document' })

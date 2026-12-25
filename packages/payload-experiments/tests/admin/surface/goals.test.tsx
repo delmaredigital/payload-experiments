@@ -210,17 +210,30 @@ test('invalid threshold opens Advanced and shows an associated field error witho
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(push).not.toHaveBeenCalled()
 })
-test('existing goal keeps a linked Goals crumb and a generic Goal title while loading and on failure', async () => {
+test('existing goal loads behind one skeleton with a title bar, then keeps a generic Goal title on failure', async () => {
   let finish!: (response: Response) => void
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish = resolve })))
-  render(<TestsSurface {...surface} route="goal" id="7" />)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Goal')
-  const crumbs = within(shellHeader()).getByRole('navigation')
-  expect(crumbs.textContent).toBe('Tests›Goals›Goal')
+  const { container } = render(<TestsSurface {...surface} route="goal" id="7" />)
+  // No stand-in "Goal" while the name loads: a title bar, and a bar for the name's crumb.
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  const header = container.querySelector<HTMLElement>('header.xp-tests-shell-header')!
+  expect(header.querySelector('.xp-tests-shell-title .xp-ui-skeleton-bar--display')).not.toBeNull()
+  const crumbs = within(header).getByRole('navigation')
+  expect(crumbs.textContent).toBe('Tests›Goals›')
+  expect(crumbs.querySelector('li:last-child > .xp-ui-skeleton-bar')).not.toBeNull()
   expect(within(crumbs).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
+  // The form's shape: the Fields card with a label and a box per field; the status is for screen readers only.
+  const status = screen.getByRole('status')
+  expect(status.textContent).toBe('Loading goals…')
+  expect(status.className).toBe('xp-ui-sr-only')
+  const skeleton = container.querySelector('[data-skeleton] > [aria-hidden="true"]')!
+  expect(skeleton.querySelector('.xp-goal-card > .xp-ui-skeleton-bar--title')).not.toBeNull()
+  expect(skeleton.querySelectorAll('.xp-ui-skeleton-field .xp-ui-skeleton-bar--field')).toHaveLength(4)
   finish(response({ errors: [{ message: 'Unable to load this goal.' }] }, 500))
   await screen.findByRole('alert')
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Goal')
+  expect(within(shellHeader()).getByRole('navigation').textContent).toBe('Tests›Goals›Goal')
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
   expect(screen.queryByText('New goal')).toBeNull()
 })
 test('a used goal locks its short name and disables Delete with its usage count', async () => {
@@ -389,8 +402,18 @@ test.each([2, 9])('header search filters %s goals by name and can clear no match
 test('list shows loading, error Banner and Retry, then recovers', async () => {
   const fetch = vi.fn(async () => response({}, 500))
   vi.stubGlobal('fetch', fetch)
-  render(<GoalsList surface={surface} />)
+  const { container } = render(<GoalsList surface={surface} />)
   expect(screen.getByRole('status').textContent).toBe('Loading goals…')
+  expect(screen.getByRole('status').className).toBe('xp-ui-sr-only')
+  // Rows in the list's own shape: a name bar, a detail bar and the row's "…" button.
+  const rows = container.querySelectorAll('[data-skeleton] .xp-tests-list > .xp-tests-row')
+  expect(rows).toHaveLength(3)
+  for (const row of rows) {
+    expect(row.querySelector('.xp-tests-row-name > .xp-ui-skeleton-bar--body')).not.toBeNull()
+    expect(row.querySelector('.xp-tests-row-line > .xp-ui-skeleton-bar--line')).not.toBeNull()
+    expect((row.querySelector(':scope > .xp-ui-skeleton-bar--button') as HTMLElement).style.width).toBe('36px')
+  }
+  expect(container.querySelector('.xp-tests-group-head')).toBeNull()
   expect((await screen.findByRole('alert')).classList.contains('xp-ui-banner--error')).toBe(true)
   fetch.mockImplementation(async () => response({ docs: [goal] }))
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))

@@ -75,14 +75,57 @@ test('navigating to another test’s results never displays the previous test in
   committedCrumbs.length = 0
   mocks.hook.mockReturnValue(loading.test)
   rerender(results('13'))
-  expect(screen.getByRole('status').textContent).toBe('Loading test…')
+  expect(screen.getByRole('status').textContent).toBe('Loading results…')
   expect(committedCrumbs.length).toBeGreaterThan(0)
   for (const crumbs of committedCrumbs) expect(crumbs).not.toContain('First test')
-  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Test')).toBeTruthy()
+  // No stand-in "Test" while the name loads.
+  expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Tests››Results')
+  expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('.xp-ui-skeleton-bar')).not.toBeNull()
 
   mocks.hook.mockReturnValue(second.test)
   rerender(results('13'))
   expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Second test' }).getAttribute('href')).toBe('/admin/experiments/13')
+})
+
+test('a loading manager page is one skeleton: title bar, status line, action and menu, verdict card and table', () => {
+  const loading = props({}, { loadState: 'loading', doc: null })
+  mocks.hook.mockReturnValue(loading.test)
+  const { container } = render(<TestsSurface {...loading.surface} route="results" id="12" canReadResults />)
+  expect(mocks.body).not.toHaveBeenCalled()
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(screen.queryByText('Test')).toBeNull()
+  const status = screen.getByRole('status')
+  expect(status.textContent).toBe('Loading results…')
+  expect(status.className).toBe('xp-ui-sr-only')
+  const header = container.querySelector('header')!
+  expect(header.querySelector('.xp-tests-shell-title > .xp-ui-skeleton-bar--display')).not.toBeNull()
+  expect(header.querySelector('.xp-tests-shell-subtitle > .xp-ui-skeleton-bar--small')).not.toBeNull()
+  expect(header.querySelectorAll('.xp-results-header-actions > .xp-ui-skeleton-bar')).toHaveLength(2)
+  const body = container.querySelector('main [data-skeleton] > .xp-results')!
+  expect(body.querySelector('.xp-verdict-hero > .xp-ui-skeleton-bar--display')).not.toBeNull()
+  expect(body.querySelector('.xp-verdict-hero .xp-verdict-meta')).not.toBeNull()
+  expect(body.querySelectorAll('.xp-results-block .xp-data-table-wrap > .xp-ui-skeleton-row')).toHaveLength(3)
+  expect(container.querySelectorAll('[data-skeleton]')).toHaveLength(1)
+})
+
+test('the managed and reader results bodies frame their first load with the same skeleton page', () => {
+  const p = props({ id: 12, status: 'running' })
+  mocks.hook.mockReturnValue(p.test)
+  render(<ResultsRoute id="12" surface={p.surface} />)
+  const managed = mocks.body.mock.lastCall![0] as { renderLoading?: (skeleton: import('react').ReactNode) => import('react').ReactNode }
+  cleanup()
+  const { container } = render(<>{managed.renderLoading!(<p>Skeleton body</p>)}</>)
+  expect(container.querySelector('.xp-results-shell .xp-tests-shell-title > .xp-ui-skeleton-bar--display')).not.toBeNull()
+  expect(container.querySelectorAll('.xp-results-header-actions > .xp-ui-skeleton-bar')).toHaveLength(2)
+  expect(screen.getByText('Skeleton body').closest('main')).toBeTruthy()
+  cleanup()
+  render(<ResultsRoute id="12" surface={{ ...p.surface, canManage: false, canReadResults: true }} />)
+  const reader = mocks.body.mock.lastCall![0] as typeof managed
+  cleanup()
+  const shell = render(<>{reader.renderLoading!(<p>Skeleton body</p>)}</>).container
+  expect(shell.querySelector('.xp-results-shell .xp-tests-shell-title > .xp-ui-skeleton-bar--display')).not.toBeNull()
+  // Readers have no Decide or "…" menu, so their header reserves none.
+  expect(shell.querySelector('.xp-results-header-actions')).toBeNull()
 })
 
 test('results-only readers render the body without requesting the manager document or showing forbidden copy', () => {

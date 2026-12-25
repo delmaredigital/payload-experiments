@@ -28,6 +28,8 @@ import { useDateFormatter } from '../../../testSurface/format/useDateFormatter.j
 import { RESULTS_COPY as C } from '../../../testSurface/copy/results.js'
 import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
 import type { ResultsPageParts } from '../../../testSurface/surface/results/ResultsBody.js'
+import { ResultsSkeleton } from '../../../testSurface/surface/results/ResultsSkeleton.js'
+import { SkeletonBar } from '../../../ui/Skeleton.js'
 
 export function ResultsHeader({ test, surface, resultsVersion, children, roundActions, editOnPage, released, releasePages }: SectionProps & ResultsPageParts) {
   const formatDate = useDateFormatter()
@@ -115,4 +117,18 @@ export function ReaderResultsShell({ surface, children, data }: { surface: Secti
     crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
     status={schedule ? <StatusChip status={schedule.status} /> : undefined}
     subtitle={schedule?.line ? <p role="status">{schedule.line}</p> : undefined}>{children}</SurfaceShell>
+}
+
+/**
+ * The results page while the test and its results load: one skeleton for the header (title, status line,
+ * the main action and the "…" menu) and the body, so nothing arrives in two steps.
+ */
+export function ResultsLoadingPage({ surface, children = <ResultsSkeleton /> }: { surface: SectionProps['surface']; children?: ReactNode }) {
+  const tests = { label: C.tests, url: surface.canManage ? surfaceUrls.home(surface.adminRoute) : undefined }
+  useXpStepNav([tests, { label: C.results }])
+  return <SurfaceShell adminRoute={surface.adminRoute} loading className="xp-results-shell"
+    crumbs={[{ label: tests.label, href: tests.url }, { label: '', loading: true }, { label: C.results }]}
+    subtitle={<SkeletonBar size="small" width="min(20rem, 70vw)" />}
+    actions={surface.canManage ? <div className="xp-results-header-actions xp-ui-button-group">
+      <SkeletonBar size="field" width="5.5rem" /><SkeletonBar size="button" width="36px" /></div> : undefined}>{children}</SurfaceShell>
 }

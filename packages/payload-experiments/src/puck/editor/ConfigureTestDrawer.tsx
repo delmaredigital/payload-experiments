@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { registerOverlayPortal } from '@puckeditor/core'
 import type { DocId } from '../../types/contracts.js'
 import type { BlockVersionContent } from '../../testSurface/surface/contracts.js'
+import { TestSkeleton } from '../../testSurface/surface/test/TestSkeleton.js'
 import { TestSurface } from '../../testSurface/surface/test/TestSurface.js'
 import { Drawer } from '../../ui/Drawer.js'
 import { Button } from '../../ui/Button.js'
@@ -43,7 +44,10 @@ export function ConfigureTestDrawer({ id, routes, versionContent, onClose }: {
       if (link && !link.getAttribute('href')?.startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
     }}>
       {state.surface ? <TestSurface id={id} surface={{ ...state.surface, contentLocale: routes.contentLocale, editorPage }} embedded onTitleChange={setTitle}
-        onDocument={doc => publishExperiment(id, doc)} requestPreflight={(signal, supersede) => readEditorPreflight(routes.api, id, signal, supersede, routes.contentLocale)} /> : <div role={state.error ? 'alert' : 'status'}><p>{state.error === 'forbidden' ? TEST_PAGE.forbidden : state.error ? C.setupUnavailable : TEST_PAGE.loading}</p>{state.error === 'unavailable' ? <Button onClick={() => setAttempt(value => value + 1)}>{C.retrySetup}</Button> : null}</div>}
+        onDocument={doc => publishExperiment(id, doc)} requestPreflight={(signal, supersede) => readEditorPreflight(routes.api, id, signal, supersede, routes.contentLocale)} />
+        // The same skeleton the test page shows next, so opening the drawer loads in one step.
+        : !state.error ? <div className="xp-test-page xp-test-page--setup"><TestSkeleton /></div>
+          : <div role="alert"><p>{state.error === 'forbidden' ? TEST_PAGE.forbidden : C.setupUnavailable}</p>{state.error === 'unavailable' ? <Button onClick={() => setAttempt(value => value + 1)}>{C.retrySetup}</Button> : null}</div>}
     </div>
   </Drawer>
 }

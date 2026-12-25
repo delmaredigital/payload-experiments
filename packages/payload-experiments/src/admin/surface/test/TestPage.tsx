@@ -1,7 +1,7 @@
 'use client'
 import type { DocId } from '../../../types/contracts.js'
 import type { SurfaceProps, TestDocApi } from '../../../testSurface/surface/contracts.js'
-import { TestSurface } from '../../../testSurface/surface/test/TestSurface.js'
+import { TestSurface, isTestLoading } from '../../../testSurface/surface/test/TestSurface.js'
 import { TEST_PAGE as C } from '../../../testSurface/copy/testPage.js'
 import { formatAdminURL } from '../../../testSurface/format/adminURL.js'
 import { surfaceUrls } from '../../../testSurface/surfaceUrls.js'
@@ -21,10 +21,12 @@ function TestPageFrame({ test, surface, children }: { test: TestDocApi; surface:
   const doc = test.doc
   const now = useScheduleClock(doc ? [doc] : [], surface.timeZone)
   const schedule = doc ? scheduleStatus(doc, now, test.preflight?.timing, surface.timeZone, test.preflight?.pauseAttribution) : undefined
-  const crumbs = [{ label: C.tests, url: surfaceUrls.home(surface.adminRoute) }, { label: doc?.name ?? C.test }]
+  // While the page loads its title is a bar, not the stand-in word "Test".
+  const loading = !doc && isTestLoading(test)
+  const crumbs = [{ label: C.tests, url: surfaceUrls.home(surface.adminRoute) }, ...loading ? [] : [{ label: doc?.name ?? C.test }]]
   useXpStepNav(crumbs)
-  return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)}
-      crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
+  return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)} loading={loading}
+      crumbs={[...crumbs.map(({ label, url }) => ({ label, href: url })), ...loading ? [{ label: '', loading: true }] : []]}
       status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule?.status ?? doc.status} /> : null}</> : undefined}
       subtitle={!test.statusReadPending && schedule?.line ? <p role="status">{schedule.line}</p> : undefined}
       actions={doc && !test.statusReadPending && surface.canReadResults && doc.status !== 'draft'

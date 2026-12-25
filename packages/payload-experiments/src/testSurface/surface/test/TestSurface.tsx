@@ -22,6 +22,7 @@ import { AdvancedSection } from './AdvancedSection.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { Rail } from './Rail.js'
+import { TestSkeleton } from './TestSkeleton.js'
 import { ReadinessBar } from './ReadinessBar.js'
 import { ResultsBody } from '../results/ResultsBody.js'
 import type { TestDocument } from '../testDocument.model.js'
@@ -83,11 +84,14 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   })
   // Results readers have no permission to load the manager-only test/preflight.
   if (!surface.canManage) return frame(<ResultsBody id={id} surface={surface} />)
+  const keptDrafts = Object.entries(test.fieldDrafts ?? {}).map(([key, draft]) => <Banner key={key} tone="warning"
+    action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
+    {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
+  </Banner>)
+  // One loading state, in the page's shape; a message (signed out, retry) replaces it once there is one to show.
+  if (isTestLoading(test)) return frame(<div className="xp-test-page xp-test-page--setup">{keptDrafts}<TestSkeleton /></div>)
   if (test.loadState !== 'ready' || !test.doc) return frame(<div className="xp-test-page" role={test.loadState === 'error' ? 'alert' : 'status'}>
-    {Object.entries(test.fieldDrafts ?? {}).map(([key, draft]) => <Banner key={key} tone="warning"
-      action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
-      {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
-    </Banner>)}
+    {keptDrafts}
     <p>{test.preflightRead?.kind === 'signed-out' ? API_MESSAGES.unauthenticated : test.loadState === 'forbidden' ? C.forbidden : test.loadState === 'missing' ? C.missing : test.loadState === 'error' ? C.error : C.loading}</p>
     {(test.preflightRead?.retry ?? test.loadState === 'error') ? <Button onClick={() => void test.reload()}>{C.retry}</Button> : null}
   </div>)
@@ -110,4 +114,9 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     </div></div>
     <ReadinessBar {...props} embedded={embedded} onHeightChange={setBarHeight} />
   </div>)
+}
+
+/** Still loading with nothing to say yet: the page shows its skeleton (and the frame a title bar). */
+export function isTestLoading(test: Pick<TestDocApi, 'loadState' | 'preflightRead'>): boolean {
+  return test.loadState === 'loading' && !test.preflightRead?.retry && test.preflightRead?.kind !== 'signed-out'
 }

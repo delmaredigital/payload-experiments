@@ -15,6 +15,7 @@ import { useDateFormatter } from '../../testSurface/format/useDateFormatter.js'
 import { Button } from '../../ui/Button.js'
 import { SearchInput } from '../../ui/Inputs.js'
 import { SurfaceShell } from './SurfaceShell.js'
+import { ListSkeleton } from './ListSkeleton.js'
 import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
 import { groupTests, homeCard } from './home.model.js'
 import type { HomeTest } from './home.model.js'
@@ -167,7 +168,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
     {newTest}
   </>}>
     <p ref={noticeRef} role="status" aria-atomic="true" tabIndex={-1} data-testid="delete-notice">{notice ? notice.outcome === 'done' ? DELETE_TEST.deleted : DELETE_TEST.alreadyDeleted : ''}</p>
-    {state.loading ? <p role="status">{SURFACE_COPY.loading}</p>
+    {state.loading ? <ListSkeleton label={SURFACE_COPY.loading} grouped action="button" />
       : state.error ? <Banner tone="error" action={retry}>{SURFACE_COPY.loadError}</Banner>
         : <>
           {state.summaryError ? <Banner tone="error" action={retry}>{SURFACE_COPY.summaryError}</Banner> : null}

@@ -51,6 +51,39 @@ test('embedded results render the Decide action without a React key warning', as
   expect(keyWarnings).toEqual([])
 })
 
+test('the first load is one stage: the loading frame and skeleton, then the page header and results together', async () => {
+  const fetcher = setup()
+  const original = fetcher.getMockImplementation()!
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  fetcher.mockImplementation(async (url, init) => { if (url.includes('/results')) await gate; return original(url, init) })
+  const renderPage = vi.fn(({ children }: { children: import('react').ReactNode }) => <div data-testid="page">{children}</div>)
+  const { container } = render(<ResultsBody id={1} surface={surface} renderPage={renderPage}
+    renderLoading={skeleton => <div data-testid="loading-frame">{skeleton}</div>} />)
+  expect(renderPage).not.toHaveBeenCalled()
+  const status = within(screen.getByTestId('loading-frame')).getByRole('status')
+  expect(status.textContent).toBe('Loading results…')
+  expect(status.className).toBe('xp-ui-sr-only')
+  const skeleton = container.querySelector('[data-skeleton] > .xp-results')!
+  expect(skeleton.querySelector('.xp-verdict-hero .xp-verdict-meta')).not.toBeNull()
+  expect(skeleton.querySelectorAll('.xp-data-table-wrap > .xp-ui-skeleton-row')).toHaveLength(3)
+  await act(async () => finish())
+  await screen.findByRole('heading', { name: headline })
+  expect(screen.queryByTestId('loading-frame')).toBeNull()
+  expect(screen.getByTestId('page')).toBeTruthy()
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.queryByRole('status', { name: 'Loading results…' })).toBeNull()
+})
+
+test('embedded results load behind the same skeleton, with no visible loading words', async () => {
+  setup()
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  expect(container.querySelector('[data-skeleton] .xp-verdict-hero')).not.toBeNull()
+  expect(screen.getByText('Loading results…').className).toBe('xp-ui-sr-only')
+  await screen.findByRole('heading', { name: headline })
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+})
+
 test('a missing selected round shows round-picker copy and keeps the picker available', async () => {
   const newer = { ...snapshot, phase: 2 }
   const fetcher = setup({ phases: [phase, phaseFor(newer)], snapshot: newer })
@@ -219,7 +252,10 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   const original = fetcher.getMockImplementation()!
   fetcher.mockImplementation((url, init) => url.includes('phase=1') ? new Promise(resolve => { finish = resolve }) : original(url, init))
   act(() => reload())
-  await screen.findByText('Refreshing…')
+  // A reload keeps the shown results in place; the notice is for screen readers, so nothing shifts.
+  expect((await screen.findByText('Refreshing…')).className).toBe('xp-ui-sr-only')
+  expect(screen.getByRole('heading', { name: headline })).toBeTruthy()
+  expect(document.querySelector('[data-skeleton]')).toBeNull()
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
   expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')

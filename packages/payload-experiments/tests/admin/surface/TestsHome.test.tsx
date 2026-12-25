@@ -17,9 +17,20 @@ function fetchData(docs: unknown[], summaries = {}, totalDocs = docs.length) {
 }
 test('loading then empty state with the creation and Goals links', async () => {
   const fetch = fetchData([])
-  render(<TestsHome adminRoute="/control" apiRoute="/data" canManage />)
+  const { container } = render(<TestsHome adminRoute="/control" apiRoute="/data" canManage />)
   expect(screen.getByText('Loading tests…').getAttribute('role')).toBe('status')
+  // The words are for screen readers; the screen shows a group of rows in the list's own shape.
+  expect(screen.getByText('Loading tests…').className).toBe('xp-ui-sr-only')
+  const skeleton = container.querySelector('[data-skeleton] > [aria-hidden="true"]')!
+  expect(skeleton.querySelector('.xp-tests-group > .xp-tests-group-head > .xp-ui-skeleton-bar')).not.toBeNull()
+  const rows = skeleton.querySelectorAll('.xp-tests-list > .xp-tests-row')
+  expect(rows).toHaveLength(3)
+  for (const row of rows) {
+    expect(row.querySelectorAll('.xp-tests-row-main .xp-ui-skeleton-bar')).toHaveLength(2)
+    expect(row.querySelector(':scope > .xp-ui-skeleton-bar--button')).not.toBeNull()
+  }
   expect(await screen.findByText('Create a test to learn what works.')).toBeTruthy()
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
   expect(screen.getAllByRole('link', { name: 'New test' }).every(link => link.getAttribute('href') === '/control/experiments/new')).toBe(true)
   expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics')
   const url = new URL(fetch.mock.calls[0]![0], 'https://example.test')

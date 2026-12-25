@@ -20,6 +20,7 @@ import { TextInput, NumberInput } from '../../../ui/Inputs.js'
 import { Select } from '../../../ui/Select.js'
 import type { SelectOption } from '../../../ui/SelectControl.js'
 import { Card } from '../../../ui/Card.js'
+import { Skeleton, SkeletonBar } from '../../../ui/Skeleton.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { statusLabel } from '../../../testSurface/labels.js'
 import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
@@ -61,12 +62,15 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const base = surface.apiRoute.replace(/\/$/, '')
   const [draft, setDraft] = useState<Draft>(empty)
   const [goal, setGoal] = useState<Goal>()
-  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, { label: goal?.name ?? (id === undefined ? C.newGoal : C.goal) }])
   const [usageTests, setUsageTests] = useState<GoalUsageTest[]>([])
   const [showAllUsage, setShowAllUsage] = useState(false)
   const [usedBy, setUsedBy] = useState(0)
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState('')
+  // A saved goal's name is unknown until it loads; no stand-in "Goal" title or crumb meanwhile.
+  const nameLoading = id !== undefined && !goal && !loadError
+  const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
+  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, ...nameLoading ? [] : [{ label: title }]])
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [seenFieldErrors, setSeenFieldErrors] = useState(fieldErrors)
@@ -195,13 +199,12 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
     if (existing) void submit(next)
   }
   const usage = goal ? goalUsageRows(usageTests, goal.id) : []
-  const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
-  return <SurfaceShell adminRoute={surface.adminRoute} title={title}
+  return <SurfaceShell adminRoute={surface.adminRoute} title={title} loading={nameLoading}
     crumbs={[{ label: SURFACE_COPY.title, href: surfaceUrls.home(surface.adminRoute) },
-      { label: C.title, href: listUrl }, { label: title }]}>
+      { label: C.title, href: listUrl }, nameLoading ? { label: '', loading: true } : { label: title }]}>
     <div className="xp-goals">
       {loadError ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{loadError}</Banner>
-        : !ready ? <p role="status">{C.loading}</p> : <form className="xp-goal-form" noValidate
+        : !ready ? <GoalFormSkeleton label={C.loading} /> : <form className="xp-goal-form" noValidate
           onBlur={event => { if (existing && event.target instanceof HTMLInputElement) void submit(draft) }}
           onSubmit={event => { event.preventDefault(); void submit(draft) }}>
           {usage.length ? <Card className="xp-goal-usage" id="xp-goal-usage">
@@ -283,4 +286,14 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
         onDeleted={() => router.push(listUrl)} /> : null}
     </div>
   </SurfaceShell>
+}
+
+const FIELD_LABEL_WIDTHS = ['5rem', '7rem', '9rem', '8rem'] as const
+/** The goal form while it loads: the Fields card with a label and a box for each of its first fields. */
+function GoalFormSkeleton({ label }: { label: string }) {
+  return <Skeleton label={label} className="xp-goal-form">
+    <div className="xp-ui-card xp-goal-card"><SkeletonBar size="title" width="6rem" />
+      {FIELD_LABEL_WIDTHS.map(width => <div className="xp-ui-skeleton-field" key={width}><SkeletonBar size="body" width={width} /><SkeletonBar size="field" /></div>)}
+    </div>
+  </Skeleton>
 }

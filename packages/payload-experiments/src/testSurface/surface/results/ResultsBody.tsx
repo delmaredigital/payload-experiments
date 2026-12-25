@@ -30,6 +30,7 @@ import { armRows, collectingLine, dataQuality, defaultRound, powerLine, qualityN
 import { hasMissingRolloutWinner } from '../../results/snapshot.js'
 import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
+import { ResultsSkeleton } from './ResultsSkeleton.js'
 import { DecideDialog } from '../../actions/DecideDialog.js'
 import { Banner } from '../../../ui/Banner.js'
 import { displayStatus } from '../../labels.js'
@@ -43,17 +44,22 @@ export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Reco
   /** Opens Release pages from the page header's menu; undefined when it is not available. */
   releasePages?: () => void }
 type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
-type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode
+  /** Frames the first load's skeleton in place of `renderPage`, so a page header and its results arrive together. */
+  renderLoading?: (skeleton: ReactNode) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
 
-export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+export function ResultsBody({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
-  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
+  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} renderLoading={renderLoading} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
 }
 
-function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
   const formatDate = useDateFormatter()
   const results = useResults(id, surface, { documentVersion, documentPhase: liveDocument?.phase })
   const { api, doc, round, phases, state, data } = results
+  // The first load (including its hop to the default round) is one skeleton; later reloads keep what is shown.
+  const [settled, setSettled] = useState(false)
+  if (!settled && state !== 'loading') setSettled(true)
   const managerDoc = liveDocument ?? doc
   const manage = surface.canManage && surface.canReadResults
   const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
@@ -193,7 +199,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const content = <div className="xp-results" style={{ color: theme.color.text }}>
     {actionError ? <Banner tone="error">{actionError}</Banner> : null}
     {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{Object.values(roundActions)}</div>{released}</> : null}
-    {state === 'loading' ? <p role="status">{data ? C.refreshing : C.loading}</p>
+    {/* A reload keeps the shown results in place, so the notice is for screen readers only (no shift). */}
+    {state === 'loading' && phase && shown ? <p role="status" className="xp-ui-sr-only">{C.refreshing}</p>
       : state === 'forbidden' ? <p role="alert">{C.forbidden}</p>
       : state === 'missing' ? <p role="alert">{results.error}</p>
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
@@ -218,12 +225,16 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
           notes={qualityNotes({ method: manage ? shown.method : undefined, clickGoal: primary?.clickGoal, browserWritable: primary?.browserWritable })} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
-    </> : <>{meta}{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
+    </> : <>{meta}{state === 'loading' ? <ResultsSkeleton meta={false} /> : <>{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}</>}
     {placements && pages.length > 0 && (editorUrls.length !== 1 || pages.some(page => page.url)) ? <section id={previewId} className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks showEditLinks={editorUrls.length !== 1 || !renderPage} apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
     {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
       onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
+  if (!settled) {
+    const skeleton = <ResultsSkeleton />
+    return <div className="xp-test-surface">{renderLoading ? renderLoading(skeleton) : skeleton}</div>
+  }
   return <div className="xp-test-surface">
     {renderPage ? renderPage({ children: content, roundActions, editOnPage, released, data, releasePages: roundActions['release-pages'] ? openReleasePages : undefined }) : content}
     {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} name={managerDoc?.name ?? data?.experiment?.name} phase={deciding.phase} arms={deciding.arms} results={deciding.results} checks={checks}

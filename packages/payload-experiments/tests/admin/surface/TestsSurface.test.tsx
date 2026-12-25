@@ -86,18 +86,23 @@ test('the test page header shows the pausing manager from preflight', () => {
   expect(screen.getByText('Paused by Morgan Lee on Dec 12').closest('header')).toBeTruthy()
 })
 
-test.each(['test', 'results'] as const)('%s has a single fallback title until the test name loads, and resets for another test', async route => {
+test.each(['test', 'results'] as const)('%s shows one title bar, never a stand-in "Test", until the test name loads, and resets for another test', async route => {
+  const titleBars = () => view.container.querySelectorAll('.xp-tests-shell-title > .xp-ui-skeleton-bar--display')
   hook.mockReturnValue(testProps({}, { doc: null, loadState: 'loading' }).test)
   const view = render(<TestsSurface {...props} route={route} />)
-  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(titleBars()).toHaveLength(1)
+  expect(screen.queryByText('Test')).toBeNull()
   hook.mockReturnValue(testProps({ name: 'Loaded name' }).test)
   view.rerender(<TestsSurface {...props} route={route} />)
   await act(async () => {})
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Loaded name')
+  expect(titleBars()).toHaveLength(0)
   hook.mockReturnValue(testProps({}, { doc: null, loadState: 'loading' }).test)
   view.rerender(<TestsSurface {...props} route={route} id="another" />)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(titleBars()).toHaveLength(1)
 })
 
 test('new test keeps one shell title through every wizard step with h2 step headings', async () => {

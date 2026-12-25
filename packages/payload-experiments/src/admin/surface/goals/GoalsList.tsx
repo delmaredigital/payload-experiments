@@ -9,6 +9,7 @@ import { Button } from '../../../ui/Button.js'
 import { SearchInput } from '../../../ui/SearchInput.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
 import { SurfaceShell } from '../SurfaceShell.js'
+import { ListSkeleton } from '../ListSkeleton.js'
 import { useXpStepNav } from '../useXpStepNav.js'
 import { RowMenu } from '../TestRowMenu.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
@@ -54,7 +55,7 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
     </>}>
     <div className="xp-goals">
       {error ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{error}</Banner>
-        : !data ? <p role="status">{C.loading}</p> : !data.goals.length ? <EmptyState action={newGoal}>{C.empty}</EmptyState>
+        : !data ? <ListSkeleton label={C.loading} action="menu" /> : !data.goals.length ? <EmptyState action={newGoal}>{C.empty}</EmptyState>
           : !goals.length ? <div className="xp-tests-no-matches"><p>{goalsNoMatches(search)}</p>
             <Button variant="quiet" size="sm" onClick={() => setSearch('')}>{C.clearSearch}</Button></div>
             : <div className="xp-tests-list">{goals.map(goal => {

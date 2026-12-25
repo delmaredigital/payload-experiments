@@ -65,6 +65,8 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
   for (const view of [<TestPage id={doc.id} surface={surface} />, <ResultsRoute id={doc.id} surface={surface} />]) {
     const rendered = render(view)
     if (view.type === ResultsRoute) {
+      // The header and results arrive together after one skeleton, so read the header once it has loaded.
+      await waitFor(() => expect(rendered.container.querySelector('[data-skeleton]')).toBeNull())
       const header = within(rendered.container.querySelector<HTMLElement>('.xp-tests-shell-header')!)
       // The results header shows at most one action; every other one is in its "…" menu.
       const visible = () => header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))

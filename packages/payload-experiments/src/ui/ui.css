@@ -142,3 +142,34 @@
 
 .xp-other-goals summary { cursor: pointer; font-weight: 600; }
 .xp-other-goal-list { display: grid; gap: var(--xp-space-3); padding-block: var(--xp-space-3); }
+
+/* Skeleton: one loading state per screen, laid out with the screen's own classes so nothing moves when content arrives.
+   A text bar keeps its text's line box and draws a thinner bar inside it; control bars fill their box. */
+.xp-ui-skeleton { position: relative; min-width: 0; }
+.xp-ui-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.xp-ui-skeleton-bar { position: relative; display: block; box-sizing: border-box; flex: 0 1 auto; width: 100%; max-width: 100%; min-width: 0; }
+.xp-ui-skeleton-bar::before { content: ''; position: absolute; inset: 0; border-radius: var(--xp-radius-chip); background: var(--xp-surface-2); }
+.xp-ui-skeleton-bar--small { height: 18px; }
+.xp-ui-skeleton-bar--small::before { inset-block: 4px; }
+.xp-ui-skeleton-bar--line { height: 20px; }
+.xp-ui-skeleton-bar--line::before { inset-block: 4px; }
+.xp-ui-skeleton-bar--body { height: 22px; }
+.xp-ui-skeleton-bar--body::before { inset-block: 5px; }
+.xp-ui-skeleton-bar--title { height: 28px; }
+.xp-ui-skeleton-bar--title::before { inset-block: 6px; }
+.xp-ui-skeleton-bar--display { height: 32px; }
+.xp-ui-skeleton-bar--display::before { inset-block: 6px; }
+.xp-ui-skeleton-bar--button { height: 30px; }
+.xp-ui-skeleton-bar--field { height: 36px; }
+.xp-ui-skeleton-bar--button::before, .xp-ui-skeleton-bar--field::before { border-radius: var(--xp-radius-control); }
+.xp-ui-skeleton-bar--mark { width: 24px; height: 24px; flex: none; }
+.xp-ui-skeleton-stack { display: grid; gap: var(--xp-space-4); min-width: 0; }
+.xp-ui-skeleton-field { display: grid; gap: 6px; min-width: 0; }
+/* Table rows: a 12px cell padding around a 14/20 line, like the results table. */
+.xp-ui-skeleton-row { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-6); padding: 12px 14px; border-bottom: 1px solid var(--xp-border); }
+.xp-ui-skeleton-row:last-child { border-bottom: 0; }
+/* Motion only for people who have not asked for less of it. */
+@keyframes xp-ui-skeleton-pulse { from { opacity: 1; } to { opacity: .5; } }
+@media (prefers-reduced-motion: no-preference) {
+  .xp-ui-skeleton-bar::before { animation: xp-ui-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+}

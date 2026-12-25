@@ -41,6 +41,8 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Data quality shows a badge only for Watch or Problem; when everything is fine it says "OK" in plain text. A must-not-get-worse goal that is fine no longer has an "OK" badge either. The analysis method (sequential or Bayesian) is explained in Data quality instead of beside the Round picker.
 - Click and browser-reported goals are mentioned once on the results page, in Data quality: "Clicks can include bots. For big decisions, use a goal your server records." The warning banner in the results header (shown twice on a stopped test) and the extra "A click shows interest…" paragraph are gone.
 - On phones, the results tables put the change right after the version name, so it can be read without scrolling sideways.
+- While a screen loads, it shows gray placeholder bars in the shape of what is coming (rows on Tests and Goals, the section list and cards on a test, the verdict card and a table on results) instead of a "Loading…" line, so the content takes their place without moving. Results load in one step instead of showing the header first, and the title and breadcrumb show a bar rather than "Test" or "Goal" until the name loads. Screen readers still hear "Loading tests…" and the like, and the bars hold still if your system asks for reduced motion.
+- Refreshing results keeps the current numbers in place; "Refreshing…" is no longer a line that pushes the page down (screen readers still hear it).
 
 Migration impact: none.
 
