@@ -79,14 +79,17 @@ test('the setup header shows the kind and routine statuses as plain text, and ke
   const title = view.container.querySelector('.xp-test-setup-shell .xp-tests-shell-title')!
   expect(title.querySelector('.xp-tests-kind')?.textContent).toBe('Page block')
   expect(title.querySelector('.xp-ui-status--running')).not.toBeNull()
-  // Kind and status wrap as one unit, so "· Running" never lands alone on a phone.
-  const meta = title.querySelector('.xp-tests-shell-meta')!
-  expect(meta.querySelector('.xp-tests-kind + .xp-ui-status--running')).not.toBeNull()
+  // The same status line as the results header: one evenly spaced separator, and kind and status
+  // wrap as one unit, so "· Running" never lands alone on a phone.
+  const meta = title.querySelector('.xp-results-status')!
+  const separator = meta.querySelector('.xp-tests-kind + .xp-results-status-separator')!
+  expect(separator.textContent).toBe('·')
+  expect(separator.getAttribute('aria-hidden')).toBe('true')
+  expect(separator.nextElementSibling?.classList.contains('xp-ui-status--running')).toBe(true)
   const css = readFileSync(fileURLToPath(new NodeURL('../../../../src/admin/surface/surface.css', import.meta.url)), 'utf8')
-  const plain = css.split('\n').find(line => line.startsWith('.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, ')) ?? ''
-  expect(plain).toContain('.xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)')
-  expect(plain).toMatch(/border: 0; background: transparent; color: var\(--xp-text-2\)/)
-  expect(css).toMatch(/\.xp-tests-shell-meta \{[^}]*white-space: nowrap/)
+  expect(css).toMatch(/\.xp-results-status \{[^}]*gap: var\(--xp-space-2\);[^}]*white-space: nowrap/)
+  // No second, pseudo-element separator that hugs the kind.
+  expect(css).not.toContain("content: '·'")
 })
 test('page load states are clear and the ready view has stacked anchored sections', async () => {
   metricsFetch()

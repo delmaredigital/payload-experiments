@@ -10,6 +10,7 @@ import type { ResultsResponse } from '../../../types/endpoints.js'
 import type { SectionProps } from '../../../testSurface/surface/contracts.js'
 import { useXpStepNav } from '../useXpStepNav.js'
 import { SurfaceShell } from '../SurfaceShell.js'
+import { HeaderStatus } from '../HeaderStatus.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner, StatusChip } from '../../../ui/Feedback.js'
 import { createApi } from '../../../testSurface/api.js'
@@ -108,16 +109,6 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
       onDialogChange={open => { if (!open) setDeleting(false) }}
       onDeleted={outcome => window.location.assign(surfaceUrls.home(surface.adminRoute, { deleted: outcome }))} /> : null}
   </SurfaceShell>
-}
-
-/** The kind and status as plain gray text ("Page block · Running"); only Paused and Needs attention
- * keep their badge. The separator is decoration, so screen readers skip it. */
-function HeaderStatus({ kind, children }: { kind?: string; children?: ReactNode }) {
-  return <span className="xp-results-status">
-    {kind ? <span className="xp-tests-kind">{kind}</span> : null}
-    {kind && children ? <span className="xp-results-status-separator" aria-hidden="true">·</span> : null}
-    {children}
-  </span>
 }
 
 export function ReaderResultsShell({ surface, children, data }: { surface: SectionProps['surface']; children: ReactNode; data?: ResultsResponse }) {
