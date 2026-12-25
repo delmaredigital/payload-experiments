@@ -640,7 +640,7 @@
 }
 /* The whole card selects its version; editable controls sit above the stretched button. */
 .xp-slot-version-group:has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
-.xp-slot-version-open + .xp-slot-version-row :is(button, a, select, textarea, input:not([readonly]), .xp-field-draft-notice) { position: relative; }
+.xp-slot-version-open + .xp-slot-version-row :is(button, a, input:not([readonly]), .xp-field-draft-notice) { position: relative; }
 .xp-slot-version-open:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
 .xp-slot-version-open:disabled { cursor: not-allowed; }
 /* Flatten only field layout boxes so their feedback uses the entire card row. */
