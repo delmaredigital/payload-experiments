@@ -78,7 +78,8 @@ async function open(from: 'chrome' | 'sidebar' = 'chrome') {
 function confirmationPanel(drawer: HTMLElement) {
   expect(screen.getAllByRole('dialog', { hidden: true })).toEqual([drawer])
   expect(drawer.querySelector('.xp-ui-drawer-body')?.hasAttribute('inert')).toBe(true)
-  return within(drawer.querySelector<HTMLElement>('.xp-ui-drawer-footer')!).getByRole('region', { name: /.+/ })
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  return within(drawer.querySelector<HTMLElement>('.xp-ui-drawer-footer')!).getByRole('alertdialog', { name: /.+/ })
 }
 
 test.each(['Pause', 'Stop', 'Add a goal'])('%s confirms in the drawer and Escape returns to the action', async name => {
@@ -221,7 +222,7 @@ test('Decide uses the shared confirmation and refreshes block status without a h
 })
 
 
-test('a successful Start still updates chrome after the drawer closes during the request', async () => {
+test('the drawer stays open while Start is in flight, then closes and the chrome shows the new status', async () => {
   const fetcher = setup()
   const original = fetcher.getMockImplementation()!
   let finish!: (response: Response) => void
@@ -230,12 +231,23 @@ test('a successful Start still updates chrome after the drawer closes during the
   const start = await within(drawer).findByRole('button', { name: 'Start' })
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
+  const panel = confirmationPanel(drawer)
+  fireEvent.click(within(panel).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(finish).toBeTypeOf('function'))
+  // The header is paused with the form, and the drawer's own close requests wait for the answer.
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  fireEvent.keyDown(drawer, { key: 'Escape' })
+  fireEvent.keyDown(within(panel).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+  fireEvent.pointerDown(drawer, { clientX: -10, clientY: -10 }); fireEvent.pointerUp(drawer, { clientX: -10, clientY: -10 }); fireEvent.click(drawer, { clientX: -10, clientY: -10 })
+  expect(screen.getByRole('dialog')).toBe(drawer)
+  expect(drawer.contains(panel)).toBe(true)
+  saved = { ...saved, status: 'running' }
+  await act(async () => finish(response({ doc: saved, revision: 1 })))
+  await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
+  await waitFor(() => expect(drawer.querySelector('[inert]')).toBeNull())
   fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  await act(async () => finish(response({ doc: { ...saved, status: 'running' }, revision: 1 })))
-  await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
 })
 
 test('a delayed old editor read cannot overwrite Start from the panel', async () => {
