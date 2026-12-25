@@ -7,6 +7,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### plugin
+
+#### Changed
+
+- The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
+
 ### stats
 
 #### Changed

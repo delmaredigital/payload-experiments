@@ -302,6 +302,8 @@ test('block search focuses on arrival, distinguishes duplicate titles, and moves
   const first = await screen.findByRole('link', { name: /Thank You.*\/register.*Changed.*2 hours ago.*Page editor/ })
   const next = screen.getByRole('link', { name: /Thank You.*\/donate.*Draft/ })
   expect(screen.getByRole('link', { name: /Thank You.*\/public.*Published/ })).toBeTruthy()
+  expect(screen.getByText('Published').classList.contains('xp-ui-status')).toBe(false)
+  for (const status of ['Changed', 'Draft']) expect(screen.getByText(status).classList.contains('xp-ui-status')).toBe(true)
   fireEvent.keyDown(search, { key: 'ArrowDown' })
   expect(document.activeElement).toBe(first)
   fireEvent.keyDown(first, { key: 'ArrowDown' })
