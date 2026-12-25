@@ -33,7 +33,7 @@ function RowDetails({ row, reason, editor, now }: { row: PageRow; reason?: strin
       {reason && (address || reason !== C.noPath) ? <span className="xp-page-option-detail">{reason}</span> : null}
     </span>
     <span className="xp-page-option-meta">
-      <span className={`xp-ui-status xp-page-status--${status}`}>{C[status]}</span>
+      <span className={status === 'published' ? 'xp-page-option-detail' : `xp-ui-status xp-page-status--${status}`}>{C[status]}</span>
       {edited ? <time className="xp-page-option-detail" dateTime={row.updatedAt}>{lastEditedCopy(edited)}</time> : null}
       {editor && row.editor ? <span className="xp-page-option-detail">{row.editor === 'puck' ? C.puckEditor : C.blocksEditor}</span> : null}
     </span>

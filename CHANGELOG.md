@@ -7,6 +7,23 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### plugin
+
+#### Changed
+
+- The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
+- Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. Back returns to the kind choice, or to Tests when there is only one kind.
+- New goals fill in their short name from the name you type. The short name now sits under Advanced for every kind of goal and stays fixed once the goal is saved; its rules are unchanged.
+- The goal form asks "Which is better?" with More or Less, instead of "Better when it goes".
+- A goal's page lists the tests that use it with their status as plain text, and the header no longer repeats how many tests use it.
+- Click anywhere on a test or goal row to open it. The row's button and its … menu still work on their own.
+- The Tests list says each status once, in the group heading. Status badges and colored dots appear only under Needs attention, the test type is plain gray text, and a row no longer repeats its group's name.
+- The Tests and Goals lists no longer show a second breadcrumb row and Back to admin under the admin header. On the Goals list, the admin header now reads Tests › Goals.
+
+#### Fixed
+
+- A scheduled test's main button is Open until the test starts, instead of View results, which led to an empty results page.
+
 ### stats
 
 #### Changed

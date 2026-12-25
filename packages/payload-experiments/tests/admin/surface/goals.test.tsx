@@ -11,6 +11,8 @@ import type { SurfaceProps } from '../../../src/testSurface/surface/contracts.js
 import { GoalForm } from '../../../src/admin/surface/goals/GoalForm.js'
 import { GoalsList } from '../../../src/admin/surface/goals/GoalsList.js'
 import { TestsSurface } from '../../../src/admin/surface/TestsSurface.js'
+import { TestsSurface as AdminTestsSurface } from '../../../src/admin/views/TestsSurfaceClient.js'
+import { setStepNav } from '../_helpers/payloadUiMock.js'
 import type { Goal, GoalUsageTest } from '../../../src/admin/surface/goals/goals.model.js'
 import { serializeMetricSources } from '../../../src/collections/serialize.js'
 import { resolveOptions } from '../../../src/options.js'
@@ -62,7 +64,10 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   vi.stubGlobal('fetch', fetch)
   render(<GoalsList surface={surface} returnToTest="test/1" />)
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
-  expect(within(row).getByRole('link', { name: 'Register' }).tagName).toBe('A')
+  const link = within(row).getByRole('link', { name: 'Register' })
+  expect(link.matches('a.xp-tests-row-link')).toBe(true)
+  expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
+  expect(fireEvent.click(link)).toBe(true)
   expect(within(row).getByText('Yes/no')).toBeTruthy()
   expect(within(row).getByText('More is better')).toBeTruthy()
   expect(within(row).getByText('Used by 2 tests')).toBeTruthy()
@@ -107,6 +112,11 @@ test('new goal derives an editable short name and posts only collection fields, 
   render(<GoalForm surface={surface} returnToTest="test/1" />)
   await screen.findByLabelText('Name')
   fill()
+  expect(screen.getByLabelText('Short name').closest('details')!.open).toBe(false)
+  const direction = screen.getByRole('combobox', { name: 'Which is better?' })
+  openSelect(direction)
+  expect(screen.getByRole('option', { name: 'More' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('option', { name: 'Less' }))
   expect((screen.getByLabelText('Short name') as HTMLInputElement).value).toBe('completed-registrations')
   changeField(screen.getByLabelText('Short name'), { target: { value: 'my-goal' } })
   changeField(screen.getByLabelText('Name'), { target: { value: 'New title' } })
@@ -116,7 +126,7 @@ test('new goal derives an editable short name and posts only collection fields, 
   await waitFor(() => expect(push).toHaveBeenCalledWith('/control/experiments/test%2F1?goal=goal-uuid'))
   expect(fetch).toHaveBeenCalledWith('/data/xp-metrics', expect.objectContaining({ method: 'POST', credentials: 'include' }))
   const request = fetch.mock.calls[0] as unknown as [string, RequestInit]
-  expect(JSON.parse(request[1].body as string)).toEqual({ name: 'New title', slug: 'my-goal', source: 'signup', direction: 'increase',
+  expect(JSON.parse(request[1].body as string)).toEqual({ name: 'New title', slug: 'my-goal', source: 'signup', direction: 'decrease',
     attributionWindowHours: 168, minSampleSize: 150, capping: { type: null, value: null }, guardrailThreshold: 0.08 })
 })
 test('revenue defaults and shared capping validation match the collection', async () => {
@@ -221,7 +231,7 @@ test('a used goal locks its short name and disables Delete with its usage count'
   expect(screen.getByText('What this goal measures stays the same once a test uses it.')).toBeTruthy()
   expect((screen.getByRole('button', { name: 'Delete goal' }) as HTMLButtonElement).disabled).toBe(true)
   expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 2 tests. Remove it from those tests first.')
-  expect(within(shellHeader()).getByText('In use by 2 tests')).toBeTruthy()
+  expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Delete goal' }).getAttribute('aria-describedby')).toBe('xp-goal-used')
   fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
   expect(fetch).toHaveBeenCalledTimes(2)
@@ -234,14 +244,14 @@ test('usage on later pages also locks the short name', async () => {
   expect((await screen.findByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
   expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 1 test. Remove it from those tests first.')
 })
-test('an unused goal can be edited and deleted through REST', async () => {
+test('renaming an unused goal leaves its stored short name alone', async () => {
   const fetch = await loadForm()
-  expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(false)
+  expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
   fetch.mockResolvedValueOnce(response({ doc: goal }))
-  changeField(screen.getByLabelText('Short name'), { target: { value: 'updated' } })
+  changeField(screen.getByLabelText('Name'), { target: { value: 'updated' } })
   submitEdit()
   await screen.findByText('Saved')
-  expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({ method: 'PATCH', credentials: 'include', body: expect.stringContaining('"slug":"updated"') }))
+  expect(fetch).toHaveBeenLastCalledWith('/data/xp-metrics/7', expect.objectContaining({ method: 'PATCH', credentials: 'include', body: JSON.stringify({ name: 'updated' }) }))
 })
 test('delete asks first, focuses Cancel, closes on Cancel and Escape, then sends credentials exactly once', async () => {
   const fetch = await loadForm()
@@ -316,8 +326,10 @@ test('surface dispatches goals and form routes with sources and the shared shell
   }
   const view = render(<TestsSurface {...surface} route="goals" />)
   await screen.findByText('No goals yet. A goal is what a test tries to improve.')
-  expect(screen.getAllByRole('link', { name: 'Tests' })).toHaveLength(1)
-  expectShell(['Tests', 'Goals'])
+  // Payload's own header carries Tests › Goals on the list view.
+  expect(screen.queryByRole('link', { name: 'Tests' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Back to admin' })).toBeNull()
+  expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
   view.rerender(<TestsSurface {...surface} route="goalNew" returnToTest="abc" />)
   await screen.findByLabelText('Name')
   const crumbs = expectShell(['Tests', 'Goals', 'New goal'])
@@ -461,7 +473,7 @@ test('click goals post their derived source and fixed analysis settings, with Sh
   await newClick('Hero CTA')
   expect((screen.getByLabelText('Short name') as HTMLInputElement).value).toBe('hero-cta')
   expect(screen.getByLabelText('Short name').closest('details')).toBeTruthy()
-  expect(screen.queryByLabelText('Better when it goes')).toBeNull()
+  expect(screen.queryByLabelText('Which is better?')).toBeNull()
   expect(screen.queryByText('Limit very large values')).toBeNull()
   expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · yes/no')
   fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
@@ -498,21 +510,21 @@ test('server slug errors for click: use authored duplicate copy and open Advance
   expect(await screen.findByText(duplicateSlug)).toBeTruthy()
   expect(document.querySelector('details')!.open).toBe(true)
   expect(screen.queryByText('Value must be unique')).toBeNull()
+  // The short name is the same field for every kind, so the error stays until the next save re-checks it.
   changeField(screen.getByRole('combobox', { name: 'Measured by' }), { target: { value: 'signup' } })
-  expect(screen.queryByText(duplicateSlug)).toBeNull()
-  expect(screen.getByLabelText('Short name').getAttribute('aria-invalid')).not.toBe('true')
+  expect(screen.getByText(duplicateSlug)).toBeTruthy()
+  expect(screen.getByLabelText('Short name').getAttribute('aria-invalid')).toBe('true')
 })
-test('server slug errors for signup point at the main Short name field and leave Advanced closed', async () => {
+test('server slug errors for signup open Advanced', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response({ errors: [{ data: { errors: [{ path: 'slug', message: 'Value must be unique' }] } }] }, 400)))
   render(<GoalForm surface={clickSurface} />)
   await screen.findByLabelText('Name')
   fill('Hero')
   fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
-  expect(await screen.findByText('Another goal already uses this short name. Choose another.')).toBeTruthy()
+  expect(await screen.findByText(duplicateSlug)).toBeTruthy()
   const shortName = screen.getByLabelText('Short name')
   expect(shortName.getAttribute('aria-invalid')).toBe('true')
-  expect(shortName.closest('details')).toBeNull()
-  expect(document.querySelector('details')!.open).toBe(false)
+  expect(shortName.closest('details')!.open).toBe(true)
   expect(screen.queryByText('Value must be unique')).toBeNull()
 })
 test('a repeated server slug error reopens Advanced after the click goal disclosure was closed', async () => {
@@ -560,14 +572,15 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   expect(within(list).getByRole('link', { name: 'A clearer button' }).getAttribute('href')).toBe('/control/experiments/test%2Fone')
   const running = within(within(list).getByRole('link', { name: 'A clearer button' }).closest('li')!)
   const stopped = within(within(list).getByRole('link', { name: 'A shorter form' }).closest('li')!)
-  expect(running.getByText('Main goal · Also tracked · Must not get worse')).toBeTruthy()
-  expect(stopped.getByText('Also tracked')).toBeTruthy()
-  expect(running.getByText('Running').classList.contains('xp-ui-status')).toBe(true)
-  expect(stopped.getByText('Stopped').classList.contains('xp-ui-status')).toBe(true)
+  // Routine statuses are plain text, not badges.
+  expect(running.getByText('Main goal · Also tracked · Must not get worse · Running')).toBeTruthy()
+  expect(stopped.getByText('Also tracked · Stopped')).toBeTruthy()
+  expect(list.querySelector('.xp-ui-status')).toBeNull()
   expect(within(list).getByRole('link', { name: 'A shorter heading' }).getAttribute('href')).toBe('/control/experiments/third')
   expect(within(list).getAllByRole('link')).toHaveLength(3)
   expect(screen.queryByText('Not related')).toBeNull()
-  expect(screen.getByText('In use by 3 tests')).toBeTruthy()
+  // The usage card says it once; the header does not repeat it.
+  expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
   const help = document.getElementById('xp-goal-used')!
   expect(help.textContent).toBe('Used by 3 tests. Remove it from those tests first.')
   expect(within(help).getByRole('link', { name: 'those tests' }).getAttribute('href')).toBe('#xp-goal-usage')
@@ -732,4 +745,12 @@ test('edits committed during a save still PATCH after the goal page closes', asy
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init?.body)).toEqual([
     '{"name":"Renamed"}', '{"attributionWindowHours":336}',
   ])
+})
+
+test('the goals list hands Tests › Goals to the admin header instead of a second breadcrumb row', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ docs: [], hasNextPage: false })))
+  render(<AdminTestsSurface {...surface} route="goals" />)
+  await screen.findByText('No goals yet. A goal is what a test tries to improve.')
+  expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' }, { label: 'Goals' }])
+  expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
 })

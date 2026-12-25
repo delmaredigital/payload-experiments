@@ -28,7 +28,7 @@ const states = [
   { state: 'ready', primary: 'Start', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
   { state: 'running', primary: 'View results', actions: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'], menu: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'] },
   { state: 'paused', primary: 'View results', actions: ['Resume', 'Decide', 'Add a goal', 'Stop'], menu: ['Resume', 'Decide', 'Add a goal', 'Stop'] },
-  { state: 'scheduled', primary: 'View results', actions: ['Cancel schedule'], menu: ['Cancel schedule'] },
+  { state: 'scheduled', primary: 'Open', actions: ['Cancel schedule'], menu: ['Cancel schedule'] },
   { state: 'stopped', primary: 'View results', actions: ['Start a new round', 'Decide', 'Archive'], menu: ['Start a new round', 'Decide', 'Archive'] },
   { state: 'decided', primary: 'View results', actions: ['Make it the content', 'Discard winner'], menu: ['Make it the content', 'Discard winner'] },
   { state: 'archived', primary: 'View results', actions: ['Delete test'], menu: ['Delete test'] },

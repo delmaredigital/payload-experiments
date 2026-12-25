@@ -39,19 +39,18 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
     expect(main.classList.contains('xp-tests-main')).toBe(true)
     const header = main.previousElementSibling as HTMLElement
     expect(header.classList.contains('xp-tests-shell-header')).toBe(true)
-    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' })
-    expect(within(crumbs).getAllByRole('listitem').map(item => item.textContent?.replace('›', ''))).toEqual(labels)
-    expect(within(crumbs).getByText(labels[labels.length - 1]!).getAttribute('aria-current')).toBe('page')
     if (route === 'home') {
-      expect(within(crumbs).queryByRole('link')).toBeNull()
-      expect(within(crumbs).getByText('Tests').hasAttribute('href')).toBe(false)
+      expect(header.querySelector('.xp-tests-shell-top')).toBeNull()
       expect(await within(main).findByText('Create a test to learn what works.')).toBeTruthy()
       expect(within(header).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe(`${root}/collections/xp-metrics`)
     } else {
+      const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' })
+      expect(within(crumbs).getAllByRole('listitem').map(item => item.textContent?.replace('›', ''))).toEqual(labels)
+      expect(within(crumbs).getByText(labels[labels.length - 1]!).getAttribute('aria-current')).toBe('page')
       expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe(`${root}/collections/xp-experiments`)
       if (route === 'new') {
-        expect(within(main).getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
-        fireEvent.click(within(main).getByRole('button', { name: /A block on a page/ }))
+        expect(within(main).queryByText('What do you want to test?')).toBeNull()
+        expect(within(main).getAllByText('A block on a page')).toHaveLength(1)
         expect((await within(main).findByRole('link', { name: /Welcome/ })).getAttribute('href')).toBe('/editor/2')
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
@@ -63,7 +62,7 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
     }
     expect(within(header).getByRole('heading', { level: 1, name: route === 'home' ? 'Tests' : route === 'new' ? 'New test' : 'Headline' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-    expect(within(header).getByRole('link', { name: 'Back to admin' }).getAttribute('href')).toBe(adminRoute)
+    if (route !== 'home') expect(within(header).getByRole('link', { name: 'Back to admin' }).getAttribute('href')).toBe(adminRoute)
     view.unmount()
   }
 })

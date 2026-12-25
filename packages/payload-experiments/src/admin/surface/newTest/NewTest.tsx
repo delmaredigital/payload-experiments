@@ -34,8 +34,12 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
   const supportsBothEditors = supportsPuck && supportsBlocks
   const puckLabelId = `${id}-puck-editor`
   const blocksLabelId = `${id}-blocks-editor`
-  const [step, setStep] = useState<'kind' | 'block' | 'setting' | 'name'>('kind')
-  const [kind, setKind] = useState<'flag' | 'page'>('flag')
+  const kinds = [collection, surface.pageCollections?.length, surface.flagPoints.length].filter(Boolean).length
+  const [selectedStep, setStep] = useState<'kind' | 'block' | 'setting' | 'name'>('kind')
+  const step = selectedStep === 'kind' && kinds === 1
+    ? collection ? 'block' : surface.flagPoints.length ? 'setting' : 'name'
+    : selectedStep
+  const [kind, setKind] = useState<'flag' | 'page'>(surface.flagPoints.length ? 'flag' : 'page')
   const [created, setCreated] = useState<DocId>()
   const [pointId, setPointId] = useState('')
   const point = surface.flagPoints.find(item => item.id === pointId)
@@ -83,15 +87,10 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
   }
 
   const changeKind = () => { setError(''); setStep('kind') }
-  const choice = step === 'block' ? C.block : kind === 'page' ? C.page : C.setting
-  const kindChip = (busy = pending) => <div className="xp-new-test-kind"><span className="xp-tests-kind">{choice}</span>
-    <Button variant="link" size="sm" disabled={busy} onClick={changeKind}>{C.change}</Button>
-  </div>
-  if (created !== undefined && step === 'name' && kind === 'page') return <PageWizard id={created} surface={surface} kindChip={kindChip} />
+  if (created !== undefined && step === 'name' && kind === 'page') return <PageWizard id={created} surface={surface} />
   return <div className="xp-new-test">
-    {step !== 'kind' ? kindChip() : null}
     {step === 'kind' ? <>
-      <h2>{C.question}</h2>
+      {kinds > 1 ? <h2>{C.question}</h2> : null}
       <div className="xp-new-test-cards">
         {collection ? <button type="button" className="xp-ui-card xp-new-test-card" onClick={() => setStep('block')}>
           <strong>{C.block}</strong><span>{surface.admin?.descriptions?.block?.trim() || C.blockMeaning}</span>
@@ -152,7 +151,7 @@ export function NewTest({ surface, blockPageCollections = [] }: { surface: Surfa
     </form>}
     <div className="xp-new-test-actions">
       <Button variant="secondary" disabled={pending} onClick={() => {
-        if (step === 'kind') router.push(surfaceUrls.home(surface.adminRoute))
+        if (step === 'kind' || (kinds === 1 && !(step === 'name' && kind === 'flag'))) router.push(surfaceUrls.home(surface.adminRoute))
         else if (step === 'name' && kind === 'flag') { setError(''); setStep('setting') }
         else changeKind()
       }}>{C.back}</Button>

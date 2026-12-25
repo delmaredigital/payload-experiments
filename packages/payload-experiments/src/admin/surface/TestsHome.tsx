@@ -15,7 +15,6 @@ import { useDateFormatter } from '../../testSurface/format/useDateFormatter.js'
 import { Button } from '../../ui/Button.js'
 import { SearchInput } from '../../ui/Inputs.js'
 import { SurfaceShell } from './SurfaceShell.js'
-import type { SurfaceShellProps } from './SurfaceShell.js'
 import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
 import { groupTests, homeCard } from './home.model.js'
 import type { HomeTest } from './home.model.js'
@@ -43,8 +42,8 @@ type State = { loading: true } | { loading: false; error: true } | {
   pauseAttributions: Record<string, PauseAttribution>
 }
 type Selection = { row: HomeTest; action: ExperimentAction }
-export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, crumbs, flagPoints, timeZone }: {
-  adminRoute: string; apiRoute: string; timeZone?: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; crumbs?: SurfaceShellProps['crumbs']; flagPoints?: SurfaceProps['flagPoints']
+export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = false, canReadResults = true, flagPoints, timeZone }: {
+  adminRoute: string; apiRoute: string; timeZone?: string; contentLocale?: string; canManage?: boolean; canReadResults?: boolean; flagPoints?: SurfaceProps['flagPoints']
 }) {
   useXpStepNav([{ label: SURFACE_COPY.title }])
   const api = useMemo(() => createApi(apiRoute), [apiRoute])
@@ -158,7 +157,7 @@ export function TestsHome({ adminRoute, apiRoute, contentLocale, canManage = fal
   const newTest = <Button variant="primary" href={formatAdminURL({ adminRoute, path: '/experiments/new' })}>{SURFACE_COPY.newTest}</Button>
   const actionSurface: SurfaceProps = { adminRoute, apiRoute, contentLocale, canManage, canReadResults, timeZone,
     isAdmin: false, flagPoints: flagPoints ?? [], attributeKeys: {}, metricSources: [] }
-  return <SurfaceShell adminRoute={adminRoute} crumbs={crumbs} actions={<>
+  return <SurfaceShell adminRoute={adminRoute} crumbs={null} actions={<>
     <div className="xp-tests-search">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
       <SearchInput id="xp-tests-search" label={SURFACE_COPY.search} placeholder={SURFACE_COPY.search}
@@ -205,13 +204,13 @@ function TestGroups({ tests, summaries, goalNames, pauseAttributions, adminRoute
         .map(action => action.id === 'start' && summary?.ready === false ? { ...action, unavailable: card.line } : action)
       return <article className="xp-tests-row" key={test.id} data-test-row={String(test.id)}>
         <div className="xp-tests-row-main">
-          <div className="xp-tests-row-name"><a href={card.href}>{test.name}</a><span className="xp-tests-kind">{card.kind}</span>
-            <span title={card.pill.tooltip}><StatusChip status={ready ? 'ready' : card.status} /></span>
+          <div className="xp-tests-row-name"><a className="xp-tests-row-link" href={card.href}>{test.name}</a><span className="xp-tests-kind">{card.kind}</span>
+            {group.key === 'attention' ? <span title={card.pill.tooltip}><StatusChip status={card.status} /></span> : null}
           </div>
-          <div className="xp-tests-row-line">
-            {card.status === 'running' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`}>{SURFACE_COPY.health[card.health]}</span> : null}
+          {card.line ? <div className="xp-tests-row-line">
+            {group.key === 'attention' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`} aria-hidden="true" /> : null}
             <span>{card.line}</span>
-          </div>
+          </div> : null}
           {card.scheduleLine ? <div className="xp-tests-row-line">{card.scheduleLine}</div> : null}
         </div>
         <div className="xp-ui-button-group xp-tests-row-actions">
