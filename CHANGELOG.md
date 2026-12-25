@@ -23,6 +23,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
 - A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, and the Start dialog still warns.
+- A stopped test has one main button, Decide, with Start a new round beside it as a secondary button. A paused test's main button is Resume.
 
 Migration impact: none.
 

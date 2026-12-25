@@ -11,7 +11,7 @@ const failed = { collection: 'pages', id: 2, ok: false }
 const cases: Case[] = [
   { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary'], ['delete', 'Delete test', 'danger']] },
   { name: 'running', input: { status: 'running' }, expected: [['decide', 'Decide', 'primary'], ['pause', 'Pause', 'secondary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
-  { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'primary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
+  { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'secondary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
   { name: 'archived', input: { status: 'archived' }, expected: [['delete', 'Delete test', 'danger']] },
   { name: 'draft without permission', input: { status: 'draft', canManage: false }, expected: [] },
   { name: 'running without permission', input: { status: 'running', canManage: false }, expected: [] },
@@ -107,4 +107,11 @@ test('a future start shows Schedule in draft and only Cancel schedule once reser
 test('a paused round offers Resume, Stop, Decide, and goal and schedule edits', () => {
   expect(availableActions({ status: 'paused', kind: 'block', canManage: true, schedule: { endAt: '2026-12-18T14:00:00Z' } }).map(action => action.id))
     .toEqual(['resume', 'decide', 'add-metric', 'reschedule', 'stop'])
+})
+
+test('restart stays primary without results access and Resume leads a paused round', () => {
+  const primary = (status: 'paused' | 'stopped', canReadResults: boolean) =>
+    availableActions({ status, canManage: true, canReadResults, kind: 'block' }).filter(action => action.tone === 'primary').map(action => action.id)
+  expect(primary('stopped', false)).toEqual(['start'])
+  expect(primary('paused', true)).toEqual(['resume'])
 })

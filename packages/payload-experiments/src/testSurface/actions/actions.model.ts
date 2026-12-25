@@ -65,11 +65,12 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
   }
   const scheduledStart = Date.parse(schedule?.startAt ?? '')
   const zone = schedule?.timeZone || timeZone
+  const startTone = status === 'stopped' && canReadResults ? 'secondary' : 'primary'
   const start = scheduledStart > now ? action('start', C.schedule, scheduleStartCopy(scheduleDate(new Date(scheduledStart),
-    zone && isValidTimeZone(zone) ? zone : 'UTC', 'day', new Date(now)), Boolean(schedule?.windows?.length)), 'primary') : action('start', status === 'stopped' ? C.restart : C.start,
-    status === 'stopped' ? C.restartBody : C.startBody, 'primary')
+    zone && isValidTimeZone(zone) ? zone : 'UTC', 'day', new Date(now)), Boolean(schedule?.windows?.length)), startTone) : action('start', status === 'stopped' ? C.restart : C.start,
+    status === 'stopped' ? C.restartBody : C.startBody, startTone)
   const control = actionGroupLabel('control', arms?.find(group => group.kind === 'control' || group.key === 'control')?.label)
-  const decide = canReadResults ? [action('decide', C.decide, C.decideBody, 'primary')] : []
+  const decide = canReadResults ? [action('decide', C.decide, C.decideBody, status === 'paused' ? 'secondary' : 'primary')] : []
   const remove = action('delete', DELETE_TEST.action, DELETE_TEST.consequences, 'danger')
   if (canDeleteTest(status)) return status === 'draft' ? [start, remove] : [
     ...(canReleasePages({ status, kind, decision }) ? [action('release-pages', RESULTS_COPY.releasePages, RESULTS_COPY.releasePagesBody)] : []), remove,
