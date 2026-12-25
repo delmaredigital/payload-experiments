@@ -1,29 +1,46 @@
 import { expect, test } from 'vitest'
 import {
-  armRows, cappedCell, collectingLine, dataQuality, defaultRound, guardrailChips,
+  armRows, cappedCell, collectingLine, dataQuality, defaultRound,
   powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard, verdictLabel,
 } from '../../../src/testSurface/results/results.model.js'
 import { RESULTS_COPY } from '../../../src/testSurface/copy/results.js'
+import { snapshotWordingFacts, wordVerdict } from '../../../src/results/verdictWording.js'
 import { formatCI } from '../../../src/testSurface/results/format.js'
 import { createDateFormatter } from '../../../src/testSurface/format/date.js'
 import { roundProgress } from '../../../src/testSurface/format/roundProgress.js'
 import { fixture, fixtures, legacyFixture, makeSnapshot, phaseFor, revenueSnapshot } from './fixtures.js'
 
-test.each(Object.keys(fixtures))('%s keeps the server headline verbatim', name => {
+const groupsFor = (name: string) => phaseFor(fixture(name)).arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind }))
+function worded(name: string, ended = false) {
   const snapshot = fixture(name)
-  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: 'Shorter form' })).toEqual({
-    headline: snapshot.verdict.headline, detail: snapshot.verdict.detail,
+  return wordVerdict(snapshot.verdict, snapshotWordingFacts(snapshot, { groups: groupsFor(name), controlLabel: 'Original form', ended }))
+}
+test.each(Object.keys(fixtures))('%s shows the stored verdict in its plain wording', name => {
+  const snapshot = fixture(name)
+  const shown = worded(name)
+  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: 'Shorter form', groups: groupsFor(name), controlLabel: 'Original form' })).toEqual({
+    headline: shown.headline, detail: shown.detail,
     ...(snapshot.verdict.guardrailLine === undefined ? {} : { guardrailLine: snapshot.verdict.guardrailLine }),
   })
+  expect(shown.reworded).toBe(true)
   expect(verdictLabel(snapshot)).toBeTruthy()
+})
+test('without version names the card shows the stored sentences', () => {
+  const snapshot = fixture('T7')
+  expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: 'Shorter form' })).toMatchObject({ headline: snapshot.verdict.headline })
+})
+test('a collecting result of a round that is over reads as stopped early', () => {
+  expect(verdictCard({ snapshot: fixture('T4'), isDecidedTestRound: false, winnerLabel: '', groups: groupsFor('T4'), ended: true }))
+    .toMatchObject({ headline: 'Stopped before enough data was collected.' })
 })
 test.each(['T3', 'T5', 'T6', 'T8', 'T9'])('decided %s reads the pinned finding and detail without action wording', name => {
   const decisionSnapshot = fixture(name)
-  const model = verdictCard({ snapshot: fixture('R3'), decisionSnapshot, isDecidedTestRound: true, winnerLabel: 'Original form' })
-  expect(model).toEqual({ title: 'Decided: Original form', finding: decisionSnapshot.verdict.finding, detail: decisionSnapshot.verdict.detail })
+  const model = verdictCard({ snapshot: fixture('R3'), decisionSnapshot, isDecidedTestRound: true, winnerLabel: 'Original form', groups: groupsFor(name), controlLabel: 'Original form' })
+  const shown = worded(name, true)
+  expect(model).toEqual({ title: 'Decided: Original form', finding: shown.finding, detail: shown.detail || null })
   expect(model).not.toHaveProperty('action')
   expect(model).not.toHaveProperty('headline')
-  if (decisionSnapshot.verdict.action) expect(JSON.stringify(model)).not.toContain(decisionSnapshot.verdict.action)
+  if (shown.action) expect(JSON.stringify(model)).not.toContain(shown.action)
 })
 test('a missing pinned snapshot does not substitute the current finding', () => {
   expect(verdictCard({ snapshot: fixture('R3'), isDecidedTestRound: true, winnerLabel: 'Shorter form' }))
@@ -34,7 +51,6 @@ test('absent guardrail line stays absent', () => {
   expect(snapshot.verdict.guardrailLine).toBeDefined()
   delete snapshot.verdict.guardrailLine
   expect(verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '' })).not.toHaveProperty('guardrailLine')
-  expect(guardrailChips(snapshot)).toEqual([])
 })
 
 test('decided and archived open their decision round; other statuses open the newest round', () => {
@@ -233,11 +249,6 @@ test('uncapped notice reads null from frozen params or the pre-snapshot round', 
   snapshot.params.caps.gifts!.resolvedCap = null
   expect(cappedCell({ metric, arm, caps: snapshot.params.caps })).toEqual({ statistic: '$12.50', notice: RESULTS_COPY.noCap })
   expect(cappedCell({ metric: { ...metric, capNotice: 'no-history' } })).toEqual({ statistic: '—', notice: RESULTS_COPY.noCap })
-})
-test('guardrails use names and words for every stored status', () => {
-  const snapshot = fixture('T7')
-  snapshot.guardrails = (['failing', 'ok', 'warning', 'insufficient'] as const).map(status => ({ metricId: 'completed-lessons', status }))
-  expect(guardrailChips(snapshot)).toEqual(['Failing', 'OK', 'Watch', 'Too little data'].map(status => ({ name: 'Completed lessons', status })))
 })
 test('data quality keeps all diagnostics separate with a next step and traffic shares', () => {
   const snapshot = fixture('T4')

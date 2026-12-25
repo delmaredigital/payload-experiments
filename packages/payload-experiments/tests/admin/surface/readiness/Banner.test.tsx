@@ -173,7 +173,7 @@ test.each([
 ])('the banner and results header show the planned time left on %s', (now, countdown) => {
   vi.spyOn(Date, 'now').mockReturnValue(new Date(now).getTime())
   const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
-  render(<><Banner {...p} /><ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null} children={null} /></>)
+  render(<><Banner {...p} /><ResultsHeader {...p} roundActions={{}} editOnPage={null} released={null} children={null} /></>)
   expect(screen.getAllByText(`Running since Nov 1, 2026 · ${countdown}`)).toHaveLength(2)
 })
 test('running people count comes from the summary with results access, once per mount and status', async () => {
@@ -528,7 +528,6 @@ test('Banner renders click fairness warnings, unchecked placements and outside-g
 test.each([
   { surface: 'test page', Readiness: Banner },
   { surface: 'editor sidebar', Readiness: QuickTestActions },
-  { surface: 'results header', Readiness: (p: SectionProps) => <ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null}>Results content</ResultsHeader> },
 ])('the $surface goal reporting warning follows the current status and selected goal', ({ Readiness }) => {
   const checked = { ...preflight(), browserWritablePrimaryId: 1 }
   const view = render(<Readiness {...props({}, { preflight: checked })} />)

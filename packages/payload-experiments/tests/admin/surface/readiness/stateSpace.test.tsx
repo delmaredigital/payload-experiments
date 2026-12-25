@@ -512,7 +512,7 @@ test.each(statuses.flatMap(status => outcomes.flatMap(outcome => [false, true].m
   p.test.preflight = read.answer ?? null
   p.test.preflightError = read.answer ? null : read.message ?? null
   p.test.preflightPending = pending
-  const view = render(<ResultsHeader {...p} roundActions={{}} editOnPage={null} refresh={null} released={null}>Results</ResultsHeader>)
+  const view = render(<ResultsHeader {...p} roundActions={{}} editOnPage={null} released={null}>Results</ResultsHeader>)
   const scope = within(view.container)
   expect(view.container.textContent).toContain({ draft: 'Draft', running: 'Running', stopped: 'Stopped', decided: 'Decided', archived: 'Archived' }[status])
   if (outcome.message) expect(view.container.textContent).toContain(outcome.message)

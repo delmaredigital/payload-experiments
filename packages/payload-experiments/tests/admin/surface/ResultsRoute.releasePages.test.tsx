@@ -47,7 +47,9 @@ test('eligible manager action is secondary and grouped above the results body; C
   const action = await screen.findByRole('button', { name: 'Release pages' })
   expect(action.classList.contains('xp-ui-button--secondary')).toBe(true)
   expect(action.closest('.xp-tests-shell-header')).toBeTruthy()
-  expect(action.closest('.xp-ui-button-group')?.textContent).toContain('Back to setup')
+  expect(action.closest('.xp-results-header-actions')).toBeTruthy()
+  // Delete stays reachable from the header menu next to it.
+  expect(screen.getByRole('button', { name: /^Actions for / })).toBeTruthy()
   fireEvent.click(action)
   expect(screen.getByRole('dialog', { name: `Release pages for “${eligible.name}”?` })).toBeTruthy()
   expect(screen.getByText('Every address shows its own page again. The result stays recorded.')).toBeTruthy()

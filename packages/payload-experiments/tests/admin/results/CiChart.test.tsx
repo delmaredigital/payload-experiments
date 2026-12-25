@@ -13,7 +13,7 @@ const series = ['variantA', 'variantB', 'holdout'].flatMap(arm => [at(29), at(30
 })))
 test('accessible summary and one labelled series per variant, with open bands reaching the domain edge', () => {
   const { container } = render(<CiChart series={series} metricId="registrations" metricName="Registrations" phase={phase} />)
-  expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Registrations: lift and confidence intervals for Shorter form, One page form, Oct 29, 2026 to Oct 30, 2026.')
+  expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Registrations: change and likely range for Shorter form, One page form, Oct 29, 2026 to Oct 30, 2026.')
   expect(container.querySelectorAll('[data-series]')).toHaveLength(2)
   expect(container.querySelector('[data-series="holdout"]')).toBeNull()
   for (const group of container.querySelectorAll('[data-series]')) {

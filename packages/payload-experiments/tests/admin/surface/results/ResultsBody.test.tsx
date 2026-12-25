@@ -19,6 +19,8 @@ vi.mock('../../../../src/testSurface/reload.js', () => ({ reloadPage: vi.fn() })
 const surface: SurfaceProps = { adminRoute: '/admin', apiRoute: '/api', canManage: true, canReadResults: true, isAdmin: false, flagPoints: [], attributeKeys: {}, metricSources: [] }
 const snapshot = fixture('T7')
 const phase = phaseFor(snapshot)
+/** T7 as the page words it from its stored numbers. */
+const headline = 'Shorter form is winning: Registrations 12% higher (likely between 1% and 23%).'
 const response: ResultsResponse = { experiment: { name: 'Signup form', kind: 'flag', status: 'running' }, phases: [phase], snapshot, series: ['2026-10-29', '2026-10-30'].map(computedAt => ({ computedAt, metricId: 'registrations', arm: 'variantA', lift: 0.1, ci: [0, 0.2] })) }
 const doc = { status: 'running', arms: phase.arms.map(arm => ({ ...arm, label: `Current ${arm.key}` })), analysis: { plannedDurationDays: 28 } }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -57,7 +59,7 @@ test('a missing selected round shows round-picker copy and keeps the picker avai
     ? Promise.resolve(json({ errors: [{ code: 'not-found', message: 'Round not found' }] }, 404))
     : original(url, init))
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
   expect((await screen.findByRole('alert')).textContent).toBe('That round no longer exists. Choose another round.')
   expect(fetcher.mock.calls.some(([url]) => url === '/api/xp/experiments/1/results?phase=1&series=1')).toBe(true)
@@ -76,14 +78,16 @@ test.each(['running', 'stopped'])('collecting results show the stored detail wit
 test('composes the winner verdict once with tables, chart, data quality, round and previews', async () => {
   setup({ ...response, snapshot: { ...snapshot, exposures: { ...snapshot.exposures, armMismatch: 1 } } })
   const { container } = render(<ResultsBody id="xp/one" surface={surface} />)
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   expect(screen.queryByText('Shorter form is most likely to be best.')).toBeNull()
-  expect(screen.getByText('The main outcome improved compared with Original form.')).toBeTruthy()
+  // The finding line only repeated the headline, so it is gone.
+  expect(screen.queryByText('The main outcome improved compared with Original form.')).toBeNull()
+  expect(container.querySelector('.xp-results-chips')).toBeNull()
   expect(screen.getByText(/^Updated /)).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Registrations' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Completed lessons' })).toBeTruthy()
   expect(screen.getByText('Data quality')).toBeTruthy()
-  fireEvent.click(screen.getByText('Confidence interval over time'))
+  fireEvent.click(screen.getByText('Likely range over time'))
   expect(screen.getByRole('img').getAttribute('aria-label')).toContain('Registrations')
   expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
   expect(await screen.findByRole('button', { name: 'Preview Current variantA' })).toBeTruthy()
@@ -115,7 +119,7 @@ test('a scheduled round offers Recompute only after go-live', async () => {
 
 test.each([
   ['T5', 'Control is better. Decide for Control.', 'Control is best. Keep Control.'],
-  ['T6', 'Shorter form is worse; no variant is better. Decide for Control or restart without it.', 'No version beats Control, and Shorter form does worse. Keep Control.'],
+  ['T6', 'Shorter form is worse than Control, and no version did better. Decide for Control, or start a new round without it.', 'No version beats Control, and Shorter form does worse. Keep Control.'],
 ])('a running test with a renamed control renders the saved label for %s', async (name, headline, recommendation) => {
   const stored = fixture(name)
   const round = phaseFor(stored)
@@ -146,7 +150,7 @@ test.each([true, false])('actions and preflight are gated by manage: %s', async 
     fetcher.mockImplementation((url, init) => url.includes('/xp-experiments/') ? Promise.resolve(json({}, 403)) : original(url, init))
   }
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   expect(Boolean(screen.queryByRole('button', { name: 'Refresh results' }))).toBe(canManage)
   expect(Boolean(screen.queryByRole('button', { name: 'Decide' }))).toBe(canManage)
   expect(screen.queryAllByRole('button', { name: /Preview/ }).length > 0).toBe(canManage)
@@ -162,7 +166,7 @@ test('Recompute posts once during rapid clicks and refreshes the selected round'
     return json(response)
   })
   render(<ResultsBody id={1} surface={surface} />)
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   const button = screen.getByRole('button', { name: 'Refresh results' })
   act(() => { button.click(); button.click() })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
@@ -220,7 +224,7 @@ test('the shared Decide dialog keeps its selection and note while the body refre
   expect(group.value).toBe('control')
   expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
   await act(async () => finish(json(response)))
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   expect(screen.getByRole('dialog')).toBe(dialog)
   expect(group.value).toBe('control')
   expect((within(dialog).getByLabelText(/^Decision note/) as HTMLTextAreaElement).value).toBe('Keep this note')
@@ -263,7 +267,7 @@ test('rollouts have no Decide; decided tests retain their frozen decision findin
   setup({ experiment: response.experiment, phases, snapshot, decisionSnapshot: snapshot }, { ...doc, status: 'decided', decision: { phase: 1, winnerArm: 'variantA' } } as typeof doc)
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('heading', { name: 'Decided: Shorter form' })
-  expect(screen.getByText(snapshot.verdict.finding)).toBeTruthy()
+  expect(screen.getByText('Shorter form is winning: Registrations 12% higher (likely between 1% and 23%).')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
 })
 test('errors, missing and empty results render distinct states', async () => {
@@ -295,7 +299,8 @@ test.each(['variantA', null])('results-only readers see the actual decided winne
   fetcher.mockImplementation((url, init) => url.includes('/xp-experiments/') ? Promise.resolve(json({}, 403)) : original(url, init))
   render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
   await screen.findByRole('heading', { name: 'Decided: One page form' })
-  expect(screen.getByText(decisionSnapshot.verdict.finding)).toBeTruthy()
+  // The finding is worded from the frozen numbers; the decided winner is still the editor's choice.
+  expect(screen.getByText(recommendedArm ? 'Shorter form is winning: Registrations 12% higher (likely between 1% and 23%).' : decisionSnapshot.verdict.finding)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(false)
 })
@@ -303,7 +308,7 @@ test.each([true, false])('archived document status wins for managers; readers in
   const decision = { phase: snapshot.phase, winnerArm: 'variantA' }
   const fetcher = setup({ ...response, experiment: undefined, decision, decisionSnapshot: snapshot }, { ...doc, status: 'archived' })
   render(<ResultsBody id={1} surface={{ ...surface, canManage }} />)
-  const title = canManage ? snapshot.verdict.headline : 'Decided: Shorter form'
+  const title = canManage ? headline : 'Decided: Shorter form'
   expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: canManage ? 'Decided: Shorter form' : snapshot.verdict.headline })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull()
@@ -315,7 +320,9 @@ test('a decided test shows the frozen collecting finding without an action to ke
     { ...doc, status: 'decided', decision: { phase: phaseFor(collecting).phase, winnerArm: 'control' } } as typeof doc)
   render(<ResultsBody id="xp/one" surface={surface} />)
   await screen.findByRole('heading', { name: 'Decided: Original form' })
-  expect(screen.getByText('Collecting data.')).toBeTruthy()
+  // A decided round is over, so its frozen "collecting" result reads as stopped early.
+  expect(screen.getByText('Stopped before enough data was collected.')).toBeTruthy()
+  expect(screen.queryByText('Collecting data.')).toBeNull()
   expect(screen.queryByText(/Keep running|people needed in total/)).toBeNull()
 })
 
@@ -326,22 +333,22 @@ test('confidence chart starts collapsed and opens from its summary', async () =>
   const details = container.querySelector<HTMLDetailsElement>('.xp-chart-details')!
   expect(details.open).toBe(false)
   expect(details.hasAttribute('open')).toBe(false)
-  fireEvent.click(within(details).getByText('Confidence interval over time'))
+  fireEvent.click(within(details).getByText('Likely range over time'))
   expect(details.open).toBe(true)
   expect(screen.getByRole('img')).toBeTruthy()
 })
-test.each(['T4', 'T7-bayesian'])('%s tiles show stored exposures and days with a probability only for Bayesian results', async name => {
+test.each(['T4', 'T7-bayesian'])('%s shows only the chance-to-win tile, and only for Bayesian results', async name => {
   const snapshot = fixture(name)
   setup({ phases: [phaseFor(snapshot)], snapshot })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
+  // People and days are in the page header; tiles no longer repeat them.
   const tiles = container.querySelectorAll('.xp-stat-tile')
-  expect(tiles).toHaveLength(name === 'T4' ? 2 : 3)
-  expect(tiles[0]?.querySelector('.xp-stat-tile-value')?.textContent).toBe(snapshot.exposures.total.toLocaleString('en-US'))
-  expect(tiles[1]?.textContent).toMatch(/^Days\d+ of 28$/)
+  expect(tiles).toHaveLength(name === 'T4' ? 0 : 1)
+  expect(container.querySelector('.xp-stat-tile-label')?.textContent ?? null).toBe(name === 'T4' ? null : 'Chance to win')
   if (name !== 'T4') {
-    expect(tiles[2]?.querySelector('.xp-stat-tile-value')?.textContent).toBe('97.8%')
-    expect(tiles[2]?.querySelector('.xp-results-swatch')).toBeTruthy()
+    expect(tiles[0]?.querySelector('.xp-stat-tile-value')?.textContent).toBe('97.8%')
+    expect(tiles[0]?.querySelector('.xp-results-swatch')).toBeTruthy()
   }
   expect(container.textContent).not.toContain('Mean')
 })
@@ -352,7 +359,7 @@ test('a plain frequentist response omits both chance to win displays', async () 
   setup({ phases: [phaseFor(frequentist)], snapshot: frequentist })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  expect(container.querySelectorAll('.xp-stat-tile')).toHaveLength(2)
+  expect(container.querySelectorAll('.xp-stat-tile')).toHaveLength(0)
   expect(screen.queryByText('Chance to win')).toBeNull()
 })
 
@@ -363,7 +370,6 @@ test('results-only readers use the frozen plan without reading the manager docum
   const fetcher = setup({ phases: [round], snapshot: inconclusive })
   render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
   await screen.findByRole('heading', { name: /^No clear winner yet\. Keep running to the planned end \(/ })
-  expect(screen.getByText('1 of 28')).toBeTruthy()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/xp-experiments/'))).toBe(false)
 })
 
@@ -400,9 +406,8 @@ test.each([
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   const tiles = container.querySelectorAll('.xp-stat-tile-value')
-  expect(tiles[0]?.textContent).toBe(frozen ? '4,200' : '4,999')
-  expect(tiles[1]?.textContent).toBe(frozen ? '15 of 28' : '16 of 28')
-  expect(tiles[2]?.textContent).toBe(frozen ? '97.8%' : '71.0%')
+  expect(tiles).toHaveLength(1)
+  expect(tiles[0]?.textContent).toBe(frozen ? '97.8%' : '71.0%')
   const primary = screen.getByRole('table', { name: 'Registrations' })
   const variantRow = within(primary).getByRole('rowheader', { name: 'Shorter form' }).parentElement!
   const primaryCells = within(variantRow).getAllByRole('cell')
@@ -417,18 +422,20 @@ test.each([
   expect(within(gifts).getAllByText(frozen ? '0 capped at $100.00' : '9 capped at $300.00')).toHaveLength(3)
   expect(screen.getByText(frozen ? '3 ignored.' : '7 ignored.')).toBeTruthy()
   expect(screen.getByText(RESULTS_COPY.rapidBrowserEvents)).toBeTruthy()
-  expect(container.querySelector('.xp-results-chips')?.textContent).toContain(frozen ? 'OK' : 'Watch')
-  if (frozen) expect(screen.getByText(stored.verdict.finding)).toBeTruthy()
+  // The guardrail's table badges only a status that needs attention.
+  expect(guardrail.closest('.xp-results-block')?.querySelector('.xp-quality-chip')?.textContent ?? null).toBe(frozen ? null : 'Watch')
+  if (frozen) expect(screen.getByText('Shorter form is winning: 97% chance of being better.')).toBeTruthy()
   // The decision's numbers never move, so the page says why and offers no Recompute.
-  expect(container.querySelector('.xp-results-as-of')?.textContent ?? null).toEqual(frozen ? expect.stringMatching(/^· numbers from [A-Z][a-z]{2} \d{1,2}, \d{4}, used for the decision$/) : null)
+  expect(container.querySelector('.xp-results-as-of')?.textContent ?? null).toEqual(frozen ? expect.stringMatching(/^numbers from [A-Z][a-z]{2} \d{1,2}, \d{4}, used for the decision$/) : null)
   expect(screen.queryByRole('button', { name: 'Refresh results' }) === null).toBe(frozen)
-  if (status !== 'decided') expect(screen.getByRole('heading', { name: newest.verdict.headline })).toBeTruthy()
+  // The headline is worded from the newest stored numbers (71%), not the frozen ones.
+  if (status !== 'decided') expect(screen.getByRole('heading', { name: 'Shorter form is winning: 71% chance of being better.' })).toBeTruthy()
   for (const table of screen.getAllByRole('table')) {
     expect(table.parentElement?.getAttribute('aria-label')).toBe(table.querySelector('caption')?.textContent)
     expect(table.parentElement?.tabIndex).toBe(0)
   }
   // The confidence chart retains the endpoint's historical series.
-  fireEvent.click(screen.getByText('Confidence interval over time'))
+  fireEvent.click(screen.getByText('Likely range over time'))
   expect(screen.getByRole('img').querySelector('[data-series="variantA"] path')?.getAttribute('d')).toBeTruthy()
 })
 
@@ -439,9 +446,11 @@ test('shipping round keeps the newest snapshot even when a decision snapshot is 
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: String(rollout.phase) } })
-  await screen.findByRole('heading', { name: rollout.verdict.headline })
-  expect(container.querySelector('.xp-stat-tile-value')?.textContent).toBe(rollout.exposures.total.toLocaleString('en-US'))
-  expect(screen.getByRole('heading', { name: rollout.verdict.headline })).toBeTruthy()
+  const headline = 'Since shipping Shorter form: Registrations 12% higher than for people still seeing Original form (likely between 3% and 21%).'
+  await screen.findByRole('heading', { name: headline })
+  expect(container.querySelector('.xp-stat-tile-value')).toBeNull()
+  // The headline already says "Since shipping …", so the line above it is not repeated.
+  expect(container.querySelector('.xp-since-shipping')).toBeNull()
 })
 test.each([0, 1])('a rollout with a missing winner and %s mismatched beacons recommends a refresh once', async armMismatch => {
   const rollout = fixture('R3')
@@ -471,7 +480,7 @@ test('archived test initially requests the decision round rather than a newer ro
       : json({ phases, snapshot: url.includes('phase=1') ? snapshot : rollout }))
   render(<ResultsBody id={1} surface={surface} />)
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'Round' }) as HTMLButtonElement).value).toBe('1'))
-  await screen.findByRole('heading', { name: snapshot.verdict.headline })
+  await screen.findByRole('heading', { name: headline })
   expect(fetcher.mock.calls.some(([url]) => url.includes('phase=1'))).toBe(true)
 })
 test('reader sees the round but never the analysis method', async () => {
@@ -524,12 +533,27 @@ test('only the primary block emphasises the leader alongside guardrail and suppo
   expect(guardrail.querySelector('.is-lead')).toBeNull()
   expect(supporting.querySelector('.is-lead')).toBeNull()
 })
-test.each([['T7', 'Sequential'], ['T7-bayesian', 'Bayesian']])('manager sees %s analysis method in the meta row', async (name, method) => {
+test.each([['T7', 'sequential'], ['T7-bayesian', 'bayesian']] as const)('manager sees the %s analysis method in Data quality, not beside the round', async (name, method) => {
   const snapshot = fixture(name)
   setup({ phases: [phaseFor(snapshot)], snapshot })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  expect(container.querySelector('.xp-round-meta')?.textContent).toContain(method)
+  expect(container.querySelector('.xp-data-quality')?.textContent).toContain(RESULTS_COPY.methodNotes[method])
+  expect(container.querySelector('.xp-round-meta')?.textContent).not.toMatch(/Sequential|Bayesian/)
+})
+test('readers do not see the analysis method', async () => {
+  setup()
+  const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(container.querySelector('.xp-data-quality')?.textContent).not.toContain(RESULTS_COPY.methodNotes.sequential)
+})
+test('Refresh results sits beside the round picker in the verdict card', async () => {
+  setup()
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  const refresh = screen.getByRole('button', { name: 'Refresh results' })
+  expect(refresh.closest('.xp-verdict-meta')).toBe(container.querySelector('.xp-round-meta')!.parentElement)
+  expect(refresh.closest('.xp-results-refresh')?.textContent).toMatch(/Updated /)
 })
 test('readers see when a decided round was recorded, with no leading separator and no Recompute', async () => {
   const stored = fixture('T7-bayesian')
@@ -547,37 +571,40 @@ test('results renders the legacy goal fairness notice', async () => {
   expect(await screen.findByText(notice)).toBeTruthy()
 }, 5_000) // Measured 11 ms locally; cap exceeds 3×.
 
-test.each(['running', 'decided', 'archived'])('a %s round explains a click primary directly below its verdict', async status => {
-  const clickPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, clickGoal: true as const } : metric) }
+const clickPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, clickGoal: true as const } : metric) }
+const browserPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, browserWritable: true as const } : metric) }
+test.each(['running', 'stopped', 'decided', 'archived'])('a %s round mentions the click caution once, in Data quality', async status => {
   setup({ ...response, phases: [clickPhase] }, { ...doc, status })
   const { container } = render(<ResultsBody id={1} surface={surface} />)
-  const notice = await screen.findByText(RESULTS_COPY.clickPrimary)
-  const hero = container.querySelector('.xp-verdict-hero')
-  expect(hero).toBeTruthy()
-  expect(hero?.nextElementSibling).toBe(notice)
-  expect(hero?.contains(screen.getByText(METRICS_COPY.browserWritablePrimary))).toBe(true)
+  const notes = await screen.findAllByText(METRICS_COPY.clickPrimary)
+  expect(notes).toHaveLength(1)
+  expect(notes[0]!.closest('.xp-data-quality')).toBeTruthy()
+  expect(container.querySelector('.xp-verdict-hero')?.textContent).not.toMatch(/bots|browsers report/)
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  // A plain note never badges the panel.
+  expect(container.querySelector('.xp-data-quality summary .xp-quality-chip')).toBeNull()
 })
 
-test('a click supporting goal does not explain the primary verdict', async () => {
+test('a click supporting goal does not add the caution', async () => {
   setup({ ...response, phases: [{ ...phase, metrics: phase.metrics.map(metric => metric.role !== 'primary' ? { ...metric, clickGoal: true as const } : metric) }] })
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
-  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.clickPrimary)).toBeNull()
+  expect(screen.queryByText(RESULTS_COPY.browserBots)).toBeNull()
 })
 
-test('the verdict also explains browser reporting for a named primary goal', async () => {
-  const browserPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, browserWritable: true as const } : metric) }
+test('a browser-reported main goal gets the browser caution once, also for readers', async () => {
   setup({ ...response, phases: [browserPhase] })
   const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
-  const caveat = await screen.findByText(METRICS_COPY.browserWritablePrimary)
-  expect(container.querySelector('.xp-verdict-hero')?.contains(caveat)).toBe(true)
-  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
+  const notes = await screen.findAllByText(RESULTS_COPY.browserBots)
+  expect(notes).toHaveLength(1)
+  expect(notes[0]!.closest('.xp-data-quality')).toBeTruthy()
+  expect(container.querySelector('.xp-verdict-hero')?.textContent).not.toContain('bots')
+  expect(screen.queryByText(METRICS_COPY.clickPrimary)).toBeNull()
 })
 
-test('rounds with different primary sources show the click explanation only for the click round', async () => {
+test('rounds with different primary sources show the click caution only for the click round', async () => {
   const secondSnapshot = { ...snapshot, phase: 2 }
-  const clickPhase = { ...phase, metrics: phase.metrics.map(metric => metric.role === 'primary' ? { ...metric, clickGoal: true as const } : metric) }
   const phases = [clickPhase, phaseFor(secondSnapshot)]
   const fetcher = setup()
   const original = fetcher.getMockImplementation()!
@@ -586,16 +613,11 @@ test('rounds with different primary sources show the click explanation only for 
     : original(url, init))
   render(<ResultsBody id={1} surface={surface} />)
   await screen.findByRole('table', { name: 'Registrations' })
-  expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
-  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  expect(screen.queryByText(METRICS_COPY.clickPrimary)).toBeNull()
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '1' } })
-  expect(await screen.findByText(RESULTS_COPY.clickPrimary)).toBeTruthy()
-  expect(screen.getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(await screen.findByText(METRICS_COPY.clickPrimary)).toBeTruthy()
   changeField(screen.getByRole('combobox', { name: 'Round' }), { target: { value: '2' } })
-  await waitFor(() => {
-    expect(screen.queryByText(RESULTS_COPY.clickPrimary)).toBeNull()
-    expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
-  })
+  await waitFor(() => expect(screen.queryByText(METRICS_COPY.clickPrimary)).toBeNull())
 })
 
 test('results resolves placement warnings by page path and batched block ids and links their titles', async () => {

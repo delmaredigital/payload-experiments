@@ -2,18 +2,20 @@ import { GOAL_ROLES } from './metrics.js'
 import type { MetricUnavailableReason } from '../../types/reasons.js'
 
 export const RESULTS_COPY = {
-  tests: 'Tests', results: 'Results', test: 'Test', backToSetup: 'Back to setup',
-  days: 'Days', methods: { sequential: 'Sequential', bayesian: 'Bayesian' },
+  tests: 'Tests', results: 'Results', test: 'Test',
   asOfDecision: (date: string) => `numbers from ${date}, used for the decision`,
-  kinds: { binomial: 'yes/no', count: 'amount', revenue: 'amount' },
   qualityStates: { ok: 'OK', watch: 'Watch', problem: 'Problem' },
   qualityOK: 'No data quality problems found.', previews: 'Preview links',
-  clickPrimary: 'A click shows interest, not the result you want. Add that result, like a sign-up or a gift, as another goal to check that more clicks lead to more of it.',
+  browserBots: "Visitors' browsers report this goal, so bots can affect it. For big decisions, use a goal your server records.",
+  methodNotes: {
+    sequential: 'Checked with sequential testing, so you can look at results while the test runs.',
+    bayesian: "Checked with Bayesian analysis, which gives each version's chance of being better.",
+  },
   releasePages: 'Release pages',
   releasePagesBody: 'Every address shows its own page again. The result stays recorded.',
   you: 'you',
   group: 'Group', people: 'People', conversions: 'Conversions', average: 'Average', rate: 'Rate',
-  lift: 'Lift', ci: 'Confidence interval', adjustedCI: 'Adjusted confidence interval',
+  lift: 'Change', ci: 'Likely range', adjustedCI: 'Likely range (adjusted)',
   pValue: 'p-value', adjustedPValue: 'Adjusted p-value', chanceToWin: 'Chance to win', risk: 'Risk',
   comparison: 'Comparison', holdout: 'Measured, not compared',
   holdoutBaseline: 'Holdout · baseline', shippedGroup: 'the winner',
@@ -56,7 +58,37 @@ export const RESULTS_COPY = {
   empty: 'No results yet — the first results appear within the hour after Start.',
   retry: 'Retry', round: 'Round', recompute: 'Refresh results', recomputing: 'Refreshing…', updated: (time: string) => `Updated ${time}`, previousRound: 'Choose the latest test round to decide.',
   primary: GOAL_ROLES.primary, secondary: `${GOAL_ROLES.secondary} (not used for the decision)`, guardrail: GOAL_ROLES.guardrail,
-  chart: 'Confidence interval over time', noHistory: 'Not enough history yet.',
+  chart: 'Likely range over time', noHistory: 'Not enough history yet.',
+} as const
+
+/** Verdict wording shown on the results page and stored with new results.
+ * Numbers arrive already formatted; these sentences never round or re-sign them. */
+export const VERDICT_COPY = {
+  unavailable: (goal: string) => `Results can't be shown: ${goal} couldn't be read.`,
+  unavailableAction: 'Refresh results. If this keeps happening, contact a developer.',
+  dataProblem: "Data problem: visitors aren't being split the way you set.",
+  harm: (version: string, goal: string) => `Stop: ${version} is making ${goal} worse.`,
+  collecting: 'Collecting data.',
+  stoppedEarly: 'Stopped before enough data was collected.',
+  originalBetter: (control: string) => `${control} is better.`,
+  decideFor: (control: string) => `Decide for ${control}.`,
+  everyOtherWorse: 'Every other version did worse.',
+  worseNoneBetter: (versions: string, count: number, control: string) =>
+    `${versions} ${count === 1 ? 'is' : 'are'} worse than ${control}, and no version did better.`,
+  decideOrRestart: (control: string, count: number) =>
+    `Decide for ${control}, or start a new round without ${count === 1 ? 'it' : 'them'}.`,
+  severalWinners: (count: number, control: string, best: string) =>
+    `${count === 2 ? 'Both versions' : `All ${count} versions`} beat ${control}. ${best} improved ${count === 2 ? 'more' : 'the most'}, but they weren't compared with each other.`,
+  likelyWinner: (version: string, chance: string) => `${version} is winning: ${chance} chance of being better.`,
+  moreThan: (percent: string) => `more than ${percent}`,
+  winning: (version: string, change: string, range: string) => `${version} is winning: ${change} (likely between ${range}).`,
+  change: (goal: string, percent: string, higher: boolean) => `${goal} ${percent} ${higher ? 'higher' : 'lower'}`,
+  range: (low: string, high: string) => `${low} and ${high}`,
+  mixed: (better: string, worse: string) => `Mixed results: ${better} did better, ${worse} did worse.`,
+  mixedAction: 'Look at each version before deciding.',
+  noDifference: 'No clear difference found with this much data.',
+  sinceShipping: (winner: string, change: string, control: string, range: string) =>
+    `Since shipping ${winner}: ${change} than for people still seeing ${control} (likely between ${range}).`,
 } as const
 
 export const pagesReleasedCopy = (date: string, name?: string) => `Pages released ${date}${name ? ` by ${name}` : ''}`
@@ -87,10 +119,9 @@ export const ignoredCopy = (count: string) => `${count} ignored.`
 export const conflictCopy = (share: string) => `${share} with identity conflicts.`
 export const metricUnavailable = (name: string, reason: string) => `${name} ${RESULTS_COPY.unavailable[Object.hasOwn(RESULTS_COPY.unavailable, reason) ? reason as MetricUnavailableReason : 'source-failed']}`
 export const chartSummary = (metric: string, groups: string, from: string, to: string, changes: string[] = []) =>
-  `${metric}: lift and confidence intervals for ${groups}, ${from} to ${to}.${changes.length ? ` Content changed on ${new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' }).format(changes)}.` : ''}`
+  `${metric}: change and likely range for ${groups}, ${from} to ${to}.${changes.length ? ` Content changed on ${new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' }).format(changes)}.` : ''}`
 export const contentChangeTitle = (date: string) => `Content changed ${date} by an editor`
 
-export const daysOfPlan = (days: string, planned: string) => `${days} of ${planned}`
 
 /** Use the frozen control label in the fixed wording stored by older verdict writers. */
 export function verdictControlCopy(sentence: string, control: string): string {

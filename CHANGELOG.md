@@ -13,6 +13,22 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Changed
+
+- Results speak plain English. The headline now reads like "Shorter headline is winning: Clicks on Start free trial 60% higher (likely between 5% and 114%)." instead of "statistically better: +60% (CI +5% to +114%)". Results saved before this update are shown in the new wording too, built from their saved numbers: the verdict, the recommended version and every number stay exactly as they were. A saved result that lacks a number the new sentence needs keeps its old sentence.
+- In the results tables, "Lift" is now "Change" and "Confidence interval" is now "Likely range"; the chart is "Likely range over time". The "yes/no" and "amount" tags beside each goal are gone.
+- The results header shows one main action (usually Decide) and a "…" menu with every other action. "Refresh results" and its "Updated …" time sit next to the Round picker, so the header no longer jumps when results arrive. "Back to setup" is gone: the test's name in the breadcrumb links to its setup.
+- The results page repeats itself less: the People and Days cards are gone (both are in the header sentence; Bayesian tests keep "Chance to win"), and so are the guardrail tags under the verdict and the sentence that only restated the headline. When the headline already starts with "Since shipping …", the same words are no longer shown above it.
+- Data quality shows a badge only for Watch or Problem; when everything is fine it says "OK" in plain text. A must-not-get-worse goal that is fine no longer has an "OK" badge either. The analysis method (sequential or Bayesian) is explained in Data quality instead of beside the Round picker.
+- Click and browser-reported goals are mentioned once on the results page, in Data quality: "Clicks can include bots. For big decisions, use a goal your server records." The warning banner in the results header (shown twice on a stopped test) and the extra "A click shows interest…" paragraph are gone.
+- On phones, the results tables put the change right after the version name, so it can be read without scrolling sideways.
+
+#### Fixed
+
+- A test that was just stopped no longer says "Collecting data." on its results page. It reads "Stopped before enough data was collected." and keeps the counts of people and conversions it reached.
+
 ## [0.5.6] - 2026-12-23
 
 ### plugin
