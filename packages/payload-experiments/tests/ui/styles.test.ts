@@ -170,3 +170,38 @@ test('setup warnings have no stripe and only missing content has a badge', () =>
   expect(page).not.toMatch(/\.xp-content-chip(?:\.xp-content-ready)?\s*\{[^}]*background/)
   expect(page).toMatch(/\.xp-content-chip\.xp-content-empty\s*\{[^}]*background/)
 })
+
+test('the Configure test drawer aligns section numbers to their heading, wraps its rail, and hides its action bar behind an open confirmation', () => {
+  expect(rule('.xp-ui-section-head')).toContain('align-items: baseline')
+  const chrome = readFileSync(new URL('../../src/puck/editor/editor.chrome.css', import.meta.url), 'utf8')
+  expect(chrome).toMatch(/\.xp-configure-panel \.xp-test-rail-list \{[^}]*flex-wrap: wrap/)
+  expect(chrome).not.toMatch(/\.xp-configure-panel \.xp-test-rail-list \{[^}]*overflow-x/)
+  expect(chrome).toMatch(/\.xp-ui-drawer-body\[inert\] \.xp-configure-panel \.xp-test-readiness-bar \{ display: none; \}/)
+  // The shipped editor stylesheet is regenerated from these sources.
+  const editor = readFileSync(new URL('../../src/puck/editor/editor.css', import.meta.url), 'utf8')
+  expect(editor).toContain('.xp-ui-drawer-body[inert] .xp-configure-panel .xp-test-readiness-bar { display: none; }')
+  expect(editor).toMatch(/\.xp-ui-section-head \{[^}]*align-items: baseline/)
+})
+
+test('the breadcrumb stays on one line: a middle crumb truncates first, the first never shrinks', () => {
+  expect(rule('.xp-ui-breadcrumb ol')).toContain('flex-wrap: nowrap')
+  expect(rule('.xp-ui-breadcrumb li')).toContain('white-space: nowrap')
+  expect(rule('.xp-ui-breadcrumb li:first-child')).toContain('flex-shrink: 0')
+  expect(rule('.xp-ui-breadcrumb li:not(:first-child):not(:last-child)')).toContain('flex-shrink: 100')
+  expect(rule('.xp-ui-breadcrumb li:last-child:not(:first-child)')).toContain('flex-shrink: 0')
+  expect(rule('.xp-ui-breadcrumb li > a')).toContain('text-overflow: ellipsis')
+  expect(rule('.xp-ui-breadcrumb li > [aria-current]')).toContain('text-overflow: ellipsis')
+  // "Back to admin" keeps its full width beside the crumbs.
+  const surface = readFileSync(new URL('../../src/admin/surface/surface.css', import.meta.url), 'utf8')
+  expect(surface).toMatch(/\.xp-tests-shell-top > \.xp-ui-button \{[^}]*flex-shrink: 0/)
+  expect(surface).toMatch(/\.xp-tests-shell-top \.xp-ui-breadcrumb \{[^}]*min-width: 0/)
+})
+
+test('the Puck drawer lays out versions with the admin page columns, and the canvas note keeps its gap', () => {
+  const chrome = readFileSync(new URL('../../src/puck/editor/editor.chrome.css', import.meta.url), 'utf8')
+  // No drawer-only two-column grid that pushed "Share (%)" to the far edge.
+  expect(chrome).not.toMatch(/\.xp-configure-panel \.xp-version-(rows|grid-head|content|remove)/)
+  const page = readFileSync(new URL('../../src/testSurface/surface/test/testPage.css', import.meta.url), 'utf8')
+  expect(page).toMatch(/\.xp-versions-note \{ margin-block: 0 var\(--xp-space-4\); \}/)
+  expect(page).toMatch(/\.xp-version-rows \{ display: grid; grid-template-columns: minmax\(0, 1\.3fr\) var\(--xp-version-share-width\)/)
+})

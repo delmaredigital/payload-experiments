@@ -3,11 +3,11 @@ import { fetchAllDocs } from '../../../lib/fetchAllDocs.js'
 import { Select } from '../../../ui/Inputs.js'
 import { useId } from 'react'
 import { Button } from '../../../ui/Button.js'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { surfaceUrls } from '../../surfaceUrls.js'
 import type { SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
-import { METRICS_COPY, METRIC_KIND_LABELS } from '../../copy/metrics.js'
+import { METRICS_COPY } from '../../copy/metrics.js'
 import { isClickSource, validClickSource } from '../../../goals/key.js'
 import type { ClickKeysResult } from '../../../types/endpoints.js'
 import { createApi } from '../../api.js'
@@ -15,6 +15,8 @@ import { sourceFor } from '../../metricSource.model.js'
 import { reviewView } from '../../review/review.model.js'
 import { FieldErrors, ReadOnly, reasonFor, save, SelectEdit } from './fields.js'
 import { Section } from './Section.js'
+import { readinessCaveats } from '../readiness/readiness.model.js'
+import { Caveats } from '../readiness/Caveats.js'
 
 type Metric = { id: string | number; name: string; source: string }
 export function GoalSection({ test, surface, embedded = false }: SectionProps & { embedded?: boolean }) {
@@ -75,14 +77,9 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     }
   }, [embedded, loaded, metrics, reason, doc.metrics, test])
   const unknownGoal = loaded ? C.missingGoal : C.goalUnavailable
-  const options = metrics.map(metric => {
-    const kind = sourceFor(metric.source, surface.metricSources)?.kind
-    return { value: String(metric.id), label: `${metric.name} · ${kind ? METRIC_KIND_LABELS[kind] : metric.source}` }
-  })
-  const onPage = new Map(metrics.flatMap(metric => {
-    const found = isClickSource(metric.source) ? clickKeys.find(row => row.key === metric.source.slice(6)) : undefined
-    return found ? [[String(metric.id), `${metric.name} · ${found.label}`] as const] : []
-  }))
+  // A goal reads as its name on every screen of the test, editable or locked; the "On this page" group says where a click goal is.
+  const options = metrics.map(metric => ({ value: String(metric.id), label: metric.name }))
+  const onPage = new Set(metrics.flatMap(metric => isClickSource(metric.source) && clickKeys.some(row => row.key === metric.source.slice(6)) ? [String(metric.id)] : []))
   const chosen = [doc.metrics?.primary, ...(doc.metrics?.guardrails ?? []), ...(doc.metrics?.secondary ?? [])].filter(id => id != null).map(String)
   const visible = [...options]
   for (const id of chosen) if (!visible.some(option => option.value === id)) visible.push({ value: id, label: unknownGoal })
@@ -97,7 +94,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   const roleId = useId()
   const goalGroups = onPage.size ? [
     { options: [{ value: '', label: C.chooseGoal }] },
-    { label: C.clickPageGroup, options: visible.filter(option => onPage.has(option.value)).map(option => ({ ...option, label: onPage.get(option.value)! })) },
+    { label: C.clickPageGroup, options: visible.filter(option => onPage.has(option.value)) },
     { options: visible.filter(option => !onPage.has(option.value)) },
   ] : undefined
   const originalId = (value: string) => metrics.find(metric => String(metric.id) === value)?.id
@@ -122,6 +119,12 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   const primary = metrics.find(metric => String(metric.id) === String(doc.metrics?.primary))
   const primarySource = sourceFor(primary?.source, surface.metricSources)
   const kind = primarySource?.kind
+  // Goal warnings sit under the goal they concern, not in the action bar.
+  const goalCaveats = readinessCaveats(test, surface.adminRoute).filter(caveat => caveat.section === 'win')
+  const caveatsFor = (metricId: string | undefined) => goalCaveats.filter(caveat => caveat.metricId === metricId)
+  const primaryId = doc.metrics?.primary == null ? undefined : String(doc.metrics.primary)
+  const otherIds = new Set(otherGoals.map(option => option.value))
+  const looseCaveats = goalCaveats.filter(caveat => caveat.metricId === undefined || (caveat.metricId !== primaryId && !otherIds.has(caveat.metricId)))
   const baseline = test.preflight?.baseline && String(test.preflight.baseline.metricId) === String(doc.metrics?.primary)
     ? reviewView(test.preflight, { primaryMetricKind: kind }).baseline : null
   return <Section surface={surface} test={test} sectionId="win">
@@ -132,6 +135,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     <SelectEdit labelAction={<span className="xp-ui-button-group"><Button variant="link" size="sm" href={surfaceUrls.goals(surface.adminRoute, !reason ? { return: String(doc.id) } : undefined)}>{C.manageGoals}</Button></span>} label={C.goal} value={loaded && !primary ? '' : String(doc.metrics?.primary ?? '')} options={[{ value: '', label: C.chooseGoal }, ...visible]} groups={goalGroups} reason={reason} readOnlyValue={display(doc.metrics?.primary == null ? [] : [doc.metrics.primary])} onCommit={changePrimary} />
     {validClickSource(primary?.source) ? <p>{METRICS_COPY.clickPrimary}</p>
       : primarySource?.clientWritable && primarySource.kind !== 'revenue' ? <p>{METRICS_COPY.browserWritablePrimary}</p> : null}
+    <Caveats caveats={[...caveatsFor(primaryId), ...looseCaveats]} />
     {baseline ? <p>{primary?.name ? `${primary.name}: ` : ''}{baseline}</p> : null}
     <FieldErrors test={test} path="metrics.primary" />
     {otherGoals.length ? <details className="xp-other-goals" open={otherOpen} onToggle={event => setOtherOpen(event.currentTarget.open)}>
@@ -139,14 +143,15 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
       <div className="xp-other-goal-list">{otherGoals.map((option, index) => {
         const role = doc.metrics?.guardrails?.some(id => String(id) === option.value) ? 'guardrails'
           : doc.metrics?.secondary?.some(id => String(id) === option.value) ? 'secondary' : ''
-        const label = onPage.get(option.value) ?? option.label
-        if (reason) return <ReadOnly key={option.value} label={label} value={role === 'guardrails' ? C.mustNotWorsen : C.watch} />
-        return <Select key={option.value} id={`${roleId}-${index}`} label={label} value={role}
+        const label = option.label
+        const notes = <Caveats caveats={caveatsFor(option.value)} />
+        if (reason) return <Fragment key={option.value}><ReadOnly label={label} value={role === 'guardrails' ? C.mustNotWorsen : C.watch} />{notes}</Fragment>
+        return <Fragment key={option.value}><Select id={`${roleId}-${index}`} label={label} value={role}
           onChange={event => setRole(option.value, event.target.value)}>
           <option value="">{C.dontTrack}</option><option value="secondary">{C.watch}</option><option value="guardrails">{C.mustNotWorsen}</option>
-        </Select>
+        </Select>{notes}</Fragment>
       })}</div>
-      <p>{C.otherGoalsHelp}</p>
+      {!reason ? <p>{C.otherGoalsHelp}</p> : null}
       <FieldErrors test={test} path="metrics.guardrails" /><FieldErrors test={test} path="metrics.secondary" />
     </details> : null}
     {test.errors.metrics ? <p role="alert">{test.errors.metrics}</p> : null}

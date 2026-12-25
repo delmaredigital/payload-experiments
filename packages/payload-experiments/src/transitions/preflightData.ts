@@ -451,8 +451,8 @@ export async function preflightData<TUser extends { id: DocId }>(req: PayloadReq
     checks: checkStart(input),
     ...(e.schedule?.windows?.length && (e.schedule.timeZone || options.timeZone)
       ? { scheduleTimeZone: e.schedule.timeZone || options.timeZone } : {}),
-    ...(metric && browserWritableMetric(metric.source, options) ? { browserWritablePrimaryId: metric.id } : {}),
-    ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind) })) } : {}),
+    ...(metric && browserWritableMetric(metric.source, options) ? { browserWritablePrimaryId: metric.id, ...(metric.source.startsWith('click:') ? { browserWritablePrimaryClick: true as const } : {}) } : {}),
+    ...(input.goalContent ? { goalNotes: input.metrics.filter(m => m.source.startsWith('click:') && input.goalContent && !input.goalContent.skipped && !input.goalContent.unchecked.length && !input.goalContent.keys.some(k => `click:${k.key}` === m.source)).map(m => ({ metricId: m.id, message: OUTSIDE_GOAL(m.name, e.kind, e.status === 'draft' || e.status === 'stopped') })) } : {}),
     placements, ...(contentLocales ? { contentLocales } : {}), ...(e.kind === 'page' ? { pagePlacements } : {}), baseline, trafficPerDay, estimate: power,
   }
 }

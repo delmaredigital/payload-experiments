@@ -11,6 +11,7 @@ import T2 from '../../_fixtures/snapshots/T2.json'
 import T3 from '../../_fixtures/snapshots/T3.json'
 import T7 from '../../_fixtures/snapshots/T7.json'
 import T4 from '../../_fixtures/snapshots/T4.json'
+import T9 from '../../_fixtures/snapshots/T9.json'
 
 vi.mock('../../../src/testSurface/reload.js', () => ({ reloadPage: vi.fn() }))
 beforeEach(() => {
@@ -243,3 +244,23 @@ test.each([
   changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   expect(screen.getByText(reason)).toBeTruthy()
 }, 5_000) // Measured well under 1 s locally; cap exceeds 3×.
+
+test('with no clear winner the dialog cautions once, before and after a version is chosen', async () => {
+  const round = { phase: 1, phaseKind: 'test', startedAt: '2026-10-01T00:00:00Z', endedAt: null,
+    metrics: [{ metricId: 'registrations', name: 'Registrations', kind: 'binomial', role: 'primary' }],
+    arms: [{ key: 'control', label: 'Original form', kind: 'control' }, { key: 'variantA', label: 'Shorter form', kind: 'variant' }] }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [round], snapshot: T9 })))
+  render(<DecideDialog apiRoute="/api" id={1} phase={1} arms={arms} onClose={vi.fn()} />)
+  const caution = 'No clear winner yet. Shorter form is ahead, but this could be chance.'
+  expect((await screen.findByText(caution)).closest('.xp-ui-banner--warning')).toBeTruthy()
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
+  expect(screen.getAllByText(caution)).toHaveLength(1)
+  expect(screen.queryByText("The results don't recommend a version yet.")).toBeNull()
+})
+test('with no clear winner and no version ahead the dialog says it is a judgment call', async () => {
+  const round = { phase: 1, phaseKind: 'test', startedAt: '2026-10-01T00:00:00Z', endedAt: null, metrics: [],
+    arms: [{ key: 'control', label: 'Original form', kind: 'control' }, { key: 'variantA', label: 'Shorter form', kind: 'variant' }] }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [round], snapshot: T9 })))
+  render(<DecideDialog apiRoute="/api" id={1} phase={1} arms={arms} onClose={vi.fn()} />)
+  expect(await screen.findByText('No clear winner yet, so this is a judgment call.')).toBeTruthy()
+})

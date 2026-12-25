@@ -11,6 +11,11 @@ export const RESULTS_COPY = {
     sequential: 'Checked with sequential testing, so you can look at results while the test runs.',
     bayesian: "Checked with Bayesian analysis, which gives each version's chance of being better.",
   },
+  /** The same notes once the round is over: nothing is still running. */
+  methodNotesEnded: {
+    sequential: "Checked with sequential testing, so looking at results during the test didn't skew them.",
+    bayesian: "Checked with Bayesian analysis, which gives each version's chance of being better.",
+  },
   releasePages: 'Release pages',
   releasePagesBody: 'Every address shows its own page again. The result stays recorded.',
   you: 'you',
@@ -39,6 +44,8 @@ export const RESULTS_COPY = {
   identityNext: 'Check identity linking at sign-in and registration.',
   tooFew: 'Too few people have seen the compared groups.',
   tooFewNext: 'Keep collecting results until each compared group reaches the planned minimum.',
+  /** A round that is over collects nothing more, so there is no next step. */
+  tooFewEnded: 'Too few people saw the compared groups to give a clear answer.',
   layerFull: 'The layer has fewer slices reserved than the requested allocation.',
   layerNext: 'Free up room in the layer to include more people.',
   unavailable: {
@@ -56,6 +63,8 @@ export const RESULTS_COPY = {
   refreshing: 'Refreshing…', retryPreview: 'Retry preview links',
   forbidden: "You don't have access to results.",
   empty: 'No results yet — the first results appear within the hour after Start.',
+  /** A scheduled test; the page header already says when it starts. */
+  notStarted: 'Results appear after the test starts.',
   retry: 'Retry', round: 'Round', recompute: 'Refresh results', recomputing: 'Refreshing…', updated: (time: string) => `Updated ${time}`, previousRound: 'Choose the latest test round to decide.',
   primary: GOAL_ROLES.primary, secondary: `${GOAL_ROLES.secondary} (not used for the decision)`, guardrail: GOAL_ROLES.guardrail,
   chart: 'Likely range over time', noHistory: 'Not enough history yet.',

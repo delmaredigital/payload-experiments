@@ -8,6 +8,8 @@ const ROWS = [['5.5rem', 'small'], ['6rem', 'line'], ['8rem', 'line']] as const
 /**
  * The results while they load: the verdict card (headline, one line, the round row) and the main goal's
  * table, built from the results classes. `meta: false` leaves out the round row when the real one is on screen.
+ * One shape for every status: a running card's headline wraps to a second line where an ended card has a
+ * reason line, so both land at about the same height and the table below doesn't jump.
  */
 export function ResultsSkeleton({ meta = true }: { meta?: boolean }) {
   return <Skeleton label={C.loading} className="xp-results">

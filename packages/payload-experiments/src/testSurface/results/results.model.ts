@@ -14,7 +14,7 @@ import {
   RESULTS_COPY, VERDICT_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
   ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
 } from '../copy/results.js'
-import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
+import { MISSING, formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
 import { isLegacySnapshot, type DisplaySnapshot } from './snapshot.js'
 
@@ -64,10 +64,14 @@ export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, wi
 }
 
 /** Plain notes for the Data quality panel: never a badge, never opens the panel. */
-export function qualityNotes({ method, clickGoal, browserWritable }: { method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean }): string[] {
+export function qualityNotes({ method, clickGoal, browserWritable, ended = false }: {
+  method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean
+  /** The round is over (stopped, decided or archived): the notes speak in the past. */
+  ended?: boolean
+}): string[] {
   return [
     ...(clickGoal ? [METRICS_COPY.clickPrimary] : browserWritable ? [RESULTS_COPY.browserBots] : []),
-    ...(method ? [RESULTS_COPY.methodNotes[method]] : []),
+    ...(method ? [(ended ? RESULTS_COPY.methodNotesEnded : RESULTS_COPY.methodNotes)[method]] : []),
   ]
 }
 
@@ -107,18 +111,27 @@ export interface ArmRow {
 }
 export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapshot; phase: PhaseSummary; metricId: DocId }): ArmRow[] {
   const metric = snapshot.metrics.find(metric => metric.metricId === metricId)
+  const people = (key: string) => metric?.perArm.find(arm => arm.arm === key)?.n ?? snapshot.exposures.perArm[key]
+  // Only a stored zero counts as "nobody yet"; a count the snapshot lacks keeps its stored values.
+  const nobody = (key: string | undefined) => key !== undefined && people(key) === 0
+  // A test compares with the Original; a rollout with the holdout.
+  const baselineKey = phase.arms.find(arm => arm.kind === (snapshot.phaseKind === 'rollout' ? 'holdout' : 'control'))?.key
   return phase.arms.map(group => {
     const arm = metric?.perArm.find(arm => arm.arm === group.key)
-    const cell = cappedCell({ metric: metric ?? phase.metrics.find(metric => metric.metricId === metricId) ?? { metricId, kind: 'count' }, arm, caps: snapshot.params.caps })
+    const empty = nobody(group.key)
+    const computed = cappedCell({ metric: metric ?? phase.metrics.find(metric => metric.metricId === metricId) ?? { metricId, kind: 'count' }, arm, caps: snapshot.params.caps })
+    // A group nobody has seen has no rate yet: "—", never "0.0%" (display only; stored numbers are untouched).
+    const cell = empty ? { statistic: MISSING, ...(computed.notice ? { notice: computed.notice } : {}) } : computed
     const row: ArmRow = {
-      key: group.key, label: group.label, n: formatCount(arm?.n ?? snapshot.exposures.perArm[group.key]),
+      key: group.key, label: group.label, n: formatCount(people(group.key)),
       rate: cell.statistic,
       value: metric?.kind === 'binomial' ? formatCount(arm?.converters) : cell.statistic, capped: cell,
     }
     if (group.kind === 'holdout') return { ...row, baseline: snapshot.phaseKind === 'rollout' ? RESULTS_COPY.holdoutBaseline : RESULTS_COPY.holdout }
     if (group.kind === 'control' && snapshot.phaseKind === 'test') return { ...row, baseline: group.label }
     const comparison = metric?.comparisons.find(comparison => comparison.arm === group.key)
-    if (!comparison) return row
+    // No change can be read until both this group and the one it is compared with have people.
+    if (!comparison || empty || nobody(baselineKey)) return row
     row.lift = formatPercent(comparison.lift, true)
     if (snapshot.method === 'bayesian' && Number.isFinite(comparison.chanceToWin)) row.chanceToWin = formatPercent(comparison.chanceToWin)
     const common = { ci: formatCI(comparison.ci), significance: RESULTS_COPY.significance[comparison.significant] }
@@ -158,6 +171,8 @@ export interface ResultsContext {
   inLayer?: boolean; layerSlices?: number | readonly number[]; allocation?: number
   /** Whether this screen has a Refresh results button (see RefreshMode). */
   refresh?: RefreshMode
+  /** The round is over, so nothing is still being collected. */
+  ended?: boolean
 }
 function comparedKeys(snapshot: DisplaySnapshot, phase?: PhaseSummary): string[] {
   return phase ? phase.arms.filter(arm => arm.kind !== 'holdout' || snapshot.phaseKind === 'rollout').map(arm => arm.key)
@@ -181,7 +196,9 @@ export function collectingLine({ snapshot, phaseKind }: RoundLineInput, ctx: Res
   )
 }
 
-export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[] }
+export interface DataQualityItem { id: string; message: string; detail?: string; nextStep: string; href?: string; shares?: string[]
+  /** How much it needs attention, when the item's kind alone does not say (see DataQualityPanel). */
+  quality?: 'ok' | 'watch' | 'problem' }
 export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {}): DataQualityItem[] {
   const items: DataQualityItem[] = (snapshot.health ?? []).map(item => {
     if (item.code === 'cohort-no-exposures') return { id: item.code, message: COHORT_COPY.noExposures, nextStep: '' }
@@ -220,7 +237,8 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
   })
   if (isLegacySnapshot(snapshot) ? legacyTooFew(snapshot)
     : snapshot.verdict.code === 'collecting' || snapshot.verdict.code === 'rollout-collecting') items.push({
-    id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext,
+    // Too few people early in a running round is normal, not an exception: no badge.
+    id: 'too-few', ...(ctx.ended ? { message: RESULTS_COPY.tooFewEnded, nextStep: '' } : { message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext, quality: 'ok' as const }),
   })
   const slices = typeof ctx.layerSlices === 'number' ? ctx.layerSlices : ctx.layerSlices?.length
   if (ctx.inLayer && slices !== undefined && ctx.allocation !== undefined && slices < ctx.allocation) items.push({

@@ -2,7 +2,9 @@ import type { MetricSource } from '../../types/contracts.js'
 import { atLeast, atMost, intervalCopy } from '../copy/results.js'
 
 const locale = 'en-US'
-const missing = '—'
+/** The one mark for a cell with no value; the results tables give it one muted style. */
+export const MISSING = '—'
+const missing = MISSING
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const minus = (value: string) => value.replace(/-/g, '−')
 
@@ -14,11 +16,12 @@ export function formatNumber(value: number | null | undefined): string {
   return finite(value) ? minus(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)) : missing
 }
 
-/** Increase precision near zero so a finite, nonzero bound never loses its sign. */
+/** One decimal everywhere, so a range never mixes precisions ("−0.9% to +101.6%"). Only a finite,
+ * nonzero value that one decimal would show as 0.0% gets more digits, so it never loses its sign. */
 export function formatPercent(value: number | null | undefined, signed = false): string {
   if (!finite(value)) return missing
   const magnitude = Math.abs(value) * 100
-  const digits = magnitude > 0 ? Math.max(1, 1 - Math.floor(Math.log10(magnitude))) : 1
+  const digits = magnitude >= 0.05 || magnitude === 0 ? 1 : 1 - Math.floor(Math.log10(magnitude))
   const options: Intl.NumberFormatOptions = digits > 20
     ? { style: 'percent', notation: 'scientific', maximumSignificantDigits: 3 }
     : { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: digits }

@@ -4,7 +4,7 @@ export const GOALS_COPY = {
   slugRule: CLICK_GOAL_COPY.slugRule, duplicateSlug: CLICK_GOAL_COPY.duplicateSlug,
   title: 'Goals', goal: 'Goal', newGoal: 'New goal', name: 'Name', source: 'Measured by', directionColumn: 'Better when',
   nameRequired: 'Enter a name for this goal.',
-  direction: 'Which is better?', more: 'More', less: 'Less', increase: 'More is better', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
+  direction: 'Which is better?', more: 'More', less: 'Less', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
   showLess: 'Show less',
   inUse: 'In use', unused: 'Not used yet', empty: 'No goals yet. A goal is what a test tries to improve.',
   loading: 'Loading goals…', loadError: "Couldn't load goals. Try again.", retry: 'Try again',
@@ -21,12 +21,11 @@ export const GOALS_COPY = {
   backToTest: 'Back to the test', useGoal: 'Use this goal', search: 'Search goals', clearSearch: 'Clear search',
   roles: { primary: 'Main goal', secondary: 'Also tracked', guardrails: 'Must not get worse' },
   fields: 'Goal details', deleteTitle: 'Delete this goal?', deleteBody: 'This cannot be undone.', confirmDelete: 'Delete',
-  thoseTests: 'those tests', deleteLockedEnd: ' first.',
+  deleteLockedStart: 'To delete this goal, first remove it from ', thoseTests: 'the tests that use it', deleteLockedEnd: '.',
 } as const
 
 export function goalUsedBy(count: number) { return `Used by ${count} ${count === 1 ? 'test' : 'tests'}` }
 
-export function goalDeleteLockedStart(count: number) { return `${goalUsedBy(count)}. Remove it from ` }
 export function goalsNoMatches(search: string) { return `No goals match “${search}”.` }
 
 export function goalShowAll(count: number) { return `Show all ${count}` }

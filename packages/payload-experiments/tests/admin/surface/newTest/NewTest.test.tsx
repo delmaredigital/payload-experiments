@@ -36,12 +36,28 @@ test('offers only configured cards with host descriptions, and a useful empty st
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
 })
-test('a setting alone goes straight to selection and Back leaves the wizard', () => {
+test('a setting alone goes straight to selection with no Back to a step that was skipped', () => {
   render(<NewTest surface={surface} />)
   expect(screen.getByRole('radio', { name: /Welcome message/ })).toBeTruthy()
   expect(screen.queryByText('What do you want to test?')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+  // The name step still steps back to the setting.
+  nameStep()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-  expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
+  expect(screen.getByRole('radio', { name: /Welcome message/ })).toBeTruthy()
+})
+test('a block-only site opens the page list without the skipped step’s heading, a Back, or an editor name on every row', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ docs: [{ id: 1, title: 'Welcome', address: '/welcome', editor: 'puck', editorUrl: '/editor/1', status: 'published' }], hasNextPage: false })))
+  render(<NewTest surface={{ ...surface, flagPoints: [] }} blockPageCollections={[pages]} />)
+  const row = await screen.findByRole('link', { name: /Welcome/ })
+  expect(screen.queryByRole('heading', { name: 'A block on a page' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+  expect(row.textContent).not.toContain(PAGE_COPY.puckEditor)
+})
+test('pages that can use either editor still name the editor on each row', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ docs: [{ id: 1, title: 'Welcome', address: '/welcome', editor: 'puck', editorUrl: '/editor/1', status: 'published' }], hasNextPage: false })))
+  render(<NewTest surface={{ ...surface, flagPoints: [] }} blockPageCollections={[{ ...pages, editors: ['puck', 'blocks'] }]} />)
+  expect((await screen.findByRole('link', { name: /Welcome/ })).textContent).toContain(PAGE_COPY.puckEditor)
 })
 test('single-editor page types show only their own steps and link to the editor', async () => {
   const fetcher = vi.fn(async (url: string) => response({ docs: url.includes('stories')

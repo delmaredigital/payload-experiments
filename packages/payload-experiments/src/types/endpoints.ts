@@ -50,6 +50,8 @@ export type PreflightResult = {
   goalNotes?: Array<{ metricId: DocId; message: string }>
   /** Advisory only. This does not affect Start readiness. */
   browserWritablePrimaryId?: DocId
+  /** Advisory only: that browser-written main goal is a click goal, so the shorter click wording applies. */
+  browserWritablePrimaryClick?: true
   checks: Array<{ code: ReadinessCode; ok: boolean; detail?: unknown; warning?: boolean }>
   pagePlacements?: Array<{ arm: string; path: string; collection?: string; id?: DocId | null; title?: string; published: boolean; slug?: string; url?: string; editorUrl?: string }>
   placements: Array<{ collection: string; id: DocId; title: string; locales?: string[]; allLocales?: true; localeCodes?: string[]; slotCount?: number; url?: string; editorUrl?: string; slots?: Record<ArmSlot, number>; partlyFilledSlots?: ArmSlot[]; ok: boolean; detail?: string }>
@@ -87,7 +89,9 @@ export interface PhaseSummary extends RoundTiming {
   plannedDurationDays?: number
   cohortSummaries?: string[]
   arms: Array<{ key: string; label: string; kind: ArmKind }>
-  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
+  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history'
+    /** Only a goal where less is better says so; more is better is the usual case. */
+    direction?: 'decrease' }>
 }
 export type ResultsResponse = {
   /** Filled by the results endpoint from CORE-48: what a results reader may see about the test. */

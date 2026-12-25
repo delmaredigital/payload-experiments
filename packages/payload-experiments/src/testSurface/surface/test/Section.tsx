@@ -23,7 +23,9 @@ export function Section({ test, sectionId, children, surface }: { test: TestDocA
   const notice = reason && reason !== pageNote ? <p className="xp-ui-help xp-section-lock">{reason}</p> : null
   const setup = test.doc?.status === 'draft' || test.doc?.status === 'stopped'
   const blocked = setup && sectionBlocked(test, sectionId)
-  const blockers = setup && test.doc ? blockingSteps(test.preflight, surface ? pageReadinessContext(test.doc, test.preflight, surface) : test.doc).filter(step => step.section === sectionId) : []
+  // A failed readiness read is shown once, in the action bar beside its Try again.
+  const blockers = setup && test.doc ? blockingSteps(test.preflight, surface ? pageReadinessContext(test.doc, test.preflight, surface) : test.doc)
+    .filter(step => step.section === sectionId && step.sentence !== test.preflightRead?.message) : []
   const blockerLines = blockers.map((step, index) => <p className="xp-ui-error xp-test-blocker" key={`${step.code}-${index}`}><span aria-hidden="true">⊗ </span>{step.sentence}</p>)
   if (setup && sectionId === 'advanced' && hasAdvancedError) blockerLines.push(<p className="xp-ui-error xp-test-blocker" key="advanced-validation"><span aria-hidden="true">⊗ </span>{fixFieldsNext(C.sections.advanced)}</p>)
   if (sectionId === 'advanced') return <details open={open} onToggle={event => setOpen(event.currentTarget.open)} className={`xp-test-advanced${blocked ? ' xp-ui-section--blocked' : ''}`} id="section-advanced">

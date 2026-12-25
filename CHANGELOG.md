@@ -7,6 +7,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### stats
+
+#### Changed
+
+- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
+## [0.20.0-next.5] - 2026-12-25
+
 ### plugin
 
 #### Fixed
@@ -21,7 +29,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Changed
 
 - The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
-- Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. Back returns to the kind choice, or to Tests when there is only one kind.
+- Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. With only one kind there is no Back button on the next step, and a page row names its editor only when the page type has two.
 - New goals fill in their short name from the name you type. The short name now sits under Advanced for every kind of goal and stays fixed once the goal is saved, which a help line under it now says; its rules are unchanged.
 - The goal form asks "Which is better?" with More or Less, instead of "Better when it goes".
 - A goal's page lists the tests that use it with their status as plain text, and the header no longer repeats how many tests use it.
@@ -41,20 +49,38 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the results tables, "Lift" is now "Change" and "Confidence interval" is now "Likely range"; the chart is "Likely range over time". The "yes/no" and "amount" tags beside each goal are gone.
 - The results header shows one main action (usually Decide) and a "…" menu with every other action. "Refresh results" and its "Updated …" time sit next to the Round picker, so the header no longer jumps when results arrive. "Back to setup" is gone: the test's name in the breadcrumb links to its setup.
 - The results page repeats itself less: the People and Days cards are gone (both are in the header sentence; Bayesian tests keep "Chance to win"), and so are the guardrail tags under the verdict and the sentence that only restated the headline. When the headline already starts with "Since shipping …", the same words are no longer shown above it.
-- Data quality shows a badge only for Watch or Problem; when everything is fine it says "OK" in plain text. A must-not-get-worse goal that is fine no longer has an "OK" badge either. The analysis method (sequential or Bayesian) is explained in Data quality instead of beside the Round picker.
+- Data quality shows a badge only for Watch or Problem; when everything is fine it says "OK" in plain text. A must-not-get-worse goal that is fine no longer has an "OK" badge either. The analysis method (sequential or Bayesian) is explained in Data quality instead of beside the Round picker. Too few people early in a running test is normal, so it gets no badge and the panel starts closed; once a round has ended it shows Watch once, on the panel heading, and the guardrail's "Too little data" tag appears only then.
 - Click and browser-reported goals are mentioned once on the results page, in Data quality: "Clicks can include bots. For big decisions, use a goal your server records." The warning banner in the results header (shown twice on a stopped test) and the extra "A click shows interest…" paragraph are gone.
 - On phones, the results tables put the change right after the version name, so it can be read without scrolling sideways.
 - While a screen loads, it shows gray placeholder bars in the shape of what is coming (rows on Tests and Goals, the section list and cards on a test, the verdict card and a table on results) instead of a "Loading…" line, so the content takes their place without moving. Results load in one step instead of showing the header first, and the title and breadcrumb show a bar rather than "Test" or "Goal" until the name loads. A new goal's form appears at once, and the Goals list's placeholder rows leave out the … button for people who can't manage goals. Screen readers still hear "Loading tests…" and the like, and the bars hold still if your system asks for reduced motion.
 - Refreshing results keeps the current numbers in place; "Refreshing…" is no longer a line that pushes the page down (screen readers still hear it).
 - The results header holds still: "Edit on page" is there from the first frame, and while a status change is being checked the main action and the "…" menu stay in place, disabled, instead of disappearing. The test kind and routine statuses such as Running or Stopped are plain gray text ("Page block · Running"); only Paused and Needs attention keep a badge.
 
+- In the results tables, a group nobody has seen yet shows a gray "—" instead of 0.0%, and every empty cell uses the same gray dash.
+- A stopped, decided or archived round's results read in the past tense, without advice to keep collecting. Refresh results disappears once the numbers can no longer change (24 hours after the round ends, when late events stop counting).
+- A scheduled test's results page says "Results appear after the test starts." instead of showing an empty Round picker.
+- The results loading placeholder is the height of the card that replaces it, and the header keeps a space for the people count, so nothing moves when results arrive.
+- On phones, the test page header keeps the test type and status together under the title.
+- A goal's page shows each test's status the way the Tests list does, so a test that starts later reads Scheduled.
+- Goals are described in plain words: "once per person" and "every time" replace "Yes/no" and "Count", and the test page shows a goal by its name alone. Only "Less is better" is spelled out, since more is the usual case.
+- Actions that can't be used are hidden instead of shown grayed out: "Let more people in" is gone once everyone takes part, and a goal in use has no Delete button, just a line saying to remove it from its tests first. Goals are deleted from their own page; the Goals list no longer has a delete menu.
+- The setup page's bottom bar holds only the status and the actions. Notes that don't block starting, such as a click goal outside the test's block, sit in the section they concern; setup problems are written once, in their section, with one "Fix N things before you can start" link in the bar. "Refresh readiness" is now "Check again".
+- "You can delete this test after it is archived." appears only next to Archive.
+- The goal section of a running test no longer shows its own lock hint or the "Choose Must not get worse…" instruction, which can't be followed while it is locked.
+- In Puck's Configure test drawer, section numbers line up with their headings, the section list wraps instead of being cut off, and the action bar is hidden while a confirmation is open.
+- The Add a goal dialog drops its two help lines, and Start shows a single bots note as one plain sentence, the short one for click goals.
+- A goal's page has the same Tests › Goals trail while it loads and once it has loaded.
+- The readiness response has a new optional field, `browserWritablePrimaryClick`, set when the main goal is a click goal that visitors' browsers report.
+
+- The Decide dialog says when there is no clear winner yet, naming the version that is ahead, if any, and that it could be chance.
+- Changes and likely ranges in the results tables use one decimal throughout ("−0.9% to +101.6%" instead of "−0.87% to +101.6%").
+- The Goals list shows how a goal counts only when it is "Every time" or "Amount".
+- The test page and results headers show the test type and status with the same separator, and on phones the breadcrumb stays on one line, shortening the middle step if needed.
+- In Puck's Configure test drawer, the Versions section uses the same columns as the test page.
+- A running test's click-goal note no longer says the test can still start.
+- Round summaries from the results endpoint include `direction: 'decrease'` on less-is-better goals.
+
 Migration impact: none.
-
-### stats
-
-#### Changed
-
-- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
 ## [0.20.0-next.4] - 2026-12-23
 

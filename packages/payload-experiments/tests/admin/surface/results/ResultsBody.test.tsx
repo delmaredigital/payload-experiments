@@ -138,16 +138,35 @@ test('pause duration and schedule population appear together in Data quality', a
   expect(quality.getByText('Results describe visitors on weekends, 9 AM–9 PM ET.')).toBeTruthy()
 })
 
-test('a scheduled round offers Recompute only after go-live', async () => {
+test('a scheduled round is one plain line with no round picker, and offers Refresh only after go-live', async () => {
   const start = Date.parse('2026-12-18T14:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
-  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
-  const { rerender } = render(<ResultsBody id="future-round" surface={surface} />)
-  await screen.findByText(/No results yet/)
+  const fetcher = setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  const live = { ...doc, startedAt: new Date(start).toISOString() } as never
+  const { container, rerender } = render(<ResultsBody id="future-round" surface={surface} liveDocument={live} />)
+  // No skeleton for results that cannot exist yet.
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/results'))).toBe(true))
+  await act(async () => {})
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByText(/No results yet|within the hour/)).toBeNull()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
   expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
   clock.mockReturnValue(start)
-  rerender(<ResultsBody id="future-round" surface={surface} />)
+  rerender(<ResultsBody id="future-round" surface={surface} liveDocument={live} />)
+  expect(await screen.findByText(/No results yet/)).toBeTruthy()
+  expect(screen.queryByText(RESULTS_COPY.notStarted)).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
   expect(screen.getByRole('button', { name: RESULTS_COPY.recompute })).toBeTruthy()
+})
+test('without the test document, a scheduled round still settles on the plain line', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  render(<ResultsBody id="future-round" surface={{ ...surface, canManage: false }} />)
+  expect(await screen.findByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
 })
 
 test.each([
@@ -737,3 +756,104 @@ test('the page\'s own readiness read gives Edit on page from the first frame, an
   const decide = screen.getByRole('button', { name: 'Decide' }) as HTMLButtonElement
   expect(decide.disabled).toBe(true)
 }, 5_000) // Measured well under 1 s locally; cap exceeds 3×.
+
+test('too few people in a running round is normal: no badge anywhere, and Data quality starts closed', async () => {
+  const collecting = fixture('T4')
+  setup({ experiment: response.experiment, phases: [phaseFor(collecting)], snapshot: collecting }, doc)
+  const { container } = render(<ResultsBody id={1} surface={surface} />)
+  await screen.findByRole('table', { name: 'Registrations' })
+  const quality = container.querySelector<HTMLDetailsElement>('.xp-data-quality')!
+  expect(quality.open).toBe(false)
+  expect(quality.querySelector('summary')?.textContent).toBe('Data qualityOK')
+  expect(within(quality).getByText(RESULTS_COPY.tooFew)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.tooFewNext)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.methodNotes.sequential)).toBeTruthy()
+  // The guardrail is still filling up, which is expected while the round runs.
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+  expect(screen.queryByText(RESULTS_COPY.guardrails.insufficient)).toBeNull()
+})
+
+const stoppedAt = '2026-10-30T20:00:00.000Z'
+function stoppedRound(computedAt: string, status = 'stopped') {
+  const collecting = { ...fixture('T4-stopped'), computedAt }
+  setup({ experiment: { ...response.experiment!, status: status as 'stopped' }, phases: [{ ...phaseFor(collecting), endedAt: stoppedAt }], snapshot: collecting }, { ...doc, status })
+  return render(<ResultsBody id={1} surface={surface} />)
+}
+test.each(['stopped', 'archived'])('a %s round speaks in the past, with nothing left to collect and one badge', async status => {
+  const { container } = stoppedRound('2026-10-30T21:00:00.000Z', status)
+  await screen.findByRole('table', { name: 'Registrations' })
+  const quality = container.querySelector<HTMLDetailsElement>('.xp-data-quality')!
+  expect(container.textContent).not.toContain(RESULTS_COPY.tooFewNext)
+  expect(container.textContent).not.toContain(RESULTS_COPY.methodNotes.sequential)
+  expect(within(quality).getByText(RESULTS_COPY.tooFewEnded)).toBeTruthy()
+  expect(within(quality).getByText(RESULTS_COPY.methodNotesEnded.sequential)).toBeTruthy()
+  expect(container.textContent).not.toMatch(/keep collecting|while the test runs/i)
+  // One signal: the heading's badge, not a second one on its only row.
+  expect(quality.open).toBe(true)
+  expect(quality.querySelectorAll('.xp-quality-chip')).toHaveLength(1)
+  expect(quality.querySelector('summary .xp-quality-chip')?.textContent).toBe('Watch')
+  // A guardrail that ended without enough data is worth saying.
+  expect(screen.getByText(RESULTS_COPY.guardrails.insufficient).classList.contains('xp-quality-chip')).toBe(true)
+})
+test('a stopped round keeps Refresh results during the late-beacon grace, while its results can still change', async () => {
+  stoppedRound('2026-10-31T19:00:00.000Z')
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.getByRole('button', { name: 'Refresh results' })).toBeTruthy()
+})
+test('a stopped round whose results are final has no Refresh results', async () => {
+  const { container } = stoppedRound('2026-10-31T21:00:00.000Z')
+  await screen.findByRole('table', { name: 'Registrations' })
+  expect(screen.queryByRole('button', { name: 'Refresh results' })).toBeNull()
+  expect(container.querySelector('.xp-results-refresh')).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
+})
+
+// One line for every status: a running card's headline wraps where an ended card has a reason line,
+// so a second skeleton line made the table jump up about 28 px when the running card loaded.
+test.each([['running', 1], ['stopped', 1]] as const)('the first-load skeleton of a %s test has one verdict line under the headline (%i)', async (status, lines) => {
+  const fetcher = setup(response, { ...doc, status })
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation(async (url, init) => url.includes('/results') ? new Promise<Response>(() => {}) : original(url, init))
+  const { container } = render(<ResultsBody id={1} surface={surface} liveDocument={{ ...doc, status } as never} />)
+  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(lines)
+})
+test('the first-load skeleton without the test document has the same one-line card', () => {
+  const fetcher = setup()
+  fetcher.mockImplementation(() => new Promise<Response>(() => {}))
+  const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(1)
+})
+
+test('a re-scheduled test keeps the round picker for its ended round, and the upcoming round reads plainly', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  const stored = fixture('T4-stopped')
+  const previous = { ...phaseFor(stored), endedAt: stored.window.to }
+  const upcoming = { ...previous, phase: previous.phase + 1, startedAt: new Date(start).toISOString(), endedAt: null }
+  const fetcher = setup({ ...response, phases: [previous, upcoming], snapshot: null })
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, init) => String(url).includes(`phase=${previous.phase}`)
+    ? Promise.resolve(json({ ...response, phases: [previous, upcoming], snapshot: stored })) : original(url, init))
+  const live = { ...doc, phase: upcoming.phase, startedAt: upcoming.startedAt } as never
+  const { container } = render(<ResultsBody id="rescheduled" surface={surface} liveDocument={live} />)
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
+  await waitFor(() => expect(round.value).toBe(String(upcoming.phase)))
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByText(/No results yet|within the hour/)).toBeNull()
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
+  changeField(round, { target: { value: String(previous.phase) } })
+  expect(await screen.findByRole('table', { name: 'Registrations' })).toBeTruthy()
+  expect(screen.queryByText(RESULTS_COPY.notStarted)).toBeNull()
+})
+test('a first-time scheduled test with no ended round shows only the plain line', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  const fetcher = setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  render(<ResultsBody id="first-schedule" surface={surface} liveDocument={{ ...doc, startedAt: new Date(start).toISOString() } as never} />)
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/results'))).toBe(true))
+  await act(async () => {})
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
+})

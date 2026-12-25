@@ -242,6 +242,8 @@ test.each([
   payload.documents['xp-metrics']![0]!.source = source
   const result = await preflightData(req, { experimentId: 1, options }, { now })
   expect(result?.browserWritablePrimaryId).toBe(writable ? 2 : undefined)
+  // Only a click goal takes the shorter click wording.
+  expect(result?.browserWritablePrimaryClick).toBe(source.startsWith('click:') ? true : undefined)
   expect(result?.checks.every(check => check.ok)).toBe(true)
 })
 
@@ -255,6 +257,17 @@ test.each([false, true])('outside goalNotes require a completely readable placem
   expect((await preflightData(req, { experimentId: 1, options }, { now }))!.goalNotes).toEqual(unchecked ? [] : [
     { metricId: 2, message: "Heads up: the click goal “Outside” isn't on any of this test's pages. The test can still start. Add the goal to every version's page to measure those clicks." },
   ])
+}, 5_000) // Measured 3 ms locally; cap exceeds 3×.
+
+test.each([['draft', true], ['stopped', true], ['running', false], ['paused', false]] as const)('the outside goal note says the test can still start only when it can (%s)', async (status, canStart) => {
+  const { options, payload, req } = setup()
+  Object.assign(payload.documents['xp-experiments']![0]!, { status, kind: 'page', pageCollection: 'pages', arms: defaultArms('page').map((arm, i) => ({ ...arm, pageTarget: i ? '/b' : '/a' })) })
+  Object.assign(payload.documents['xp-metrics']![0]!, { source: 'click:join', name: 'Outside' })
+  payload.documents.pages = [{ id: 7, layout: [] }]
+  options.pages = { collections: [{ slug: 'pages', pathOf: () => '/', findByPath: async () => ({ id: 7, published: true }), contentOf: doc => doc.layout }] }
+  const message = (await preflightData(req, { experimentId: 1, options }, { now }))!.goalNotes?.[0]?.message
+  expect(message).toContain("isn't on any of this test's pages.")
+  expect(message?.includes('The test can still start.')).toBe(canStart)
 }, 5_000) // Measured 3 ms locally; cap exceeds 3×.
 
 

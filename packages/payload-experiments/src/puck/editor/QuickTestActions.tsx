@@ -1,7 +1,6 @@
 'use client'
 import { READINESS_COPY } from '../../testSurface/copy/readiness.js'
-import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../testSurface/readinessRead.js'
-import { METRICS_COPY } from '../../testSurface/copy/metrics.js'
+import { browserWritablePrimaryCopy, canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../testSurface/readinessRead.js'
 import { useScheduleClock } from '../../testSurface/format/useScheduleClock.js'
 import { useState } from 'react'
 import { Banner } from '../../ui/Feedback.js'
@@ -32,7 +31,7 @@ export function QuickTestActions({ test, surface }: { test: ActionTestApi; surfa
   const triggers = confirm && !visible.some(action => action.id === confirm.id) ? [...visible, confirm] : visible
   return <>
     {!test.statusReadPending && start && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
-      ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
+      ? <Banner tone="warning">{browserWritablePrimaryCopy(test.preflight)}</Banner> : null}
     {wait ? <p role="status">{wait}</p> : null}
     {startVisible ? <p role="status">{READINESS_COPY.ready}</p> : null}
     {triggers.length ? <div className="xp-ui-button-group xp-slot-lifecycle">

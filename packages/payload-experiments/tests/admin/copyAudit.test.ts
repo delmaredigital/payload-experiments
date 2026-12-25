@@ -351,6 +351,8 @@ test('editor placement instructions and named goal warnings use editor language'
   expect(hits([SAVE_PAGE, PUBLISH_PAGE, OUTSIDE_GOAL(), OUTSIDE_GOAL('Sign up'), OUTSIDE_GOAL('Sign up', 'page')])).toEqual([])
   expect(OUTSIDE_GOAL('Sign up')).toContain('click goal “Sign up”')
   expect(OUTSIDE_GOAL('Sign up')).toContain('The test can still start.')
+  expect(OUTSIDE_GOAL('Sign up', 'block', false)).not.toContain('can still start')
+  expect(OUTSIDE_GOAL('Sign up', 'page', false)).not.toContain('can still start')
 })
 
 test('smoke editor copy names setup, version fields and goal roles, and removes the superseded invitations', async () => {

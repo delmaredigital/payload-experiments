@@ -82,7 +82,8 @@ export async function handleResults<TUser extends { id: string | number } = { id
     ...(record.phaseKind === 'test' && record.analysis?.plannedDurationDays != null
       ? { plannedDurationDays: record.analysis.plannedDurationDays } : {}),
     arms: record.arms.map(({ key, label, kind }) => ({ key, label, kind })),
-    metrics: record.metricDefinitions.map(({ metricId, name, kind, role, source, browserWritable, resolvedCap, historyUnits, capNotice }) => ({ metricId, name, kind, role,
+    metrics: record.metricDefinitions.map(({ metricId, name, kind, role, source, browserWritable, resolvedCap, historyUnits, capNotice, direction }) => ({ metricId, name, kind, role,
+      ...(direction === 'decrease' ? { direction } : {}),
       ...(isClickSource(source) ? { clickGoal: true as const } : {}),
       ...(browserWritable === true || browserWritableMetric(source, options) ? { browserWritable: true as const } : {}),
       ...(resolvedCap === undefined ? {} : { resolvedCap }), ...(historyUnits === undefined ? {} : { historyUnits }), ...(capNotice ? { capNotice } : {}),

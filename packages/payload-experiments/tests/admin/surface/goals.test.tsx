@@ -68,11 +68,17 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   expect(link.matches('a.xp-tests-row-link')).toBe(true)
   expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(fireEvent.click(link)).toBe(true)
-  expect(within(row).getByText('Yes/no')).toBeTruthy()
-  expect(within(row).getByText('More is better')).toBeTruthy()
+  // "Once per person" is the usual way a goal counts and goes unsaid; "every time" and "amount" show.
+  expect(within(row).queryByText('Once per person')).toBeNull()
+  expect(row.querySelector('.xp-tests-kind')).toBeNull()
+  // "More is better" is the usual case and goes unsaid; only "Less is better" shows.
+  expect(within(row).queryByText('More is better')).toBeNull()
+  expect(row.querySelector('.xp-tests-row-line')!.textContent).toBe('Used by 2 tests')
   expect(within(row).getByText('Used by 2 tests')).toBeTruthy()
   const unused = screen.getByRole('link', { name: 'Give' }).closest('article')!
   expect(within(unused).getByText('Less is better')).toBeTruthy()
+  // While choosing for a test, every row has the same menu.
+  expect(unused.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(within(unused).getByText('Amount')).toBeTruthy()
   expect(within(unused).getByText('Not used yet')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'New goal' }).getAttribute('href')).toBe('/control/experiments/goals/new?return=test%2F1')
@@ -239,7 +245,7 @@ test('existing goal loads behind one skeleton with a title bar, then keeps a gen
   expect(container.querySelector('[data-skeleton]')).toBeNull()
   expect(screen.queryByText('New goal')).toBeNull()
 })
-test('a used goal locks its short name and disables Delete with its usage count', async () => {
+test('a used goal locks its short name and leaves out Delete with one line saying why', async () => {
   const fetch = await loadForm([{ id: 1, name: 'First', metrics: { secondary: [7], primary: 7 } }, { id: 2, name: 'Second', metrics: { guardrails: [7] } }])
   expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
   expect(screen.getByLabelText('Short name').getAttribute('aria-describedby')).toBeTruthy()
@@ -247,11 +253,9 @@ test('a used goal locks its short name and disables Delete with its usage count'
   // The server refuses a source change on a used goal (CORE-29), so the form never offers one.
   expect((screen.getByRole('combobox', { name: 'Measured by' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText('What this goal measures stays the same once a test uses it.')).toBeTruthy()
-  expect((screen.getByRole('button', { name: 'Delete goal' }) as HTMLButtonElement).disabled).toBe(true)
-  expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 2 tests. Remove it from those tests first.')
+  expect(screen.queryByRole('button', { name: 'Delete goal' })).toBeNull()
+  expect(document.getElementById('xp-goal-used')!.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
   expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
-  expect(screen.getByRole('button', { name: 'Delete goal' }).getAttribute('aria-describedby')).toBe('xp-goal-used')
-  fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(screen.getByRole('navigation').textContent).toBe('Tests›Goals›Register')
 })
@@ -260,7 +264,7 @@ test('usage on later pages also locks the short name', async () => {
     ? { docs: [{ id: 2, name: 'Unused', metrics: {} }], hasNextPage: true } : { docs: [{ id: 1, name: 'Later page', metrics: { primary: 7 } }] })))
   render(<GoalForm surface={surface} id="7" />)
   expect((await screen.findByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
-  expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 1 test. Remove it from those tests first.')
+  expect(document.getElementById('xp-goal-used')!.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
 })
 test('renaming an unused goal leaves its stored short name alone', async () => {
   const fetch = await loadForm()
@@ -353,7 +357,7 @@ test('surface dispatches goals and form routes with sources and the shared shell
   const crumbs = expectShell(['Tests', 'Goals', 'New goal'])
   expect(within(crumbs).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics?return=abc')
   openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
-  expect(screen.getByRole('option', { name: 'Registrations · yes/no' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'Registrations · once per person' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Create goal' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()
   view.rerender(<TestsSurface {...surface} route="goal" id="7" />)
@@ -369,7 +373,7 @@ test('surface dispatches goals and form routes with sources and the shared shell
 })
 
 
-test('kind chips cover count and omit missing or unknown kinds; rows link names and offer the existing delete action', async () => {
+test('kind chips cover count and omit missing or unknown kinds; rows link names and none has a menu (delete is on the goal page)', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('xp-metrics') ? [
     { ...goal, id: 1, source: 'visits' }, { ...goal, id: 2, name: 'Missing', source: 'gone' },
     { ...goal, id: 3, name: 'Unknown', source: 'unknown' },
@@ -378,13 +382,9 @@ test('kind chips cover count and omit missing or unknown kinds; rows link names 
     { id: 'unknown', label: 'Unknown', kind: 'future' as 'count', keyedBy: 'visitor' as const, clientWritable: true }]
   render(<GoalsList surface={{ ...surface, metricSources: sources }} />)
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
-  expect(within(row).getByText('Count').classList.contains('xp-tests-kind')).toBe(true)
+  expect(within(row).getByText('Every time').classList.contains('xp-tests-kind')).toBe(true)
   expect(within(row).queryByRole('link', { name: 'Open' })).toBeNull()
-  fireEvent.click(within(row).getByRole('button', { name: 'Actions for Register' }))
-  fireEvent.click(within(row).getByRole('menuitem', { name: 'Delete goal' }))
-  expect(screen.getByRole('dialog', { name: 'Delete “Register”?' })).toBeTruthy()
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).toBeNull())
+  expect(document.querySelector('.xp-tests-row-menu')).toBeNull()
   for (const name of ['Missing', 'Unknown']) expect(screen.getByRole('link', { name }).closest('article')!.querySelector('.xp-tests-kind')).toBeNull()
   expect(within(shellHeader()).getByRole('searchbox')).toBeTruthy()
 })
@@ -418,13 +418,13 @@ test('list shows loading, error Banner and Retry, then recovers', async () => {
   const { container } = render(<GoalsList surface={surface} />)
   expect(screen.getByRole('status').textContent).toBe('Loading goals…')
   expect(screen.getByRole('status').className).toBe('xp-ui-sr-only')
-  // Rows in the list's own shape: a name bar, a detail bar and the row's "…" button.
+  // Rows in the list's own shape: a name bar and a detail bar; outside the choose-a-goal flow rows have no "…" button.
   const rows = container.querySelectorAll('[data-skeleton] .xp-tests-list > .xp-tests-row')
   expect(rows).toHaveLength(3)
   for (const row of rows) {
     expect(row.querySelector('.xp-tests-row-name > .xp-ui-skeleton-bar--body')).not.toBeNull()
     expect(row.querySelector('.xp-tests-row-line > .xp-ui-skeleton-bar--line')).not.toBeNull()
-    expect((row.querySelector(':scope > .xp-ui-skeleton-bar--button') as HTMLElement).style.width).toBe('36px')
+    expect(row.querySelector(':scope > .xp-ui-skeleton-bar--button')).toBeNull()
   }
   expect(container.querySelector('.xp-tests-group-head')).toBeNull()
   expect((await screen.findByRole('alert')).classList.contains('xp-ui-banner--error')).toBe(true)
@@ -511,7 +511,7 @@ test('click goals post their derived source and fixed analysis settings, with Sh
   expect(screen.getByLabelText('Short name').closest('details')).toBeTruthy()
   expect(screen.queryByLabelText('Which is better?')).toBeNull()
   expect(screen.queryByText('Limit very large values')).toBeNull()
-  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · yes/no')
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · once per person')
   fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
   const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
@@ -582,7 +582,7 @@ test('a repeated server slug error reopens Advanced after the click goal disclos
   await act(async () => { resolveSave(duplicateResponse()) })
   expect(details.open).toBe(true)
 })
-test('a saved click source selects the shared click option and list uses its kind badge', async () => {
+test('a saved click source selects the shared click option and the list resolves its kind, the usual one unsaid', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.includes('/xp-experiments?') ? { docs: [] } : { ...goal, source: 'click:hero-cta' })))
   const view = render(<GoalForm surface={clickSurface} id="7" />)
   await screen.findByLabelText('Name')
@@ -592,7 +592,8 @@ test('a saved click source selects the shared click option and list uses its kin
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('/xp-experiments?') ? [] : [{ ...goal, source: 'click:hero-cta' }] })))
   render(<GoalsList surface={clickSurface} />)
   await screen.findByRole('link', { name: 'Register' })
-  expect(screen.getByText('Yes/no')).toBeTruthy()
+  // The click source resolves to the shared once-per-person kind, which is the usual case and goes unsaid.
+  expect(screen.queryByText('Once per person')).toBeNull()
   expect(screen.queryByText('click:hero-cta')).toBeNull()
 })
 
@@ -602,8 +603,11 @@ test('a goal lists the tests that use it with routes, role labels and status', a
     { id: 'second', name: 'A shorter form', status: 'stopped', metrics: { secondary: [7] } },
     { id: 'third', name: 'A shorter heading', status: 'draft', metrics: { guardrails: [7] } },
     { id: 'other', name: 'Not related', status: 'draft', metrics: { primary: 8 } },
+    { id: 'later', name: 'A later start', status: 'running', startedAt: '2999-01-01T00:00:00Z', metrics: { primary: 7 } },
   ])
   const list = document.getElementById('xp-goal-usage')!
+  // A scheduled start reads as on the Tests list, never "Running".
+  expect(within(within(list).getByRole('link', { name: 'A later start' }).closest('li')!).getByText('Main goal · Scheduled')).toBeTruthy()
   expect(within(list).getByRole('heading', { name: 'Used by' })).toBeTruthy()
   expect(within(list).getByRole('link', { name: 'A clearer button' }).getAttribute('href')).toBe('/control/experiments/test%2Fone')
   const running = within(within(list).getByRole('link', { name: 'A clearer button' }).closest('li')!)
@@ -613,13 +617,13 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   expect(stopped.getByText('Also tracked · Stopped')).toBeTruthy()
   expect(list.querySelector('.xp-ui-status')).toBeNull()
   expect(within(list).getByRole('link', { name: 'A shorter heading' }).getAttribute('href')).toBe('/control/experiments/third')
-  expect(within(list).getAllByRole('link')).toHaveLength(3)
+  expect(within(list).getAllByRole('link')).toHaveLength(4)
   expect(screen.queryByText('Not related')).toBeNull()
   // The usage card says it once; the header does not repeat it.
   expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
   const help = document.getElementById('xp-goal-used')!
-  expect(help.textContent).toBe('Used by 3 tests. Remove it from those tests first.')
-  expect(within(help).getByRole('link', { name: 'those tests' }).getAttribute('href')).toBe('#xp-goal-usage')
+  expect(help.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
+  expect(within(help).getByRole('link', { name: 'the tests that use it' }).getAttribute('href')).toBe('#xp-goal-usage')
   expect(within(help).getAllByRole('link')).toHaveLength(1)
 })
 test('more than five using tests can be expanded and collapsed', async () => {
@@ -660,12 +664,12 @@ test('new and existing goals share registered source labels, including server-on
   const view = render(<GoalForm surface={props} />)
   await screen.findByLabelText('Name')
   openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
-  for (const label of ['Donation completed · yes/no', 'Newsletter signup · yes/no', 'Total gifts · amount', 'Registrations completed · count']) {
+  for (const label of ['Donation completed · once per person', 'Newsletter signup · once per person', 'Total gifts · amount', 'Registrations completed · every time']) {
     expect(screen.getByRole('option', { name: label })).toBeTruthy()
   }
   view.unmount()
   await loadForm([], { ...goal, source: 'events:donation_completed' }, props)
-  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('Donation completed · yes/no')
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('Donation completed · once per person')
 })
 
 test('an existing goal saves on blur and serializes edits, showing Saving and then Saved without navigation', async () => {
@@ -789,4 +793,26 @@ test('the goals list hands Tests › Goals to the admin header instead of a seco
   await screen.findByText('No goals yet. A goal is what a test tries to improve.')
   expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' }, { label: 'Goals' }])
   expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
+})
+
+test('on phones a goal row keeps its menu beside the name instead of wrapping it to its own line', () => {
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../src/admin/surface/goals/goals.css', import.meta.url)), 'utf8')
+  const phone = css.slice(css.indexOf('@media (max-width: 720px)'))
+  expect(phone).toMatch(/\.xp-goals \.xp-tests-row \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/)
+})
+
+test('a goal page keeps one trail from its loading frame to the loaded page: Tests › Goals › name', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    await gate
+    return response(url.includes('/xp-metrics/') ? goal : { docs: [], hasNextPage: false })
+  }))
+  const { container } = render(<AdminTestsSurface {...surface} route="goal" id="7" />)
+  expect(within(container.querySelector<HTMLElement>('header.xp-tests-shell-header')!).getByRole('navigation').textContent).toBe('Tests›Goals›')
+  await act(async () => { finish() })
+  await screen.findByDisplayValue('Register')
+  expect(within(shellHeader()).getByRole('navigation').textContent).toBe('Tests›Goals›Register')
+  expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' },
+    { label: 'Goals', url: '/control/collections/xp-metrics' }, { label: 'Register' }])
 })

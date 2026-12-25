@@ -99,6 +99,9 @@ test.each(Object.keys(fixtures))('legacy %s derives the too-few item from its fr
   const items = display.dataQuality(snapshot)
   expect(items.some(item => item.id === 'too-few')).toBe(['collecting', 'rollout-collecting'].includes(snapshot.verdict.code))
   if (items.some(item => item.id === 'too-few')) expect(items).toContainEqual({
-    id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext,
+    id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext, quality: 'ok',
+  })
+  if (items.some(item => item.id === 'too-few')) expect(display.dataQuality(snapshot, { ended: true })).toContainEqual({
+    id: 'too-few', message: RESULTS_COPY.tooFewEnded, nextStep: '',
   })
 })

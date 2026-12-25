@@ -170,3 +170,83 @@ test.each([true, false])('table enforces primary-only lead emphasis (primary: %s
   const { container } = render(<ArmTable rows={armRows({ snapshot, phase: phaseFor(snapshot), metricId: 'registrations' })} caption="Registrations" method={snapshot.method} metricKind="binomial" primary={primary} leader="variantA" />)
   expect(container.querySelectorAll('.is-lead')).toHaveLength(primary ? 1 : 0)
 })
+
+function emptyRound(name: string, emptyKey: string) {
+  const snapshot = fixture(name)
+  const metric = snapshot.metrics[0]!
+  const arm = metric.perArm.find(item => item.arm === emptyKey)!
+  Object.assign(arm, { n: 0, converters: 0, mean: 0 })
+  snapshot.exposures.perArm[emptyKey] = 0
+  return { snapshot, phase: phaseFor(snapshot) }
+}
+test('a group nobody has seen shows a muted "—" for its rate and change, never 0.0%', () => {
+  const { snapshot, phase } = emptyRound('T7', 'variantA')
+  const rows = armRows({ snapshot, phase, metricId: 'registrations' })
+  const variant = rows.find(row => row.key === 'variantA')!
+  expect(variant).toMatchObject({ n: '0', value: '0', rate: '—' })
+  expect(variant).not.toHaveProperty('lift')
+  expect(variant).not.toHaveProperty('comparison')
+  render(<ArmTable rows={rows} caption="Registrations" method="sequential" metricKind="binomial" primary />)
+  const cells = within(screen.getByRole('rowheader', { name: 'Shorter form' }).parentElement!).getAllByRole('cell')
+  expect(cells.map(cell => cell.textContent)).toEqual(['0', '0', '—', '—', '—'])
+  for (const cell of cells.slice(2)) expect(cell.classList.contains('muted')).toBe(true)
+  for (const cell of cells.slice(0, 2)) expect(cell.classList.contains('muted')).toBe(false)
+})
+test('a variant compared with an Original nobody has seen shows no change yet', () => {
+  const { snapshot, phase } = emptyRound('T7', 'control')
+  const variant = armRows({ snapshot, phase, metricId: 'registrations' }).find(row => row.key === 'variantA')!
+  expect(variant.rate).not.toBe('—')
+  expect(variant).not.toHaveProperty('lift')
+  expect(variant).not.toHaveProperty('comparison')
+  expect(armRows({ snapshot, phase, metricId: 'registrations' }).find(row => row.key === 'control')!.rate).toBe('—')
+})
+test('every empty cell in every row has the same muted style', () => {
+  const snapshot = fixture('T7')
+  const rows = armRows({ snapshot, phase: phaseFor(snapshot), metricId: 'registrations' })
+  const variant = rows.find(row => row.key === 'variantA')!
+  delete variant.comparison
+  render(<ArmTable rows={rows} caption="Registrations" method="sequential" metricKind="binomial" primary />)
+  const dashes = screen.getAllByRole('cell').filter(cell => cell.textContent === '—')
+  expect(dashes.length).toBeGreaterThanOrEqual(3)
+  for (const cell of dashes) expect(cell.className).toBe('num muted')
+  for (const cell of screen.getAllByRole('cell').filter(cell => cell.textContent !== '—')) expect(cell.classList.contains('muted')).toBe(false)
+})
+test('a revenue group nobody has seen shows a plain muted "—" in place of the capped cell', () => {
+  const snapshot = revenueSnapshot()
+  const metric = snapshot.metrics[0]!
+  const key = metric.perArm.find(arm => arm.arm !== 'control')!.arm
+  Object.assign(metric.perArm.find(arm => arm.arm === key)!, { n: 0, mean: 0 })
+  delete metric.perArm.find(arm => arm.arm === key)!.capped
+  snapshot.exposures.perArm[key] = 0
+  const phase = phaseFor(snapshot)
+  const rows = armRows({ snapshot, phase, metricId: metric.metricId })
+  render(<ArmTable rows={rows} caption="Revenue" method="sequential" metricKind="revenue" primary />)
+  const label = phase.arms.find(arm => arm.key === key)!.label
+  const cells = within(screen.getByRole('rowheader', { name: label }).parentElement!).getAllByRole('cell')
+  expect(cells[1]!.textContent).toBe('—')
+  expect(cells[1]!.classList.contains('muted')).toBe(true)
+})
+
+test('quality rows repeat a badge only when several need attention', () => {
+  const one = [{ id: 'mismatch', message: 'Mismatch', nextStep: '' }]
+  const { container, rerender } = render(<DataQualityPanel items={one} />)
+  expect(container.querySelectorAll('.xp-quality-chip')).toHaveLength(1)
+  expect(container.querySelector('summary .xp-quality-chip')?.textContent).toBe('Watch')
+  expect(container.querySelector('.xp-quality-row')?.classList.contains('xp-quality-row--plain')).toBe(true)
+  rerender(<DataQualityPanel items={[...one, { id: 'srm', message: 'Split', nextStep: '' }, { id: 'too-few', message: 'Few', nextStep: '', quality: 'ok' }]} />)
+  expect([...container.querySelectorAll('.xp-quality-row .xp-quality-chip')].map(chip => chip.textContent)).toEqual(['Watch', 'Problem'])
+  expect(container.querySelector('summary .xp-quality-chip')?.textContent).toBe('Problem')
+})
+test('an item marked normal neither badges nor opens the panel', () => {
+  const { container } = render(<DataQualityPanel items={[{ id: 'too-few', message: 'Few', nextStep: 'Keep going', quality: 'ok' }]} />)
+  expect(container.querySelector('details')?.open).toBe(false)
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+  expect(screen.getByText('OK').classList.contains('xp-results-quality-ok')).toBe(true)
+})
+test('ended rounds word the method note and too-few item in the past, with no next step', () => {
+  expect(qualityNotes({ method: 'sequential', ended: true })).toEqual([RESULTS_COPY.methodNotesEnded.sequential])
+  expect(qualityNotes({ method: 'sequential' })).toEqual([RESULTS_COPY.methodNotes.sequential])
+  const snapshot = fixture('T4')
+  expect(dataQuality(snapshot, { ended: true }).find(item => item.id === 'too-few')).toEqual({ id: 'too-few', message: RESULTS_COPY.tooFewEnded, nextStep: '' })
+  expect(dataQuality(snapshot).find(item => item.id === 'too-few')).toEqual({ id: 'too-few', message: RESULTS_COPY.tooFew, nextStep: RESULTS_COPY.tooFewNext, quality: 'ok' })
+})

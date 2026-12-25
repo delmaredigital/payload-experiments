@@ -12,9 +12,13 @@ import { resolvePageCollection } from '../transitions/pageCollection.js'
 import { scanPlacements, uniquePlacementDocs } from '../transitions/placementInteractions.js'
 import { CLICK_KEY } from './key.js'
 
-export const OUTSIDE_GOAL = (name = 'Selected goal', kind = 'block') => kind === 'block'
-  ? `Heads up: the click goal “${name}” is outside this test's block, so every version shows the same button. The test can still start. To compare different buttons, move the goal inside each version.`
-  : `Heads up: the click goal “${name}” isn't on any of this test's pages. The test can still start. Add the goal to every version's page to measure those clicks.`
+/** `canStart` is false once the test is live: "The test can still start" only reads true on a draft or stopped test. */
+export const OUTSIDE_GOAL = (name = 'Selected goal', kind = 'block', canStart = true) => {
+  const start = canStart ? ' The test can still start.' : ''
+  return kind === 'block'
+    ? `Heads up: the click goal “${name}” is outside this test's block, so every version shows the same button.${start} To compare different buttons, move the goal inside each version.`
+    : `Heads up: the click goal “${name}” isn't on any of this test's pages.${start} Add the goal to every version's page to measure those clicks.`
+}
 export const LEGACY_FAIRNESS = "Goal fairness isn't checked for tests started before this update."
 export interface GoalPlacement { collection?: string; id?: DocId; path?: string; title?: string }
 export interface GoalContent {

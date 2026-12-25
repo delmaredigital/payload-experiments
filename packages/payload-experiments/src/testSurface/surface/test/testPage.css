@@ -6,6 +6,8 @@
 :where(.xp-test-surface) .xp-status-pill--success, :where(.xp-test-surface) .xp-section-check--done { color: var(--xp-success-text); }
 :where(.xp-test-surface) .xp-content-empty, :where(.xp-test-surface) .xp-status-pill--warning { color: var(--xp-warning-text); }
 :where(.xp-test-surface) .xp-test-section, :where(.xp-test-surface) .xp-test-advanced { scroll-margin-top: var(--xp-space-6); }
+/* Set explicitly: Puck resets paragraph margins, which left the note touching the column headers. */
+:where(.xp-test-surface) .xp-versions-note { margin-block: 0 var(--xp-space-4); }
 :where(.xp-test-surface) .xp-version-rows { display: grid; grid-template-columns: minmax(0, 1.3fr) var(--xp-version-share-width) minmax(var(--xp-version-state-width), 1fr) var(--xp-version-remove-width); gap: var(--xp-space-3); align-items: center; }
 :where(.xp-test-surface) .xp-version-row, :where(.xp-test-surface) .xp-version-grid-head { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: var(--xp-space-3); align-items: center; }
 :where(.xp-test-surface) .xp-version-grid-head { margin-bottom: var(--xp-space-2); font: var(--xp-text-small); color: var(--xp-text-2); }

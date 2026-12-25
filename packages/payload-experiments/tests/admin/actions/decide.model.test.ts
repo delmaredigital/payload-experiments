@@ -5,7 +5,9 @@ import T2 from '../../_fixtures/snapshots/T2.json'
 import T3 from '../../_fixtures/snapshots/T3.json'
 import T4 from '../../_fixtures/snapshots/T4.json'
 import T7 from '../../_fixtures/snapshots/T7.json'
-import { decideState } from '../../../src/testSurface/actions/decide.model.js'
+import T9 from '../../_fixtures/snapshots/T9.json'
+import T10 from '../../_fixtures/snapshots/T10.json'
+import { decideState, noClearWinnerCaution } from '../../../src/testSurface/actions/decide.model.js'
 import { expectedConfirm } from '../../../src/transitions/confirmPhrases.js'
 
 const arms = [{ key: 'control' }, { key: 'variantA' }, { key: 'holdout' }]
@@ -72,4 +74,39 @@ test('the guard reason uses the round\'s version names and reads as stopped once
   expect(guarded(T4, false)).toBe('Collecting data.')
   expect(guarded(T4, true)).toBe('Stopped before enough data was collected.')
   expect(guarded(T1, false, 'results-page')).toBe("Results can't be shown: Registrations couldn't be read. Refresh results on the test's results page. If this keeps happening, contact a developer.")
+})
+
+const named = [{ key: 'control', label: 'Original form', kind: 'control' }, { key: 'variantA', label: 'Shorter form', kind: 'variant' }]
+const goal = (direction?: 'decrease') => [{ metricId: 'registrations', name: 'Registrations', kind: 'binomial' as const, role: 'primary' as const, ...(direction ? { direction } : {}) }]
+const withLift = (snapshot: unknown, lift: number) => {
+  const copy = structuredClone(snapshot) as Snapshot
+  copy.metrics.find(metric => metric.role === 'primary')!.comparisons[0]!.lift = lift
+  return copy
+}
+test('with no clear winner the caution names the version ahead on the main goal, from its stored change and direction', () => {
+  expect(noClearWinnerCaution(T9 as unknown as Snapshot, named, goal())).toBe('No clear winner yet. Shorter form is ahead, but this could be chance.')
+  expect(noClearWinnerCaution(T4 as unknown as Snapshot, named, goal())).toBe('No clear winner yet. Shorter form is ahead, but this could be chance.')
+  // Less is better: a rise puts the Original ahead.
+  expect(noClearWinnerCaution(T9 as unknown as Snapshot, named, goal('decrease'))).toBe('No clear winner yet. Original form is ahead, but this could be chance.')
+  expect(noClearWinnerCaution(withLift(T9, -0.05), named, goal())).toBe('No clear winner yet. Original form is ahead, but this could be chance.')
+  expect(noClearWinnerCaution(withLift(T9, 0), named, goal())).toBe('No clear winner yet, so this is a judgment call.')
+  // Without the round's goal there is no direction, so no version is named.
+  expect(noClearWinnerCaution(T9 as unknown as Snapshot, named, undefined)).toBe('No clear winner yet, so this is a judgment call.')
+  expect(noClearWinnerCaution(T9 as unknown as Snapshot, named, [])).toBe('No clear winner yet, so this is a judgment call.')
+})
+test('the caution is only for no clear winner, and only once someone has taken part', () => {
+  for (const snapshot of [T3, T7, T10]) expect(noClearWinnerCaution(snapshot as unknown as Snapshot, named, goal())).toBeNull()
+  expect(noClearWinnerCaution(null, named, goal())).toBeNull()
+  const empty = structuredClone(T9) as unknown as Snapshot
+  empty.exposures.total = 0
+  expect(noClearWinnerCaution(empty, named, goal())).toBeNull()
+})
+test('the caution replaces the no-recommendation guard sentence but keeps the results page sentence', () => {
+  const nine = decideState({ snapshot: T9 as unknown as Snapshot, arms: named, chosenArm: 'variantA', note: '', typed: '', metrics: goal() })
+  expect(nine.caution).toBe('No clear winner yet. Shorter form is ahead, but this could be chance.')
+  expect(nine.reason).toBeNull()
+  // The guard itself still applies.
+  expect(nine.guarded).toBe(true)
+  const four = decideState({ snapshot: T4 as unknown as Snapshot, arms: named, chosenArm: 'variantA', note: '', typed: '', metrics: goal() })
+  expect(four.reason).toBe('Collecting data.')
 })

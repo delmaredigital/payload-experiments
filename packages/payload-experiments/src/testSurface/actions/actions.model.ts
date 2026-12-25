@@ -80,10 +80,9 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
   if (status === 'paused') return [action('resume', C.resume, C.resumeBody, 'primary'), ...decide,
     action('add-metric', READINESS_COPY.addGoal, ''), ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
   if (status === 'running') return [...decide, action('pause', C.pause, C.pauseBody),
-    action('add-metric', READINESS_COPY.addGoal, ''), {
-      ...action('allocate', READINESS_COPY.allocate, REVIEW_COPY.allocationBody),
-      unavailable: allocation !== undefined && allocation >= 100 ? READINESS_COPY.everyone : undefined,
-    }, ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
+    // At 100% everyone already takes part, so "Let more people in" is left out rather than shown disabled.
+    action('add-metric', READINESS_COPY.addGoal, ''), ...(allocation !== undefined && allocation >= 100 ? []
+      : [action('allocate', READINESS_COPY.allocate, REVIEW_COPY.allocationBody)]), ...reschedule, action('stop', C.stop, stopCopy(control), 'danger')]
   if (status === 'stopped') return [start, ...decide, {
     ...action('archive', C.archive, archiveCopy(control), 'secondary', { mode: 'stopped' }), hint: DELETE_TEST.archiveFirst,
   }]
@@ -100,7 +99,8 @@ export function availableActions({ name, status, kind, arms = [], allocation, de
     action('discard', C.discard, discardCopy(control), 'danger', { mode: 'discard' }, 'discard'),
     ...(kind === 'code' && winner && winner.kind !== 'holdout' ? [action('hard-coded', hardCodedLabel(label), C.hardCodedBody, 'primary', { mode: 'hard-coded' }, 'hard-coded')] : []),
   ]
-  const archiveOption = actions.find(item => item.id === 'after-content') ?? actions.find(item => item.archive || item.id === 'make-content')
+  // The delete note belongs to an archive button only; "Make it the content" and "Discard winner" never carry it.
+  const archiveOption = actions.find(item => item.id === 'after-content')
   if (archiveOption) archiveOption.hint = DELETE_TEST.archiveFirst
   return actions
 }

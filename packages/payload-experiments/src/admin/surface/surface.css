@@ -5,14 +5,11 @@
 .xp-tests-container { box-sizing: border-box; width: 100%; max-width: 1120px; margin-inline: auto; padding-inline: var(--xp-space-8); }
 .xp-tests-shell-header { background: var(--xp-surface); border-bottom: 1px solid var(--xp-border); }
 .xp-tests-shell-top { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-4); min-height: 48px; }
-.xp-tests-shell-top .xp-ui-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
+.xp-tests-shell-top .xp-ui-breadcrumb { flex: 1 1 auto; min-width: 0; }
 .xp-tests-shell-top > .xp-ui-button { flex-shrink: 0; }
 .xp-tests-shell-main { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--xp-space-6); padding-top: var(--xp-space-3); padding-bottom: var(--xp-space-6); }
 .xp-tests-shell-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .xp-tests-shell-title h1 { margin: 0; font: var(--xp-text-display); letter-spacing: -0.01em; }
-/* Setup page: the kind and routine statuses read as plain text, as on the lists; Paused and Needs attention keep their badge. */
-.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, .xp-test-setup-shell .xp-tests-shell-title .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention) { height: auto; padding: 0; border: 0; background: transparent; color: var(--xp-text-2); font: 400 14px/20px var(--xp-font); }
-.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind + .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)::before { content: '·' / ''; margin-inline-end: 4px; }
 .xp-tests-shell-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--xp-space-2); min-width: 0; }
 .xp-tests-main { padding-block: var(--xp-space-8) 48px; }
 .xp-tests-search { position: relative; width: 260px; max-width: 100%; }
@@ -87,8 +84,9 @@
 .xp-tests-shell-subtitle { margin-top: var(--xp-space-2); color: var(--xp-text-2); font: var(--xp-text-small); }
 .xp-tests-shell-subtitle p { margin: 0; }
 
-/* Results header: kind and routine status as plain gray text; Paused and Needs attention stay badges. */
-.xp-results-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--xp-space-2); color: var(--xp-text-2); font: 400 13px/18px var(--xp-font); }
+/* Every test header (setup and results): kind and routine status as plain gray text; Paused and Needs attention stay badges.
+   The pair stays together as one unit: on a narrow screen it wraps under the title whole, never splitting "· Running" onto its own line. */
+.xp-results-status { display: inline-flex; align-items: center; gap: var(--xp-space-2); white-space: nowrap; color: var(--xp-text-2); font: 400 13px/18px var(--xp-font); }
 .xp-results-status > .xp-tests-kind,
 .xp-results-status > .xp-ui-status:not(.xp-ui-status--paused):not(.xp-ui-status--needs-attention) { height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
 

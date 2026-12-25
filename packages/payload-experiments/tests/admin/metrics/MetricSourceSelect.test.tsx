@@ -17,7 +17,7 @@ test('select stores source ids, keeps source order and shows the revenue hint on
   setFormFields({ unitType: { value: 'user' } })
   render(<MetricSourceSelect path="source" field={field} />)
   expect(screen.queryByText(METRICS_COPY.revenueHint)).toBeNull()
-  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['', 'Sign ups · yes/no', 'Gifts · amount'])
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['', 'Sign ups · once per person', 'Gifts · amount'])
   fireEvent.change(screen.getByLabelText('Measured by'), { target: { value: 'gifts' } })
   expect(setValue).toHaveBeenCalledWith('gifts')
   act(() => setField({ value: 'gifts', setValue }))
@@ -43,6 +43,6 @@ test('a click-key value selects the serialized click option and has no revenue h
   render(<MetricSourceSelect path="source" field={{ ...field, admin: { custom: { sources: [...field.admin.custom.sources,
     { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor' }] } } }} />)
   expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('click:')
-  expect((screen.getByRole('combobox') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('A click on the page · yes/no')
+  expect((screen.getByRole('combobox') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('A click on the page · once per person')
   expect(screen.queryByText(METRICS_COPY.revenueHint)).toBeNull()
 })

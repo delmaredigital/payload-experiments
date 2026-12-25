@@ -11,6 +11,8 @@ const failed = { collection: 'pages', id: 2, ok: false }
 const cases: Case[] = [
   { name: 'draft', input: { status: 'draft' }, expected: [['start', 'Start', 'primary'], ['delete', 'Delete test', 'danger']] },
   { name: 'running', input: { status: 'running' }, expected: [['decide', 'Decide', 'primary'], ['pause', 'Pause', 'secondary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
+  { name: 'running with everyone taking part', input: { status: 'running', allocation: 100 }, expected: [['decide', 'Decide', 'primary'], ['pause', 'Pause', 'secondary'], ['add-metric', 'Add a goal', 'secondary'], ['stop', 'Stop', 'danger']] },
+  { name: 'running with room to grow', input: { status: 'running', allocation: 60 }, expected: [['decide', 'Decide', 'primary'], ['pause', 'Pause', 'secondary'], ['add-metric', 'Add a goal', 'secondary'], ['allocate', 'Let more people in', 'secondary'], ['stop', 'Stop', 'danger']] },
   { name: 'stopped', input: { status: 'stopped' }, expected: [['start', 'Start a new round', 'secondary'], ['decide', 'Decide', 'primary'], ['archive', 'Archive', 'secondary']] },
   { name: 'archived', input: { status: 'archived' }, expected: [['delete', 'Delete test', 'danger']] },
   { name: 'draft without permission', input: { status: 'draft', canManage: false }, expected: [] },
@@ -114,4 +116,12 @@ test('restart stays primary without results access and Resume leads a paused rou
     availableActions({ status, canManage: true, canReadResults, kind: 'block' }).filter(action => action.tone === 'primary').map(action => action.id)
   expect(primary('stopped', false)).toEqual(['start'])
   expect(primary('paused', true)).toEqual(['resume'])
+})
+
+test('the delete note rides only on an archive button, never on Make it the content or Discard winner', () => {
+  const base = { status: 'decided' as const, kind: 'block' as const, arms, canManage: true }
+  const hinted = (input: Partial<Input>) => availableActions({ ...base, ...input }).filter(action => action.hint).map(action => action.id)
+  expect(hinted({ decision: { winnerArm: 'variantA' } })).toEqual([])
+  expect(hinted({ decision: { winnerArm: 'variantA', contentReport: [ok] } })).toEqual(['after-content'])
+  expect(hinted({ status: 'stopped' })).toEqual(['archive'])
 })

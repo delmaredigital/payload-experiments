@@ -30,6 +30,8 @@ export const ACTIONS_COPY = {
   actionChanged: 'This test changed. Close this dialog to see the current actions.',
   noResults: 'There are no results yet.', noRecommendation: "The results don't recommend a version yet.",
   different: 'You chose a different version than the results recommend.',
+  noClearWinner: 'No clear winner yet, so this is a judgment call.',
+  noClearWinnerAhead: (version: string) => `No clear winner yet. ${version} is ahead, but this could be chance.`,
   winningVersion: 'Winning version', chooseVersion: 'Choose a version',
   note: 'Decision note (optional)', requiredNote: 'Decision note (required for this choice)', confirmation: 'Confirmation',
   noEvidence: "No one has taken part yet, so there's nothing to compare. Deciding now picks a version without evidence.",
