@@ -13,6 +13,12 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Fixed
+
+- In Puck, selecting a running or scheduled Test block no longer moves the page under the pointer. The block's notice stays in the page in both states, so a warning about editing mid-test is shown even while you edit a block inside a version.
+
 ## [0.5.6] - 2026-12-23
 
 ### plugin

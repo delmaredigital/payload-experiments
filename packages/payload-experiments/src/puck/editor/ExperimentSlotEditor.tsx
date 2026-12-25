@@ -504,11 +504,13 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
   const now = useScheduleClock(experiment ? [experiment] : [], surface?.timeZone)
   const schedule = experiment && !statusChanged
     ? scheduleStatus(experiment, now, currentPreflight?.timing, surface?.timeZone, currentPreflight?.pauseAttribution) : undefined
+  // The sidebar mounts only while this block is selected, so canvas chrome never depends on it:
+  // selecting the block must not move the content under the pointer.
   const runningInSidebar = !!(sidebar && showVersions && (schedule?.status === 'running' || schedule?.status === 'scheduled'))
   const runningPlacement = runningInSidebar && canManage && !quickTest.preflightRead?.message ? placementMessage : undefined
   const placementNoticeView = (inSidebar: boolean) => <>
     {nestedNotice ? <Banner tone="info">{nestedNotice}</Banner> : null}{visibilityNotice ? <Banner tone="info">{visibilityNotice}</Banner> : null}
-    {canManage && (inSidebar || !runningInSidebar) ? <PlacementNotice read={quickTest.preflightRead} message={runningPlacement ? undefined : placementMessage}
+    {canManage ? <PlacementNotice read={quickTest.preflightRead} message={inSidebar && runningPlacement ? undefined : placementMessage}
       running={experiment?.status === 'running'} onRetry={() => { if (experimentId !== undefined) void refreshPlacements(api, experimentId, contentLocale) }} /> : null}
   </>
   const sidebarTest = currentPreflight && editorPage && nestedNotice && !hidden ? { ...quickTest, preflight: { ...currentPreflight,
@@ -520,11 +522,11 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     countBlocks={slot => countSlotBlocks(getPuck().getItemById(props.id)?.props[slot])} onDelete={removeContent} onSelect={slot => { if (isCurrentBinding()) setActive({ id: experimentId, slot }) }} /> : null
 
   const documentRead = !experiment && result?.read ? classifyReadinessRead(result.read.status, undefined, documentFailures.current.failures, { kind: 'document', surface: 'editor', resultsOnly }) : undefined
-  const accessNotice = result?.missing ? <p className="xp-ui-help">{editorCopy.deleted}</p> : documentRead ? documentRead.retry ? <Banner tone="error" action={<Button onClick={readTest}>{editorCopy.retrySetup}</Button>}>{documentRead.message}</Banner> : <p className="xp-ui-help">{documentRead.message}</p>
+  const accessNotice = (inSidebar: boolean) => result?.missing ? <p className="xp-ui-help">{editorCopy.deleted}</p> : documentRead ? documentRead.retry ? <Banner tone="error" action={<Button onClick={readTest}>{editorCopy.retrySetup}</Button>}>{documentRead.message}</Banner> : <p className="xp-ui-help">{documentRead.message}</p>
         : !access.surface && !access.error ? <p className="xp-ui-help" role="status">{editorCopy.loading}</p> : access.error === 'unavailable' ? <p className="xp-ui-help">{editorCopy.controlsUnavailable} <Button onClick={access.retry}>{editorCopy.retrySetup}</Button></p>
         : experimentId === undefined && resultsOnly ? <p className="xp-ui-help">{editorCopy.setupForbidden}</p>
         : experimentId === undefined && noAccess ? <p className="xp-ui-help">{pickerCopy.forbiddenUnbound}</p>
-        : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : runningInSidebar ? null : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
+        : experimentId !== undefined && (noAccess || unavailable || resultsOnly) ? <p className="xp-ui-help">{resultsOnly ? pickerCopy.resultsOnly : pickerCopy.forbidden}</p> : inSidebar && runningInSidebar ? null : <Banner tone={experiment?.status === 'running' ? 'warning' : 'info'}>
         {experimentId === undefined ? bannerFor() : experiment ? statusChanged ? READINESS_COPY.checking : schedule?.status === 'scheduled'
           ? schedule.line : bannerFor(experiment.status, winner, originalLabel, experiment.decision ?? null) : editorCopy.loading}
         {!statusChanged && experiment?.status === 'archived' ? <>
@@ -549,7 +551,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         <section aria-label={editorCopy.testGroup} tabIndex={-1} data-dialog-focus-scope><FieldGroup label={editorCopy.testGroup} collapsible={false}>
           {experiment ? <div className="xp-slot-test-heading"><strong>{experiment.name}</strong>{!statusChanged ? <StatusChip status={schedule?.status ?? experiment.status} /> : null}</div> : null}
           {schedule?.line ? <p className="xp-ui-help" role="status">{schedule.line}</p> : null}
-          {accessNotice}
+          {accessNotice(true)}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView(true)}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
           {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} versionContent={versionContent} /> : null}
@@ -617,7 +619,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
         <h3 className={experimentId === undefined || result?.missing ? "xp-slot-title xp-slot-title-sentence" : "xp-slot-title"} title={experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}>{experimentId === undefined ? editorCopy.unbound : result?.missing ? editorCopy.deleted : experiment?.name ?? experimentSlotLabel}</h3>
         {experiment && !statusChanged ? <StatusChip status={schedule?.status ?? experiment.status} /> : null}
       </header>
-      {canSetUp || result?.missing ? null : accessNotice}
+      {canSetUp || result?.missing ? null : accessNotice(false)}
       {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
       {placementNoticeView(false)}
       {setupError && canSetUp ? <p role={sidebar ? undefined : 'alert'}>{setupError}</p> : null}
