@@ -23,6 +23,8 @@ import { pageBlockParts } from '../../../../src/testSurface/surface/pageBlock/pa
 import { EDITABLE_BY_STATUS } from '../../../../src/collections/experiments/editability.js'
 import { classifyReadinessRead } from '../../../../src/testSurface/readinessRead.js'
 import { lockedReason } from '../../../../src/testSurface/lockedNotice.model.js'
+import { LOCKED_MESSAGES } from '../../../../src/testSurface/copy/common.js'
+import { TEST_PAGE } from '../../../../src/testSurface/copy/testPage.js'
 
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
 const hook = vi.hoisted(() => vi.fn())
@@ -306,6 +308,16 @@ test('empty list audience rule shows the model hint', () => {
   expect(within(screen.getByRole('group', { name: 'Value' })).getAllByRole('checkbox')).toHaveLength(2)
   expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
   expect(screen.getByText("Add at least one value — an empty list can't be saved.")).toBeTruthy()
+})
+test('a locked goal section reads plainly: no lock hint of its own and no instruction for choosing roles', async () => {
+  metricsFetch()
+  const p = props({ status: 'running', startedAt: '2026-01-01T00:00:00.000Z', metrics: { primary: 1, guardrails: [], secondary: [2] } })
+  render(<GoalSection {...p} />)
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
+  expect(screen.queryByText(LOCKED_MESSAGES.runningMetrics)).toBeNull()
+  expect(document.querySelector('#section-win .xp-section-lock')).toBeNull()
+  expect(screen.queryByText(TEST_PAGE.otherGoalsHelp)).toBeNull()
+  expect(screen.getByText('Other goals · 1')).toBeTruthy()
 })
 test('goal warnings sit under the goal they concern in What counts as a win', async () => {
   metricsFetch()

@@ -19,6 +19,8 @@ export function sectionLockNotice(status: Status, section: SectionId, startedAt?
   const fields = sectionFields[section]
   if (displayStatus({ status, startedAt }) === 'scheduled') return LOCKED_MESSAGES.scheduled
   if (fields.some(field => EDITABLE_BY_STATUS[status].includes(field))) return null
+  // The goal section shares the page's lock note while running or paused; "Add a goal" sits in the action bar.
+  if (section === 'win' && (status === 'running' || status === 'paused')) return lockedReason(status, 'arms', EDITABLE_BY_STATUS, startedAt)
   return lockedReason(status, fields[0], EDITABLE_BY_STATUS, startedAt)
 }
 

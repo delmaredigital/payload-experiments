@@ -151,7 +151,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
           <option value="">{C.dontTrack}</option><option value="secondary">{C.watch}</option><option value="guardrails">{C.mustNotWorsen}</option>
         </Select>{notes}</Fragment>
       })}</div>
-      <p>{C.otherGoalsHelp}</p>
+      {!reason ? <p>{C.otherGoalsHelp}</p> : null}
       <FieldErrors test={test} path="metrics.guardrails" /><FieldErrors test={test} path="metrics.secondary" />
     </details> : null}
     {test.errors.metrics ? <p role="alert">{test.errors.metrics}</p> : null}

@@ -87,15 +87,13 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       }
       expect(versions.getByRole('article', { name: 'Control' })).toBeTruthy()
       const notices = [...rendered.container.querySelectorAll('.xp-section-lock')]
-      const goalNotice = row.state === 'running' || row.state === 'paused'
-      expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
-        editable ? [] : goalNotice ? [undefined, 'section-win'] : [undefined],
-      )
+      // The goal section shares the page's one lock note; no second hint crowds it.
+      expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(editable ? [] : [undefined])
       const pageNote = { running: 'Most settings are locked while the test is running. Stop the test to change them.',
         paused: 'Most settings are locked while the test is paused. Stop the test to change them.',
         scheduled: 'Cancel the schedule to change these settings.', decided: 'Only the name and the reason for testing can change after the decision.',
         archived: LOCKED_MESSAGES.archived }[row.state as string]
-      if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote, ...(goalNotice ? [LOCKED_MESSAGES.runningMetrics] : [])])
+      if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote])
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
     if (row.state === 'stopped' && view.type === TestPage) {
