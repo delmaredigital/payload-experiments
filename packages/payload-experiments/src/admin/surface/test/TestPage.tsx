@@ -27,7 +27,7 @@ function TestPageFrame({ test, surface, children }: { test: TestDocApi; surface:
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc?.name ?? C.test} dynamicTitle={Boolean(doc?.name)} loading={loading} className="xp-test-setup-shell"
       crumbs={[...crumbs.map(({ label, url }) => ({ label, href: url })), ...loading ? [{ label: '', loading: true }] : []]}
-      status={doc ? <><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule?.status ?? doc.status} /> : null}</> : undefined}
+      status={doc ? <span className="xp-tests-shell-meta"><span className="xp-tests-kind">{C.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule?.status ?? doc.status} /> : null}</span> : undefined}
       subtitle={!test.statusReadPending && schedule?.line ? <p role="status">{schedule.line}</p> : undefined}
       actions={doc && !test.statusReadPending && surface.canReadResults && doc.status !== 'draft'
         ? <Button variant="secondary" href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(doc.id))}/results` })}>{C.results}</Button> : undefined}>
