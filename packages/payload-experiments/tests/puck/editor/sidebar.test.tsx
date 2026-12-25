@@ -264,6 +264,8 @@ test('stopped sidebar removal, re-add, rename and split keep the version linked 
   fireEvent.change(name, { target: { value: 'New headline' } })
   fireEvent.blur(name)
   await fields().findByRole('group', { name: 'New headline' })
+  // Split evenly ignores clicks while the rename is still saving; wait for it like a person would.
+  await waitFor(() => expect(fields().getByRole('button', { name: C.split }).getAttribute('aria-disabled')).toBeNull())
   fireEvent.click(fields().getByRole('button', { name: C.split }))
   await waitFor(() => expect(doc.arms[1]).toMatchObject({ key: 'variantA', slot: 'variantA', label: 'New headline', weight: 50 }))
   for (const [, init] of vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')) {
