@@ -551,7 +551,7 @@ test('the real editor drawer uses one other-goal list and moves a role exclusive
   expect(within(other).getAllByRole('combobox')).toHaveLength(2)
   expect(win.queryByRole('checkbox')).toBeNull()
   expect(win.getByRole('combobox', { name: 'Main goal' }).closest('.xp-ui-combobox-wrap')).toBeTruthy()
-  changeField(await within(other).findByRole('combobox', { name: 'Lessons · lessons' }), { target: { value: 'guardrails' } })
+  changeField(await within(other).findByRole('combobox', { name: 'Lessons' }), { target: { value: 'guardrails' } })
   await waitFor(() => expect(saved.metrics).toEqual({ primary: 1, guardrails: [3, 2], secondary: [] }))
   const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!
   expect(JSON.parse(String(patch.body))).toEqual({ metrics: { primary: 1, guardrails: [3, 2], secondary: [] } })
@@ -575,7 +575,7 @@ test('a mouse press on a goal selects it in the real editor drawer', async () =>
   await waitFor(() => expect((goal as HTMLButtonElement).disabled).toBe(false))
   goal.focus()
   fireEvent.click(goal)
-  press(within(screen.getByRole('listbox')).getByRole('option', { name: 'Donations · donations' }))
+  press(within(screen.getByRole('listbox')).getByRole('option', { name: 'Donations' }))
   await waitFor(() => expect(goal.textContent).toContain('Donations'))
   expect(document.activeElement).toBe(goal)
   await waitFor(() => expect(saved.metrics?.primary).toBe(3))

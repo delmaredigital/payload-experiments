@@ -16,13 +16,13 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 test.each([false, true])('one collapsed optional list has one role per remaining goal (embedded: %s)', async embedded => {
   const p = props({ metrics: { primary: 1, guardrails: [], secondary: [] } })
   const view = render(<GoalSection {...p} embedded={embedded} />)
-  await screen.findByRole('combobox', { name: 'Completion · signup' })
+  await screen.findByRole('combobox', { name: 'Completion' })
   const other = screen.getByText('Other goals (optional)').closest('details')!
   expect(other.open).toBe(false)
   fireEvent.click(within(other).getByText('Other goals (optional)'))
   expect(within(other).getAllByRole('combobox')).toHaveLength(2)
-  expect(within(other).queryByLabelText('Registration · signup')).toBeNull()
-  for (const name of ['Completion · signup', 'Donation · signup']) {
+  expect(within(other).queryByLabelText('Registration')).toBeNull()
+  for (const name of ['Completion', 'Donation']) {
     expect(within(other).getAllByRole('combobox', { name })).toHaveLength(1)
     expect(openSelect(within(other).getByRole('combobox', { name })).getAllByRole('option').map(node => node.textContent)).toEqual(["Don't track", 'Also tracked', 'Must not get worse'])
     fireEvent.keyDown(within(other).getByRole('combobox', { name }), { key: 'Escape' })
@@ -34,8 +34,8 @@ test.each([false, true])('one collapsed optional list has one role per remaining
   p.test.doc!.metrics = { primary: 1, guardrails: [3], secondary: ['two'] }
   view.rerender(<GoalSection {...p} embedded={embedded} />)
   expect(screen.getByText('Other goals · 2').closest('details')!.open).toBe(true)
-  expect((screen.getByRole('combobox', { name: 'Completion · signup' }) as HTMLButtonElement).value).toBe('secondary')
-  expect((screen.getByRole('combobox', { name: 'Donation · signup' }) as HTMLButtonElement).value).toBe('guardrails')
+  expect((screen.getByRole('combobox', { name: 'Completion' }) as HTMLButtonElement).value).toBe('secondary')
+  expect((screen.getByRole('combobox', { name: 'Donation' }) as HTMLButtonElement).value).toBe('guardrails')
   expect(p.test.stage).not.toHaveBeenCalled()
   p.test.doc!.metrics = { primary: 1, guardrails: [], secondary: [] }
   view.rerender(<GoalSection {...p} embedded={embedded} />)
@@ -45,25 +45,25 @@ test.each([false, true])('one collapsed optional list has one role per remaining
 test('a role changes exclusively, and promoting a watched goal clears its other role in the same payload', async () => {
   const p = props({ metrics: { primary: 1, guardrails: [3], secondary: ['two'] } })
   const view = render(<GoalSection {...p} />)
-  const role = await screen.findByRole('combobox', { name: 'Completion · signup' })
+  const role = await screen.findByRole('combobox', { name: 'Completion' })
   changeField(role, { target: { value: 'guardrails' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: 1, guardrails: [3, 'two'], secondary: [] } })
   p.test.doc!.metrics = { primary: 1, guardrails: [3, 'two'], secondary: [] }
   view.rerender(<GoalSection {...p} />)
-  changeField(screen.getByRole('combobox', { name: 'Completion · signup' }), { target: { value: '' } })
+  changeField(screen.getByRole('combobox', { name: 'Completion' }), { target: { value: '' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: 1, guardrails: [3], secondary: [] } })
   changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: 'two' } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: 'two', guardrails: [3], secondary: [] } })
   p.test.doc!.metrics = { primary: 'two', guardrails: [3], secondary: [] }
   view.rerender(<GoalSection {...p} />)
   expect(screen.getByText('Other goals · 1').closest('details')?.querySelectorAll('label')).toHaveLength(2)
-  expect(within(screen.getByText('Other goals · 1').closest('details')!).queryByLabelText('Completion · signup')).toBeNull()
+  expect(within(screen.getByText('Other goals · 1').closest('details')!).queryByLabelText('Completion')).toBeNull()
 })
 
 test('no other goals means no optional section', async () => {
   vi.mocked(fetch).mockImplementation(async () => Response.json({ docs: goals.slice(0, 1) }))
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registration · signup'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registration'))
   expect(screen.queryByText(/Other goals/)).toBeNull()
 })
 
@@ -82,13 +82,13 @@ test('existing primary, guardrail and secondary ids round-trip through the real 
     return test.doc ? <><GoalSection test={test} surface={props().surface} /><output>{test.saving}</output></> : null
   }
   render(<Harness />)
-  const role = await screen.findByRole('combobox', { name: 'Completion · signup' })
+  const role = await screen.findByRole('combobox', { name: 'Completion' })
   expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0)
   changeField(role, { target: { value: 'guardrails' } })
   await waitFor(() => expect(screen.getByText('saved', { selector: 'output' })).toBeTruthy())
   const patches = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')
   expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ metrics: { primary: 1, guardrails: [3, 'two'], secondary: [] } })
-  changeField(screen.getByRole('combobox', { name: 'Completion · signup' }), { target: { value: 'secondary' } })
+  changeField(screen.getByRole('combobox', { name: 'Completion' }), { target: { value: 'secondary' } })
   await waitFor(() => expect(patches()).toHaveLength(2))
   const request = patches()[1]![1]!
   expect(JSON.parse(String(request.body))).toEqual({ metrics: initial.metrics })
@@ -99,7 +99,7 @@ test('existing primary, guardrail and secondary ids round-trip through the real 
 test('optional goals open initially and on zero-to-positive, but never auto-close or reopen for positive-to-positive', async () => {
   const p = props({ metrics: { primary: 1, secondary: ['two'] } })
   const view = render(<GoalSection {...p} />)
-  await screen.findByRole('combobox', { name: 'Completion · signup' })
+  await screen.findByRole('combobox', { name: 'Completion' })
   const details = screen.getByText('Other goals · 1').closest('details')!
   expect(details.open).toBe(true)
   details.open = false

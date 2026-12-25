@@ -229,11 +229,11 @@ test('a rejected summary on first load leaves the count unknown', async () => {
   expect(summary).toHaveBeenCalledTimes(1)
   expect(screen.getAllByRole('status').find(node => node.tagName !== 'SPAN')!.textContent).toBe('Running')
 })
-test('running allocation at 100% is disabled with an explanation', () => {
+test('running allocation at 100% leaves out "Let more people in" instead of showing it disabled', () => {
   render(<Banner {...props({ status: 'running', allocation: 100 })} />)
-  expect(button('Let more people in').disabled).toBe(true)
-  const help = screen.getByText('Everyone already takes part.')
-  expect(button('Let more people in').getAttribute('aria-describedby')).toBe(help.id)
+  expect(screen.queryByRole('button', { name: 'Let more people in' })).toBeNull()
+  expect(screen.queryByText('Everyone already takes part.')).toBeNull()
+  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Pause', 'Add a goal', 'Stop'])
 })
 test('Stop uses the established confirmation and displays a refusal inside the dialog', async () => {
   const fetcher = vi.fn().mockResolvedValue(response({ errors: [{ message: 'This test was already stopped.' }] }, 409))

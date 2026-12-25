@@ -175,10 +175,10 @@ test('field validation errors override completed marks, including Advanced', () 
   expect(screen.getByText('Fix the highlighted fields in What counts as a win.')).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
 })
-test('a disabled participation action explains its limit beside the button', () => {
+test('when everyone already takes part, the participation action is left out', () => {
   render(bar(props({ status: 'running', allocation: 100 })))
-  expect(screen.getByText('Everyone already takes part.')).toBeTruthy()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Let more people in' }).disabled).toBe(true)
+  expect(screen.queryByText('Everyone already takes part.')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Let more people in' })).toBeNull()
 })
 
 

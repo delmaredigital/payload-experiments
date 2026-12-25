@@ -86,7 +86,8 @@ export function ReadinessContent({ test, surface, resultsVersion, embedded = fal
       {actions.map(item => {
         if (test.statusReadPending) return null
         const reason = item.id === 'start' ? startReason : item.unavailable
-        return <LifecycleButton key={item.id} action={embedded && item.hint ? { ...item, hint: undefined } : item} reason={reason} showReason={item.id !== 'start'}
+        // The bar holds the status and the actions only: no help lines under buttons, so every button lines up.
+        return <LifecycleButton key={item.id} action={item.hint ? { ...item, hint: undefined } : item} reason={reason} showReason={item.id !== 'start'}
           disabled={item.id === 'start' && !startEnabled} onClick={() => setSelected(item)} />
       })}
     </div>

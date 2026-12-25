@@ -99,10 +99,10 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
     if (row.state === 'stopped' && view.type === TestPage) {
+      // The bar carries no help line under Archive, so it lines up with its neighbors.
       const archive = screen.getByRole('button', { name: 'Archive' })
-      const note = screen.getByText(DELETE_TEST.archiveFirst)
-      expect(archive.parentElement).toBe(note.parentElement)
-      expect(archive.getAttribute('aria-describedby')).toBe(note.id)
+      expect(archive.getAttribute('aria-describedby')).toBeNull()
+      expect(within(screen.getByRole('region', { name: 'Readiness' })).queryByText(DELETE_TEST.archiveFirst)).toBeNull()
     }
     rendered.unmount()
   }

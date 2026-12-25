@@ -31,7 +31,6 @@ export const READINESS_COPY = {
   checkError: "Couldn't check readiness. Try again.", checking: 'Checking readiness…', retry: 'Try again',
   archived: 'Archived.', running: 'Running', stopped: 'Stopped', decided: 'Decided',
   addMetric: 'Add a goal to track alongside the main goal.', allocate: 'Let more people in',
-  everyone: 'Everyone already takes part.',
   participation: 'How many people take part (%)',
   noPlacements: 'This test needs a block on a page. Add it to a Test block.',
   placementRemoved: "The block for this test was removed from its page, so it can't start again. Its results are kept. To test the block again, start a new test from the page.",
