@@ -42,7 +42,8 @@
 .xp-ui-toggle:checked::before { transform: translateX(12px); background: var(--xp-accent-fg); }
 .xp-ui-card { min-width: 0; padding: 20px; border: 1px solid var(--xp-border); border-radius: var(--xp-radius-card); background: var(--xp-surface); color: var(--xp-text); font: var(--xp-text-body); }
 .xp-ui-section { padding: 0; }
-.xp-ui-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--xp-border); }
+/* Baseline, not center: the number sits on its heading's text line whatever box the host gives the h2. */
+.xp-ui-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--xp-border); }
 .xp-ui-section-head h2 { margin: 0; font: var(--xp-text-title); }
 .xp-ui-section-number { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--xp-border); border-radius: var(--xp-radius-chip); font: var(--xp-text-small); color: var(--xp-text-2); }
 .xp-ui-section-complete { margin-inline-start: auto; color: var(--xp-text-2); }

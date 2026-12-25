@@ -165,9 +165,12 @@
 .xp-configure-panel .xp-test-layout { grid-template-columns: minmax(0, 1fr); gap: var(--xp-space-5); }
 .xp-configure-panel .xp-test-content { max-width: none; gap: var(--xp-space-5); }
 .xp-configure-panel .xp-test-rail { position: static; }
-.xp-configure-panel .xp-test-rail-list { flex-direction: row; overflow-x: auto; }
+.xp-configure-panel .xp-test-rail-list { flex-direction: row; flex-wrap: wrap; }
+/* The drawer is narrow: the section rail wraps onto a second line rather than cutting off a section. */
 .xp-configure-panel .xp-test-rail-item { white-space: nowrap; }
 .xp-configure-panel .xp-test-rail-item--advanced { margin-top: 0; }
+/* While a confirmation panel is open the drawer body is inert: its action bar steps aside so the choice is the only footer. */
+.xp-ui-drawer-body[inert] .xp-configure-panel .xp-test-readiness-bar { display: none; }
 .xp-configure-panel .xp-test-readiness-bar { position: sticky; bottom: 0; margin: var(--xp-space-5) calc(-1 * var(--xp-space-5)) calc(-1 * var(--xp-space-5)); }
 .xp-configure-panel .xp-readiness--bar { grid-template-columns: minmax(0, 1fr); padding: var(--xp-space-4) var(--xp-space-5); }
 .xp-configure-panel .xp-readiness--bar > .xp-readiness__actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
