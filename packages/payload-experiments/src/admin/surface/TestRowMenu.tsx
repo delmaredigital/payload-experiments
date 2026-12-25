@@ -9,8 +9,10 @@ export function TestRowMenu({ name, actions, onSelect }: { name: string; actions
 }
 
 export function RowMenu<T extends Pick<ExperimentAction, 'label' | 'tone' | 'unavailable' | 'hint'> & { id: string }>({
-  label, actions, onSelect,
-}: { label: string; actions: T[]; onSelect: (action: T) => void }) {
+  label, actions, onSelect, disabled = false,
+}: { label: string; actions: T[]; onSelect: (action: T) => void
+  /** Keeps the trigger in place but unusable, for example while a status change is read. */
+  disabled?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const triggerId = useId()
@@ -22,6 +24,7 @@ export function RowMenu<T extends Pick<ExperimentAction, 'label' | 'tone' | 'una
     if (restoreFocus) root.current?.querySelector('button')?.focus()
     setOpen(false)
   }
+  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
   useLayoutEffect(() => {
     if (!open) return
     const items = menuItems()
@@ -41,7 +44,7 @@ export function RowMenu<T extends Pick<ExperimentAction, 'label' | 'tone' | 'una
   return <div className="xp-tests-row-menu" ref={root} onBlur={event => {
     if (open && !event.currentTarget.contains(event.relatedTarget)) close(false)
   }}>
-    <Button id={triggerId} className="xp-tests-row-menu-trigger" variant="quiet" size="sm" aria-label={label}
+    <Button id={triggerId} className="xp-tests-row-menu-trigger" variant="quiet" size="sm" aria-label={label} disabled={disabled}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
       onClick={() => { if (open) close(true); else { startAtEnd.current = false; setOpen(true) } }}
       onKeyDown={event => {

@@ -110,7 +110,7 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><ScheduleSection {...props} /><AdvancedSection {...props} />
     {!embedded ? <DeleteTestAction {...props} /> : null}
-    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
+    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} preflight={test.preflight} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} embedded={embedded} onHeightChange={setBarHeight} />
   </div>)
