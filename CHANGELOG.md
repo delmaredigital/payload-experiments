@@ -14,6 +14,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scheduled test's main button is Open until the test starts, instead of View results, which led to an empty results page.
 - On phones, the test setup page no longer scrolls sideways.
 - In Puck, selecting a running or scheduled Test block no longer moves the page under the pointer. The block's notice stays in the page in both states, so a warning about editing mid-test is shown even while you edit a block inside a version.
+- A test that was just stopped no longer says "Collecting data." on its results page. It reads "Stopped before enough data was collected." and keeps the counts of people and conversions it reached.
 
 #### Changed
 
@@ -33,19 +34,6 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Puck's sidebar, click anywhere on a version's card to show that version; the open version has a shaded background instead of a thin bar at its edge.
 - In Puck's Test block and sidebar, routine statuses such as Running or Draft show as plain text; only Paused and Needs attention keep a colored badge.
 - In Puck's Configure test drawer, Start, Stop, Pause, Add a goal, Decide and the other test actions now ask for confirmation at the bottom of the drawer instead of opening a second window on top of it. Escape or Cancel returns you to the drawer.
-
-Migration impact: none.
-
-### stats
-
-#### Changed
-
-- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
-
-### plugin
-
-#### Changed
-
 - Results speak plain English. The headline now reads like "Shorter headline is winning: Clicks on Start free trial 60% higher (likely between 5% and 114%)." instead of "statistically better: +60% (CI +5% to +114%)". Results saved before this update are shown in the new wording too, built from their saved numbers: the verdict, the recommended version and every number stay exactly as they were. A saved result that lacks a number the new sentence needs keeps its old sentence.
 - In the results tables, "Lift" is now "Change" and "Confidence interval" is now "Likely range"; the chart is "Likely range over time". The "yes/no" and "amount" tags beside each goal are gone.
 - The results header shows one main action (usually Decide) and a "…" menu with every other action. "Refresh results" and its "Updated …" time sit next to the Round picker, so the header no longer jumps when results arrive. "Back to setup" is gone: the test's name in the breadcrumb links to its setup.
@@ -54,9 +42,13 @@ Migration impact: none.
 - Click and browser-reported goals are mentioned once on the results page, in Data quality: "Clicks can include bots. For big decisions, use a goal your server records." The warning banner in the results header (shown twice on a stopped test) and the extra "A click shows interest…" paragraph are gone.
 - On phones, the results tables put the change right after the version name, so it can be read without scrolling sideways.
 
-#### Fixed
+Migration impact: none.
 
-- A test that was just stopped no longer says "Collecting data." on its results page. It reads "Stopped before enough data was collected." and keeps the counts of people and conversions it reached.
+### stats
+
+#### Changed
+
+- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
 ## [0.5.6] - 2026-12-23
 
