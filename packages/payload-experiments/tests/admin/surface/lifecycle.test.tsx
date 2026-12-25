@@ -78,14 +78,15 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       }
       expect(versions.getByRole('article', { name: 'Control' })).toBeTruthy()
       const notices = [...rendered.container.querySelectorAll('.xp-section-lock')]
+      const goalNotice = row.state === 'running' || row.state === 'paused'
       expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
-        editable ? [] : [...(['archived', 'scheduled'].includes(row.state) ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-schedule', 'section-advanced'],
+        editable ? [] : goalNotice ? [undefined, 'section-win'] : [undefined],
       )
-      if (row.state === 'running') {
-        expect(notices.map(notice => notice.textContent)).toEqual([
-          LOCKED_MESSAGES.running, LOCKED_MESSAGES.runningMetrics, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running,
-        ])
-      }
+      const pageNote = { running: 'Settings are locked while the test is running. Stop the test to change them.',
+        paused: 'Settings are locked while the test is paused. Stop the test to change them.',
+        scheduled: 'Cancel the schedule to change these settings.', decided: 'Settings are locked after the decision.',
+        archived: LOCKED_MESSAGES.archived }[row.state as string]
+      if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote, ...(goalNotice ? [LOCKED_MESSAGES.runningMetrics] : [])])
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
     if (row.state === 'stopped') {

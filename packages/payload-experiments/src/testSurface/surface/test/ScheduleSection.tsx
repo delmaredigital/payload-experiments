@@ -73,15 +73,15 @@ export function ScheduleSection({ test, surface }: SectionProps) {
         <ReadOnly label={C.timeZone} value={zone} />
       </div> : null}
     </> : <>
-      <Select id={`${id}-zone`} label={C.timeZone} help={C.zoneHelp} value={draft.timeZone} disabled={disabled} error={attempted ? zoneError : undefined}
+      <Select id={`${id}-zone`} label={C.timeZone} help={validZone ? C.zoneHelp : attempted && zoneError ? undefined : C.noZone} value={draft.timeZone} disabled={disabled} error={attempted ? zoneError : undefined}
         onChange={event => change({ timeZone: event.target.value })}>
         <option value="" disabled>{C.chooseZone}</option>
         {[...new Set([...(draft.timeZone ? [draft.timeZone] : []), ...timeZones])].map(value => <option key={value} value={value}>{value}</option>)}
       </Select>
       <div className="xp-field-grid">
-        <ScheduleDateInput timeZone={draft.timeZone} label={C.start} value={draft.startAt} error={attempted ? startError : undefined}
+        <ScheduleDateInput label={C.start} value={draft.startAt} error={attempted ? startError : undefined}
           disabled={disabled || !validZone} onChange={event => change({ startAt: event.target.value })} />
-        <ScheduleDateInput timeZone={draft.timeZone} label={C.end} value={draft.endAt} error={attempted ? endError : undefined}
+        <ScheduleDateInput label={C.end} value={draft.endAt} error={attempted ? endError : undefined}
           disabled={disabled || !validZone} onChange={event => change({ endAt: event.target.value })} />
       </div>
       <div className="xp-schedule-windows">

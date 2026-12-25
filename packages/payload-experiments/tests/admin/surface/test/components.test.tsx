@@ -149,6 +149,9 @@ test('allocation saves on release and keyboard release, not change', () => {
   render(<VersionsSection {...p} parts={pageBlockParts} />)
   const slider = screen.getByRole('slider')
   changeField(slider, { target: { value: '60' } })
+  expect(slider.getAttribute('aria-valuetext')).toBe('60%')
+  expect(screen.queryByText('60%')).toBeNull()
+  expect(screen.getByText(/^60% of visitors/)).toBeTruthy()
   expect(p.test.stage).not.toHaveBeenCalled()
   fireEvent.pointerUp(slider)
   expect(p.test.stage).toHaveBeenLastCalledWith({ allocation: 60 })
@@ -169,9 +172,8 @@ test('running sections show read-only values and the exact lock reason', async (
   expect(screen.queryByRole('button', { name: 'Add a version' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Remove version' })).toBeNull()
   const versionsSection = document.querySelector<HTMLElement>('#section-versions')!
-  const notice = within(versionsSection).getByText(lockedReason('running', 'arms', EDITABLE_BY_STATUS)!)
-  expect(notice.tagName).toBe('P')
-  expect(notice.classList.contains('xp-ui-help')).toBe(true)
+  const notice = within(versionsSection).queryByText(lockedReason('running', 'arms', EDITABLE_BY_STATUS)!)
+  expect(notice).toBeNull()
   expect(p.test.stage).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getByText('Main goal')).toBeTruthy())
 })
@@ -361,11 +363,11 @@ test('read-only goals show None selected or a neutral label while goals are unav
 test('reach without a primary goal shows the choose-a-goal hint and the right required label', () => {
   const p = props()
   const view = render(<LengthSection {...p} />)
-  expect(screen.getByText('Enter a daily number above to get a suggestion. 4 weeks is a safe default.')).toBeTruthy()
+  expect(screen.getByText('Enter a daily number to get a suggested length. 4 weeks is a safe default.')).toBeTruthy()
   expect(screen.getByLabelText('About how many people will see this per day?').hasAttribute('required')).toBe(false)
   p.test.doc!.analysis!.reachPerDay = 100
   view.rerender(<LengthSection {...p} />)
-  expect(screen.queryByText(/Enter a daily number above/)).toBeNull()
+  expect(screen.queryByText(/Enter a daily number/)).toBeNull()
   expect(screen.getByText('Choose a goal to get a suggestion.')).toBeTruthy()
   for (const exposurePolicy of ['manual', 'viewport'] as const) {
     p.test.doc!.exposurePolicy = exposurePolicy
