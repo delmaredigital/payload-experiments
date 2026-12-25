@@ -64,6 +64,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A goal's page has the same Tests › Goals trail while it loads and once it has loaded.
 - The readiness response has a new optional field, `browserWritablePrimaryClick`, set when the main goal is a click goal that visitors' browsers report.
 
+- The Decide dialog says when there is no clear winner yet, naming the version that is ahead, if any, and that it could be chance.
+- Changes and likely ranges in the results tables use one decimal throughout ("−0.9% to +101.6%" instead of "−0.87% to +101.6%").
+- The Goals list shows how a goal counts only when it is "Every time" or "Amount".
+- The test page and results headers show the test type and status with the same separator, and on phones the breadcrumb stays on one line, shortening the middle step if needed.
+- In Puck's Configure test drawer, the Versions section uses the same columns as the test page.
+- A running test's click-goal note no longer says the test can still start.
+- Round summaries from the results endpoint include `direction: 'decrease'` on less-is-better goals.
+
 Migration impact: none.
 
 ### stats
