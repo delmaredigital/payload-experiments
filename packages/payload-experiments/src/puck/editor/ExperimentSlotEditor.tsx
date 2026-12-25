@@ -28,7 +28,7 @@ import { EDITABLE_BY_STATUS } from '../../collections/experiments/editability.js
 import { useOnTestReturn } from '../../testSurface/useOnTestReturn.js'
 import { useReadinessPolling } from '../../testSurface/useReadinessPolling.js'
 import { PlacementNotice } from './PlacementNotice.js'
-import { QuickTestActions } from './QuickTestActions.js'
+import { QuickTestActions, quickTestActions } from './QuickTestActions.js'
 import type { ActionTestApi, BlockVersionContent } from '../../testSurface/surface/contracts.js'
 import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { BlockerList } from '../../testSurface/surface/readiness/BlockerList.js'
@@ -517,6 +517,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
     checks: editorNestedChecks(currentPreflight.checks, editorPage, { outerSlug: outerLabel || '', innerSlug: props.experiment?.slug ?? '' }),
   } } : quickTest
   const sidebarBlockers = surface ? sidebarReadinessBlockers(sidebarTest, surface) : []
+  const sidebarHasPrimary = !!(canManage && experiment && surface && quickTestActions(quickTest, surface, now).visible.some(action => action.tone === 'primary'))
 
   const leftoverControls = experiment && orphanSlots.length ? <LeftoverVersions slots={orphanSlots} active={slot} dragging={dragging} experiment={experiment} writes={writes} canManage={canManage}
     countBlocks={slot => countSlotBlocks(getPuck().getItemById(props.id)?.props[slot])} onDelete={removeContent} onSelect={slot => { if (isCurrentBinding()) setActive({ id: experimentId, slot }) }} /> : null
@@ -554,7 +555,7 @@ function EditorRender(props: RenderProps & { accent?: ReturnType<typeof deriveAc
           {accessNotice(true)}
           {shared ? <Banner tone="info">{editorCopy.sharedTest}</Banner> : null}
           {placementNoticeView(true)}{editable ? <BlockerList steps={sidebarBlockers} /> : null}
-          {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl id={experimentId} routes={{ admin, api, contentLocale }} versionContent={versionContent} /> : null}
+          {experimentId !== undefined && access.surface && !result?.missing && !result?.error && !noAccess && (!unavailable || resultsOnly) ? <ConfigureTestControl secondary={sidebarHasPrimary} id={experimentId} routes={{ admin, api, contentLocale }} versionContent={versionContent} /> : null}
           {canManage && experiment && surface ? <QuickTestActions key={experimentId} test={quickTest} surface={surface} /> : null}
           {canSetUp ? <Button variant="primary" busy={settingUp} disabled={settingUp} onClick={() => void setUpTest()}>{editorCopy.createLabel}</Button> : null}
           {experimentId === undefined && canManage ? <Button disabled={settingUp} onClick={() => setChoosing(true)}>{editorCopy.existingTest}</Button> : null}

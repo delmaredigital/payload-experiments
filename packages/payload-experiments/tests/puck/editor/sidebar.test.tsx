@@ -312,7 +312,10 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s s
     expect(within(row).getByRole('button', { name: 'More' }).querySelector('svg')).toBeTruthy()
     expect(within(row).getByRole('button', { name: 'Refresh' })).toBeTruthy()
   }
-  expect(fields().getByRole('button', { name: C.configure })).toBeTruthy()
+  // One primary: Configure steps back while the sidebar offers Start or Decide.
+  const configurePrimary = fields().getByRole('button', { name: C.configure }).classList.contains('xp-ui-button--primary')
+  expect(configurePrimary).toBe(!screen.getByTestId('sidebar').querySelector('.xp-slot-lifecycle .xp-ui-button--primary'))
+  expect(configurePrimary).toBe(status === 'decided' || status === 'archived')
 })
 
 test('compact cards use the name as their heading and keep matching actions together', async () => {

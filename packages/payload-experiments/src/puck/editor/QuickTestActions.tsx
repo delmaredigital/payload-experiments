@@ -10,18 +10,25 @@ import { availableActions, type ExperimentAction } from '../../testSurface/actio
 import { LifecycleButton, LifecycleDialog } from '../../testSurface/actions/LifecycleAction.js'
 import { actionWaitMessage } from '../../testSurface/surface/readiness/SaveStatus.js'
 
+/** The sidebar's lifecycle actions, in the lifecycle model's order. */
+export function quickTestActions(test: ActionTestApi, surface: SurfaceProps, now: number) {
+  const doc = test.doc!
+  const actions = availableActions({ ...doc, now, timeZone: surface.timeZone, canManage: surface.canManage, canReadResults: surface.canReadResults })
+    .filter(action => doc.status === 'running' || doc.status === 'paused' || action.id === 'start')
+  const start = actions.some(action => action.id === 'start')
+  const startVisible = start && readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
+  const visible = test.statusReadPending ? [] : actions.filter(action => action.id !== 'start' || startVisible)
+  return { start, startVisible, visible }
+}
+
 /** Render sidebar actions in the lifecycle model's order. */
 export function QuickTestActions({ test, surface }: { test: ActionTestApi; surface: SurfaceProps }) {
   const [confirm, setConfirm] = useState<ExperimentAction | null>(null)
   const doc = test.doc!
   const now = useScheduleClock([doc], surface.timeZone)
-  const actions = availableActions({ ...doc, now, timeZone: surface.timeZone, canManage: surface.canManage, canReadResults: surface.canReadResults })
-    .filter(action => doc.status === 'running' || doc.status === 'paused' || action.id === 'start')
-  const start = actions.some(action => action.id === 'start')
-  const startVisible = start && readyToStart(test, surface.editorPlacementMessage) && !test.hasUnsaved
+  const { start, startVisible, visible } = quickTestActions(test, surface, now)
   const ready = canStartTest(test, surface.editorPlacementMessage)
   const wait = start ? actionWaitMessage(test) : undefined
-  const visible = test.statusReadPending ? [] : actions.filter(action => action.id !== 'start' || startVisible)
   const triggers = confirm && !visible.some(action => action.id === confirm.id) ? [...visible, confirm] : visible
   return <>
     {!test.statusReadPending && start && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)

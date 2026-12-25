@@ -77,12 +77,13 @@ export function openConfigureTestDrawer(source: HTMLElement, routes: ConfigureRo
   return { close, updateVersionContent }
 }
 
-/** The canvas already has current permissions; use them without a second read. */
-export function ConfigureTestControl({ id, routes, versionContent }: { id: DocId; routes: ConfigureRoutes; versionContent?: BlockVersionContent }) {
+/** The canvas already has current permissions; use them without a second read.
+ * Secondary while the sidebar offers a main test action (Decide, Start, Resume), so the sidebar has one primary. */
+export function ConfigureTestControl({ id, routes, versionContent, secondary = false }: { id: DocId; routes: ConfigureRoutes; versionContent?: BlockVersionContent; secondary?: boolean }) {
   const drawer = useRef<ReturnType<typeof openConfigureTestDrawer>>(undefined)
   useEffect(() => () => drawer.current?.close(), [id, routes.api])
   useEffect(() => { drawer.current?.updateVersionContent(versionContent) }, [versionContent])
-  return <Button variant="primary" onClick={event => {
+  return <Button variant={secondary ? 'secondary' : 'primary'} onClick={event => {
     drawer.current?.close()
     drawer.current = openConfigureTestDrawer(event.currentTarget, routes, id, versionContent, () => { drawer.current = undefined })
   }}>{C.configure}</Button>
