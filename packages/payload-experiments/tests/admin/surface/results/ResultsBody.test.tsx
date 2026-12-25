@@ -138,16 +138,35 @@ test('pause duration and schedule population appear together in Data quality', a
   expect(quality.getByText('Results describe visitors on weekends, 9 AM–9 PM ET.')).toBeTruthy()
 })
 
-test('a scheduled round offers Recompute only after go-live', async () => {
+test('a scheduled round is one plain line with no round picker, and offers Refresh only after go-live', async () => {
   const start = Date.parse('2026-12-18T14:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
-  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
-  const { rerender } = render(<ResultsBody id="future-round" surface={surface} />)
-  await screen.findByText(/No results yet/)
+  const fetcher = setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  const live = { ...doc, startedAt: new Date(start).toISOString() } as never
+  const { container, rerender } = render(<ResultsBody id="future-round" surface={surface} liveDocument={live} />)
+  // No skeleton for results that cannot exist yet.
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('/results'))).toBe(true))
+  await act(async () => {})
+  expect(screen.getByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByText(/No results yet|within the hour/)).toBeNull()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
   expect(screen.queryByRole('button', { name: RESULTS_COPY.recompute })).toBeNull()
   clock.mockReturnValue(start)
-  rerender(<ResultsBody id="future-round" surface={surface} />)
+  rerender(<ResultsBody id="future-round" surface={surface} liveDocument={live} />)
+  expect(await screen.findByText(/No results yet/)).toBeTruthy()
+  expect(screen.queryByText(RESULTS_COPY.notStarted)).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
   expect(screen.getByRole('button', { name: RESULTS_COPY.recompute })).toBeTruthy()
+})
+test('without the test document, a scheduled round still settles on the plain line', async () => {
+  const start = Date.parse('2026-12-18T14:00:00Z')
+  vi.spyOn(Date, 'now').mockReturnValue(start - 60_000)
+  setup({ ...response, phases: [{ ...phase, startedAt: new Date(start).toISOString(), endedAt: null }], snapshot: null })
+  render(<ResultsBody id="future-round" surface={{ ...surface, canManage: false }} />)
+  expect(await screen.findByText(RESULTS_COPY.notStarted)).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: 'Round' })).toBeNull()
 })
 
 test.each([

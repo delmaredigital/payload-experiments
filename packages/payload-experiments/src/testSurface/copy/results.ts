@@ -63,6 +63,8 @@ export const RESULTS_COPY = {
   refreshing: 'Refreshing…', retryPreview: 'Retry preview links',
   forbidden: "You don't have access to results.",
   empty: 'No results yet — the first results appear within the hour after Start.',
+  /** A scheduled test; the page header already says when it starts. */
+  notStarted: 'Results appear after the test starts.',
   retry: 'Retry', round: 'Round', recompute: 'Refresh results', recomputing: 'Refreshing…', updated: (time: string) => `Updated ${time}`, previousRound: 'Choose the latest test round to decide.',
   primary: GOAL_ROLES.primary, secondary: `${GOAL_ROLES.secondary} (not used for the decision)`, guardrail: GOAL_ROLES.guardrail,
   chart: 'Likely range over time', noHistory: 'Not enough history yet.',

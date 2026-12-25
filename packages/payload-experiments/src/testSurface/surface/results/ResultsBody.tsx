@@ -120,6 +120,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   const now = useScheduleClock([{ status, startedAt, schedule: liveDocument?.schedule ?? latestPhase?.schedule }], surface.timeZone)
   const currentStatus = displayStatus({ status, startedAt }, now)
   // ADM-06b: an older round never inherits the live test's running status.
+  // A scheduled test has no results and no round to pick yet, only a plain line.
+  const notStarted = currentStatus === 'scheduled' && !statusReadPending
   const lineStatus = !statusReadPending && currentStatus === 'running' && round === newestRound ? 'running' : 'stopped'
   const isDecidedTestRound = status === 'decided' && phase?.phaseKind === 'test' && decision?.phase === round
   const showingDecision = isDecidedTestRound && Boolean(data?.decisionSnapshot)
@@ -216,7 +218,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
       : state === 'missing' ? <p role="alert">{results.error}</p>
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
-    {phase && shown ? <>
+    {notStarted && !(phase && shown) ? <p>{C.notStarted}</p> : phase && shown ? <>
       <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound, refresh: refreshMode })}
         power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
@@ -242,7 +244,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
     {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
       onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
-  if (!settled) {
+  if (!settled && !notStarted) {
     // Shaped like the card that loads: only a running test's card has the plan line.
     const skeleton = <ResultsSkeleton lines={managerDoc && currentStatus !== 'running' ? 1 : 2} />
     return <div className="xp-test-surface">{renderLoading ? renderLoading(skeleton) : skeleton}</div>
