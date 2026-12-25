@@ -182,8 +182,9 @@ test.each([
 })
 
 test.each([
-  { name: 'T1 unavailable', snapshot: T1, chosen: 'variantA', reason: T1.verdict.headline },
-  { name: 'T2 data problem', snapshot: T2, chosen: 'control', reason: T2.verdict.headline },
+  // The results page's wording of the same stored result (finding 2 of the Dec 24 review).
+  { name: 'T1 unavailable', snapshot: T1, chosen: 'variantA', reason: "Results can't be shown: Registrations couldn't be read. Refresh results. If this keeps happening, contact a developer." },
+  { name: 'T2 data problem', snapshot: T2, chosen: 'control', reason: "Data problem: visitors aren't being split the way you set. Don't trust these results. Ask a developer to check for caching, a page placed twice, or automated traffic." },
   { name: 'T3 guardrail, different choice', snapshot: T3, chosen: 'variantA', reason: T3.verdict.headline },
   { name: 'T4 collecting', snapshot: T4, chosen: 'variantA', reason: T4.verdict.headline },
   { name: 'no results', snapshot: null, chosen: 'variantA', reason: 'There are no results yet.' },
@@ -229,3 +230,16 @@ test('no recommendation displays an explicit empty selection before choosing Ori
   expect(group.value).toBe('control')
   expect(screen.getByText('Everyone will see Original.')).toBeTruthy()
 })
+
+test.each([
+  ['a stopped round', '2026-10-30T00:00:00Z', 'Stopped before enough data was collected.'],
+  ['a running round', null, 'Collecting data.'],
+] as const)('%s gives the same guard reason as the results page', async (_case, endedAt, reason) => {
+  const round = { phase: 1, phaseKind: 'test', startedAt: '2026-10-01T00:00:00Z', endedAt, metrics: [],
+    arms: [{ key: 'control', label: 'Original form', kind: 'control' }, { key: 'variantA', label: 'Shorter form', kind: 'variant' }] }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [round], snapshot: T4 })))
+  render(<DecideDialog apiRoute="/api" id={1} phase={1} arms={arms} onClose={vi.fn()} />)
+  await waitFor(() => expect(screen.queryByText('Loading results…')).toBeNull())
+  changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
+  expect(screen.getByText(reason)).toBeTruthy()
+}, 5_000) // Measured well under 1 s locally; cap exceeds 3×.

@@ -40,7 +40,7 @@ export function LifecycleDialog({ action, test, surface, onClose, onSuccess }: {
     .find(item => item.id === action.id)
   const changed = !test.doc || doc.phase !== opened.phase || !current ||
     (action.id === 'start' && (current.label !== action.label || current.confirm.body !== action.confirm.body))
-  if (action.id === 'decide') return <DecideDialog name={opened.name} id={opened.id} phase={opened.phase} checks={test.preflight?.checks}
+  if (action.id === 'decide') return <DecideDialog refresh="results-page" name={opened.name} id={opened.id} phase={opened.phase} checks={test.preflight?.checks}
     apiRoute={surface.apiRoute} pending={test.statusReadPending} unavailable={changed}
     onClose={onClose} onRefusal={() => { void test.reload() }}
     onSuccess={result => { test.acceptTransition?.({ doc: result }); onClose(); void test.reload() }} />

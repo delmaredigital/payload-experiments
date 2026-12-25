@@ -22,7 +22,14 @@ export interface VerdictWordingFacts {
   failingGuardrail?: string
   /** The round is over (stopped, decided or archived), so "collecting" is no longer true. */
   ended?: boolean
+  /** Where the reader can refresh results: `here` (a Refresh results button on the same
+   * screen; the default, and the wording stored with new results), `results-page` (a manager
+   * elsewhere), `ask` (someone who cannot refresh) or `developer` (nothing to refresh, such as
+   * a decided round's frozen result). Only the unavailable result's next step depends on it. */
+  refresh?: RefreshMode
 }
+
+export type RefreshMode = 'here' | 'results-page' | 'ask' | 'developer'
 
 export type WordedVerdict = Verdict & {
   /** False when a needed fact was missing and the stored sentences are shown instead. */
@@ -40,8 +47,10 @@ function list(labels: string[]): string {
 }
 
 /** "Goal 12% higher (likely between 3% and 21%)" from a stored change and interval.
- * Returns null when any number is missing, or when the change rounds to zero (no direction to state). */
-function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { change: string; range: string } | null {
+ * Returns null when any number is missing, or when the change rounds to zero (no direction to state).
+ * `settled` is false when the likely range reaches or crosses zero: the direction is then not clear,
+ * and the sentence must not state one as fact. */
+function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { goal: string; change: string; direction: string; unclear: string; settled: boolean; range: string } | null {
   if (!goal || !finite(lift) || !Array.isArray(ci) || ci.length !== 2 || !finite(ci[0]) || !finite(ci[1])) return null
   const change = whole(lift)
   if (change === 0) return null
@@ -50,7 +59,10 @@ function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { ch
   const sameSide = low !== 0 && high !== 0 && Math.sign(low) === Math.sign(change) && Math.sign(high) === Math.sign(change)
   const [near, far] = [Math.abs(low), Math.abs(high)].sort((a, b) => a - b)
   return {
+    goal, settled: sameSide,
     change: W.change(goal, `${Math.abs(change)}%`, change > 0),
+    direction: W.direction(`${Math.abs(change)}%`, change > 0),
+    unclear: W.unclearChange(goal, `${Math.abs(change)}%`, change > 0),
     // Crossing zero keeps the stored signed form; dropping the signs would hide a possible decline.
     range: sameSide ? W.range(`${near}%`, `${far}%`) : W.range(signed(low), signed(high)),
   }
@@ -63,6 +75,7 @@ export function stoppedDetail(detail: string): string {
 
 function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: string; action: string | null; detail: string } | null {
   const control = text(facts.controlLabel)
+  const refresh = facts.refresh ?? 'here'
   const label = (arm: string | null | undefined) => arm == null ? undefined : text(facts.groups.find(group => group.arm === arm)?.label)
   const kind = (arm: string) => facts.groups.find(group => group.arm === arm)?.kind
   const variants = facts.comparisons.filter(item => kind(item.arm) === 'variant')
@@ -75,7 +88,7 @@ function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: stri
   switch (verdict.code) {
     case 'unavailable': {
       const goal = text(facts.goal)
-      return goal ? { finding: W.unavailable(goal), action: W.unavailableAction, detail: '' } : null
+      return goal ? { finding: W.unavailable(goal), action: refresh === 'here' ? W.unavailableAction : W.unavailableActionElsewhere[refresh], detail: '' } : null
     }
     case 'data-problem':
       return verdict.action ? { finding: W.dataProblem, action: verdict.action, detail: '' } : null
@@ -86,7 +99,8 @@ function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: stri
     }
     case 'collecting':
       return facts.ended || verdict.finding === W.stoppedEarly
-        ? { finding: W.stoppedEarly, action: null, detail: stoppedDetail(verdict.detail) }
+        // The control's own name goes in before the stopped rewrite drops "so far".
+        ? { finding: W.stoppedEarly, action: null, detail: stoppedDetail(control ? verdictControlCopy(verdict.detail, control) : verdict.detail) }
         : { finding: verdict.finding, action: verdict.action, detail: verdict.detail }
     case 'original-better':
       return control ? { finding: W.originalBetter(control), action: W.decideFor(control), detail: W.everyOtherWorse } : null
@@ -109,7 +123,7 @@ function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: stri
       }
       if (facts.method !== 'sequential') return null
       const words = changeWords(text(facts.goal), comparison.lift, comparison.ci)
-      return words ? { finding: W.winning(best, words.change, words.range), action: null, detail: '' } : null
+      return words ? { finding: W.winning(best, words.settled ? words.change : words.unclear, words.range), action: null, detail: '' } : null
     }
     case 'mixed': {
       const up = named(better)
@@ -126,7 +140,9 @@ function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: stri
       const winner = label(facts.winnerArm)
       const comparison = facts.comparisons.find(item => item.arm === facts.winnerArm)
       const words = comparison ? changeWords(text(facts.goal), comparison.lift, comparison.ci) : null
-      return winner && control && words ? { finding: W.sinceShipping(winner, words.change, control, words.range), action: null, detail: '' } : null
+      if (!winner || !control || !words) return null
+      return { finding: words.settled ? W.sinceShipping(winner, words.change, control, words.range)
+        : W.sinceShippingUnclear(winner, words.goal, words.direction, control, words.range), action: null, detail: '' }
     }
     default:
       return null
@@ -152,14 +168,22 @@ export function wordVerdict(verdict: Verdict, facts: VerdictWordingFacts): Worde
 
 /** Facts for a stored snapshot, with the version names and kinds of its round. */
 export function snapshotWordingFacts(snapshot: Pick<Snapshot, 'phaseKind' | 'method' | 'metrics' | 'guardrails'> & { winnerArm?: string | null },
-  context: { groups: VerdictWordingFacts['groups']; controlLabel?: string; ended?: boolean }): VerdictWordingFacts {
+  context: { groups: VerdictWordingFacts['groups']; controlLabel?: string; ended?: boolean; refresh?: RefreshMode }): VerdictWordingFacts {
   const metrics = Array.isArray(snapshot.metrics) ? snapshot.metrics : []
   const primary = metrics.find(metric => metric?.role === 'primary')
   const failing = Array.isArray(snapshot.guardrails) ? snapshot.guardrails.find(item => item?.status === 'failing') : undefined
   return {
     phaseKind: snapshot.phaseKind, method: snapshot.method, goal: primary?.name, controlLabel: context.controlLabel,
-    groups: context.groups, ended: context.ended, winnerArm: snapshot.winnerArm,
-    comparisons: Array.isArray(primary?.comparisons) ? primary.comparisons.map(item => ({ ...item, ci: item.ciAdjusted })) : [],
+    groups: context.groups, ended: context.ended, refresh: context.refresh, winnerArm: snapshot.winnerArm,
+    // A null or malformed stored comparison is skipped; the sentence that needs it falls back.
+    comparisons: Array.isArray(primary?.comparisons)
+      ? primary.comparisons.flatMap(item => item && typeof item === 'object' ? [{ ...item, ci: item.ciAdjusted }] : []) : [],
     ...(failing ? { failingGuardrail: metrics.find(metric => metric?.metricId === failing.metricId)?.name } : {}),
   }
+}
+
+/** The worded verdict of a stored snapshot: the one sentence every screen shows for it. */
+export function wordSnapshotVerdict(snapshot: Pick<Snapshot, 'verdict' | 'phaseKind' | 'method' | 'metrics' | 'guardrails'> & { winnerArm?: string | null },
+  context: Parameters<typeof snapshotWordingFacts>[1]): WordedVerdict {
+  return wordVerdict(snapshot.verdict, snapshotWordingFacts(snapshot, context))
 }

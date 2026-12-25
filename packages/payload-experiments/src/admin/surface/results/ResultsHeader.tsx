@@ -76,17 +76,18 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc.name} dynamicTitle className="xp-results-shell"
     crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
-    status={<><span className="xp-tests-kind">{TEST_PAGE.kinds[doc.kind]}</span>{!test.statusReadPending ? <StatusChip status={schedule.status} /> : null}</>}
+    status={<HeaderStatus kind={TEST_PAGE.kinds[doc.kind]}>{!test.statusReadPending ? <StatusChip status={schedule.status} /> : null}</HeaderStatus>}
     subtitle={<>{sentence ? <p role="status">{sentence}</p> : null}
       {!test.statusReadPending && schedule.line ? <p role="status">{schedule.line}</p> : null}{released}
       {surface.canManage ? test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map((check, index) =>
         <Banner key={`${check.code}/${index}`} tone="warning">{READINESS[check.code].next(check.detail, doc)}</Banner>) : null}</>}
     actions={<div className="xp-results-header-actions xp-ui-button-group">
       {editOnPage ?? pageEditor}
-      {!test.statusReadPending && main ? main.id === 'decide' || main.id === 'release-pages' ? roundActions[main.id]
-        : <LifecycleButton action={main} disabled={main.id === 'start' && !canStartTest(test)}
-          reason={main.id === 'start' ? startReason : main.unavailable} showReason={main.id !== 'start'} onClick={() => setSelected(main)} /> : null}
-      {!test.statusReadPending && menu.length ? <RowMenu label={actionsForTest(doc.name)} actions={menu} onSelect={action => {
+      {/* While a status change is read, the action and the menu stay in place, disabled, so the header does not move. */}
+      {main ? main.id === 'decide' || main.id === 'release-pages' ? roundActions[main.id]
+        : <LifecycleButton action={main} disabled={test.statusReadPending || main.id === 'start' && !canStartTest(test)}
+          reason={main.id === 'start' ? startReason : main.unavailable} showReason={main.id !== 'start'} onClick={() => { if (!test.statusReadPending) setSelected(main) }} /> : null}
+      {menu.length ? <RowMenu label={actionsForTest(doc.name)} actions={menu} disabled={test.statusReadPending} onSelect={action => {
         if (action.id === 'delete') setDeleting(true)
         else if (action.id === 'release-pages') releasePages?.()
         else setSelected(action)
@@ -103,6 +104,16 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   </SurfaceShell>
 }
 
+/** The kind and status as plain gray text ("Page block · Running"); only Paused and Needs attention
+ * keep their badge. The separator is decoration, so screen readers skip it. */
+function HeaderStatus({ kind, children }: { kind?: string; children?: ReactNode }) {
+  return <span className="xp-results-status">
+    {kind ? <span className="xp-tests-kind">{kind}</span> : null}
+    {kind && children ? <span className="xp-results-status-separator" aria-hidden="true">·</span> : null}
+    {children}
+  </span>
+}
+
 export function ReaderResultsShell({ surface, children, data }: { surface: SectionProps['surface']; children: ReactNode; data?: ResultsResponse }) {
   // CORE-48 sends a missing name as an empty string.
   const title = data?.experiment?.name?.trim() || C.test
@@ -115,7 +126,7 @@ export function ReaderResultsShell({ surface, children, data }: { surface: Secti
   useXpStepNav(crumbs)
   return <SurfaceShell adminRoute={surface.adminRoute} title={title} dynamicTitle={Boolean(data?.experiment?.name?.trim())} className="xp-results-shell"
     crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
-    status={schedule ? <StatusChip status={schedule.status} /> : undefined}
+    status={schedule ? <HeaderStatus><StatusChip status={schedule.status} /></HeaderStatus> : undefined}
     subtitle={schedule?.line ? <p role="status">{schedule.line}</p> : undefined}>{children}</SurfaceShell>
 }
 

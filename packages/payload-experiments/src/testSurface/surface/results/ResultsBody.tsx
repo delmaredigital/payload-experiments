@@ -39,6 +39,7 @@ import { availableActions, type ActionDecision, type ActionId } from '../../acti
 import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 import { notifyTestDocument } from '../watchTestDocument.js'
+import type { RefreshMode } from '../../../results/verdictWording.js'
 
 export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; released: ReactNode; data?: ResultsResponse
   /** Opens Release pages from the page header's menu; undefined when it is not available. */
@@ -46,14 +47,16 @@ export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Reco
 type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
 type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode
   /** Frames the first load's skeleton in place of `renderPage`, so a page header and its results arrive together. */
-  renderLoading?: (skeleton: ReactNode) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
+  renderLoading?: (skeleton: ReactNode) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void
+  /** The page's own readiness read, so "Edit on page" and the previews are there from the first frame. */
+  preflight?: PreflightResult | null }
 
-export function ResultsBody({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+export function ResultsBody(props: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
-  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} renderLoading={renderLoading} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
+  return <ResultsContent key={`${props.surface.apiRoute}/${props.id}`} {...props} />
 }
 
-function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending, preflight }: ResultsBodyProps) {
   const formatDate = useDateFormatter()
   const results = useResults(id, surface, { documentVersion, documentPhase: liveDocument?.phase })
   const { api, doc, round, phases, state, data } = results
@@ -62,8 +65,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   if (!settled && state !== 'loading') setSettled(true)
   const managerDoc = liveDocument ?? doc
   const manage = surface.canManage && surface.canReadResults
-  const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
-  const [checks, setChecks] = useState<PreflightResult['checks']>([])
+  const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(manage ? preflight?.placements ?? null : null)
+  const [checks, setChecks] = useState<PreflightResult['checks']>(manage ? preflight?.checks ?? [] : [])
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewRefresh, setPreviewRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -76,8 +79,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
     let active = true
-    setPlacements(null)
-    setChecks([])
+    // A refresh keeps the last placements in place, so nothing in the header or previews jumps.
+    if (!manage) { setPlacements(null); setChecks([]) }
     setPreviewError(null)
     if (manage) void api.preflight(id).then(result => {
       if (!active) return
@@ -129,16 +132,19 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
   // A round that is over no longer "collects data", even before the next results run.
   const roundEnded = phase?.endedAt != null || (round === newestRound && ['stopped', 'decided', 'archived'].includes(status))
+  // The unavailable result's next step names a refresh only where the Refresh results button is.
+  const canRefresh = manage && !showingDecision && currentStatus !== 'scheduled'
+  const refreshMode: RefreshMode = canRefresh ? 'here' : manage || showingDecision ? 'developer' : 'ask'
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
-    controlLabel: control?.label, keepRunningAction: planLine, ended: roundEnded,
+    controlLabel: control?.label, keepRunningAction: planLine, ended: roundEnded, refresh: refreshMode,
     groups: phase?.arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind })),
   }) : null
   const placementLabels = usePlacementLabels({
     details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
     apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
   })
-  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
+  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels, refresh: refreshMode }
   // A late browser-activity warning can reach the same round after a decision.
   const lateHealth = showingDecision && snapshot && shown && snapshot.phase === shown.phase
     ? snapshot.health?.filter(item => (item.code === 'rapid-browser-events' || item.code === 'paused-share' || item.code === 'schedule-population')
@@ -158,17 +164,18 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
     onChanged?.(transition)
   }
   const roundActions: ResultsPageParts['roundActions'] = {}
+  // While a status change is being read, the actions stay in place but disabled, so the header does not move.
   for (const action of lifecycle) {
-    if (statusReadPending) break
     if (action.id === 'decide' && (decisionRound || state !== 'loading')) roundActions.decide = <LifecycleButton key={action.id} action={action}
-      reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing} onClick={() => {
+      reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing || statusReadPending} onClick={() => {
+        if (statusReadPending) return
         if (decisionRound) setDeciding({ ...decisionRound, results: data && round === decisionRound.phase && 'arms' in decisionRound && (state === 'ready' || state === 'empty') ? data : undefined })
       }} />
     if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton key={action.id} action={action}
-      disabled={busy || !!deciding} onClick={openReleasePages} />
+      disabled={busy || !!deciding || statusReadPending} onClick={openReleasePages} />
   }
   function openReleasePages() {
-    if (busy || deciding) return
+    if (busy || deciding || statusReadPending) return
     setActionError(null)
     setReleasing({ phase: managerDoc?.phase })
   }
@@ -176,7 +183,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
   const editorUrls = [...new Set(pages.flatMap(page => page.editorUrl ? [page.editorUrl] : []))]
   const editOnPage = editorUrls.length ? <Button size="sm" href={editorUrls.length === 1 ? editorUrls[0]! : `#${previewId}`}>{TEST_PAGE.editOnPage}</Button> : null
   // A decided round displays the frozen snapshot used for the decision.
-  const refresh = manage && !showingDecision && currentStatus !== 'scheduled' ? <div className="xp-results-refresh">
+  const refresh = canRefresh ? <div className="xp-results-refresh">
     <Button size="sm" busy={busy} disabled={!!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button>
     {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt, undefined, formatDate))}</span> : null}
   </div> : null
@@ -206,7 +213,7 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
     {phase && shown ? <>
-      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound })}
+      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound, refresh: refreshMode })}
         power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />

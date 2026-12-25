@@ -61,11 +61,19 @@ export const RESULTS_COPY = {
   chart: 'Likely range over time', noHistory: 'Not enough history yet.',
 } as const
 
+const VERDICT_DIRECTION = (percent: string, higher: boolean) => `${percent} ${higher ? 'higher' : 'lower'}`
+
 /** Verdict wording shown on the results page and stored with new results.
  * Numbers arrive already formatted; these sentences never round or re-sign them. */
 export const VERDICT_COPY = {
   unavailable: (goal: string) => `Results can't be shown: ${goal} couldn't be read.`,
   unavailableAction: 'Refresh results. If this keeps happening, contact a developer.',
+  /** The same step for people who have no Refresh results button where they read it. */
+  unavailableActionElsewhere: {
+    'results-page': "Refresh results on the test's results page. If this keeps happening, contact a developer.",
+    ask: 'Ask whoever manages this test to refresh the results. If this keeps happening, contact a developer.',
+    developer: 'Ask a developer to check this goal.',
+  },
   dataProblem: "Data problem: visitors aren't being split the way you set.",
   harm: (version: string, goal: string) => `Stop: ${version} is making ${goal} worse.`,
   collecting: 'Collecting data.',
@@ -82,13 +90,18 @@ export const VERDICT_COPY = {
   likelyWinner: (version: string, chance: string) => `${version} is winning: ${chance} chance of being better.`,
   moreThan: (percent: string) => `more than ${percent}`,
   winning: (version: string, change: string, range: string) => `${version} is winning: ${change} (likely between ${range}).`,
-  change: (goal: string, percent: string, higher: boolean) => `${goal} ${percent} ${higher ? 'higher' : 'lower'}`,
+  change: (goal: string, percent: string, higher: boolean) => `${goal} ${VERDICT_DIRECTION(percent, higher)}`,
+  direction: (percent: string, higher: boolean) => VERDICT_DIRECTION(percent, higher),
   range: (low: string, high: string) => `${low} and ${high}`,
+  /** A change whose likely range still includes no change: the direction is not settled. */
+  unclearChange: (goal: string, percent: string, higher: boolean) => `${goal} ${VERDICT_DIRECTION(percent, higher)} so far, not yet clear`,
   mixed: (better: string, worse: string) => `Mixed results: ${better} did better, ${worse} did worse.`,
   mixedAction: 'Look at each version before deciding.',
   noDifference: 'No clear difference found with this much data.',
   sinceShipping: (winner: string, change: string, control: string, range: string) =>
     `Since shipping ${winner}: ${change} than for people still seeing ${control} (likely between ${range}).`,
+  sinceShippingUnclear: (winner: string, goal: string, change: string, control: string, range: string) =>
+    `Since shipping ${winner}: no clear change in ${goal} yet compared with people still seeing ${control} (${change} so far, likely between ${range}).`,
 } as const
 
 export const pagesReleasedCopy = (date: string, name?: string) => `Pages released ${date}${name ? ` by ${name}` : ''}`
@@ -130,5 +143,6 @@ export function verdictControlCopy(sentence: string, control: string): string {
     .replace(/(^|\. )Decide for the Original(?=\.$| or restart without (?:it|them)\.$)/, (_, boundary) => `${boundary}Decide for ${control}`)
     .replace(/^((?:Both|All \d+ variants) beat )the Original;/, (_, lead) => `${lead}${control};`)
     .replace(/^(The main outcome improved compared with |This describes the shipped version compared with people still seeing )the Original\.$/, (_, lead) => `${lead}${control}.`)
-    .replace(/(^|\. )((?:Smallest group so far|Fewest conversions so far): )Original,/g, (_, boundary, lead) => `${boundary}${lead}${control},`)
+    // Both the running ("so far") and the stopped form of the stored counts name the control.
+    .replace(/(^|\. )((?:Smallest group|Fewest conversions)(?: so far)?: )Original,/g, (_, boundary, lead) => `${boundary}${lead}${control},`)
 }

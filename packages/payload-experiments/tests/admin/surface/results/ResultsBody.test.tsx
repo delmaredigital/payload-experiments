@@ -692,3 +692,48 @@ test('results show frozen audience summaries and the audience health notes', asy
   expect(screen.getByText(/No one has seen this test in its first hour/)).toBeTruthy()
   expect(screen.getByText('12 people left this audience after they first saw the test. They stay in the results, and saw the Original afterwards.')).toBeTruthy()
 })
+
+test.each([
+  ['stopped', '2026-10-30T00:00:00Z', 'Stopped before enough data was collected.', 'Collecting data.'],
+  ['paused', null, 'Collecting data.', 'Stopped before enough data was collected.'],
+] as const)('a %s round reads as the page says it should', async (status, endedAt, shownText, absent) => {
+  const collecting = fixture('T4')
+  setup({ experiment: { ...response.experiment!, status }, phases: [{ ...phaseFor(collecting), endedAt }], snapshot: collecting }, { ...doc, status })
+  render(<ResultsBody id="round-state" surface={surface} />)
+  expect(await screen.findByRole('heading', { name: shownText })).toBeTruthy()
+  expect(screen.queryByText(absent)).toBeNull()
+}, 5_000) // Measured well under 1 s locally; cap exceeds 3×.
+
+test.each([
+  [true, 'Refresh results. If this keeps happening, contact a developer.'],
+  [false, 'Ask whoever manages this test to refresh the results. If this keeps happening, contact a developer.'],
+])('an unavailable result names a step the person can take (manager: %s)', async (canManage, action) => {
+  const broken = fixture('T1')
+  const fetcher = setup({ experiment: response.experiment, phases: [phaseFor(broken)], snapshot: broken })
+  if (!canManage) {
+    const original = fetcher.getMockImplementation()!
+    fetcher.mockImplementation((url, init) => url.includes('/xp-experiments/') ? Promise.resolve(json({}, 403)) : original(url, init))
+  }
+  render(<ResultsBody id="broken" surface={{ ...surface, canManage }} />)
+  expect(await screen.findByRole('heading', { name: `Results can't be shown: Registrations couldn't be read. ${action}` })).toBeTruthy()
+  expect(Boolean(screen.queryByRole('button', { name: RESULTS_COPY.recompute }))).toBe(canManage)
+}, 5_000) // Measured well under 1 s locally; cap exceeds 3×.
+
+test('the page\'s own readiness read gives Edit on page from the first frame, and a status read keeps actions in place', async () => {
+  const fetcher = setup()
+  const pages = [{ collection: 'pages', id: 'page', title: 'Landing page', url: '/preview', editorUrl: '/admin/puck/page' }]
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation((url, init) => url.endsWith('/preflight') ? Promise.resolve(json({ placements: pages, checks: [] })) : original(url, init))
+  const seen: Array<{ edit: boolean; decide: boolean }> = []
+  const renderPage = ({ children, editOnPage, roundActions }: import('../../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => {
+    seen.push({ edit: editOnPage !== null, decide: Boolean(roundActions.decide) })
+    return <>{editOnPage}{roundActions.decide}{children}</>
+  }
+  const preflight = { placements: pages, checks: [] } as unknown as import('../../../../src/types/endpoints.js').PreflightResult
+  const { rerender } = render(<ResultsBody id={1} surface={surface} preflight={preflight} renderPage={renderPage} />)
+  await screen.findByRole('heading', { name: headline })
+  expect(seen.every(frame => frame.edit)).toBe(true)
+  rerender(<ResultsBody id={1} surface={surface} preflight={preflight} renderPage={renderPage} statusReadPending />)
+  const decide = screen.getByRole('button', { name: 'Decide' }) as HTMLButtonElement
+  expect(decide.disabled).toBe(true)
+}, 5_000) // Measured well under 1 s locally; cap exceeds 3×.

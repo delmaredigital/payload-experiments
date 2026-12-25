@@ -87,8 +87,16 @@
 .xp-tests-shell-subtitle { margin-top: var(--xp-space-2); color: var(--xp-text-2); font: var(--xp-text-small); }
 .xp-tests-shell-subtitle p { margin: 0; }
 
-/* The "…" menu opens from the header's action group. */
+/* Results header: kind and routine status as plain gray text; Paused and Needs attention stay badges. */
+.xp-results-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--xp-space-2); color: var(--xp-text-2); font: 400 13px/18px var(--xp-font); }
+.xp-results-status > .xp-tests-kind,
+.xp-results-status > .xp-ui-status:not(.xp-ui-status--paused):not(.xp-ui-status--needs-attention) { height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
+
+/* The "…" menu opens from the header's action group: it is anchored to the group, not to the
+   trigger, so it stays inside the screen whichever end of the group the trigger sits at. */
 .xp-results-header-actions { position: relative; align-items: flex-start; }
+.xp-results-header-actions > .xp-tests-row-menu { position: static; }
+.xp-results-header-actions > .xp-tests-row-menu > [role="menu"] { inset-inline: auto 0; }
 @media (min-width: 900px) {
   .xp-results-shell .xp-tests-shell-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--xp-space-2) var(--xp-space-4); }
   .xp-results-shell .xp-tests-shell-heading { display: contents; }
@@ -101,4 +109,9 @@
 @media (max-width: 899px) {
   .xp-results-shell .xp-tests-shell-main { flex-direction: column; gap: var(--xp-space-3); }
   .xp-results-shell .xp-tests-shell-actions { justify-content: flex-start; }
+  /* Here the menu hangs from the full-width actions row, from its left edge and no wider than it,
+     so it never runs past the screen on a phone. */
+  .xp-results-shell .xp-tests-shell-actions { position: relative; align-self: stretch; }
+  .xp-results-shell .xp-results-header-actions { position: static; }
+  .xp-results-header-actions > .xp-tests-row-menu > [role="menu"] { inset-inline: 0 auto; width: min(16rem, 100%); }
 }
