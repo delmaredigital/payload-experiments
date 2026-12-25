@@ -41,7 +41,8 @@ test('a 28-day test on Day 22 shows one planned end and gives the 45-day estimat
   const headline = 'No clear winner yet. Keep running to the planned end (Dec 11, 2026). At this traffic, a clear answer needs about 45 more days.'
   await screen.findByRole('heading', { name: headline })
   expect(await screen.findByText('Running since Nov 13, 2026 · 76,255 people so far · about 7 days to go')).toBeTruthy()
-  expect(screen.getByText('22 of 28')).toBeTruthy()
+  // The day count is in the header sentence; no Days tile repeats it.
+  expect(screen.queryByText('22 of 28')).toBeNull()
   expect(screen.getAllByText(/Keep running/i)).toHaveLength(1)
   expect(screen.getAllByText(/45 more days/)).toHaveLength(1)
   expect(container.querySelector('.xp-recommendation')).toBeNull()

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { statusPill } from '../../../src/admin/status.model.js'
+import { displayStatus, statusLabel } from '../../../src/testSurface/labels.js'
 import { groupTests } from '../../../src/admin/surface/home.model.js'
 import { QuickTestActions } from '../../../src/puck/editor/QuickTestActions.js'
 import { LifecycleDialog } from '../../../src/testSurface/actions/LifecycleAction.js'
@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 test('scheduled tests have a distinct chip, group and go-live line', () => {
   const doc = props({ status: 'running', startedAt, schedule: { timeZone, windows } }).test.doc!
   const now = Date.parse('2026-12-17T14:00:00Z')
-  expect(statusPill(doc, now)).toMatchObject({ label: 'Scheduled', tone: 'info' })
+  expect(statusLabel(displayStatus(doc, now))).toBe('Scheduled')
   expect(groupTests([doc], {}, '', now).find(group => group.key === 'scheduled')?.tests).toEqual([doc])
   expect(scheduleStatus(doc, now).line).toBe('Starts Dec 18, 9:00 AM ET')
   expect(scheduleStatus(doc, Date.parse(startedAt)).line).toBe('Off now · back Sat 9:00 AM ET')
@@ -62,7 +62,7 @@ test('the editor blocks empty days and saves a weekend window and zoned dates to
   expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Time zone' }).value).toBe(timeZone)
   const start = screen.getByLabelText<HTMLInputElement>('Start date and time (optional)')
   const end = screen.getByLabelText<HTMLInputElement>('End date and time (optional)')
-  expect(start.getAttribute('aria-describedby')).toBeTruthy()
+  expect(start.getAttribute('aria-describedby')).toBeNull() // the Time zone field above names the zone once
   expect(start.step).toBe('60')
   expect(end.step).toBe('60')
   fireEvent.change(start, { target: { value: '2026-12-18T09:00' } })
@@ -179,4 +179,16 @@ test('a Schedule refusal names the conflicting test even when triggered after a 
   render(<LifecycleDialog {...p} action={action} onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Schedule' }))
   expect((await screen.findByRole('alert')).textContent).toBe('Christmas promo uses this page from Dec 18.')
+})
+
+test('an unset time zone has one hint and leaves the schedule untouched', () => {
+  const p = props()
+  render(<ScheduleSection {...p} surface={{ ...p.surface, timeZone: undefined }} />)
+  expect(screen.getAllByText('Choose a time zone to set dates and recurring hours.')).toHaveLength(1)
+  expect(p.test.stage).not.toHaveBeenCalled()
+  cleanup()
+  render(<ScheduleSection {...props({ schedule: { timeZone, windows: [] } })} />)
+  // The chosen zone is in the field itself; the date fields below don't repeat it.
+  expect(screen.queryByText(timeZone, { selector: '.xp-ui-help' })).toBeNull()
+  expect(screen.queryByText('Choose a time zone to set dates and recurring hours.')).toBeNull()
 })

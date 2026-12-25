@@ -10,11 +10,13 @@ import { armRows, verdictCard } from '../../../src/testSurface/results/results.m
 import { fixture, phaseFor, revenueSnapshot } from './fixtures.js'
 afterEach(cleanup)
 
-test.each(['T4', 'T7', 'T5', 'T2'])('%s hero preserves the exact verdict headline and detail', name => {
+test.each(['T4', 'T7', 'T5', 'T2'])('%s hero shows the model headline and detail', name => {
   const snapshot = fixture(name)
-  render(<VerdictHero model={verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '' })} meta={<span>Round 1</span>} />)
-  expect(screen.getByRole('heading', { name: snapshot.verdict.headline })).toBeTruthy()
-  expect(screen.getByText(snapshot.verdict.detail)).toBeTruthy()
+  const model = verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: '' })
+  if ('title' in model) throw new Error('Expected a live verdict')
+  render(<VerdictHero model={model} meta={<span>Round 1</span>} />)
+  expect(screen.getByRole('heading', { name: model.headline })).toBeTruthy()
+  if (model.detail) expect(screen.getByText(model.detail)).toBeTruthy()
   expect(screen.getByText('Round 1').closest('.xp-verdict-meta')).toBeTruthy()
 })
 
@@ -22,7 +24,7 @@ test.each([null, 'variantA'])('table shows Rate and Conversions with explicit le
   const snapshot = fixture('T7-bayesian'), phase = phaseFor(snapshot)
   const rows = armRows({ snapshot, phase, metricId: 'registrations' })
   const { container } = render(<DataTable rows={rows} caption="Registrations" method={snapshot.method} metricKind="binomial" primary leader={leader} />)
-  expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Group', 'People', 'Conversions', 'Rate', 'Lift', 'Confidence interval', 'Chance to win'])
+  expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Group', 'People', 'Conversions', 'Rate', 'Change', 'Likely range', 'Chance to win'])
   expect(container.textContent).not.toContain('Mean')
   expect(container.querySelectorAll('.is-lead')).toHaveLength(leader ? 1 : 0)
   for (const row of rows) {
@@ -44,7 +46,7 @@ test.each(['sequential', 'frequentist', 'bayesian'] as const)('the %s table omit
 test('amount table says Average and preserves capping; secondary tables omit conversions and chance', () => {
   const snapshot = revenueSnapshot(), phase = phaseFor(snapshot)
   const { container } = render(<DataTable rows={armRows({ snapshot, phase, metricId: 'gifts' })} caption="Gifts" method={snapshot.method} metricKind="revenue" />)
-  expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Group', 'People', 'Average', 'Lift', 'Confidence interval'])
+  expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Group', 'People', 'Average', 'Change', 'Likely range'])
   expect(container.textContent).not.toContain('Mean')
   expect(screen.getAllByText('0 capped at $100.00')).toHaveLength(snapshot.metrics[0]!.perArm.length)
 })

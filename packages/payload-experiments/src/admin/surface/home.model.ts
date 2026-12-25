@@ -6,13 +6,15 @@ import { roundProgress } from '../../testSurface/format/roundProgress.js'
 import { scheduleStatus } from '../../testSurface/format/scheduleStatus.js'
 import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { armLabel, displayStatus } from '../../testSurface/labels.js'
-import { statusPill } from '../status.model.js'
 import { decidedLine, runningLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { asymmetricGoalsCopy, nextCopy, READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { READINESS } from '../../testSurface/surface/readiness/readiness.model.js'
 import type { ReadinessContext } from '../../testSurface/surface/readiness/readiness.model.js'
 import { sanitizeReadinessDetail } from '../../sanitizeReadinessDetail.js'
 import { type ActionDecision } from '../../testSurface/actions/actions.model.js'
+import { SCHEDULE_COPY } from '../../testSurface/copy/schedule.js'
+
+const PAUSED_PREFIX = `${SCHEDULE_COPY.paused('')} · `
 
 export interface HomeTest extends Pick<TestDocument, 'schedule' | 'pausedAt' | 'pauseReason'> {
   id: DocId; name: string; kind: ExperimentKind; status: Status; unitType: UnitType
@@ -58,9 +60,9 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
   goalNames?: Readonly<Record<string, string>>; canReadResults?: boolean
   pauseAttribution?: PauseAttribution
 }) {
-  const results = canReadResults && test.status !== 'draft'
+  const results = canReadResults && test.status !== 'draft' && displayStatus(test, now) !== 'scheduled'
   const href = formatAdminURL({ adminRoute, path: `/experiments/${encodeURIComponent(test.id)}${results ? '/results' : ''}` })
-  let line: string = summary?.ready === true ? test.status === 'stopped' ? SURFACE_COPY.readyAgain : SURFACE_COPY.ready : nextCopy(SURFACE_COPY.next)
+  let line: string = summary?.ready === true ? test.status === 'stopped' ? SURFACE_COPY.readyAgain : '' : nextCopy(SURFACE_COPY.next)
   const next = summary?.next
   if ((test.status === 'draft' || test.status === 'stopped') && summary?.ready !== true && next && Object.hasOwn(READINESS, next.code)) {
     // Keep unexpected text out of authored copy, including responses from older servers.
@@ -85,10 +87,11 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
     line = decidedLine(formatDate(test.decidedAt),
       winner ? winnerLabel || armLabel(winner) : '—')
   }
-  if (test.status === 'archived') line = statusPill(test).label
-  const pill = statusPill(test, now)
+  // The group heading already names the status; keep only what it does not say.
+  if (test.status === 'archived' || line === SCHEDULE_COPY.paused('')) line = ''
+  else if (schedule.status === 'paused' && line.startsWith(PAUSED_PREFIX)) line = line.slice(PAUSED_PREFIX.length)
   return {
-    kind: SURFACE_COPY.kinds[test.kind], pill: { ...pill, tooltip: schedule.status === 'paused' ? line : pill.tooltip }, status: schedule.status, line,
+    kind: SURFACE_COPY.kinds[test.kind], status: schedule.status, line,
     scheduleLine: schedule.status === 'running' ? schedule.line : undefined,
     health: healthDot(test, summary), href,
     action: results ? SURFACE_COPY.results : test.status !== 'draft' || summary?.ready === true ? SURFACE_COPY.open : SURFACE_COPY.continue,

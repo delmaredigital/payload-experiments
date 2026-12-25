@@ -128,7 +128,7 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
   const label = action.confirm.label ?? action.label
   const body = action.id === 'resume' && Date.parse(test.doc?.schedule?.endAt ?? '') <= now
     ? A.resumeEndedBody : action.confirm.body
-  const caveats = action.id === 'start' ? readinessCaveats(test, surface.adminRoute) : []
+  const caveats = action.id === 'start' ? readinessCaveats(test, surface.adminRoute, 'start') : []
   const description = caveats.length ? <>
     <p>{body}</p>
     <ul>{caveats.map(({ key, sentence, href }) => <li key={key}>{href && !transition.busy ? <a href={href}>{sentence}</a> : sentence}</li>)}</ul>

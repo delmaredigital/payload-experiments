@@ -206,7 +206,7 @@ test('unbound and deleted sentences wrap and Puck uses shared confirmation spaci
 
 test('compact version rows wrap by available width and preserve accessible labels', () => {
   const rules = generatedRules()
-  expect(properties(rules.get('.xp-slot-version-row')!)).toMatchObject({ display: 'grid', 'grid-template-columns': '24px minmax(0,1fr) 72px', 'min-width': '0' })
+  expect(properties(rules.get('.xp-slot-version-row')!)).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0,1fr) 72px', 'min-width': '0' })
   expect(properties(rules.get('.xp-slot-version-name')!)).toMatchObject({ display: 'contents' })
   expect(properties(rules.get('.xp-slot-version-traffic')!).display).toBe('contents')
   expect(properties(rules.get('.xp-slot-version-row .xp-ui-field>label')!)).toMatchObject({ position: 'absolute', 'clip-path': 'inset(50%)' })
@@ -224,9 +224,25 @@ test('locked fields remain legible and attention never requires animation', () =
 })
 
 
-test('open markers have a focus ring and at least a 24px hit target; feedback spans the row', () => {
+test('version buttons cover the card and have a focus ring; feedback spans the row', () => {
   const rules = generatedRules()
-  expect(properties(rules.get('.xp-slot-version-open')!)).toMatchObject({ 'min-width': '24px', 'min-height': '32px' })
+  expect(properties(rules.get('.xp-slot-version-open')!)).toMatchObject({ position: 'absolute', inset: '0' })
+  expect(properties(rules.get('.xp-slot-version-group')!).position).toBe('relative')
+  expect(rules.has('.xp-slot-version-open::before')).toBe(false)
+  // The shown card has a full ring in the focus color (not only a tint, and never a stripe).
+  expect(properties(rules.get('.xp-slot-version-group[data-active="true"]')!)).toMatchObject({
+    background: 'var(--xp-surface-2)', 'border-color': 'var(--xp-focus)', 'box-shadow': 'inset 0 0 0 1px var(--xp-focus)',
+  })
+  expect([...rules.keys()].some(selector => /version-group\[data-active[^\]]*\]\s*(::?before|::?after)/.test(selector))).toBe(false)
+  // Hover reads on the card's own border, and never replaces the shown card's ring.
+  expect([...rules.keys()].some(selector => selector.startsWith('.xp-slot-version-open:enabled:hover'))).toBe(false)
+  expect([...rules.keys()].find(selector => selector.includes('.xp-slot-version-open:enabled:hover'))).toMatch(/^\.xp-slot-version-group:not\(\[data-active="true"\]\):has\(/)
+  // Every field stays above the card button, whatever its readonly state: a busy save or a lock
+  // never sends a click on a value to "Show version".
+  const raised = [...rules.keys()].find(selector => selector.startsWith('.xp-slot-version-open+.xp-slot-version-row'))!
+  expect(raised).not.toContain('readonly')
+  expect(raised).toMatch(/:is\([^)]*\binput\b/)
+  expect(properties(rules.get(raised)!).position).toBe('relative')
   expect(properties(rules.get('.xp-slot-version-open:focus-visible')!).outline).toBe('2px solid var(--xp-focus)')
   expect(properties(rules.get('.xp-slot-version-row .xp-ui-error')!)['grid-column']).toBe('1/-1')
   expect(properties(rules.get('.xp-slot-version-saved')!)).toMatchObject({ 'grid-column': '1/-1', 'min-height': '16px' })
@@ -234,4 +250,23 @@ test('open markers have a focus ring and at least a 24px hit target; feedback sp
   expect(properties(rules.get('.xp-ui-input--number')!)['text-align']).toBe('end')
   expect([...rules.keys()].some(selector => selector.includes('.xp-slot-lock-notice:has'))).toBe(false)
   expect(properties(rules.get('.xp-slot-lock-notice[data-attention="true"]')!)).toMatchObject({ background: 'var(--xp-error-bg)', color: 'var(--xp-error)' })
+})
+
+test('routine statuses in the Test block read as text; Paused and Needs attention keep their badge', () => {
+  const rules = generatedRules()
+  const plain = [...rules.keys()].filter(selector => /^\.xp-slot-(header|test-heading) \.xp-ui-status:not/.test(selector))
+  expect(plain).toHaveLength(2)
+  for (const selector of plain) {
+    expect(selector).toContain('.xp-ui-status--paused')
+    expect(selector).toContain('.xp-ui-status--needs-attention')
+    expect(properties(rules.get(selector)!)).toMatchObject({ background: 'transparent', border: '0', padding: '0' })
+  }
+})
+
+test('a drawer confirmation dims the paused form and keeps its actions in view as it scrolls', () => {
+  const rules = generatedRules()
+  expect(properties(rules.get('.xp-ui-drawer-body[inert]')!).opacity).toBe('.5')
+  expect(properties(rules.get('.xp-ui-drawer>.xp-ui-dialog-header[inert] .xp-ui-button-group')!).opacity).toBe('.5')
+  expect(properties(rules.get('.xp-ui-drawer-footer')!)).toMatchObject({ 'max-height': '80%', overflow: 'auto', 'min-height': '0' })
+  expect(properties(rules.get('.xp-ui-drawer-confirm>.xp-ui-confirm-actions:last-child')!)).toMatchObject({ position: 'sticky', bottom: '0', background: 'var(--xp-surface)' })
 })

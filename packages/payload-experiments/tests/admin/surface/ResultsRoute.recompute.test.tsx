@@ -36,7 +36,9 @@ async function renderRunning(recompute = json({ snapshotId: 'new-snapshot' })) {
 
 test('successful Recompute refreshes the running banner from 0 to 31 people', async () => {
   const { summary, fetcher } = await renderRunning()
-  expect(screen.getByRole('button', { name: 'Refresh results' }).closest('header')).toBeTruthy()
+  // Refresh sits with the round picker in the results, not in the page header.
+  expect(screen.getByRole('button', { name: 'Refresh results' }).closest('header')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Refresh results' }).closest('.xp-results')).toBeTruthy()
   const resultReads = () => fetcher.mock.calls.filter(([url]) => url.includes('/results?')).length
   const before = resultReads()
   fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
@@ -57,7 +59,8 @@ test('the banner retains its count and open dialog while the new summary loads',
   const { summary } = await renderRunning()
   let resolve!: (value: Response) => void
   summary.mockReturnValueOnce(new Promise<Response>(done => { resolve = done }))
-  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Headline' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
   const dialog = screen.getByRole('dialog')
   fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
   await waitFor(() => expect(summary).toHaveBeenCalledTimes(2))

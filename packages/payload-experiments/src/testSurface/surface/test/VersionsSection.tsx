@@ -11,7 +11,7 @@ import { addHoldoutArm, addVariant, issuesByRow, removeArm, splitEvenly, totalWe
 import { LOCKED_MESSAGES } from '../../copy/common.js'
 import { allocationSentence } from '../../allocation.model.js'
 import { balanceWeight, orderedVersions, trafficShares, trafficSplit } from './testPage.model.js'
-import { FieldErrors, ReadOnly, reasonFor, save, SavedValueChanged, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
+import { FieldErrors, reasonFor, save, SavedValueChanged, TextEdit, useDraftAnnouncement, useFieldDraft } from './fields.js'
 import { PAGE_COPY } from '../../copy/pages.js'
 import { testPageCollection } from '../pagePicker/pagePicker.model.js'
 import { Section } from './Section.js'
@@ -75,8 +75,8 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
       <Button disabled={doc.arms.filter(arm => arm.kind === 'variant').length >= 3} onClick={() => update(arms => addVariant(arms, doc.kind))}>{C.addVersion}</Button>
       {doc.kind !== 'page' ? <Button disabled={doc.arms.some(arm => arm.kind === 'holdout')} onClick={() => update(addHoldoutArm)}>{C.addHoldout}</Button> : null}
       <Button onClick={() => update(splitEvenly)}>{C.split}</Button></div> : null}{doc.kind !== 'page' && doc.arms.some(arm => arm.kind === 'holdout') ? <p className="xp-ui-help">{ARMS_COPY.holdout(actionGroupLabel('control', doc.arms.find(arm => arm.key === 'control')?.label))}</p> : null}
-    {allocationReason && !allocationEdit.dirty ? <ReadOnly label={C.allocation} value={`${doc.allocation}%`} />
-      : <Range id={id} label={C.allocation} help={`${allocation}%`} min={1} max={100} value={allocation} aria-describedby={allocationConflict}
+    {allocationReason && !allocationEdit.dirty ? null
+      : <Range id={id} label={C.allocation} aria-valuetext={`${allocation}%`} help={allocationReason ? `${allocation}%` : undefined} min={1} max={100} value={allocation} aria-describedby={allocationConflict}
         disabled={Boolean(allocationReason || test.stale || allocationEdit.saving)} onChange={e => allocationEdit.change(e.target.value)} onPointerUp={() => commitAllocation()}
         onKeyDown={e => { if (e.key === 'Enter' && allocationConflict) { e.preventDefault(); announce() }
           if (e.key === 'Escape' && allocationEdit.dirty && !allocationEdit.saving) { e.preventDefault(); e.stopPropagation(); allocationEdit.discard() } }}
@@ -84,7 +84,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
         onBlur={() => commitAllocation()} />}
     {allocationConflict ? <SavedValueChanged id={allocationConflict} value={`${doc.allocation}%`} reason={allocationReason} showReason={false} conflict={allocationEdit.conflict} announce={announcement}
       onKeep={!allocationReason && !test.stale ? () => commitAllocation(true) : undefined} onDiscard={allocationEdit.discard} /> : null}
-    {doc.status === 'running' ? <p className="xp-ui-help">{doc.allocation >= 100 ? C.everyoneMatches : LOCKED_MESSAGES.runningAllocation}</p> : null}
+    {doc.status === 'running' && doc.allocation < 100 ? <p className="xp-ui-help">{LOCKED_MESSAGES.runningAllocation}</p> : null}
     <p>{allocationSentence({ allocation: allocationReason ? doc.allocation : allocation, unitType: doc.unitType, arms: live, status: doc.status })}</p>
     <FieldErrors test={test} path="allocation" />
   </Section>

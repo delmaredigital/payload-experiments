@@ -3,14 +3,16 @@ import type { DocId, Status } from '../../types/contracts.js'
 import type { PhaseSummary, ResultsResponse } from '../../types/endpoints.js'
 import type { Snapshot } from '../../types/snapshot.js'
 import { isLongDuration } from '../../results/verdict.js'
+import { METRICS_COPY } from '../copy/metrics.js'
+import { wordSnapshotVerdict, type RefreshMode, type VerdictWordingFacts } from '../../results/verdictWording.js'
 import { createDateFormatter, type DateFormatter } from '../format/date.js'
 import { pausedShareCopy, schedulePopulationCopy } from '../copy/schedule.js'
 import type { roundProgress } from '../format/roundProgress.js'
 import { READINESS_COPY, placementUncheckedCopy, versionPageUnavailableCopy, versionPageUncheckedCopy } from '../copy/readiness.js'
 import { armLabel, phaseKindLabel, verdictCodeLabel } from '../labels.js'
 import {
-  RESULTS_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
-  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal, verdictControlCopy,
+  RESULTS_COPY, VERDICT_COPY, cappedCount, collectingCopy, conflictCopy, decidedTitle, exclusionCopy,
+  ignoredCopy, keepRunningTo, metricUnavailable, moreDays, moreWeekends, pastPlannedEnd, roundLabel, shareCopy, shippingTitle, srmP, uncappedTotal,
 } from '../copy/results.js'
 import { formatCI, formatCount, formatMetric, formatPercent, formatProbability } from './format.js'
 import { legacyMinimum, legacyRolloutLine, legacyTooFew } from './legacy.js'
@@ -38,19 +40,35 @@ export type VerdictCardModel =
   | { title: string; finding: string | null; detail: string | null }
   | { headline: string; detail: string; guardrailLine?: string }
 
-export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel, keepRunningAction }: {
+/** The verdict card shows wording derived from the stored numbers (wordVerdict), never a
+ * different verdict: code, recommended version and numbers come from the snapshot as stored. */
+export function verdictCard({ snapshot, decisionSnapshot, isDecidedTestRound, winnerLabel, controlLabel, keepRunningAction, groups = [], ended = false, refresh }: {
   controlLabel?: string; snapshot: DisplaySnapshot; decisionSnapshot?: DisplaySnapshot; isDecidedTestRound: boolean; winnerLabel: string
   keepRunningAction?: string | null
+  /** The round's versions (key, name, kind), so the wording can name them. */
+  groups?: VerdictWordingFacts['groups']
+  /** The round is over, so a "collecting" result reads as stopped early. */
+  ended?: boolean
+  /** Whether this screen has a Refresh results button (see RefreshMode). */
+  refresh?: RefreshMode
 }): VerdictCardModel {
-  const copy = (text: string) => controlLabel ? verdictControlCopy(text, controlLabel) : text
-  if (isDecidedTestRound) return {
-    title: decidedTitle(winnerLabel), finding: decisionSnapshot ? copy(decisionSnapshot.verdict.finding) : null,
-    detail: decisionSnapshot ? copy(decisionSnapshot.verdict.detail) : null,
+  const word = (stored: DisplaySnapshot, roundEnded: boolean) => wordSnapshotVerdict(stored, { groups, controlLabel, ended: roundEnded, refresh })
+  if (isDecidedTestRound) {
+    const decided = decisionSnapshot ? word(decisionSnapshot, true) : null
+    return { title: decidedTitle(winnerLabel), finding: decided?.finding ?? null, detail: decided?.detail || null }
   }
-  const { code, finding, detail, guardrailLine } = snapshot.verdict
-  const headline = code === 'keep-running' && !isLongDuration(snapshot.power) && keepRunningAction !== undefined
-    ? [finding, keepRunningAction].filter(Boolean).join(' ') : snapshot.verdict.headline
-  return { headline: copy(headline), detail: copy(detail), ...(guardrailLine === undefined ? {} : { guardrailLine }) }
+  const { code, finding, headline, detail, guardrailLine } = word(snapshot, ended)
+  const shown = code === 'keep-running' && !isLongDuration(snapshot.power) && keepRunningAction !== undefined
+    ? [finding, keepRunningAction].filter(Boolean).join(' ') : headline
+  return { headline: shown, detail, ...(guardrailLine === undefined ? {} : { guardrailLine }) }
+}
+
+/** Plain notes for the Data quality panel: never a badge, never opens the panel. */
+export function qualityNotes({ method, clickGoal, browserWritable }: { method?: Snapshot['method']; clickGoal?: boolean; browserWritable?: boolean }): string[] {
+  return [
+    ...(clickGoal ? [METRICS_COPY.clickPrimary] : browserWritable ? [RESULTS_COPY.browserBots] : []),
+    ...(method ? [RESULTS_COPY.methodNotes[method]] : []),
+  ]
 }
 
 export function rolloutLine(snapshot: DisplaySnapshot, phase: PhaseSummary, phases: PhaseSummary[], decision?: Pick<Decision, 'winnerArm'>): string | null {
@@ -116,13 +134,6 @@ export function armRows({ snapshot, phase, metricId }: { snapshot: DisplaySnapsh
   })
 }
 
-export function guardrailChips(snapshot: DisplaySnapshot) {
-  return snapshot.guardrails.map(guardrail => ({
-    name: snapshot.metrics.find(metric => metric.metricId === guardrail.metricId)?.name ?? '—',
-    status: RESULTS_COPY.guardrails[guardrail.status],
-  }))
-}
-
 interface RoundLineInput { snapshot: DisplaySnapshot; phaseKind: Snapshot['phaseKind']; status: Status }
 
 export function runningPlanLine(snapshot: DisplaySnapshot, progress: ReturnType<typeof roundProgress>, formatDate: DateFormatter): string {
@@ -145,6 +156,8 @@ export interface ResultsContext {
   placementLabels?: Map<string, PlacementLabel>
   status?: string; phase?: PhaseSummary; minExposuresPerArm?: number
   inLayer?: boolean; layerSlices?: number | readonly number[]; allocation?: number
+  /** Whether this screen has a Refresh results button (see RefreshMode). */
+  refresh?: RefreshMode
 }
 function comparedKeys(snapshot: DisplaySnapshot, phase?: PhaseSummary): string[] {
   return phase ? phase.arms.filter(arm => arm.kind !== 'holdout' || snapshot.phaseKind === 'rollout').map(arm => arm.key)
@@ -214,11 +227,16 @@ export function dataQuality(snapshot: DisplaySnapshot, ctx: ResultsContext = {})
     id: 'layer', message: RESULTS_COPY.layerFull, nextStep: RESULTS_COPY.layerNext,
   })
   for (const metric of snapshot.metrics) if (metric.unavailable !== undefined) items.push({
-    id: `metric-${metric.metricId}`, message: metricUnavailable(metric.name, metric.unavailable), nextStep: RESULTS_COPY.unavailableNext,
+    id: `metric-${metric.metricId}`, message: metricUnavailable(metric.name, metric.unavailable), nextStep: refreshStep(ctx.refresh, RESULTS_COPY.unavailableNext),
   })
   return items
 }
 
 export function verdictLabel(snapshot: DisplaySnapshot, controlLabel?: string): string {
   return verdictCodeLabel(snapshot.verdict.code, controlLabel)
+}
+
+/** A next step that says "Refresh results", for the screen it is read on. */
+export function refreshStep(refresh: RefreshMode | undefined, here: string): string {
+  return !refresh || refresh === 'here' ? here : VERDICT_COPY.unavailableActionElsewhere[refresh]
 }

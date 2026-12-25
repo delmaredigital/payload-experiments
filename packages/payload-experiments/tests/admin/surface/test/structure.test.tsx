@@ -139,12 +139,13 @@ test.each([
 })
 
 
-test('blocking cards and chips have danger marks; completed sections have success marks and unloaded sections stay neutral', () => {
+test('blocking cards and chips have danger marks; completed sections only have rail marks and unloaded sections stay neutral', () => {
   const p = props({}, { preflight: preflight([{ code: 'no-primary-metric', ok: false }]) })
   const view = render(<><Section test={p.test} sectionId="win">Goal</Section><Section test={p.test} sectionId="what">Page</Section><Rail test={p.test} /></>)
   expect(document.getElementById('section-win')?.classList.contains('xp-ui-section--blocked')).toBe(true)
   expect(screen.getByLabelText('Needs attention').textContent).toBe('!')
-  expect(document.getElementById('section-what')?.classList.contains('xp-ui-section--complete')).toBe(true)
+  expect(document.querySelector('#section-what .xp-ui-section-complete')).toBeNull()
+  expect(document.querySelector('.xp-test-rail-mark--done')?.textContent).toBe('✓')
   expect(document.querySelector('.xp-test-rail-mark--blocked')?.textContent).toBe('!')
   expect(document.querySelector('.xp-test-blocker')?.classList.contains('xp-ui-error')).toBe(true)
   view.rerender(<Section test={{ ...p.test, preflight: null }} sectionId="win">Goal</Section>)
@@ -181,11 +182,11 @@ test('a disabled participation action explains its limit beside the button', () 
 })
 
 
-test('an optional untouched audience section keeps its neutral mark', () => {
+test('an optional untouched audience section has no status mark on the card', () => {
   const p = props()
   render(<Section test={p.test} sectionId="who">Audience</Section>)
   expect(document.querySelector('.xp-ui-section--complete, .xp-ui-section--blocked')).toBeNull()
-  expect(screen.getByLabelText('Incomplete').textContent).toBe('○')
+  expect(screen.queryByLabelText('Incomplete')).toBeNull()
 })
 
 test('general save failures explain reload without pretending a field is invalid', () => {

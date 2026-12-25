@@ -15,7 +15,7 @@
 .xp-new-test input[type='radio'] { margin-inline: 0 var(--xp-space-2); accent-color: var(--xp-accent); }
 .xp-new-test-choice span { display: block; margin-inline-start: var(--xp-space-6); color: var(--xp-text-2); }
 .xp-new-test summary { cursor: pointer; margin-bottom: var(--xp-space-2); }
-.xp-new-test-kind, .xp-new-test-actions { display: flex; gap: var(--xp-space-2); align-items: center; }
+.xp-new-test-actions { display: flex; gap: var(--xp-space-2); align-items: center; }
 .xp-new-test-actions { flex-wrap: wrap; }
 .xp-new-test-actions > .xp-ui-button--primary { margin-inline-start: auto; }
 .xp-new-test-collection { max-width: 16rem; }

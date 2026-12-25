@@ -11,6 +11,8 @@ import { sanitizeReadinessDetail } from './sanitizeReadinessDetail.js'
 import { currentRoundTiming } from '../db/snapshots.js'
 import { pooledExecutor } from '../db/executor.js'
 import { hasRoundTiming, publicRoundTiming } from '../schedule/roundTime.js'
+import { wordSnapshotVerdict } from '../results/verdictWording.js'
+import type { DocId } from '../types/contracts.js'
 
 /** Use the batch scan's saved drafts. As in preflight, every matching block on
  * a page in the affected language needs content before suggesting publication. */
@@ -48,12 +50,28 @@ export async function handleSummary<TUser extends { id: string | number } = { id
   const uniqueIds = [...new Set(requested.map(({ id }) => id))]
   const snapshots = uniqueIds.length ? await readSnapshots(req, uniqueIds, { per: 'experiment' }) : []
   const timing = uniqueIds.length ? await currentRoundTiming(pooledExecutor(req.payload), uniqueIds) : []
+  const experimentOf = (row: { experiment: unknown }) => String(row.experiment !== null && typeof row.experiment === 'object' ? (row.experiment as { id: DocId }).id : row.experiment)
+  // The rounds of the stored results, read under the same results access, so the headline is
+  // worded with the round's own version names exactly as the results page words it.
+  const rounds = snapshots.length ? (await req.payload.find({ collection: 'xp-phases', req, overrideAccess: false, depth: 0, pagination: false, limit: 0,
+    where: { experiment: { in: [...new Set(snapshots.map(row => row.experiment !== null && typeof row.experiment === 'object' ? row.experiment.id : row.experiment))] } },
+    select: { experiment: true, phase: true, arms: true, endedAt: true } })).docs as unknown as Array<{ experiment: unknown; phase: number; endedAt?: string | null; arms?: Array<{ key: string; label?: string; kind?: string }> }> : []
+  let manager: boolean | undefined
+  const canManage = async () => manager ??= await (async () => {
+    try { return await options.access.manage({ req }) === true } catch { return false }
+  })()
   const response: SummaryResponse = Object.create(null)
   for (const { key, id } of requested) {
-    const snapshot = snapshots.find(row => String(typeof row.experiment === 'object' ? row.experiment.id : row.experiment) === String(id))?.snapshot
+    const snapshot = snapshots.find(row => experimentOf(row) === String(id))?.snapshot
+    const round = snapshot ? rounds.find(row => experimentOf(row) === String(id) && row.phase === snapshot.phase) : undefined
+    const arms = Array.isArray(round?.arms) ? round.arms : []
+    // No Refresh results button here: managers are pointed to the results page, readers to a manager.
+    const headline = snapshot ? wordSnapshotVerdict(snapshot, { groups: arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind })),
+      controlLabel: arms.find(arm => arm.kind === 'control')?.label, ended: round?.endedAt != null,
+      refresh: await canManage() ? 'results-page' : 'ask' }).headline : ''
     response[key] = snapshot ? { exposures: snapshot.exposures.total,
       days: snapshot.activeDays ?? Math.max(0, (Date.parse(snapshot.window.to) - Date.parse(snapshot.window.from)) / 86_400_000),
-      verdict: { code: snapshot.verdict.code, headline: snapshot.verdict.headline },
+      verdict: { code: snapshot.verdict.code, headline },
       ...(snapshot.health ? { health: snapshot.health.slice(0, 100).map(item => {
         switch (item.code) {
           case 'placement-unchecked': return { code: item.code, detail: sanitizeReadinessDetail(item.code, item.detail) as typeof item.detail }
@@ -69,7 +87,7 @@ export async function handleSummary<TUser extends { id: string | number } = { id
     if (current && hasRoundTiming(current)) response[key]!.timing = { phase: Number(current.phase), ...publicRoundTiming(current) }
   }
   try {
-    if (uniqueIds.length && await options.access.manage({ req }) === true) {
+    if (uniqueIds.length && await canManage()) {
       const found = await req.payload.find({ collection: 'xp-experiments', req, overrideAccess: false, depth: 0, pagination: false, limit: uniqueIds.length, where: { id: { in: uniqueIds } } })
       const drafts = (found.docs as unknown as StartExperiment[]).filter(e => e.status === 'draft' || e.status === 'stopped')
       const inputs = await loadStartInputsBatch(req, options, drafts, true)

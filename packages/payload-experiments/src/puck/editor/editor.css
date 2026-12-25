@@ -370,6 +370,17 @@
 .xp-ui-drawer > .xp-ui-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-4); padding: var(--xp-space-4) var(--xp-space-5); border-bottom: 1px solid var(--xp-border); flex-shrink: 0; background: var(--xp-surface); }
 .xp-ui-drawer > .xp-ui-dialog-header h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font: var(--xp-text-title); }
 .xp-ui-drawer-body { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; background: var(--xp-bg); }
+/* A dialog opened from drawer content confirms here, below the form it pauses, instead of as a second modal. */
+.xp-ui-drawer-footer { flex-shrink: 1; min-height: 0; max-height: 80%; overflow: auto; overscroll-behavior: contain; background: var(--xp-surface); }
+.xp-ui-drawer-confirm { padding: var(--xp-space-5); border-top: 1px solid var(--xp-border); }
+/* The paused form and header read as unavailable while the choice below is open. */
+.xp-ui-drawer-body[inert], .xp-ui-drawer > .xp-ui-dialog-header[inert] .xp-ui-button-group { opacity: .5; }
+/* A tall choice scrolls inside the footer; its actions stay pinned in view. */
+.xp-ui-drawer-confirm:has(> .xp-ui-confirm-actions:last-child) { padding-block-end: 0; }
+.xp-ui-drawer-confirm > .xp-ui-confirm-actions:last-child { position: sticky; bottom: 0; padding-block: var(--xp-space-3) var(--xp-space-5); margin-block-start: var(--xp-space-1); background: var(--xp-surface); }
+.xp-ui-drawer-confirm:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: -2px; }
+.xp-ui-drawer-confirm > [id]:has(+ :is(.xp-ui-field, .xp-ui-banner)), .xp-ui-drawer-confirm > .xp-ui-banner:has(+ .xp-ui-field) { margin-block-end: var(--xp-space-4); }
+.xp-ui-drawer-confirm > .xp-ui-field + .xp-ui-field { margin-block-start: var(--xp-space-2); }
 
 .xp-ui-section--blocked { border-color: var(--xp-error-border); }
 .xp-ui-section--blocked .xp-ui-section-number, .xp-ui-section--blocked .xp-ui-section-complete { color: var(--xp-error); border-color: var(--xp-error-border); }
@@ -390,6 +401,37 @@
 
 .xp-other-goals summary { cursor: pointer; font-weight: 600; }
 .xp-other-goal-list { display: grid; gap: var(--xp-space-3); padding-block: var(--xp-space-3); }
+
+/* Skeleton: one loading state per screen, laid out with the screen's own classes so nothing moves when content arrives.
+   A text bar keeps its text's line box and draws a thinner bar inside it; control bars fill their box. */
+.xp-ui-skeleton { position: relative; min-width: 0; }
+.xp-ui-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.xp-ui-skeleton-bar { position: relative; display: block; box-sizing: border-box; flex: 0 1 auto; width: 100%; max-width: 100%; min-width: 0; }
+.xp-ui-skeleton-bar::before { content: ''; position: absolute; inset: 0; border-radius: var(--xp-radius-chip); background: var(--xp-surface-2); }
+.xp-ui-skeleton-bar--small { height: 18px; }
+.xp-ui-skeleton-bar--small::before { inset-block: 4px; }
+.xp-ui-skeleton-bar--line { height: 20px; }
+.xp-ui-skeleton-bar--line::before { inset-block: 4px; }
+.xp-ui-skeleton-bar--body { height: 22px; }
+.xp-ui-skeleton-bar--body::before { inset-block: 5px; }
+.xp-ui-skeleton-bar--title { height: 28px; }
+.xp-ui-skeleton-bar--title::before { inset-block: 6px; }
+.xp-ui-skeleton-bar--display { height: 32px; }
+.xp-ui-skeleton-bar--display::before { inset-block: 6px; }
+.xp-ui-skeleton-bar--button { height: 30px; }
+.xp-ui-skeleton-bar--field { height: 36px; }
+.xp-ui-skeleton-bar--button::before, .xp-ui-skeleton-bar--field::before { border-radius: var(--xp-radius-control); }
+.xp-ui-skeleton-bar--mark { width: 24px; height: 24px; flex: none; }
+.xp-ui-skeleton-stack { display: grid; gap: var(--xp-space-4); min-width: 0; }
+.xp-ui-skeleton-field { display: grid; gap: 6px; min-width: 0; }
+/* Table rows: a 12px cell padding around a 14/20 line, like the results table. */
+.xp-ui-skeleton-row { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-6); padding: 12px 14px; border-bottom: 1px solid var(--xp-border); }
+.xp-ui-skeleton-row:last-child { border-bottom: 0; }
+/* Motion only for people who have not asked for less of it. */
+@keyframes xp-ui-skeleton-pulse { from { opacity: 1; } to { opacity: .5; } }
+@media (prefers-reduced-motion: no-preference) {
+  .xp-ui-skeleton-bar::before { animation: xp-ui-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+}
 
 /* Shared UI controls are assembled into editor.css for the isolated canvas. */
 .xp-slot-editor {
@@ -611,6 +653,7 @@
 .xp-slot-sidebar .xp-slot-weight-inputs { gap: var(--xp-space-2); }
 .xp-slot-version-item { min-width: 0; }
 .xp-slot-version-group {
+  position: relative;
   display: grid;
   gap: var(--xp-space-2);
   padding: var(--xp-space-2);
@@ -620,27 +663,30 @@
   min-width: 0;
   container-type: inline-size;
 }
-.xp-slot-version-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 72px; align-items: start; gap: var(--xp-space-half) var(--xp-space-2); min-width: 0; }
+.xp-slot-version-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: start; gap: var(--xp-space-half) var(--xp-space-2); min-width: 0; }
+/* The shown version: a full ring in the focus color on top of the tint, never a stripe. */
+.xp-slot-version-group[data-active='true'] { background: var(--xp-surface-2); border-color: var(--xp-focus); box-shadow: inset 0 0 0 1px var(--xp-focus); }
 .xp-slot-version-open {
-  position: relative;
-  grid-area: 1 / 1;
-  min-width: 24px;
-  min-height: 32px;
+  position: absolute;
+  inset: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--xp-radius-control);
+  border-radius: inherit;
   background: transparent;
   cursor: pointer;
 }
-.xp-slot-version-open::before { content: ''; position: absolute; inset-block: 4px; inset-inline-start: 0; width: 3px; border-radius: 2px; background: var(--xp-border-strong); }
-.xp-slot-version-open[aria-pressed='true']::before { background: var(--xp-focus); }
+/* The whole card selects its version; editable controls sit above the stretched button. */
+.xp-slot-version-group:not([data-active='true']):has(> .xp-slot-version-open:enabled:hover) { border-color: var(--xp-text-3); }
+/* Stacking never follows `readonly`: a busy save must not send the next click to the card,
+ * and a locked value stays focusable and copyable, so its lock notice can still explain it. */
+.xp-slot-version-open + .xp-slot-version-row :is(button, a, input, textarea, .xp-field-draft-notice) { position: relative; }
 .xp-slot-version-open:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
 .xp-slot-version-open:disabled { cursor: not-allowed; }
 /* Flatten only field layout boxes so their feedback uses the entire card row. */
 .xp-slot-version-name, .xp-slot-version-traffic, .xp-slot-version-row .xp-ui-field { display: contents; }
-.xp-slot-version-name .xp-ui-input { grid-area: 1 / 2; min-width: 0; font-weight: 600; }
-.xp-slot-version-traffic .xp-ui-input { grid-area: 1 / 3; min-width: 0; }
-.xp-slot-version-label { grid-area: 1 / 2 / auto / -1; align-self: center; min-width: 0; overflow-wrap: anywhere; }
+.xp-slot-version-name .xp-ui-input { grid-area: 1 / 1; min-width: 0; font-weight: 600; }
+.xp-slot-version-traffic .xp-ui-input { grid-area: 1 / 2; min-width: 0; }
+.xp-slot-version-label { grid-area: 1 / 1 / auto / -1; align-self: center; min-width: 0; overflow-wrap: anywhere; }
 .xp-slot-version-row .xp-field-draft-notice,
 .xp-slot-version-row .xp-ui-error { grid-column: 1 / -1; margin: 0; }
 /* Reserve one feedback line. Visibility preserves geometry between saves. */
@@ -648,9 +694,9 @@
 .xp-slot-version-row:has(.xp-ui-error) .xp-slot-version-saved { display: none; }
 .xp-slot-version-row > .xp-slot-version-actions, .xp-slot-version-help { grid-column: 1 / -1; margin: 0; }
 @container (max-width: 220px) {
-  .xp-slot-version-group > .xp-slot-version-row { grid-template-columns: 24px minmax(0, 1fr); }
-  .xp-slot-version-traffic .xp-ui-input { grid-area: 2 / 2; width: 72px; justify-self: end; }
-  .xp-slot-version-traffic .xp-slot-percent { grid-area: 2 / 2; }
+  .xp-slot-version-group > .xp-slot-version-row { grid-template-columns: minmax(0, 1fr); }
+  .xp-slot-version-traffic .xp-ui-input { grid-area: 2 / 1; width: 72px; justify-self: end; }
+  .xp-slot-version-traffic .xp-slot-percent { grid-area: 2 / 1; }
 }
 .xp-slot-version-row .xp-ui-field > label {
   position: absolute;
@@ -666,7 +712,7 @@
 .xp-slot-version-row .xp-ui-input--number { padding-inline-end: 22px; appearance: textfield; }
 .xp-slot-version-row .xp-ui-input--number::-webkit-inner-spin-button,
 .xp-slot-version-row .xp-ui-input--number::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.xp-slot-percent { position: relative; grid-area: 1 / 3; justify-self: end; inset-inline-end: var(--xp-space-2); top: 6px; font: var(--xp-text-small); color: var(--xp-text-2); pointer-events: none; }
+.xp-slot-percent { position: relative; grid-area: 1 / 2; justify-self: end; inset-inline-end: var(--xp-space-2); top: 6px; font: var(--xp-text-small); color: var(--xp-text-2); pointer-events: none; }
 .xp-slot-version-actions { display: flex; align-items: stretch; gap: var(--xp-space-one-half); min-width: 0; }
 .xp-slot-version-actions > * { flex: 1 1 0; min-width: 0; }
 .xp-slot-version-actions > div { display: flex; }
@@ -692,4 +738,13 @@
 .xp-slot-lock-notice[data-attention='true'] { border-color: var(--xp-error-border); background: var(--xp-error-bg); color: var(--xp-error); outline: 2px solid var(--xp-error); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .xp-slot-lock-notice { transition: outline-color 180ms; }
+}
+
+/* Routine statuses read as plain text; Paused and Needs attention keep their badge. */
+.xp-slot-header .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention),
+.xp-slot-test-heading .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention) {
+  background: transparent;
+  color: var(--xp-text-2);
+  border: 0;
+  padding: 0;
 }

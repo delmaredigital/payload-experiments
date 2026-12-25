@@ -9,7 +9,7 @@ import { Select } from '../../../ui/Inputs.js'
 import type { DocId } from '../../../types/contracts.js'
 import type { PreflightResult, ResultsResponse } from '../../../types/endpoints.js'
 import type { SurfaceProps } from '../contracts.js'
-import { RESULTS_COPY as C, daysOfPlan, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
+import { RESULTS_COPY as C, percentileCapHelp, revenueCapHelp } from '../../copy/results.js'
 import { relativeTime } from '../../format/date.js'
 import { roundProgress } from '../../format/roundProgress.js'
 import { useDateFormatter } from '../../format/useDateFormatter.js'
@@ -23,13 +23,14 @@ import { actionablePreviewPages } from '../../previewLinks.model.js'
 import { VerdictHero } from '../../results/VerdictHero.js'
 import { StatTile } from '../../results/StatTile.js'
 import { DataTable, Swatch } from '../../results/DataTable.js'
-import { formatCount, formatCurrency, formatPercent } from '../../results/format.js'
+import { formatCurrency, formatPercent } from '../../results/format.js'
 import { DataQualityPanel } from '../../results/DataQualityPanel.js'
 import { CiChart } from '../../results/CiChart.js'
-import { armRows, collectingLine, dataQuality, defaultRound, guardrailChips, powerLine, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
+import { armRows, collectingLine, dataQuality, defaultRound, powerLine, qualityNotes, rolloutLine, roundOptions, runningPlanLine, verdictCard } from '../../results/results.model.js'
 import { hasMissingRolloutWinner } from '../../results/snapshot.js'
 import { recommendation } from './recommendation.model.js'
 import { useResults } from './useResults.js'
+import { ResultsSkeleton } from './ResultsSkeleton.js'
 import { DecideDialog } from '../../actions/DecideDialog.js'
 import { Banner } from '../../../ui/Banner.js'
 import { displayStatus } from '../../labels.js'
@@ -38,24 +39,34 @@ import { availableActions, type ActionDecision, type ActionId } from '../../acti
 import { PagesReleased, ReleasePagesDialog } from './ReleasePages.js'
 import { usePlacementLabels } from '../../placements/usePlacementLabels.js'
 import { notifyTestDocument } from '../watchTestDocument.js'
+import type { RefreshMode } from '../../../results/verdictWording.js'
 
-export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; refresh: ReactNode; released: ReactNode; data?: ResultsResponse }
+export type ResultsPageParts = { children: ReactNode; roundActions: Partial<Record<ActionId, ReactNode>>; editOnPage: ReactNode; released: ReactNode; data?: ResultsResponse
+  /** Opens Release pages from the page header's menu; undefined when it is not available. */
+  releasePages?: () => void }
 type DecisionRound = { phase: number; arms?: import('../../../types/endpoints.js').PhaseSummary['arms'] }
-type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void }
+type ResultsBodyProps = { documentVersion?: string; liveDocument?: import('../testDocument.model.js').TestDocument; statusReadPending?: boolean; renderPage?: (parts: ResultsPageParts) => ReactNode
+  /** Frames the first load's skeleton in place of `renderPage`, so a page header and its results arrive together. */
+  renderLoading?: (skeleton: ReactNode) => ReactNode; id: DocId; surface: SurfaceProps; onChanged?: (transition?: { doc?: Record<string, unknown> }) => void; onRecomputed?: () => void
+  /** The page's own readiness read, so "Edit on page" and the previews are there from the first frame. */
+  preflight?: PreflightResult | null }
 
-export function ResultsBody({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+export function ResultsBody(props: ResultsBodyProps) {
   // A different test owns an independent selection and action lifecycle.
-  return <ResultsContent key={`${surface.apiRoute}/${id}`} id={id} surface={surface} onRecomputed={onRecomputed} renderPage={renderPage} onChanged={onChanged} documentVersion={documentVersion} liveDocument={liveDocument} statusReadPending={statusReadPending} />
+  return <ResultsContent key={`${props.surface.apiRoute}/${props.id}`} {...props} />
 }
 
-function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, documentVersion, liveDocument, statusReadPending }: ResultsBodyProps) {
+function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, onChanged, documentVersion, liveDocument, statusReadPending, preflight }: ResultsBodyProps) {
   const formatDate = useDateFormatter()
   const results = useResults(id, surface, { documentVersion, documentPhase: liveDocument?.phase })
   const { api, doc, round, phases, state, data } = results
+  // The first load (including its hop to the default round) is one skeleton; later reloads keep what is shown.
+  const [settled, setSettled] = useState(false)
+  if (!settled && state !== 'loading') setSettled(true)
   const managerDoc = liveDocument ?? doc
   const manage = surface.canManage && surface.canReadResults
-  const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(null)
-  const [checks, setChecks] = useState<PreflightResult['checks']>([])
+  const [placements, setPlacements] = useState<PreflightResult['placements'] | null>(manage ? preflight?.placements ?? null : null)
+  const [checks, setChecks] = useState<PreflightResult['checks']>(manage ? preflight?.checks ?? [] : [])
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewRefresh, setPreviewRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -68,8 +79,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
     let active = true
-    setPlacements(null)
-    setChecks([])
+    // A refresh keeps the last placements in place, so nothing in the header or previews jumps.
+    if (!manage) { setPlacements(null); setChecks([]) }
     setPreviewError(null)
     if (manage) void api.preflight(id).then(result => {
       if (!active) return
@@ -119,15 +130,21 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const progress = roundProgress(phase?.startedAt ?? shown?.window.from, planned,
     lineStatus === 'running' || status === 'paused' && round === newestRound ? now : Date.parse(shown?.window.to ?? ''), undefined, phase)
   const planLine = shown && lineStatus === 'running' ? runningPlanLine(shown, progress, formatDate) : null
+  // A round that is over no longer "collects data", even before the next results run.
+  const roundEnded = phase?.endedAt != null || (round === newestRound && ['stopped', 'decided', 'archived'].includes(status))
+  // The unavailable result's next step names a refresh only where the Refresh results button is.
+  const canRefresh = manage && !showingDecision && currentStatus !== 'scheduled'
+  const refreshMode: RefreshMode = canRefresh ? 'here' : manage || showingDecision ? 'developer' : 'ask'
   const card = shown ? verdictCard({
     snapshot: shown, decisionSnapshot: data?.decisionSnapshot, isDecidedTestRound, winnerLabel: winner,
-    controlLabel: control?.label, keepRunningAction: planLine,
+    controlLabel: control?.label, keepRunningAction: planLine, ended: roundEnded, refresh: refreshMode,
+    groups: phase?.arms.map(arm => ({ arm: arm.key, label: arm.label, kind: arm.kind })),
   }) : null
   const placementLabels = usePlacementLabels({
     details: shown?.health?.filter(item => item.code === 'placement-unchecked').map(item => item.detail) ?? [],
     apiRoute: surface.apiRoute, adminRoute: surface.adminRoute, canManage: manage, collectionTitles: surface.collectionTitles,
   })
-  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels }
+  const context = { status, phase, inLayer: doc?.layer != null, layerSlices: doc?.layerSlices, allocation: doc?.allocation, placementLabels, refresh: refreshMode }
   // A late browser-activity warning can reach the same round after a decision.
   const lateHealth = showingDecision && snapshot && shown && snapshot.phase === shown.phase
     ? snapshot.health?.filter(item => (item.code === 'rapid-browser-events' || item.code === 'paused-share' || item.code === 'schedule-population')
@@ -147,23 +164,26 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     onChanged?.(transition)
   }
   const roundActions: ResultsPageParts['roundActions'] = {}
+  // While a status change is being read, the actions stay in place but disabled, so the header does not move.
   for (const action of lifecycle) {
-    if (statusReadPending) break
     if (action.id === 'decide' && (decisionRound || state !== 'loading')) roundActions.decide = <LifecycleButton key={action.id} action={action}
-      reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing} onClick={() => {
+      reason={decisionRound ? undefined : C.previousRound} disabled={busy || !!releasing || statusReadPending} onClick={() => {
+        if (statusReadPending) return
         if (decisionRound) setDeciding({ ...decisionRound, results: data && round === decisionRound.phase && 'arms' in decisionRound && (state === 'ready' || state === 'empty') ? data : undefined })
       }} />
     if (action.id === 'release-pages') roundActions['release-pages'] = <LifecycleButton key={action.id} action={action}
-      disabled={busy || !!deciding} onClick={() => {
-        setActionError(null)
-        setReleasing({ phase: managerDoc?.phase })
-      }} />
+      disabled={busy || !!deciding || statusReadPending} onClick={openReleasePages} />
+  }
+  function openReleasePages() {
+    if (busy || deciding || statusReadPending) return
+    setActionError(null)
+    setReleasing({ phase: managerDoc?.phase })
   }
   const pages = manage && placements ? actionablePreviewPages(placements, doc?.flagPoint) : []
   const editorUrls = [...new Set(pages.flatMap(page => page.editorUrl ? [page.editorUrl] : []))]
   const editOnPage = editorUrls.length ? <Button size="sm" href={editorUrls.length === 1 ? editorUrls[0]! : `#${previewId}`}>{TEST_PAGE.editOnPage}</Button> : null
   // A decided round displays the frozen snapshot used for the decision.
-  const refresh = manage && !showingDecision && currentStatus !== 'scheduled' ? <div className="xp-results-refresh">
+  const refresh = canRefresh ? <div className="xp-results-refresh">
     <Button size="sm" busy={busy} disabled={!!deciding || !!releasing} onClick={() => { void recompute() }}>{busy ? C.recomputing : C.recompute}</Button>
     {snapshot?.computedAt ? <span className="xp-ui-help">{C.updated(relativeTime(snapshot.computedAt, undefined, formatDate))}</span> : null}
   </div> : null
@@ -173,8 +193,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
   const meta = <><div className="xp-round-meta">
     {phases.length > 0 ? <Select id="xp-results-round" label={C.round} disabled={!!deciding || !!releasing} value={round ?? ''} onChange={event => results.setRound(Number(event.target.value))}>
       {roundOptions(phases).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </Select> : null}{manage && shown ? <span>· {C.methods[shown.method]}</span> : null}{showingDecision ? <span className="xp-results-as-of">{manage ? '· ' : ''}{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
-    </div></>
+    </Select> : null}{showingDecision ? <span className="xp-results-as-of">{C.asOfDecision(formatDate(data!.decisionSnapshot!.computedAt))}</span> : null}
+    </div>{refresh}</>
   const participation = phase?.cohortSummaries?.length ? <section aria-label={COHORT_EDITOR.whoTookPart} className="xp-results-block">
     <h2>{COHORT_EDITOR.whoTookPart}</h2>
     <ul>{phase.cohortSummaries.map((line, index) => <li key={index}>{line}</li>)}</ul>
@@ -185,42 +205,45 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, onChanged, docu
     ? leadingComparison?.chanceToWin : undefined
   const content = <div className="xp-results" style={{ color: theme.color.text }}>
     {actionError ? <Banner tone="error">{actionError}</Banner> : null}
-    {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{refresh}{Object.values(roundActions)}</div>{released}</> : null}
-    {state === 'loading' ? <p role="status">{data ? C.refreshing : C.loading}</p>
+    {!renderPage ? <><div className="xp-ui-button-group">{editOnPage}{Object.values(roundActions)}</div>{released}</> : null}
+    {/* A reload keeps the shown results in place, so the notice is for screen readers only (no shift). */}
+    {state === 'loading' && phase && shown ? <p role="status" className="xp-ui-sr-only">{C.refreshing}</p>
       : state === 'forbidden' ? <p role="alert">{C.forbidden}</p>
       : state === 'missing' ? <p role="alert">{results.error}</p>
       : state === 'error' ? <><p role="alert">{results.error}</p><Button onClick={results.reload}>{C.retry}</Button></>
       : null}
     {phase && shown ? <>
-      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound })}
-        guardrails={guardrailChips(shown)} power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
+      <VerdictHero model={card!} meta={meta} recommendation={recommendation({ snapshot: shown, phase, status: lineStatus, isDecidedTestRound, refresh: refreshMode })}
+        power={powerLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, planLine)}
         collecting={collectingLine({ snapshot: shown, phaseKind: phase.phaseKind, status: lineStatus }, context)}
-        browserWritablePrimary={primary?.browserWritable || primary?.clickGoal}
         sinceShipping={rolloutLine(shown, phase, phases, decision ?? undefined)} />
       {participation}
-      {primary?.clickGoal ? <p>{C.clickPrimary}</p> : null}
-      <div className="xp-stat-tiles">
-        <StatTile label={C.people} value={formatCount(shown.exposures.total)} />
-        <StatTile label={C.days} value={progress.plannedDays === null ? formatCount(progress.day) : daysOfPlan(formatCount(progress.day), formatCount(progress.plannedDays))} />
-        {shown.method === 'bayesian' ? <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} /> : null}
-      </div>
+      {/* People and days are already in the page header; the chance to win is not. */}
+      {shown.method === 'bayesian' ? <div className="xp-stat-tiles">
+        <StatTile label={C.chanceToWin} value={formatPercent(chance)} detail={chance != null && leader ? <><Swatch arm={leader} />{phase.arms.find(arm => arm.key === leader)?.label ?? armLabel(leader)}</> : undefined} />
+      </div> : null}
       {phase.metrics.filter(metric => metric.role === 'primary').map(metric => <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} leader={leader} />)}
       {primary ? <details className="xp-results-panel xp-chart-details"><summary>{C.chart}</summary>
         <CiChart series={data?.series} metricId={primary.metricId} metricName={primary.name} phase={phase} contentChanges={shown.contentChanges} />
       </details> : null}
       {shown.goalFairnessNotice ? <p>{shown.goalFairnessNotice}</p> : null}
       {qualityItems.length > 0 || !hasMissingRolloutWinner(shown)
-        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems} /> : null}
+        ? <DataQualityPanel problem={shown.verdict.code === 'data-problem'} items={qualityItems}
+          notes={qualityNotes({ method: manage ? shown.method : undefined, clickGoal: primary?.clickGoal, browserWritable: primary?.browserWritable })} /> : null}
       {(['guardrail', 'secondary'] as const).map(role => phase.metrics.filter(metric => metric.role === role).map(metric =>
         <MetricTable key={metric.metricId} metric={metric} snapshot={shown} phase={phase} />))}
-    </> : <>{meta}{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}
+    </> : <>{meta}{state === 'loading' ? <ResultsSkeleton meta={false} /> : <>{participation}{state === 'empty' || state === 'ready' ? <p>{C.empty}</p> : null}</>}</>}
     {placements && pages.length > 0 && (editorUrls.length !== 1 || pages.some(page => page.url)) ? <section id={previewId} className="xp-results-block"><div className="xp-results-block-head"><h2>{C.previews}</h2></div><PreviewLinks showEditLinks={editorUrls.length !== 1 || !renderPage} apiRoute={surface.apiRoute} experimentId={id} flagPoint={doc?.flagPoint} placements={placements} arms={doc?.arms ?? []} /></section> : null}
     {manage && previewError ? <><p role="alert">{previewError}</p><Button onClick={() => setPreviewRefresh(value => value + 1)}>{C.retryPreview}</Button></> : null}
     {releasing ? <ReleasePagesDialog id={id} name={managerDoc?.name} disabled={statusReadPending || !canRelease || managerDoc?.phase !== releasing.phase} phase={releasing.phase} apiRoute={surface.apiRoute} onClose={() => setReleasing(null)}
       onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
+  if (!settled) {
+    const skeleton = <ResultsSkeleton />
+    return <div className="xp-test-surface">{renderLoading ? renderLoading(skeleton) : skeleton}</div>
+  }
   return <div className="xp-test-surface">
-    {renderPage ? renderPage({ children: content, roundActions, editOnPage, refresh, released, data }) : content}
+    {renderPage ? renderPage({ children: content, roundActions, editOnPage, released, data, releasePages: roundActions['release-pages'] ? openReleasePages : undefined }) : content}
     {deciding && manage ? <DecideDialog apiRoute={surface.apiRoute} id={id} name={managerDoc?.name ?? data?.experiment?.name} phase={deciding.phase} arms={deciding.arms} results={deciding.results} checks={checks}
       pending={statusReadPending} unavailable={!lifecycle.some(action => action.id === 'decide') || liveDocument?.phase != null && liveDocument.phase !== deciding.phase}
       onClose={() => setDeciding(null)} onRefusal={() => refreshDocument()} onSuccess={onChanged ? doc => { setDeciding(null); refreshDocument({ doc }) } : undefined} /> : null}
@@ -246,8 +269,9 @@ function MetricTable({ metric, snapshot, phase, leader }: {
     }
   }
   return <section className="xp-results-block"><div className="xp-results-block-head">
-    <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}<span className="xp-tests-kind">{C.kinds[metric.kind]}</span>
-      {metric.role === 'guardrail' && guardrail ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : guardrail.status === 'ok' ? 'ok' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
+    <h2>{C[metric.role]}</h2><div className="xp-results-block-meta">{metric.name}
+      {/* Badges are for exceptions: a guardrail that is fine says nothing extra. */}
+      {metric.role === 'guardrail' && guardrail && guardrail.status !== 'ok' ? <span className={`xp-quality-chip xp-quality-chip--${guardrail.status === 'failing' ? 'problem' : 'watch'}`}>{C.guardrails[guardrail.status]}</span> : null}
     </div></div>
     <DataTable caption={metric.name} method={snapshot.method} metricKind={metric.kind} rows={rows} primary={metric.role === 'primary'} leader={leader} />
     {notices.map(notice => <p className="xp-results-cap-help" key={notice}>{notice}</p>)}

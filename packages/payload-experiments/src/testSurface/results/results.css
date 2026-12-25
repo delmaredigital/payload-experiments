@@ -7,7 +7,8 @@
 :where(.xp-test-surface) .xp-round-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--xp-space-2); min-width: 0; }
 :where(.xp-test-surface) .xp-round-meta .xp-ui-field { display: flex; align-items: center; gap: var(--xp-space-2); margin: 0; min-width: 0; }
 :where(.xp-test-surface) .xp-round-meta .xp-ui-combobox-wrap { width: auto; max-width: 100%; }
-:where(.xp-test-surface) .xp-results-chips { display: flex; flex-wrap: wrap; gap: var(--xp-space-2); list-style: none; padding: 0; margin-bottom: 0; }
+:where(.xp-test-surface) .xp-results-refresh { display: flex; align-items: center; flex-wrap: wrap; gap: var(--xp-space-2); }
+:where(.xp-test-surface) .xp-results-refresh > .xp-ui-help { margin: 0; white-space: nowrap; }
 :where(.xp-test-surface) .xp-stat-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--xp-border); border-radius: var(--xp-radius-card); background: var(--xp-surface); overflow: hidden; }
 :where(.xp-test-surface) .xp-stat-tile { padding: 20px; min-width: 0; }
 :where(.xp-test-surface) .xp-stat-tile + .xp-stat-tile { border-left: 1px solid var(--xp-border); }
@@ -43,6 +44,8 @@
 :where(.xp-test-surface) .xp-results-panel > summary { padding: 16px 20px; cursor: pointer; font: var(--xp-text-title); }
 :where(.xp-test-surface) .xp-results-panel > summary:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
 :where(.xp-test-surface) .xp-results-panel > summary .xp-quality-chip { margin-left: 12px; }
+:where(.xp-test-surface) .xp-results-panel > summary .xp-results-quality-ok { margin-left: 12px; color: var(--xp-text-3); font: var(--xp-text-small); }
+:where(.xp-test-surface) .xp-results-quality-note { color: var(--xp-text-2); font: var(--xp-text-small); }
 :where(.xp-test-surface) .xp-quality-row { padding: 14px 20px; border-top: 1px solid var(--xp-border); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; }
 :where(.xp-test-surface) .xp-quality-row > :not(:first-child) { grid-column: 2; }
 :where(.xp-test-surface) .xp-quality-row ul { margin: 0; padding-left: 20px; }

@@ -75,6 +75,26 @@ async function open(from: 'chrome' | 'sidebar' = 'chrome') {
   return { trigger, drawer }
 }
 
+function confirmationPanel(drawer: HTMLElement) {
+  expect(screen.getAllByRole('dialog', { hidden: true })).toEqual([drawer])
+  expect(drawer.querySelector('.xp-ui-drawer-body')?.hasAttribute('inert')).toBe(true)
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  return within(drawer.querySelector<HTMLElement>('.xp-ui-drawer-footer')!).getByRole('alertdialog', { name: /.+/ })
+}
+
+test.each(['Pause', 'Stop', 'Add a goal'])('%s confirms in the drawer and Escape returns to the action', async name => {
+  setup('running')
+  const { drawer } = await open()
+  const action = await within(drawer).findByRole('button', { name })
+  fireEvent.click(action)
+  const panel = confirmationPanel(drawer)
+  expect(panel.contains(document.activeElement)).toBe(true)
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.getByRole('dialog')).toBe(drawer)
+  expect(drawer.querySelector('[inert]')).toBeNull()
+  expect(document.activeElement).toBe(action)
+})
+
 test.each(['sidebar'] as const)('opens from %s, provides the shared setup, and opens navigation in a new tab', async from => {
   setup()
   const { drawer } = await open(from)
@@ -135,11 +155,10 @@ test('Start and Stop update all bound blocks without changing the page or reload
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/start'))).toBe(false)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(document.querySelectorAll('.xp-slot-chrome .xp-ui-status--running')).toHaveLength(2))
   fireEvent.click(await within(drawer).findByRole('button', { name: 'Stop' }))
-  const dialogs = screen.getAllByRole('dialog')
-  const confirmation = dialogs.find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(document.querySelectorAll('.xp-slot-chrome .xp-ui-status--stopped')).toHaveLength(2))
   expect(read().appState.data).toEqual(before)
@@ -165,7 +184,7 @@ test('a start refusal displays the same server sentence without a custom page-sa
   const start = await within(drawer).findByRole('button', { name: 'Start' })
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  const confirmation = within(within(drawer).getByRole('dialog'))
+  const confirmation = within(confirmationPanel(drawer))
   fireEvent.click(confirmation.getByRole('button', { name: 'Start' }))
   expect(await confirmation.findByText(startRefusal)).toBeTruthy()
   expect(document.querySelector('.xp-slot-chrome .xp-ui-status--draft')).toBeTruthy()
@@ -192,7 +211,7 @@ test('Decide uses the shared confirmation and refreshes block status without a h
   setup('running')
   const { drawer } = await open()
   fireEvent.click(await within(drawer).findByRole('button', { name: 'Decide' }))
-  const confirmation = screen.getAllByRole('dialog').find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   const decide = within(confirmation).getByRole('button', { name: 'Decide' })
   expect(decide.classList.contains('xp-ui-button--danger')).toBe(true)
   await waitFor(() => expect((decide as HTMLButtonElement).disabled).toBe(false))
@@ -203,7 +222,7 @@ test('Decide uses the shared confirmation and refreshes block status without a h
 })
 
 
-test('a successful Start still updates chrome after the drawer closes during the request', async () => {
+test('the drawer stays open while Start is in flight, then closes and the chrome shows the new status', async () => {
   const fetcher = setup()
   const original = fetcher.getMockImplementation()!
   let finish!: (response: Response) => void
@@ -212,12 +231,23 @@ test('a successful Start still updates chrome after the drawer closes during the
   const start = await within(drawer).findByRole('button', { name: 'Start' })
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  const panel = confirmationPanel(drawer)
+  fireEvent.click(within(panel).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(finish).toBeTypeOf('function'))
+  // The header is paused with the form, and the drawer's own close requests wait for the answer.
+  expect(drawer.querySelector('.xp-ui-dialog-header')?.hasAttribute('inert')).toBe(true)
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  fireEvent.keyDown(drawer, { key: 'Escape' })
+  fireEvent.keyDown(within(panel).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+  fireEvent.pointerDown(drawer, { clientX: -10, clientY: -10 }); fireEvent.pointerUp(drawer, { clientX: -10, clientY: -10 }); fireEvent.click(drawer, { clientX: -10, clientY: -10 })
+  expect(screen.getByRole('dialog')).toBe(drawer)
+  expect(drawer.contains(panel)).toBe(true)
+  saved = { ...saved, status: 'running' }
+  await act(async () => finish(response({ doc: saved, revision: 1 })))
+  await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
+  await waitFor(() => expect(drawer.querySelector('[inert]')).toBeNull())
   fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  await act(async () => finish(response({ doc: { ...saved, status: 'running' }, revision: 1 })))
-  await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
 })
 
 test('a delayed old editor read cannot overwrite Start from the panel', async () => {
@@ -238,7 +268,7 @@ test('a delayed old editor read cannot overwrite Start from the panel', async ()
   await waitFor(() => expect(finish).toBeTypeOf('function'))
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
   await act(async () => finish(response(stale)))
   expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy()
@@ -367,7 +397,7 @@ test('a name save preserves loaded results, while a phase or status transition r
   await waitFor(() => expect(document.querySelector('.xp-slot-title')?.textContent).toBe('Renamed'))
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/results'))).toHaveLength(before)
   fireEvent.click(within(drawer).getByRole('button', { name: 'Stop' }))
-  const confirmation = screen.getAllByRole('dialog').find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.includes('/results')).length).toBeGreaterThan(before))
 })
@@ -507,7 +537,7 @@ test('drawer uses danger marks for blockers and renders a named outside-goal war
   const { drawer } = await open()
   await within(drawer).findByLabelText('Test name')
   expect(drawer.querySelector('#section-win')?.classList.contains('xp-ui-section--blocked')).toBe(true)
-  expect(drawer.querySelector('#section-what')?.classList.contains('xp-ui-section--complete')).toBe(true)
+  expect(drawer.querySelector('#section-what .xp-ui-section-complete')).toBeNull()
   expect(within(drawer).getAllByText(message)).toHaveLength(1)
   expect(drawer.querySelector('.xp-readiness__warning')?.textContent).toContain(message)
 })

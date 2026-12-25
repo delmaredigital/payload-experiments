@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
-import { GOALS_COPY as C, goalDeleteLockedStart, goalInUse, goalShowAll, largestValues } from '../../copy/goals.js'
+import { GOALS_COPY as C, goalDeleteLockedStart, goalShowAll, largestValues } from '../../copy/goals.js'
 import { metricSourceOptions, sourceFor } from '../../../testSurface/metricSource.model.js'
 import { validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
 import { CLICK_KEY } from '../../../goals/key.js'
@@ -20,7 +20,9 @@ import { TextInput, NumberInput } from '../../../ui/Inputs.js'
 import { Select } from '../../../ui/Select.js'
 import type { SelectOption } from '../../../ui/SelectControl.js'
 import { Card } from '../../../ui/Card.js'
-import { Banner, StatusChip } from '../../../ui/Feedback.js'
+import { Skeleton, SkeletonBar } from '../../../ui/Skeleton.js'
+import { Banner } from '../../../ui/Feedback.js'
+import { statusLabel } from '../../../testSurface/labels.js'
 import { SaveStatus } from '../../../testSurface/surface/readiness/SaveStatus.js'
 import { sameTestValue } from '../../../testSurface/surface/testDocument.model.js'
 import { DeleteGoalDialog } from './DeleteGoalDialog.js'
@@ -60,12 +62,16 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const base = surface.apiRoute.replace(/\/$/, '')
   const [draft, setDraft] = useState<Draft>(empty)
   const [goal, setGoal] = useState<Goal>()
-  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, { label: goal?.name ?? (id === undefined ? C.newGoal : C.goal) }])
   const [usageTests, setUsageTests] = useState<GoalUsageTest[]>([])
   const [showAllUsage, setShowAllUsage] = useState(false)
   const [usedBy, setUsedBy] = useState(0)
-  const [ready, setReady] = useState(false)
+  // A new goal has nothing to load: its form renders at once, with no skeleton frame first.
+  const [ready, setReady] = useState(id === undefined)
   const [loadError, setLoadError] = useState('')
+  // A saved goal's name is unknown until it loads; no stand-in "Goal" title or crumb meanwhile.
+  const nameLoading = id !== undefined && !goal && !loadError
+  const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
+  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, ...nameLoading ? [] : [{ label: title }]])
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [seenFieldErrors, setSeenFieldErrors] = useState(fieldErrors)
@@ -81,7 +87,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const listUrl = surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined)
   useEffect(() => {
     const controller = new AbortController()
-    setReady(false); setLoadError('')
+    setReady(id === undefined); setLoadError('')
     void (async () => {
       try {
         if (id !== undefined) {
@@ -110,7 +116,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   // Keep the disclosure and its new field errors in the same commit.
   if (fieldErrors !== seenFieldErrors) {
     setSeenFieldErrors(fieldErrors)
-    if ((click && fieldErrors.slug) || fieldErrors.capType || fieldErrors.capValue || fieldErrors.warningPercent) setAdvancedOpen(true)
+    if (fieldErrors.slug || fieldErrors.capType || fieldErrors.capValue || fieldErrors.warningPercent) setAdvancedOpen(true)
   }
   const selectedSource = click ? 'click:' : draft.source
   const options: SelectOption[] = [{ value: '', label: C.chooseSource }, ...metricSourceOptions(surface.metricSources)]
@@ -179,7 +185,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
       }
     } catch (cause) {
       setError(cause instanceof GoalResponseError ? cause.message : C.saveError)
-      if (cause instanceof GoalResponseError) setFieldErrors(Object.fromEntries(Object.entries(cause.fields).flatMap(([path, message]) => fieldNames[path] ? [[fieldNames[path], path === 'slug' ? click ? C.duplicateSlug : C.duplicateSlugMain : message]] : [])))
+      if (cause instanceof GoalResponseError) setFieldErrors(Object.fromEntries(Object.entries(cause.fields).flatMap(([path, message]) => fieldNames[path] ? [[fieldNames[path], path === 'slug' ? C.duplicateSlug : message]] : [])))
       setSaving('error')
     } finally {
       inFlight.current = false
@@ -194,22 +200,19 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
     if (existing) void submit(next)
   }
   const usage = goal ? goalUsageRows(usageTests, goal.id) : []
-  const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
-  return <SurfaceShell adminRoute={surface.adminRoute} title={title}
+  return <SurfaceShell adminRoute={surface.adminRoute} title={title} loading={nameLoading}
     crumbs={[{ label: SURFACE_COPY.title, href: surfaceUrls.home(surface.adminRoute) },
-      { label: C.title, href: listUrl }, { label: title }]}
-    status={usedBy ? <span className="xp-tests-kind">{goalInUse(usedBy)}</span> : undefined}>
+      { label: C.title, href: listUrl }, nameLoading ? { label: '', loading: true } : { label: title }]}>
     <div className="xp-goals">
       {loadError ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{loadError}</Banner>
-        : !ready ? <p role="status">{C.loading}</p> : <form className="xp-goal-form" noValidate
+        : !ready ? <GoalFormSkeleton label={C.loading} /> : <form className="xp-goal-form" noValidate
           onBlur={event => { if (existing && event.target instanceof HTMLInputElement) void submit(draft) }}
           onSubmit={event => { event.preventDefault(); void submit(draft) }}>
           {usage.length ? <Card className="xp-goal-usage" id="xp-goal-usage">
             <h2>{C.usedBy}</h2>
             <ul>{visibleGoalUsage(usage, showAllUsage).map(test => <li key={test.id}>
               <a href={formatAdminURL({ adminRoute: surface.adminRoute, path: `/experiments/${encodeURIComponent(String(test.id))}` })}>{test.name}</a>
-              <span className="xp-goal-usage-roles">{test.roles.join(' · ')}</span>
-              {test.status ? <StatusChip status={test.status} /> : null}
+              <span className="xp-goal-usage-roles">{[...test.roles, ...test.status ? [statusLabel(test.status)] : []].join(' · ')}</span>
             </li>)}</ul>
             {usage.length > 5 ? <Button type="button" variant="link" aria-expanded={showAllUsage} aria-controls="xp-goal-usage" onClick={() => setShowAllUsage(value => !value)}>
               {showAllUsage ? C.showLess : goalShowAll(usage.length)}
@@ -222,21 +225,15 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
               <TextInput id="xp-goal-name" label={C.name} required value={draft.name} error={fieldErrors.name} onChange={event => {
                 const name = event.currentTarget.value
                 setDraft(current => ({ ...current, name, ...(!existing && !slugEdited ? { slug: goalSlug(name) } : {}) }))
-                if (click && !existing && !slugEdited) setFieldErrors(current => ({ ...current, slug: goalSlug(name) ? undefined : C.slugRule }))
+                if (!existing && !slugEdited && fieldErrors.slug) setFieldErrors(current => ({ ...current, slug: goalSlug(name) ? undefined : C.slugRule }))
               }} />
-              {!click ? <><TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={usedBy > 0}
-                help={usedBy ? C.slugLocked : C.slugHelp} error={fieldErrors.slug}
-                onChange={event => { setSlugEdited(true); set('slug', event.currentTarget.value) }} /></> : null}
               <Select id="xp-goal-source" label={C.source} required value={selectedSource} options={options} disabled={usedBy > 0} help={usedBy ? C.sourceLocked : undefined} error={fieldErrors.source} onChange={event => {
                 const sourceId = event.currentTarget.value
                 const revenue = sourceFor(sourceId, surface.metricSources)?.kind === 'revenue'
                 select({ ...draft, source: sourceId, capType: revenue ? 'percentile' : '', capValue: revenue ? '0.99' : '' })
-                if (sourceId === 'click:' && !existing && !slugEdited) setFieldErrors(current => ({ ...current, slug: goalSlug(draft.name) ? undefined : C.slugRule }))
-                // The slug error's copy and place depend on the kind; drop it when the kind changes, the next save re-checks.
-                else if ((sourceId === 'click:') !== click) setFieldErrors(current => ({ ...current, slug: undefined }))
               }} />
               {!click ? <Select id="xp-goal-direction" label={C.direction} value={draft.direction} error={fieldErrors.direction} onChange={event => select({ ...draft, direction: event.currentTarget.value === 'decrease' ? 'decrease' : 'increase' })}>
-                <option value="increase">{C.increase}</option><option value="decrease">{C.decrease}</option>
+                <option value="increase">{C.more}</option><option value="decrease">{C.less}</option>
               </Select> : null}
               <NumberInput id="xp-goal-window" label={C.window} required min="1" step="1"
                 value={draft.windowDays ?? (draft.attributionWindowHours == null ? ''
@@ -247,9 +244,13 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
                 onChange={event => set('minSampleSize', event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} />
               <details className="xp-goal-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>{C.advanced}</summary>
                 <div className="xp-goal-advanced-fields">
-                  {click ? <><TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={usedBy > 0}
-                help={usedBy ? C.slugLocked : C.slugHelp} error={fieldErrors.slug}
-                onChange={event => { setSlugEdited(true); set('slug', event.currentTarget.value) }} /></> : <fieldset aria-labelledby="xp-goal-capping-heading">
+                  <TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={existing} help={existing ? C.slugLocked : undefined}
+                    error={fieldErrors.slug} onChange={event => {
+                      if (existing) return
+                      setSlugEdited(true)
+                      set('slug', event.currentTarget.value)
+                    }} />
+                  {click ? null : <fieldset aria-labelledby="xp-goal-capping-heading">
                     <h3 id="xp-goal-capping-heading">{C.capping}</h3>
                     <Select id="xp-goal-cap-type" label={C.capType} value={capChoice} options={capOptions}
                       disabled={!!source && source.kind !== 'revenue'} error={fieldErrors.capType ?? (draft.capType !== 'absolute' ? fieldErrors.capValue : undefined)}
@@ -286,4 +287,14 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
         onDeleted={() => router.push(listUrl)} /> : null}
     </div>
   </SurfaceShell>
+}
+
+const FIELD_LABEL_WIDTHS = ['5rem', '7rem', '9rem', '8rem'] as const
+/** The goal form while it loads: the Fields card with a label and a box for each of its first fields. */
+function GoalFormSkeleton({ label }: { label: string }) {
+  return <Skeleton label={label} className="xp-goal-form">
+    <div className="xp-ui-card xp-goal-card"><SkeletonBar size="title" width="6rem" />
+      {FIELD_LABEL_WIDTHS.map(width => <div className="xp-ui-skeleton-field" key={width}><SkeletonBar size="body" width={width} /><SkeletonBar size="field" /></div>)}
+    </div>
+  </Skeleton>
 }

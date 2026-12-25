@@ -28,7 +28,7 @@ const states = [
   { state: 'ready', primary: 'Start', actions: ['Start', 'Delete test'], menu: ['Delete test'] },
   { state: 'running', primary: 'View results', actions: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'], menu: ['Decide', 'Pause', 'Add a goal', 'Let more people in', 'Stop'] },
   { state: 'paused', primary: 'View results', actions: ['Resume', 'Decide', 'Add a goal', 'Stop'], menu: ['Resume', 'Decide', 'Add a goal', 'Stop'] },
-  { state: 'scheduled', primary: 'View results', actions: ['Cancel schedule'], menu: ['Cancel schedule'] },
+  { state: 'scheduled', primary: 'Open', actions: ['Cancel schedule'], menu: ['Cancel schedule'] },
   { state: 'stopped', primary: 'View results', actions: ['Start a new round', 'Decide', 'Archive'], menu: ['Start a new round', 'Decide', 'Archive'] },
   { state: 'decided', primary: 'View results', actions: ['Make it the content', 'Discard winner'], menu: ['Make it the content', 'Discard winner'] },
   { state: 'archived', primary: 'View results', actions: ['Delete test'], menu: ['Delete test'] },
@@ -65,8 +65,17 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
   for (const view of [<TestPage id={doc.id} surface={surface} />, <ResultsRoute id={doc.id} surface={surface} />]) {
     const rendered = render(view)
     if (view.type === ResultsRoute) {
+      // The header and results arrive together after one skeleton, so read the header once it has loaded.
+      await waitFor(() => expect(rendered.container.querySelector('[data-skeleton]')).toBeNull())
       const header = within(rendered.container.querySelector<HTMLElement>('.xp-tests-shell-header')!)
-      await waitFor(() => expect(header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))).toEqual(row.actions))
+      // The results header shows at most one action; every other one is in its "…" menu.
+      const visible = () => header.getAllByRole('button').map(button => button.textContent).filter(name => name != null && labels.has(name))
+      await waitFor(() => expect(visible().length).toBeLessThanOrEqual(1))
+      const menu = header.queryByRole('button', { name: `Actions for ${doc.name}` })
+      if (menu) fireEvent.click(menu)
+      const items = menu ? header.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')) : []
+      expect([...visible(), ...items].sort()).toEqual([...row.actions].sort())
+      if (menu) fireEvent.keyDown(header.getAllByRole('menuitem')[0]!, { key: 'Escape' })
     }
     if (view.type === TestPage) {
       const bar = within(screen.getByRole('region', { name: 'Readiness' }))
@@ -78,17 +87,18 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       }
       expect(versions.getByRole('article', { name: 'Control' })).toBeTruthy()
       const notices = [...rendered.container.querySelectorAll('.xp-section-lock')]
+      const goalNotice = row.state === 'running' || row.state === 'paused'
       expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
-        editable ? [] : [...(['archived', 'scheduled'].includes(row.state) ? ['section-what'] : []), 'section-versions', 'section-win', 'section-who', 'section-length', 'section-schedule', 'section-advanced'],
+        editable ? [] : goalNotice ? [undefined, 'section-win'] : [undefined],
       )
-      if (row.state === 'running') {
-        expect(notices.map(notice => notice.textContent)).toEqual([
-          LOCKED_MESSAGES.running, LOCKED_MESSAGES.runningMetrics, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running, LOCKED_MESSAGES.running,
-        ])
-      }
+      const pageNote = { running: 'Most settings are locked while the test is running. Stop the test to change them.',
+        paused: 'Most settings are locked while the test is paused. Stop the test to change them.',
+        scheduled: 'Cancel the schedule to change these settings.', decided: 'Only the name and the reason for testing can change after the decision.',
+        archived: LOCKED_MESSAGES.archived }[row.state as string]
+      if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote, ...(goalNotice ? [LOCKED_MESSAGES.runningMetrics] : [])])
     }
     if (row.state === 'draft') expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true)
-    if (row.state === 'stopped') {
+    if (row.state === 'stopped' && view.type === TestPage) {
       const archive = screen.getByRole('button', { name: 'Archive' })
       const note = screen.getByText(DELETE_TEST.archiveFirst)
       expect(archive.parentElement).toBe(note.parentElement)
@@ -184,7 +194,8 @@ test('Cancel schedule in the results header replaces the canceled round in place
   const view = render(<ResultsRoute id={doc.id} surface={surface} />)
   const round = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Round' })
   await waitFor(() => expect(round.value).toBe(String(upcoming.phase)))
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel schedule' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Actions for / }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel schedule' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel schedule' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(reload).toHaveBeenCalledOnce()

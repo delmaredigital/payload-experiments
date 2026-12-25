@@ -9,6 +9,7 @@ import { pageParts, VersionContent } from '../../../../src/testSurface/surface/t
 import { VersionsSection } from '../../../../src/testSurface/surface/test/VersionsSection.js'
 import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import { props, preflight } from '../readiness/fixtures.js'
+import { METRICS_COPY } from '../../../../src/testSurface/copy/metrics.js'
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@payloadcms/ui', async () => (await import('../../_helpers/payloadUiMock.js')).payloadUiMock())
@@ -16,7 +17,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.cle
 const collections = [{ slug: 'pages', label: 'Pages', contentChecks: false, copyEnabled: true as const, copyUrl: '/tree', copyLabel: 'Open tree', copyHint: 'Copy from the page tree.' }]
 const surface = { ...props().surface, pageCollections: collections }
 const response = (body: unknown) => new Response(JSON.stringify(body))
-function server(checks = preflight().checks) {
+function server(checks = preflight().checks, extra: Record<string, unknown> = {}) {
   let stored: TestDocument = { ...props({ kind: 'page', exposurePolicy: 'pageview', pageCollection: 'pages' }).test.doc!, updatedAt: '2026-11-04', arms: [
     { key: 'control', kind: 'control', label: 'Original', weight: 50 }, { key: 'variantA', kind: 'variant', label: 'Variant A', weight: 50 },
   ] }
@@ -25,7 +26,7 @@ function server(checks = preflight().checks) {
       { id: 1, title: 'Welcome', path: '/welcome/', pathKey: '/welcome', published: true },
       { id: 2, title: 'Copy', path: '/copy/', pathKey: '/copy', published: false },
     ].filter(row => { const path = new URL(url, 'http://localhost').searchParams.get('path'); return !path || row.path.replace(/\/$/, '') === path.replace(/\/$/, '') }), hasNextPage: false })
-    if (url.endsWith('/preflight')) return response(preflight(checks))
+    if (url.endsWith('/preflight')) return response({ ...preflight(checks), ...extra })
     if (init?.method === 'POST' && url.endsWith('/start')) return response({ revision: 1 })
     if (init?.method === 'PATCH') { stored = { ...stored, ...JSON.parse(init.body as string) }; return response({ doc: stored }) }
     if (init?.method === 'POST') { stored = { ...stored, ...JSON.parse(init.body as string) }; return response({ doc: stored }) }
@@ -43,7 +44,7 @@ async function choose(title: string) {
 test('Name posts a complete page body via createTest; single collection skips its step and saves page choices across leaving', async () => {
   const api = server()
   const view = render(<NewTest surface={surface} />)
-  fireEvent.click(screen.getByRole('button', { name: /A whole page/ }))
+  expect(screen.queryByText('What do you want to test?')).toBeNull()
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Whole welcome' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await screen.findByText('Choose the page visitors see today.')
@@ -114,6 +115,22 @@ test.each([false, true])('Review either confirms Start or jumps to the affected 
     fireEvent.click(screen.getByRole('combobox'))
     await screen.findByRole('option', { name: /Welcome/ })
   }
+})
+
+test('Review leaves the browser-goal warning to the Start dialog', async () => {
+  server([{ code: 'page-targets-unchecked', ok: true, warning: true }], { browserWritablePrimaryId: 1 })
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  render(<PageWizard id="xp1" surface={surface} />)
+  await screen.findByText('Choose the page visitors see today.')
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Start' })
+  await waitFor(() => expect(button.disabled).toBe(false))
+  expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull()
+  fireEvent.click(button)
+  expect(within(screen.getByRole('dialog')).getByText(METRICS_COPY.browserWritablePrimary)).toBeTruthy()
+  expect(screen.getAllByText(METRICS_COPY.browserWritablePrimary)).toHaveLength(1)
 })
 
 test('Review saves the schedule through the document session before enabling Schedule', async () => {

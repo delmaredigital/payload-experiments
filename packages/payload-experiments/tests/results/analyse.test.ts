@@ -251,7 +251,7 @@ test('a failing guardrail carries the worse arm key in a two-variant test', () =
   const result = analysePhase(input)
   expect(result.guardrails).toEqual([{ metricId: 'guard', status: 'failing' }])
   expect(result.verdict).toMatchObject({ row: 3, code: 'guardrail-failing', worstArm: 'variantB',
-    finding: 'Stop: Guided form harms Completed lessons.' })
+    finding: 'Stop: Guided form is making Completed lessons worse.' })
 })
 
 test('running collecting snapshots have power for the separate line, row 9 uses it in the headline; stopped/decided tests omit it', () => {
@@ -297,7 +297,7 @@ test.each(['sequential', 'bayesian'] as const)('%s passes frozen primary directi
   input.metricData = [{ metricId: 'primary', values }]
   const result = analysePhase(input)
   expect(result.verdict).toMatchObject({ row: 7, recommendedArm: 'variantB' })
-  expect(result.verdict.finding).toContain('Guided form has the larger improvement')
+  expect(result.verdict.finding).toContain('Guided form improved more')
   expect(result.metrics[0]!.comparisons[0]!.lift).toBeCloseTo(-.2)
   expect(result.metrics[0]!.comparisons[1]!.lift).toBeCloseTo(-.52)
   input.phase = { ...input.phase, arms: [

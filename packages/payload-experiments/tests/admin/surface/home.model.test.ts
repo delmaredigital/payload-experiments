@@ -24,10 +24,15 @@ test('no verdict and no planned duration do not invent a data warning', () => {
   expect(healthDot(testDoc('run'), { exposures: 0, days: 0, verdict: null })).toBeUndefined()
   expect(healthDot({ ...testDoc('run'), analysis: null }, summary('collecting', 99))).toBe('green')
 })
+test('scheduled rows open setup until the start instant', () => {
+  const doc = { ...testDoc('later', 'running'), startedAt: new Date(context.now + 1).toISOString() }
+  expect(homeCard(doc, undefined, '/admin', context)).toMatchObject({ action: 'Open', href: '/admin/experiments/later' })
+  expect(homeCard(doc, undefined, '/admin', { ...context, now: context.now + 1 }).action).toBe('View results')
+})
 test('card copy, kind labels and actions are user-facing', () => {
   const running = homeCard(testDoc('x/y', 'running'), summary('collecting'), '/control', context)
   expect(running).toMatchObject({ kind: 'Setting', line: 'Day 6 of 28 · 1,200 people so far', href: '/control/experiments/x%2Fy/results', action: 'View results' })
-  expect(homeCard(testDoc('ready'), { ...summary('collecting'), ready: true }, '/admin', context).line).toBe('Ready to start')
+  expect(homeCard(testDoc('ready'), { ...summary('collecting'), ready: true }, '/admin', context).line).toBe('')
   expect(homeCard(testDoc('draft'), undefined, '/admin', context)).toMatchObject({ line: 'Next: Review setup', action: 'Continue setup' })
   expect(homeCard(testDoc('stopped', 'stopped'), undefined, '/admin', context)).toMatchObject({ action: 'View results', href: '/admin/experiments/stopped/results' })
   expect(homeCard({ ...testDoc('decided', 'decided'), decidedAt: '2026-11-02T12:00:00Z', decision: { winnerArm: 'variantA' } }, undefined, '/admin', context).line).toBe('Decided Nov 2, 2026: Variant A')
@@ -51,6 +56,16 @@ test('missing summaries and null verdicts stay in Running without a health claim
 test('paused tests use their own group', () => {
   const doc = testDoc('paused', 'paused')
   expect(groupTests([doc], {}).find(group => group.key === 'paused')?.tests).toEqual([doc])
+})
+
+test('the row line never repeats the group heading', () => {
+  const started = { startedAt: '2026-12-01T00:55:00Z', pausedAt: '2026-12-03T12:00:00Z' }
+  const paused = homeCard({ ...testDoc('paused', 'paused'), ...started, pauseReason: 'Wrong date' }, undefined, '/admin', { ...context, pauseAttribution: { pausedAt: started.pausedAt, name: 'Morgan Lee' } })
+  expect(paused.line).toMatch(/^Day \d+ of 28 · paused by Morgan Lee on Dec 3: Wrong date$/)
+  expect(homeCard({ ...testDoc('bare', 'paused') }, undefined, '/admin', context).line).toBe('')
+  expect(homeCard(testDoc('archived', 'archived'), undefined, '/admin', context).line).toBe('')
+  expect(homeCard(testDoc('ready'), { ...summary('collecting'), ready: true }, '/admin', context).line).toBe('')
+  expect(homeCard(testDoc('again', 'stopped'), { ...summary('collecting'), ready: true }, '/admin', context).line).toBe('Ready to start a new round')
 })
 
 test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('root admin card URL for %s has no double slash', status => {
@@ -89,7 +104,7 @@ test('missing, unknown and non-actionable steps use the setup fallback; ready wi
     const next = { code } as NonNullable<SummaryResponse[string]['next']>
     expect(homeCard(doc, { ...notReady, next }, '/admin', context).line).toBe('Next: Review setup')
   }
-  expect(homeCard(doc, { ...notReady, ready: true, next: { code: 'no-primary-metric' } }, '/admin', context).line).toBe('Ready to start')
+  expect(homeCard(doc, { ...notReady, ready: true, next: { code: 'no-primary-metric' } }, '/admin', context).line).toBe('')
 })
 
 test.each([{ message: 'pg: password=hunter2' }, 'pg: password=hunter2'])('unexpected detail is never used as home copy (%j)', detail => {

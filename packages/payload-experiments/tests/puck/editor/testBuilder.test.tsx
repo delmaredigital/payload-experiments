@@ -211,7 +211,9 @@ test('readout shows exposed people per version and summary headline; Refresh fet
   expect(screen.getByText('Original: 1,234 people')).toBeTruthy()
   expect(screen.getByText('Variant A: 1,456 people')).toBeTruthy()
   const link = screen.getByRole('button', { name: C.configure })
-  expect(link.classList.contains('xp-ui-button--primary')).toBe(true)
+  // Decide is the sidebar's one main action while a test runs.
+  expect(link.classList.contains('xp-ui-button--primary')).toBe(false)
+  expect(screen.getByRole('button', { name: 'Decide' }).classList.contains('xp-ui-button--primary')).toBe(true)
   vi.useFakeTimers()
   await act(async () => { await vi.advanceTimersByTimeAsync(300_000) })
   expect(order.filter(call => call === 'results')).toHaveLength(1)

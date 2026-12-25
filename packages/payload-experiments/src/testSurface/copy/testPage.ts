@@ -1,6 +1,6 @@
 import type { ExperimentKind } from '../../types/contracts.js'
 import { GOAL_ROLES } from './metrics.js'
-import { API_MESSAGES } from './common.js'
+import { API_MESSAGES, LOCKED_MESSAGES } from './common.js'
 import { PLACEMENT_LANGUAGES } from './languages.js'
 import { SCHEDULE_COPY, scheduleWindowsCopy } from './schedule.js'
 import type { ScheduleWindow } from '../../schedule/types.js'
@@ -9,7 +9,6 @@ export const TEST_PAGE = {
   noAudienceRules: 'No audience choices are available here. Everyone eligible takes part; leave this section as it is.',
   editVersionsOnCanvas: 'Edit version content on the canvas.',
   clickPageGroup: "On this test's page",
-  clickGoalHelp: 'A click shows interest, not the result you want.',
   staleEdit: 'This test changed. Reload to see the latest settings and discard your unfinished edits.', reload: 'Reload',
   reloadAfterError: 'Reload to discard your unfinished edits and try again.',
   draftNotSaved: 'Your edit is still unsaved.',
@@ -36,7 +35,7 @@ export const TEST_PAGE = {
   addVersion: 'Add a version', addHoldout: 'Add a holdout', split: 'Split evenly', remove: 'Remove version',
   invalidShare: 'Use a whole number from 0 to 100.',
   holdoutPrefix: 'Holdout: ',
-  allocation: 'How many people take part', everyoneMatches: 'Everyone who matches the audience takes part.', traffic: 'How people are split',
+  allocation: 'How many people take part', traffic: 'How people are split',
   otherGoals: 'Other goals (optional)', otherGoalsTitle: 'Other goals',
   dontTrack: "Don't track", watch: GOAL_ROLES.secondary, mustNotWorsen: GOAL_ROLES.guardrail,
   otherGoalsHelp: "Also tracked goals appear in results. Choose Must not get worse to get a warning when a version hurts that goal.",
@@ -46,8 +45,8 @@ export const TEST_PAGE = {
   blockPathRule: 'This rule no longer applies to page block tests; remove it.',
   targetingValue: (attribute: string) => `Value for ${attribute}`,
   attribute: 'Attribute', comparison: 'Comparison', value: 'Value', yes: 'Yes', no: 'No',
-  reach: 'About how many people will see this per day?', reachHelp: 'A rough number is fine. It only sets the suggested length.',
-  duration: 'Planned length (days)', activeDuration: 'Planned length (active days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number above to get a suggestion. 4 weeks is a safe default.',
+  reach: 'About how many people will see this per day?',
+  duration: 'Planned length (days)', activeDuration: 'Planned length (active days)', endDate: 'Planned end date', noSuggestion: 'Enter a daily number to get a suggested length. 4 weeks is a safe default.',
   chooseGoalSuggestion: 'Choose a goal to get a suggestion.',
   insufficientGoalData: "There isn't enough past data for this goal to suggest a length yet. 4 weeks is a safe default.",
   required: '(required)',
@@ -61,6 +60,15 @@ const weeksLabel = (weeks: number, weekends: boolean) => {
 export const suggestedWeeks = (weeks: number, weekends = false) => `Suggested: about ${weeksLabel(weeks, weekends)}`
 export const scheduledEstimateCopy = (weeks: number, weekends: boolean, windows: ScheduleWindow[], zone: string, at: Date) =>
   `Runs ${scheduleWindowsCopy(windows, zone, at)}. About ${weeksLabel(weeks, weekends)} to reach a reliable answer.`
+/** The one page-level lock note: replaces the section notes that would all say the same thing.
+ * "Most": the name and reason stay editable, goals keep their own note, and "Let more people in" sits at the bottom. */
+const PAGE_LOCK: Partial<Record<string, string>> = {
+  [LOCKED_MESSAGES.running]: 'Most settings are locked while the test is running. Stop the test to change them.',
+  [LOCKED_MESSAGES.paused]: 'Most settings are locked while the test is paused. Stop the test to change them.',
+  [LOCKED_MESSAGES.scheduled]: 'Cancel the schedule to change these settings.',
+  [LOCKED_MESSAGES.decided]: 'Only the name and the reason for testing can change after the decision.',
+}
+export const pageLockNote = (sectionNote: string) => PAGE_LOCK[sectionNote] ?? sectionNote
 export const weeksHint = (days: number, daysPerWeek = 7, weekends = false) => `About ${weeksLabel(days / daysPerWeek, weekends)}`
 export const NUMBER_COMPARISONS = { eq: 'is', neq: 'is not', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' } as const
 

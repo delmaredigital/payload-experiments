@@ -6,10 +6,11 @@ import type { SurfaceProps, TestDocApi } from '../contracts.js'
 import { useTestDocument } from '../useTestDocument.js'
 import type { ReadinessRead } from '../../readinessRead.js'
 import { API_MESSAGES } from '../../copy/common.js'
-import { TEST_PAGE as C } from '../../copy/testPage.js'
+import { TEST_PAGE as C, pageLockNote } from '../../copy/testPage.js'
 import { pageBlockParts } from '../pageBlock/parts.js'
 import { settingParts } from '../setting/parts.js'
 import { pageParts } from './pageParts.js'
+import { sectionLockNotice } from '../../lockedNotice.model.js'
 import { Section } from './Section.js'
 import { Hypothesis, TestName } from './fields.js'
 import { VersionsSection } from './VersionsSection.js'
@@ -21,6 +22,7 @@ import { AdvancedSection } from './AdvancedSection.js'
 import { Button } from '../../../ui/Button.js'
 import { Banner } from '../../../ui/Feedback.js'
 import { Rail } from './Rail.js'
+import { TestSkeleton } from './TestSkeleton.js'
 import { ReadinessBar } from './ReadinessBar.js'
 import { ResultsBody } from '../results/ResultsBody.js'
 import type { TestDocument } from '../testDocument.model.js'
@@ -82,29 +84,39 @@ export function TestSurface({ id, surface, onTitleChange, renderFrame, embedded 
   })
   // Results readers have no permission to load the manager-only test/preflight.
   if (!surface.canManage) return frame(<ResultsBody id={id} surface={surface} />)
+  const keptDrafts = Object.entries(test.fieldDrafts ?? {}).map(([key, draft]) => <Banner key={key} tone="warning"
+    action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
+    {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
+  </Banner>)
+  // One loading state, in the page's shape; a message (signed out, retry) replaces it once there is one to show.
+  if (isTestLoading(test)) return frame(<div className="xp-test-page xp-test-page--setup">{keptDrafts}<TestSkeleton /></div>)
   if (test.loadState !== 'ready' || !test.doc) return frame(<div className="xp-test-page" role={test.loadState === 'error' ? 'alert' : 'status'}>
-    {Object.entries(test.fieldDrafts ?? {}).map(([key, draft]) => <Banner key={key} tone="warning"
-      action={<Button onClick={() => test.trackDraft(key, null)}>{C.discardEdit}</Button>}>
-      {C.detachedEdit(draft.label)} <strong>{draft.value || C.emptyValue}</strong>
-    </Banner>)}
+    {keptDrafts}
     <p>{test.preflightRead?.kind === 'signed-out' ? API_MESSAGES.unauthenticated : test.loadState === 'forbidden' ? C.forbidden : test.loadState === 'missing' ? C.missing : test.loadState === 'error' ? C.error : C.loading}</p>
     {(test.preflightRead?.retry ?? test.loadState === 'error') ? <Button onClick={() => void test.reload()}>{C.retry}</Button> : null}
   </div>)
   const parts = test.doc.kind === 'block' ? pageBlockParts : test.doc.kind === 'page' ? pageParts : settingParts
+  const lock = sectionLockNotice(test.doc.status, 'versions', test.doc.startedAt)
   const props = { test, surface }
   return frame(
     <div className="xp-test-page xp-test-page--setup" style={{ paddingBottom: embedded || barHeight === undefined ? undefined : `${barHeight}px` }}>
     <div className="xp-test-layout"><Rail test={test} /><div className="xp-test-content">
     {test.errors._section ? <Banner tone="error" action={<Button onClick={() => void test.reload({ discardDrafts: true })}>{C.reload}</Button>}>{test.errors._section}{test.stale ? null : <> {C.reloadAfterError}</>}</Banner> : null}
     {detachedEdits}
+    {lock ? <p className="xp-ui-help xp-section-lock">{pageLockNote(lock)}</p> : null}
     <Section surface={surface} test={test} sectionId="what">
       <TestName {...props} /><parts.Binding {...props} /><Hypothesis {...props} />
     </Section>
     <VersionsSection {...props} parts={parts} contentOnCanvas={embedded} /><GoalSection {...props} embedded={embedded} /><TargetingSection {...props} />
     <LengthSection {...props} /><ScheduleSection {...props} /><AdvancedSection {...props} />
     {!embedded ? <DeleteTestAction {...props} /> : null}
-    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
+    {embedded && surface.canReadResults && test.doc.status !== 'draft' ? <ResultsBody documentVersion={`${test.doc.phase}/${test.doc.status}`} liveDocument={test.doc} statusReadPending={test.statusReadPending} preflight={test.preflight} id={id} surface={surface} onChanged={transition => { if (transition) test.acceptTransition?.(transition); void test.reload() }} /> : null}
     </div></div>
     <ReadinessBar {...props} embedded={embedded} onHeightChange={setBarHeight} />
   </div>)
+}
+
+/** Still loading with nothing to say yet: the page shows its skeleton (and the frame a title bar). */
+export function isTestLoading(test: Pick<TestDocApi, 'loadState' | 'preflightRead'>): boolean {
+  return test.loadState === 'loading' && !test.preflightRead?.retry && test.preflightRead?.kind !== 'signed-out'
 }

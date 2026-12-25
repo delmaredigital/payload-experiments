@@ -5,8 +5,9 @@ import { DataTable as ArmTable } from '../../../src/testSurface/results/DataTabl
 import { CappedCell } from '../../../src/testSurface/results/CappedCell.js'
 import { DataQualityPanel } from '../../../src/testSurface/results/DataQualityPanel.js'
 import { VerdictHero as VerdictCard } from '../../../src/testSurface/results/VerdictHero.js'
-import { armRows, cappedCell, collectingLine, dataQuality, guardrailChips, powerLine, rolloutLine, verdictCard } from '../../../src/testSurface/results/results.model.js'
+import { armRows, cappedCell, collectingLine, dataQuality, powerLine, qualityNotes, rolloutLine, verdictCard } from '../../../src/testSurface/results/results.model.js'
 import { RESULTS_COPY } from '../../../src/testSurface/copy/results.js'
+import { METRICS_COPY } from '../../../src/testSurface/copy/metrics.js'
 import { fixture, fixtures, phaseFor, revenueSnapshot } from './fixtures.js'
 
 afterEach(cleanup)
@@ -20,20 +21,21 @@ test.each(['T4', 'T4-stopped'])('%s verdict card omits the old duplicate counts'
   expect(container.textContent).not.toContain('360 of 1,000 people, 37 of 150 conversions')
 })
 
-test.each(Object.keys(fixtures))('%s verdict card renders the exact server headline and model lines', name => {
+test.each(Object.keys(fixtures))('%s verdict card renders the model headline and lines', name => {
   const snapshot = fixture(name)
   const model = verdictCard({ snapshot, isDecidedTestRound: false, winnerLabel: 'Shorter form' })
   const phase = phaseFor(snapshot)
   const input = { snapshot, phaseKind: snapshot.phaseKind, status: name === 'T4-stopped' ? 'stopped' as const : snapshot.phaseKind === 'rollout' ? 'decided' as const : 'running' as const }
   const power = powerLine(input, RESULTS_COPY.plannedEnd)
   const collecting = collectingLine(input)
-  const { container } = render(<VerdictCard model={model} guardrails={guardrailChips(snapshot)} power={power} collecting={collecting} sinceShipping={rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' })} />)
-  expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(snapshot.verdict.headline)
-  expect(screen.getByText(snapshot.verdict.detail)).toBeTruthy()
+  const { container } = render(<VerdictCard model={model} power={power} collecting={collecting} sinceShipping={rolloutLine(snapshot, phase, [phase], { winnerArm: 'variantA' })} />)
+  if ('title' in model) throw new Error('Expected a live verdict')
+  expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(model.headline)
+  if (model.detail) expect(screen.getByText(model.detail)).toBeTruthy()
   if (snapshot.verdict.guardrailLine) expect(screen.getByText(snapshot.verdict.guardrailLine)).toBeTruthy()
   expect(container.querySelector('.xp-power')?.textContent ?? null).toBe(power)
   expect(container.querySelector('.xp-collecting')?.textContent ?? null).toBe(collecting)
-  for (const chip of guardrailChips(snapshot)) expect(screen.getByText(`${chip.name}: ${chip.status}`)).toBeTruthy()
+  expect(container.querySelector('.xp-results-chips')).toBeNull()
 })
 test.each(['T3', 'T5', 'T6', 'T8', 'T9'])('decided %s card renders finding without action', name => {
   const snapshot = fixture(name)
@@ -75,7 +77,8 @@ test.each(['T7', 'T7-adjusted', 'T7-bayesian', 'R3'])('%s table is captioned wit
     expect(within(tr).getAllByRole('cell').map(cell => cell.textContent)).toEqual(cells)
   }
   expect(screen.getByRole('columnheader', { name: 'Rate' })).toBeTruthy()
-  expect(screen.getByRole('columnheader', { name: 'Lift' })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: 'Change' })).toBeTruthy()
+  expect(screen.queryByRole('columnheader', { name: 'Lift' })).toBeNull()
   expect(Boolean(screen.queryByRole('columnheader', { name: 'Chance to win' }))).toBe(showChance)
   expect(screen.queryByRole('columnheader', { name: 'Mean' })).toBeNull()
 })
@@ -120,10 +123,37 @@ test('quality panel renders each model item, its details, shares, and next step'
     for (const share of item.shares ?? []) expect(screen.getByText(share)).toBeTruthy()
   }
 })
-test('empty quality panel is collapsed with OK summary', () => {
+test('empty quality panel is collapsed with a plain OK, not a badge', () => {
   const { container } = render(<DataQualityPanel items={[]} />)
   expect(container.querySelector('details')?.open).toBe(false)
-  expect(screen.getByText('OK')).toBeTruthy()
+  expect(screen.getByText('OK').classList.contains('xp-quality-chip')).toBe(false)
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+})
+test('quality panel badges Watch and Problem only', () => {
+  const snapshot = fixture('T2')
+  const { container } = render(<DataQualityPanel problem items={dataQuality(snapshot, { phase: phaseFor(snapshot) })} />)
+  expect(container.querySelector('summary .xp-quality-chip--problem')?.textContent).toBe('Problem')
+})
+test('quality notes are plain rows that neither badge nor open the panel', () => {
+  const notes = qualityNotes({ method: 'sequential', clickGoal: true })
+  expect(notes).toEqual([METRICS_COPY.clickPrimary, RESULTS_COPY.methodNotes.sequential])
+  expect(qualityNotes({ browserWritable: true })).toEqual([RESULTS_COPY.browserBots])
+  expect(qualityNotes({})).toEqual([])
+  const { container } = render(<DataQualityPanel items={[]} notes={notes} />)
+  expect(container.querySelector('details')?.open).toBe(false)
+  for (const note of notes) expect(screen.getByText(note)).toBeTruthy()
+  expect(container.querySelector('.xp-quality-chip')).toBeNull()
+})
+test('on a phone the change column follows the version name', () => {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 720px)', media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    const snapshot = fixture('T7')
+    render(<ArmTable rows={armRows({ snapshot, phase: phaseFor(snapshot), metricId: 'registrations' })} caption="Registrations" method="sequential" metricKind="binomial" primary />)
+    expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Group', 'Change', 'People', 'Conversions', 'Rate', 'Likely range'])
+    const row = screen.getByRole('rowheader', { name: 'Shorter form' }).parentElement!
+    expect(within(row).getAllByRole('cell')[0]!.textContent).toBe(armRows({ snapshot, phase: phaseFor(snapshot), metricId: 'registrations' }).find(item => item.key === 'variantA')!.lift)
+  } finally { window.matchMedia = original }
 })
 
 test.each([

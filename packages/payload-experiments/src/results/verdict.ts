@@ -2,6 +2,7 @@ import type { Snapshot } from '../types/snapshot.js'
 import type { ArmKey } from '../types/contracts.js'
 import { ARM_LABELS } from '../labels/arms.js'
 import { RESULTS_COPY } from '../testSurface/copy/results.js'
+import { wordVerdict, type VerdictWordingFacts } from './verdictWording.js'
 
 /** Already-computed results. Rollouts require the shipped winner's key and label;
  * R3 reads that winner's comparison, regardless of comparison order. */
@@ -97,15 +98,29 @@ export function isLongDuration({ feasible, daysRemaining }: VerdictInput['power'
 export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
   const rollout = input.phaseKind === 'rollout'
   const controlLabel = input.originalLabel
+  const facts: VerdictWordingFacts = {
+    phaseKind: input.phaseKind, method: input.method, goal: input.primary.name, controlLabel: controlLabel,
+    groups: input.exposures.perArm.map(item => ({ arm: item.arm, kind: item.kind, label: verdictGroupLabel(item.arm, item.label) })),
+    comparisons: input.primary.comparisons,
+    winnerArm: input.phaseKind === 'rollout' ? input.winnerArm : null,
+    failingGuardrail: input.guardrails.find(item => item.status === 'failing')?.name,
+    // Decided (and archived) rounds are over too; a paused round is not.
+    ended: (['stopped', 'decided', 'archived'] as readonly string[]).includes(input.status),
+  }
+  // The sentences below are the original §8.5 wording; wordVerdict stores the plain
+  // wording the results page shows, falling back to these when a fact is missing.
   const make = (
     row: Snapshot['verdict']['row'], code: Snapshot['verdict']['code'],
     finding: string, action: string | null, detail: string, recommendedArm: string | null,
     line?: string, worstArm?: string,
-  ): Snapshot['verdict'] => ({
-    row, code, finding, action, headline: finding + (action ? ` ${action}` : ''), detail, recommendedArm,
-    ...(line === undefined ? {} : { guardrailLine: line }),
-    ...(worstArm === undefined ? {} : { worstArm }),
-  })
+  ): Snapshot['verdict'] => {
+    const { reworded: _reworded, ...verdict } = wordVerdict({
+      row, code, finding, action, headline: finding + (action ? ` ${action}` : ''), detail, recommendedArm,
+      ...(line === undefined ? {} : { guardrailLine: line }),
+      ...(worstArm === undefined ? {} : { worstArm }),
+    }, facts)
+    return verdict
+  }
   if (input.primary.unavailable !== undefined) {
     return make(rollout ? 'R1' : 1, 'unavailable',
       `Results unavailable: ${input.primary.name} could not be read.`,
@@ -154,11 +169,10 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
       minimumConverters < input.primary.minSampleSize
         ? `Fewest conversions so far: ${groupLabel(fewest)}, ${minimumConverters} of the ${input.primary.minSampleSize} needed.` : '',
     ].filter(Boolean).join(' ') || 'More people or conversions are needed before drawing a conclusion.'
+    // A stopped round keeps its counts; wordVerdict words them in the past tense.
     return make(4, 'collecting', input.status === 'stopped'
       ? 'Stopped before enough data was collected.'
-      : 'Collecting data.', null, input.status === 'stopped'
-      ? 'More people or conversions are needed before drawing a conclusion.'
-      : detail, null)
+      : 'Collecting data.', null, detail, null)
   }
 
   const variantKeys = new Set(compared.filter(item => item.kind === 'variant').map(item => item.arm))

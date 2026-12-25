@@ -10,7 +10,7 @@ const hook = vi.hoisted(() => vi.fn())
 vi.mock('@payloadcms/ui', () => ({ useStepNav: () => ({ setStepNav: () => {} }), useLocale: () => ({}), Link: (props: ComponentProps<'a'>) => <a {...props} /> }))
 vi.mock('next/navigation.js', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('../../../src/testSurface/surface/useTestDocument.js', () => ({ useTestDocument: hook }))
-vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: ({ renderPage }: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts & { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => renderPage ? renderPage({ children: <p>Results body</p>, roundActions: {}, editOnPage: null, refresh: null, released: null }) : <p>Results body</p> }))
+vi.mock('../../../src/testSurface/surface/results/ResultsBody.js', () => ({ ResultsBody: ({ renderPage }: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts & { renderPage?: (parts: import('../../../src/testSurface/surface/results/ResultsBody.js').ResultsPageParts) => import('react').ReactNode }) => renderPage ? renderPage({ children: <p>Results body</p>, roundActions: {}, editOnPage: null, released: null }) : <p>Results body</p> }))
 vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readinessParts: {
   Banner: () => null, SaveStatus: () => null,
   sectionDone: () => ({ what: false, versions: false, win: false, who: true, length: false, advanced: true }),
@@ -39,19 +39,18 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
     expect(main.classList.contains('xp-tests-main')).toBe(true)
     const header = main.previousElementSibling as HTMLElement
     expect(header.classList.contains('xp-tests-shell-header')).toBe(true)
-    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' })
-    expect(within(crumbs).getAllByRole('listitem').map(item => item.textContent?.replace('›', ''))).toEqual(labels)
-    expect(within(crumbs).getByText(labels[labels.length - 1]!).getAttribute('aria-current')).toBe('page')
     if (route === 'home') {
-      expect(within(crumbs).queryByRole('link')).toBeNull()
-      expect(within(crumbs).getByText('Tests').hasAttribute('href')).toBe(false)
+      expect(header.querySelector('.xp-tests-shell-top')).toBeNull()
       expect(await within(main).findByText('Create a test to learn what works.')).toBeTruthy()
       expect(within(header).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe(`${root}/collections/xp-metrics`)
     } else {
+      const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' })
+      expect(within(crumbs).getAllByRole('listitem').map(item => item.textContent?.replace('›', ''))).toEqual(labels)
+      expect(within(crumbs).getByText(labels[labels.length - 1]!).getAttribute('aria-current')).toBe('page')
       expect(within(crumbs).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe(`${root}/collections/xp-experiments`)
       if (route === 'new') {
-        expect(within(main).getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
-        fireEvent.click(within(main).getByRole('button', { name: /A block on a page/ }))
+        expect(within(main).queryByText('What do you want to test?')).toBeNull()
+        expect(within(main).getAllByText('A block on a page')).toHaveLength(1)
         expect((await within(main).findByRole('link', { name: /Welcome/ })).getAttribute('href')).toBe('/editor/2')
       } else {
         if (route === 'test') expect(within(main).getByLabelText('Test name')).toBeTruthy()
@@ -63,7 +62,7 @@ test.each(['/control', '/'])('dispatches real home / new / test / results pages 
     }
     expect(within(header).getByRole('heading', { level: 1, name: route === 'home' ? 'Tests' : route === 'new' ? 'New test' : 'Headline' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-    expect(within(header).getByRole('link', { name: 'Back to admin' }).getAttribute('href')).toBe(adminRoute)
+    if (route !== 'home') expect(within(header).getByRole('link', { name: 'Back to admin' }).getAttribute('href')).toBe(adminRoute)
     view.unmount()
   }
 })
@@ -87,18 +86,23 @@ test('the test page header shows the pausing manager from preflight', () => {
   expect(screen.getByText('Paused by Morgan Lee on Dec 12').closest('header')).toBeTruthy()
 })
 
-test.each(['test', 'results'] as const)('%s has a single fallback title until the test name loads, and resets for another test', async route => {
+test.each(['test', 'results'] as const)('%s shows one title bar, never a stand-in "Test", until the test name loads, and resets for another test', async route => {
+  const titleBars = () => view.container.querySelectorAll('.xp-tests-shell-title > .xp-ui-skeleton-bar--display')
   hook.mockReturnValue(testProps({}, { doc: null, loadState: 'loading' }).test)
   const view = render(<TestsSurface {...props} route={route} />)
-  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(titleBars()).toHaveLength(1)
+  expect(screen.queryByText('Test')).toBeNull()
   hook.mockReturnValue(testProps({ name: 'Loaded name' }).test)
   view.rerender(<TestsSurface {...props} route={route} />)
   await act(async () => {})
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Loaded name')
+  expect(titleBars()).toHaveLength(0)
   hook.mockReturnValue(testProps({}, { doc: null, loadState: 'loading' }).test)
   view.rerender(<TestsSurface {...props} route={route} id="another" />)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Test')
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(titleBars()).toHaveLength(1)
 })
 
 test('new test keeps one shell title through every wizard step with h2 step headings', async () => {

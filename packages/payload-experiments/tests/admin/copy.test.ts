@@ -8,7 +8,6 @@ import * as puckCopy from '../../src/puck/copy.js'
 import * as puckEditorCopy from '../../src/puck/editor/copy.js'
 import * as clickGoalCopy from '../../src/goals/picker/copy.js'
 import * as labels from '../../src/testSurface/labels.js'
-import { STATUS_TOOLTIPS } from '../../src/admin/copy/status.js'
 import { API_MESSAGES, refusalMessage } from '../../src/testSurface/copy/common.js'
 import { PAGE_COPY } from '../../src/testSurface/copy/pages.js'
 import { controlVersionName } from '../../src/labels/arms.js'
@@ -109,11 +108,6 @@ test('labels cover the type vocabulary', () => {
   expect(labels.armLabel('legacy', 'New design')).toBe('New design')
   expect(labels.armLabel('legacy')).toBe('legacy')
   expect(labels.armLabel('toString')).toBe('toString')
-})
-test('status tooltips are verbatim', () => {
-  expect({ ...STATUS_TOOLTIPS, stopped: STATUS_TOOLTIPS.stopped() }).toEqual({ draft: 'Draft', scheduled: 'Scheduled', running: 'Running',
-    paused: 'Paused — everyone sees the Original', stopped: 'Stopped — everyone sees the Original',
-    decided: 'Decided — everyone sees the winner', decidedWithHoldout: 'Decided — everyone sees the winner, except the holdout', archived: 'Archived' })
 })
 
 test('automatic sequential tuning copy matches the analysis default', () => {

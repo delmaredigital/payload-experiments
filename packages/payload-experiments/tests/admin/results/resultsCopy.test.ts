@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import * as copy from '../../../src/testSurface/copy/results.js'
-import { armRows, cappedCell, collectingLine, dataQuality, guardrailChips, powerLine, rolloutLine, roundOptions, verdictCard, verdictLabel } from '../../../src/testSurface/results/results.model.js'
+import { armRows, cappedCell, collectingLine, dataQuality, powerLine, rolloutLine, roundOptions, verdictCard, verdictLabel } from '../../../src/testSurface/results/results.model.js'
 import { fixture, fixtures, phaseFor, revenueSnapshot } from './fixtures.js'
 
 function userWords(value: unknown): void {
@@ -19,7 +19,6 @@ test.each(Object.keys(fixtures))('%s model outputs use user vocabulary', name =>
   userWords(verdictCard({ snapshot, decisionSnapshot: snapshot, isDecidedTestRound: true, winnerLabel: 'Shorter form' }))
   userWords(armRows({ snapshot, phase, metricId: 'registrations' }))
   userWords(roundOptions([phase]))
-  userWords(guardrailChips(snapshot))
   const input = { snapshot, phaseKind: snapshot.phaseKind, status: snapshot.phaseKind === 'rollout' ? 'decided' as const : 'running' as const }
   userWords(powerLine(input, copy.RESULTS_COPY.plannedEnd))
   userWords(collectingLine(input))

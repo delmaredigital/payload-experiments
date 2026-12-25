@@ -21,6 +21,6 @@ export const NEW_TEST_COPY = {
   groupHelp: "The group keeps tests from sharing the same people and can't be changed later.",
   groupsError: "Couldn't load groups. Try again.", groupsLoading: 'Loading groups…', retry: 'Try again',
   nameQuestion: 'What will you call this test?', name: 'Name', hypothesis: 'Why are you testing this? (optional)',
-  back: 'Back', change: 'Change', next: 'Next', createTest: 'Create', creating: 'Creating…',
+  back: 'Back', next: 'Next', createTest: 'Create', creating: 'Creating…',
   createError: "Couldn't create the test. Try again.",
 } as const

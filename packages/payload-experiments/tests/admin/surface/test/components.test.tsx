@@ -3,6 +3,8 @@ import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL as NodeURL } from 'node:url'
 import type { SectionProps, SurfaceProps, TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
 import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import { defaultArms } from '../../../../src/testSurface/arms/arms.model.js'
@@ -68,15 +70,38 @@ test.each(['running', 'decided', 'archived'] as const)('returned goals do not ed
   window.history.replaceState(null, '', '/')
 })
 
+test('the setup header shows the kind and routine statuses as plain text, and keeps a badge only for Paused and Needs attention', () => {
+  metricsFetch()
+  hook.mockReturnValue(props({ status: 'running' }).test)
+  const view = render(<TestPage id={1} surface={surface} />)
+  const title = view.container.querySelector('.xp-test-setup-shell .xp-tests-shell-title')!
+  expect(title.querySelector('.xp-tests-kind')?.textContent).toBe('Page block')
+  expect(title.querySelector('.xp-ui-status--running')).not.toBeNull()
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../../src/admin/surface/surface.css', import.meta.url)), 'utf8')
+  const plain = css.split('\n').find(line => line.startsWith('.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, ')) ?? ''
+  expect(plain).toContain('.xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)')
+  expect(plain).toMatch(/border: 0; background: transparent; color: var\(--xp-text-2\)/)
+})
 test('page load states are clear and the ready view has stacked anchored sections', async () => {
   metricsFetch()
   const p = props()
   hook.mockReturnValue({ ...p.test, doc: null, loadState: 'loading' })
   const view = render(<TestPage id={1} surface={surface} />)
-  expect(screen.getByText('Loading test…')).toBeTruthy()
+  // One skeleton in the page's shape: the section rail and section cards; the words are for screen readers.
+  expect(screen.getByRole('status').textContent).toBe('Loading test…')
+  expect(screen.getByRole('status').className).toBe('xp-ui-sr-only')
+  const skeleton = view.container.querySelector('.xp-test-page--setup [data-skeleton] > .xp-test-layout')!
+  expect(skeleton.querySelectorAll('.xp-test-rail .xp-test-rail-item > .xp-ui-skeleton-bar')).toHaveLength(7)
+  const cards = skeleton.querySelectorAll('.xp-test-content > .xp-ui-section')
+  expect(cards).toHaveLength(3)
+  for (const card of cards) expect(card.querySelector('.xp-ui-section-head > .xp-ui-skeleton-bar--mark + .xp-ui-skeleton-bar--title')).not.toBeNull()
+  // No stand-in "Test" title or crumb while the name loads.
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(view.container.querySelector('.xp-tests-shell-title > .xp-ui-skeleton-bar--display')).not.toBeNull()
   const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
   expect(within(breadcrumb).getByRole('link', { name: 'Tests' }).getAttribute('href')).toBe('/cms/collections/xp-experiments')
-  expect(within(breadcrumb).getByText('Test').getAttribute('aria-current')).toBe('page')
+  expect(breadcrumb.textContent).toBe('Tests›')
+  expect(breadcrumb.querySelector('li:last-child > .xp-ui-skeleton-bar')).not.toBeNull()
   for (const [status, message] of [[403, "You don't have access to this test."], [404, 'This test no longer exists.'], [400, "Couldn't load this test."], [501, "Couldn't load this test."], [401, 'Your session has expired. Sign in again.'], [503, "Couldn't load this test."]] as const) {
     // A readiness refusal can decide the page state after the document loaded.
     const preflightRead = classifyReadinessRead(status, undefined, 1, { kind: status === 403 ? 'readiness' : 'document' })
@@ -149,6 +174,9 @@ test('allocation saves on release and keyboard release, not change', () => {
   render(<VersionsSection {...p} parts={pageBlockParts} />)
   const slider = screen.getByRole('slider')
   changeField(slider, { target: { value: '60' } })
+  expect(slider.getAttribute('aria-valuetext')).toBe('60%')
+  expect(screen.queryByText('60%')).toBeNull()
+  expect(screen.getByText(/^60% of visitors/)).toBeTruthy()
   expect(p.test.stage).not.toHaveBeenCalled()
   fireEvent.pointerUp(slider)
   expect(p.test.stage).toHaveBeenLastCalledWith({ allocation: 60 })
@@ -169,9 +197,8 @@ test('running sections show read-only values and the exact lock reason', async (
   expect(screen.queryByRole('button', { name: 'Add a version' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Remove version' })).toBeNull()
   const versionsSection = document.querySelector<HTMLElement>('#section-versions')!
-  const notice = within(versionsSection).getByText(lockedReason('running', 'arms', EDITABLE_BY_STATUS)!)
-  expect(notice.tagName).toBe('P')
-  expect(notice.classList.contains('xp-ui-help')).toBe(true)
+  const notice = within(versionsSection).queryByText(lockedReason('running', 'arms', EDITABLE_BY_STATUS)!)
+  expect(notice).toBeNull()
   expect(p.test.stage).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getByText('Main goal')).toBeTruthy())
 })
@@ -361,11 +388,11 @@ test('read-only goals show None selected or a neutral label while goals are unav
 test('reach without a primary goal shows the choose-a-goal hint and the right required label', () => {
   const p = props()
   const view = render(<LengthSection {...p} />)
-  expect(screen.getByText('Enter a daily number above to get a suggestion. 4 weeks is a safe default.')).toBeTruthy()
+  expect(screen.getByText('Enter a daily number to get a suggested length. 4 weeks is a safe default.')).toBeTruthy()
   expect(screen.getByLabelText('About how many people will see this per day?').hasAttribute('required')).toBe(false)
   p.test.doc!.analysis!.reachPerDay = 100
   view.rerender(<LengthSection {...p} />)
-  expect(screen.queryByText(/Enter a daily number above/)).toBeNull()
+  expect(screen.queryByText(/Enter a daily number/)).toBeNull()
   expect(screen.getByText('Choose a goal to get a suggestion.')).toBeTruthy()
   for (const exposurePolicy of ['manual', 'viewport'] as const) {
     p.test.doc!.exposurePolicy = exposurePolicy
@@ -692,7 +719,7 @@ test('click goals found on the page lead every role picker, with block labels an
   expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a goal', 'Hero interest · Hero', 'Registration · yes/no', 'Other clicks · yes/no'])
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
+  expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
   expect(screen.queryByText('+ New click goal')).toBeNull()
 })
 test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal list', async status => {
@@ -702,20 +729,20 @@ test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal
   openSelect(screen.getByRole('combobox', { name: 'Main goal' }))
   expect(screen.queryByRole('group', { name: "On this test's page" })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByText('A click shows interest, not the result you want.')).toBeTruthy()
+  expect(screen.getByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeTruthy()
 })
 test('click-key reads refetch once on a visible tab return and are manager only', async () => {
   const fetcher = clickGoalsFetch()
   const p = clickProps(3)
   const view = render(<GoalSection {...p} />)
-  await screen.findByText('A click shows interest, not the result you want.')
+  await screen.findByText('Clicks can include bots. For big decisions, use a goal your server records.')
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/click-keys'))).toHaveLength(1)
   fireEvent(document, new Event('visibilitychange')); fireEvent.focus(window)
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/click-keys'))).toHaveLength(2))
   view.unmount()
   fetcher.mockClear()
   render(<GoalSection {...p} surface={{ ...p.surface, canManage: false }} />)
-  await screen.findByText('A click shows interest, not the result you want.')
+  await screen.findByText('Clicks can include bots. For big decisions, use a goal your server records.')
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/click-keys'))).toBe(false)
 })
 test('no click goals means no linked-document note and no click-primary help', async () => {
@@ -723,7 +750,7 @@ test('no click goals means no linked-document note and no click-primary help', a
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registered · yes/no'))
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
-  expect(screen.queryByText('A click shows interest, not the result you want.')).toBeNull()
+  expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
 })
 test.each([
   { primary: 3, clientWritable: false, warns: true },
@@ -735,7 +762,8 @@ test.each([
   p.surface.metricSources = p.surface.metricSources.map(source => source.id === 'signup' ? { ...source, clientWritable } : source)
   render(<GoalSection {...p} />)
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toContain(primary === 3 ? 'Hero interest' : 'Registration'))
-  expect(Boolean(screen.queryByText(METRICS_COPY.browserWritablePrimary))).toBe(warns)
+  expect(Boolean(screen.queryByText(primary === 3 ? METRICS_COPY.clickPrimary : METRICS_COPY.browserWritablePrimary))).toBe(warns)
+  if (primary === 3) expect(screen.queryByText(METRICS_COPY.browserWritablePrimary)).toBeNull() // one warning, the short one
 })
 test('grouped and plain SelectEdit and the targeting CheckboxList retain values and commit behaviour', () => {
   const commit = vi.fn(), toggle = vi.fn()

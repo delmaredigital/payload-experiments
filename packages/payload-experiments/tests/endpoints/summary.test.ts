@@ -473,3 +473,35 @@ test('summary carries unchecked placement identifiers without arbitrary content'
   expect(body.page.health).toEqual([{ code: 'placement-unchecked', detail: { collection: 'pages', id: 7, path: '/page' } }])
   expect(JSON.stringify(body)).not.toContain('private-')
 }, 5_000) // Measured <1 ms locally; cap exceeds 3×.
+
+test('the summary headline is the results page wording, from the stored snapshot and its round names', async () => {
+  const arms = [{ key: 'control', label: 'Original form', kind: 'control' }, { key: 'variantA', label: 'Shorter form', kind: 'variant' }]
+  const T4 = (await import('../_fixtures/snapshots/T4.json')).default
+  const T1 = (await import('../_fixtures/snapshots/T1.json')).default
+  const payload = fakePayload({ collections: {
+    'xp-results-snapshots': [
+      { id: 1, experiment: 'won', phase: fixture.phase, computedAt: '2026-10-02T00:00:00Z', snapshot: fixture },
+      { id: 2, experiment: 'stopped', phase: T4.phase, computedAt: '2026-10-02T00:00:00Z', snapshot: T4 },
+      { id: 3, experiment: 'broken', phase: T1.phase, computedAt: '2026-10-02T00:00:00Z', snapshot: T1 },
+    ],
+    'xp-phases': [
+      { id: 10, experiment: 'won', phase: fixture.phase, arms, endedAt: null },
+      { id: 11, experiment: 'stopped', phase: T4.phase, arms, endedAt: '2026-10-30T00:00:00Z' },
+      { id: 12, experiment: 'broken', phase: T1.phase, arms, endedAt: null },
+    ],
+  } })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([1, 2, 3])
+  const read = async (manage: boolean) => {
+    const local = sampleOptions()
+    local.access = { manage: () => manage, readResults: () => true }
+    return (await handleSummary(fakeReq({ payload, url: 'http://localhost/summary?ids=won,stopped,broken' }), { options: local })).json()
+  }
+  const body = await read(false)
+  expect(body.won.verdict).toEqual({ code: 'winner', headline: 'Shorter form is winning: Registrations 12% higher (likely between 1% and 23%).' })
+  expect(body.stopped.verdict).toEqual({ code: 'collecting', headline: 'Stopped before enough data was collected.' })
+  expect(body.broken.verdict.headline).toBe("Results can't be shown: Registrations couldn't be read. Ask whoever manages this test to refresh the results. If this keeps happening, contact a developer.")
+  expect((await read(true)).broken.verdict.headline).toBe("Results can't be shown: Registrations couldn't be read. Refresh results on the test's results page. If this keeps happening, contact a developer.")
+  const phases = payload.calls.filter(call => call.args.collection === 'xp-phases')
+  expect(phases[0]!.args).toMatchObject({ overrideAccess: false, req: expect.anything() })
+  expect([...(phases[0]!.args.where as { experiment: { in: string[] } }).experiment.in].sort()).toEqual(['broken', 'stopped', 'won'])
+}, 5_000) // Measured well under 100 ms locally; cap exceeds 3×.

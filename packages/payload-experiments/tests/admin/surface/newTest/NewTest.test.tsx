@@ -20,22 +20,26 @@ const surface: SurfaceProps = {
 const pages: BlockPageCollection = { slug: 'pages', label: 'Pages', editors: ['puck'] }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 function settingStep() {
-  fireEvent.click(screen.getByRole('button', { name: /A setting/ }))
+  const choice = screen.queryByRole('button', { name: /A setting/ })
+  if (choice) fireEvent.click(choice)
   fireEvent.click(screen.getByRole('radio', { name: /Welcome message/ }))
 }
 function nameStep() { settingStep(); fireEvent.click(screen.getByRole('button', { name: 'Next' })) }
 
 test('offers only configured cards with host descriptions, and a useful empty state', () => {
-  const view = render(<NewTest surface={surface} />)
-  expect(screen.queryByRole('button', { name: /A block on a page/ })).toBeNull()
+  const view = render(<NewTest surface={surface} blockPageCollections={[pages]} />)
   expect(screen.getByText('Our site choices.')).toBeTruthy()
-  expect(screen.queryByText('A document')).toBeNull()
-  view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} blockPageCollections={[pages]} />)
-  expect(screen.getByRole('button', { name: /A block on a page/ })).toBeTruthy()
   expect(screen.getByText('Our page content.')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /A setting/ })).toBeNull()
   view.rerender(<NewTest surface={{ ...surface, flagPoints: [] }} />)
+  expect(screen.queryByText('What do you want to test?')).toBeNull()
   expect(screen.getByText('A developer needs to set up pages or settings before you can create a test.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
+})
+test('a setting alone goes straight to selection and Back leaves the wizard', () => {
+  render(<NewTest surface={surface} />)
+  expect(screen.getByRole('radio', { name: /Welcome message/ })).toBeTruthy()
+  expect(screen.queryByText('What do you want to test?')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(push).toHaveBeenCalledWith('/control/collections/xp-experiments')
 })
@@ -251,15 +255,16 @@ test('returning from Setting never carries a hidden layer into page creation', a
 })
 
 test('the chosen kind can be changed and Back precedes the primary action', () => {
-  render(<NewTest surface={surface} />)
+  render(<NewTest surface={surface} blockPageCollections={[pages]} />)
   settingStep()
-  expect(screen.getByText('A setting', { selector: '.xp-tests-kind' })).toBeTruthy()
+  expect(document.querySelector('.xp-tests-kind')).toBeNull()
   const back = screen.getByRole('button', { name: 'Back' })
   const next = screen.getByRole('button', { name: 'Next' })
   expect(back.parentElement).toBe(next.parentElement)
   expect(back.nextElementSibling).toBe(next)
   fireEvent.click(next)
   expect(back.parentElement).toBe(screen.getByRole('button', { name: 'Create' }).parentElement)
-  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  fireEvent.click(back)
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByRole('heading', { name: 'What do you want to test?' })).toBeTruthy()
 })

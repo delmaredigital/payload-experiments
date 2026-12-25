@@ -126,7 +126,11 @@ test.each(['stopped', 'decided'] as const)('a pending archive from %s exposes De
   const archive = vi.fn(() => pending)
   const { setServerDoc, openTestPage } = await setupLivePage(before, archive, status === 'stopped')
   const name = status === 'stopped' ? 'Archive' : 'Finish archiving'
-  fireEvent.click(await screen.findByRole('button', { name }))
+  // On the results page Archive sits in the header's … menu; Finish archiving stays a button.
+  if (status === 'stopped') {
+    fireEvent.click(await screen.findByRole('button', { name: `Actions for ${doc.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name }))
+  } else fireEvent.click(await screen.findByRole('button', { name }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
   expect(archive).toHaveBeenCalledExactlyOnceWith(`/custom-api/xp/experiments/${doc.id}/archive`)
   expect(screen.queryByRole('button', { name: 'Delete test' })).toBeNull()
