@@ -2,7 +2,7 @@
 import '../../../_helpers/popover.js'
 import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ResultsHeader } from '../../../../src/admin/surface/results/ResultsHeader.js'
 import { resetPayloadUiMock } from '../../_helpers/payloadUiMock.js'
@@ -59,4 +59,28 @@ test('on narrow screens the "…" menu hangs from the full-width actions row, no
   expect(narrow).toMatch(/\.xp-results-shell \.xp-results-header-actions \{ position: static; \}/)
   expect(narrow).toMatch(/\.xp-results-header-actions > \.xp-tests-row-menu > \[role="menu"\] \{ inset-inline: 0 auto; width: min\(16rem, 100%\); \}/)
   expect(css).toMatch(/\.xp-results-header-actions > \.xp-tests-row-menu \{ position: static; \}/)
+})
+
+test('a running header holds the status line in place until its people count arrives, so the words never shift', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 2, 12).getTime())
+  let answer!: (value: Response) => void
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { answer = resolve })))
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
+  p.surface.canReadResults = true
+  const { container } = render(<ResultsHeader {...p} roundActions={{}} editOnPage={null} released={null} children={null} />)
+  const subtitle = () => container.querySelector('.xp-tests-shell-subtitle')!
+  expect(subtitle().querySelector('p > .xp-ui-skeleton-bar--small')).not.toBeNull()
+  expect(subtitle().textContent).not.toContain('Running since')
+  await act(async () => answer(new Response(JSON.stringify({ xp1: { exposures: 1200, days: 1, verdict: null } }), { status: 200 })))
+  await waitFor(() => expect(subtitle().textContent).toMatch(/^Running since Nov 1, 2026 · 1,200 people so far · about \d+ days to go$/))
+  expect(subtitle().querySelector('.xp-ui-skeleton-bar')).toBeNull()
+})
+test('a running header whose people count cannot be read shows its line without the count', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 2, 12).getTime())
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({}), { status: 403 })))
+  const p = props({ status: 'running', startedAt: new Date(2026, 10, 1, 12).toISOString() })
+  p.surface.canReadResults = true
+  const { container } = render(<ResultsHeader {...p} roundActions={{}} editOnPage={null} released={null} children={null} />)
+  await waitFor(() => expect(container.querySelector('.xp-tests-shell-subtitle')!.textContent).toMatch(/^Running since Nov 1, 2026 · about \d+ days to go$/))
+  expect(container.querySelector('.xp-tests-shell-subtitle .xp-ui-skeleton-bar')).toBeNull()
 })

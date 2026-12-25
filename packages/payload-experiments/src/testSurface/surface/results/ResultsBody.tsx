@@ -243,7 +243,8 @@ function ResultsContent({ id, surface, onRecomputed, renderPage, renderLoading, 
       onRefusal={status => { if ([401, 403, 404, 409, 422].includes(status)) refreshDocument() }} onSuccess={doc => refreshDocument({ doc })} /> : null}
   </div>
   if (!settled) {
-    const skeleton = <ResultsSkeleton />
+    // Shaped like the card that loads: only a running test's card has the plan line.
+    const skeleton = <ResultsSkeleton lines={managerDoc && currentStatus !== 'running' ? 1 : 2} />
     return <div className="xp-test-surface">{renderLoading ? renderLoading(skeleton) : skeleton}</div>
   }
   return <div className="xp-test-surface">

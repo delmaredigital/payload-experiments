@@ -37,6 +37,8 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   const [selected, setSelected] = useState<ExperimentAction | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [audience, setAudience] = useState<{ phase?: number; summary: SummaryResponse[string] }>()
+  // The round whose people count could not be read; the line then goes on without it.
+  const [audienceFailed, setAudienceFailed] = useState<{ phase?: number }>()
   const summary = audience?.phase === doc.phase ? audience?.summary : undefined
   const now = useScheduleClock([doc], surface.timeZone)
   const timing = test.preflight?.timing ?? (summary?.timing?.phase === doc.phase ? summary?.timing : undefined)
@@ -47,8 +49,10 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
     if (surface.canReadResults && (schedule.status === 'running' || schedule.status === 'paused')) {
       void createApi(surface.apiRoute).summary([doc.id]).then(result => {
         const next = result.ok ? result.data?.[doc.id] : undefined
-        if (active && next && Number.isFinite(next.exposures)) setAudience({ phase: doc.phase, summary: next })
-      }).catch(() => { /* Retain the last successful summary while refreshing. */ })
+        if (!active) return
+        if (next && Number.isFinite(next.exposures)) setAudience({ phase: doc.phase, summary: next })
+        else setAudienceFailed({ phase: doc.phase })
+      }).catch(() => { if (active) setAudienceFailed({ phase: doc.phase }) /* Retain the last successful summary while refreshing. */ })
     }
     return () => { active = false }
   }, [doc.id, schedule.status, doc.phase, surface.apiRoute, surface.canReadResults, resultsVersion])
@@ -66,6 +70,8 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   // Release pages opens the body's dialog, so it is listed only when the body offers it.
   const menu = available.filter(item => item !== main && (item.id !== 'release-pages' || releasePages)).map(item => item.id === 'start' && !canStartTest(test)
     ? { ...item, unavailable: startReason ?? R.checking } : item)
+  // The running line waits for its people count, holding its place, so the words do not shift when it arrives.
+  const audiencePending = Boolean(progress) && surface.canReadResults && !summary && !(audienceFailed && audienceFailed.phase === doc.phase) && !test.statusReadPending
   const sentence = test.statusReadPending ? R.checking : progress ? runningCopy(displayDate(doc.startedAt, formatDate), summary?.exposures ?? null, progress.daysToGo, progress.weekendsToGo)
     : doc.status === 'stopped' ? stoppedCopy(displayDate(doc.stoppedAt, formatDate))
       : doc.status === 'decided' ? decidedCopy(displayDate(doc.decidedAt, formatDate), winner) : doc.status === 'archived' ? R.archived : null
@@ -77,7 +83,7 @@ export function ResultsHeader({ test, surface, resultsVersion, children, roundAc
   return <SurfaceShell adminRoute={surface.adminRoute} title={doc.name} dynamicTitle className="xp-results-shell"
     crumbs={crumbs.map(({ label, url }) => ({ label, href: url }))}
     status={<HeaderStatus kind={TEST_PAGE.kinds[doc.kind]}>{!test.statusReadPending ? <StatusChip status={schedule.status} /> : null}</HeaderStatus>}
-    subtitle={<>{sentence ? <p role="status">{sentence}</p> : null}
+    subtitle={<>{audiencePending ? <p><SkeletonBar size="small" width="min(20rem, 70vw)" /></p> : sentence ? <p role="status">{sentence}</p> : null}
       {!test.statusReadPending && schedule.line ? <p role="status">{schedule.line}</p> : null}{released}
       {surface.canManage ? test.preflight?.checks.filter(check => check.code === 'make-content-unsupported' && check.warning).map((check, index) =>
         <Banner key={`${check.code}/${index}`} tone="warning">{READINESS[check.code].next(check.detail, doc)}</Banner>) : null}</>}

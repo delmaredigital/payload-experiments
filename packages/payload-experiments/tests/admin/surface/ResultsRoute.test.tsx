@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Profiler, useCallback, useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 vi.mock('@payloadcms/ui', async () => ({
@@ -30,7 +30,7 @@ vi.mock('../../../src/testSurface/surface/readiness/parts.js', () => ({ readines
   Banner: () => <p>Readiness banner</p>, SaveStatus: () => <span>Save status</span>,
 } }))
 afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.data = undefined })
-test('managers see Shell title, kind, status, subtitle, header actions and results body', () => {
+test('managers see Shell title, kind, status, subtitle, header actions and results body', async () => {
   const p = props({ id: 12, status: 'running' })
   mocks.hook.mockReturnValue(p.test)
   render(<TestsSurface {...p.surface} route="results" id="12" canReadResults />)
@@ -40,7 +40,8 @@ test('managers see Shell title, kind, status, subtitle, header actions and resul
   expect(setStepNav).toHaveBeenLastCalledWith([
     { label: 'Tests', url: '/admin/collections/xp-experiments' }, { label: 'Headline', url: '/admin/experiments/12' }, { label: 'Results' },
   ])
-  expect(screen.getAllByText('Running')).toHaveLength(2)
+  // The status line holds its place until the people count is read (here it cannot be), then shows.
+  await waitFor(() => expect(screen.getAllByText('Running')).toHaveLength(2))
   fireEvent.click(screen.getByRole('button', { name: 'Actions for Headline' }))
   expect(screen.getByRole('menuitem', { name: 'Stop' }).closest('header')).toBeTruthy()
   // The breadcrumb is the way back to setup; the header no longer repeats it.

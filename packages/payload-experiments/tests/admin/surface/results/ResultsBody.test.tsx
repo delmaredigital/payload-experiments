@@ -788,3 +788,17 @@ test('a stopped round whose results are final has no Refresh results', async () 
   expect(container.querySelector('.xp-results-refresh')).toBeNull()
   expect(screen.getByRole('combobox', { name: 'Round' })).toBeTruthy()
 })
+
+test.each([['running', 2], ['stopped', 1]] as const)('the first-load skeleton of a %s test has the verdict card lines that load (%i)', async (status, lines) => {
+  const fetcher = setup(response, { ...doc, status })
+  const original = fetcher.getMockImplementation()!
+  fetcher.mockImplementation(async (url, init) => url.includes('/results') ? new Promise<Response>(() => {}) : original(url, init))
+  const { container } = render(<ResultsBody id={1} surface={surface} liveDocument={{ ...doc, status } as never} />)
+  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(lines)
+})
+test('the first-load skeleton without the test document assumes the running card', () => {
+  const fetcher = setup()
+  fetcher.mockImplementation(() => new Promise<Response>(() => {}))
+  const { container } = render(<ResultsBody id={1} surface={{ ...surface, canManage: false }} />)
+  expect(container.querySelectorAll('[data-skeleton] .xp-verdict-hero > p')).toHaveLength(2)
+})
