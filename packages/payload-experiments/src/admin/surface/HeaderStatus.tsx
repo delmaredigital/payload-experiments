@@ -1,3 +1,5 @@
+'use client'
+
 import type { ReactNode } from 'react'
 
 /** The kind and status as plain gray text ("Page block · Running") under every test header, setup and
