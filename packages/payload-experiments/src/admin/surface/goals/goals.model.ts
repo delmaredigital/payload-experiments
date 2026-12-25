@@ -1,5 +1,6 @@
 import type { DocId, Status } from '../../../types/contracts.js'
 import { GOALS_COPY } from '../../copy/goals.js'
+import { displayStatus, type DisplayStatus } from '../../../testSurface/labels.js'
 
 export interface Goal {
   id: DocId
@@ -17,6 +18,7 @@ export interface GoalUsageTest {
   id: DocId
   name: string
   status?: Status | null
+  startedAt?: string | null
   metrics?: { primary?: Reference; secondary?: Reference[] | null; guardrails?: Reference[] | null } | null
 }
 
@@ -41,9 +43,9 @@ export { clickGoalSlug as goalSlug } from '../../../goals/picker/clickGoalPicker
 const referenceId = (reference: Reference | undefined) => reference && typeof reference === 'object' ? reference.id : reference
 const usageLabels = GOALS_COPY.roles
 
-/** One row per readable test returned by the API, retaining every role. */
-export function goalUsageRows(tests: readonly GoalUsageTest[], goalId: DocId) {
-  const rows = new Map<DocId, { id: DocId; name: string; roles: string[]; status?: Status | null }>()
+/** One row per readable test returned by the API, retaining every role. The status is the one the Tests list shows (a scheduled start reads "Scheduled"). */
+export function goalUsageRows(tests: readonly GoalUsageTest[], goalId: DocId, now = Date.now()) {
+  const rows = new Map<DocId, { id: DocId; name: string; roles: string[]; status?: DisplayStatus }>()
   for (const test of tests) {
     const roles = [
       ...(referenceId(test.metrics?.primary) === goalId ? [usageLabels.primary] : []),
@@ -53,7 +55,7 @@ export function goalUsageRows(tests: readonly GoalUsageTest[], goalId: DocId) {
     if (!roles.length) continue
     const previous = rows.get(test.id)
     rows.set(test.id, { id: test.id, name: test.name,
-      roles: [...new Set([...(previous?.roles ?? []), ...roles])], status: test.status })
+      roles: [...new Set([...(previous?.roles ?? []), ...roles])], status: test.status ? displayStatus({ status: test.status, startedAt: test.startedAt }, now) : undefined })
   }
   return [...rows.values()]
 }

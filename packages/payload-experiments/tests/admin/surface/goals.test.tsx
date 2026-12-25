@@ -602,8 +602,11 @@ test('a goal lists the tests that use it with routes, role labels and status', a
     { id: 'second', name: 'A shorter form', status: 'stopped', metrics: { secondary: [7] } },
     { id: 'third', name: 'A shorter heading', status: 'draft', metrics: { guardrails: [7] } },
     { id: 'other', name: 'Not related', status: 'draft', metrics: { primary: 8 } },
+    { id: 'later', name: 'A later start', status: 'running', startedAt: '2999-01-01T00:00:00Z', metrics: { primary: 7 } },
   ])
   const list = document.getElementById('xp-goal-usage')!
+  // A scheduled start reads as on the Tests list, never "Running".
+  expect(within(within(list).getByRole('link', { name: 'A later start' }).closest('li')!).getByText('Main goal · Scheduled')).toBeTruthy()
   expect(within(list).getByRole('heading', { name: 'Used by' })).toBeTruthy()
   expect(within(list).getByRole('link', { name: 'A clearer button' }).getAttribute('href')).toBe('/control/experiments/test%2Fone')
   const running = within(within(list).getByRole('link', { name: 'A clearer button' }).closest('li')!)
@@ -613,12 +616,12 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   expect(stopped.getByText('Also tracked · Stopped')).toBeTruthy()
   expect(list.querySelector('.xp-ui-status')).toBeNull()
   expect(within(list).getByRole('link', { name: 'A shorter heading' }).getAttribute('href')).toBe('/control/experiments/third')
-  expect(within(list).getAllByRole('link')).toHaveLength(3)
+  expect(within(list).getAllByRole('link')).toHaveLength(4)
   expect(screen.queryByText('Not related')).toBeNull()
   // The usage card says it once; the header does not repeat it.
   expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
   const help = document.getElementById('xp-goal-used')!
-  expect(help.textContent).toBe('Used by 3 tests. Remove it from those tests first.')
+  expect(help.textContent).toBe('Used by 4 tests. Remove it from those tests first.')
   expect(within(help).getByRole('link', { name: 'those tests' }).getAttribute('href')).toBe('#xp-goal-usage')
   expect(within(help).getAllByRole('link')).toHaveLength(1)
 })
