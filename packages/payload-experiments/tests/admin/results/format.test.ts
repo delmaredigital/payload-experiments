@@ -4,6 +4,11 @@ import { formatCI, formatCount, formatCurrency, formatMetric, formatNumber, form
 test('intervals retain both signs and enough precision near zero', () => {
   expect(formatCI([-0.021, 0.054])).toBe('−2.1% to +5.4%')
   expect(formatCI([-0.0004, 0.0004])).toBe('−0.04% to +0.04%')
+  // One decimal in every range; the near-zero bound no longer takes two ("−0.87% to +101.6%").
+  expect(formatCI([-0.0087, 1.016])).toBe('−0.9% to +101.6%')
+  expect(formatCI([-0.00049, 0.12345])).toBe('−0.049% to +12.3%')
+  expect(formatPercent(0.0005, true)).toBe('+0.1%')
+  expect(formatPercent(0.000499, true)).toBe('+0.05%')
   for (const value of [0.0000001, 1e-25, Number.MIN_VALUE]) {
     expect(formatPercent(-value, true)).toMatch(/^−/)
     expect(formatPercent(value, true)).toMatch(/^\+/)
