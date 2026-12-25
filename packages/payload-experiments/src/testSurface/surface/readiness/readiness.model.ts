@@ -10,9 +10,8 @@ import { roundProgress } from '../../format/roundProgress.js'
 import { actionGroupLabel } from '../../actions/actions.model.js'
 import { duplicateVersionCopy, unpublishedPlacementsCopy, asymmetricGoalsCopy, placementUncheckedCopy, interactingTestsCopy, sameAddressCopy, identicalVersionCopy, unsupportedContentCopy, versionPageUnavailableCopy, versionPageUncheckedCopy, placementFailureCopy, pageInUseCopy, unpublishedPageCopy, READINESS_COPY as C, attributeNext, contentNext, draftContentNext, unsavedContentNext, partialContentNext, summaryContentNext, goalPeopleNext, parameterNext, placementNext, ruleNext, versionsNext } from '../../copy/readiness.js'
 import { PLACEMENT_LANGUAGES, placementLanguageSuffix } from '../../copy/languages.js'
-import { METRICS_COPY } from '../../copy/metrics.js'
 import { preflightPlacementLabel } from '../../placements/placementLabels.js'
-import { hasBrowserWritablePrimary } from '../../readinessRead.js'
+import { browserWritablePrimaryCopy, hasBrowserWritablePrimary } from '../../readinessRead.js'
 import { occupancyMessage } from '../../copy/readiness.js'
 
 import { normalisePath } from '../../../runtime/normalisePath.js'
@@ -203,7 +202,7 @@ export function readinessCaveats({ doc, preflight, statusReadPending }: Pick<Act
       caveats.push({ key: 'page-targets-unchecked', sentence: C.uncheckedPages, section: 'versions' })
     }
     if (location === 'start' && !statusReadPending && hasBrowserWritablePrimary(preflight, doc.metrics?.primary)) {
-      caveats.push({ key: 'browser-writable-primary', sentence: METRICS_COPY.browserWritablePrimary, emphasized: true, section: 'win' })
+      caveats.push({ key: 'browser-writable-primary', sentence: browserWritablePrimaryCopy(preflight), emphasized: true, section: 'win' })
     }
   }
   for (const [index, check] of preflight.checks.entries()) {

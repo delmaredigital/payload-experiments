@@ -129,9 +129,11 @@ export function ConfirmAction({ test, surface, action, winnerLabel, onClose, onS
   const body = action.id === 'resume' && Date.parse(test.doc?.schedule?.endAt ?? '') <= now
     ? A.resumeEndedBody : action.confirm.body
   const caveats = action.id === 'start' ? readinessCaveats(test, surface.adminRoute, 'start') : []
+  const caveatText = ({ sentence, href }: { sentence: string; href?: string }) => href && !transition.busy ? <a href={href}>{sentence}</a> : sentence
+  // One note reads as a plain sentence; only several make a list.
   const description = caveats.length ? <>
     <p>{body}</p>
-    <ul>{caveats.map(({ key, sentence, href }) => <li key={key}>{href && !transition.busy ? <a href={href}>{sentence}</a> : sentence}</li>)}</ul>
+    {caveats.length === 1 ? <p>{caveatText(caveats[0]!)}</p> : <ul>{caveats.map(caveat => <li key={caveat.key}>{caveatText(caveat)}</li>)}</ul>}
   </> : body
   return <ConfirmDialog title={action.confirm.title === label ? dialogTitle(label, test) : action.confirm.title} onClose={close}
     description={content ? undefined : description}
@@ -215,7 +217,8 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
     onClose()
     transition.refreshAfterDismissal()
   }
-  return <ConfirmDialog title={C.addGoal} description={warnings || empty ? undefined : C.addMetric}
+  // The title says what this does; no description restates it.
+  return <ConfirmDialog title={C.addGoal}
     onClose={close} busy={transition.busy} busyLabel={C.changing}
     cancelLabel={warnings ? A.done : A.cancel} error={warnings ? undefined : loadError ?? transition.error ?? (changed ? A.actionChanged : null)}
     confirm={warnings || empty ? undefined : {
@@ -246,7 +249,6 @@ export function AddMetricAction({ test, surface, onClose }: Props) {
           <option value="primary" disabled>{R.primary}</option><option value="secondary">{R.supporting}</option><option value="guardrail">{R.guardrail}</option>
         </Select>
       </>}
-      {!loading && !loadError && available.length > 0 && !selected ? <p>{C.chooseGoalToAdd}</p> : null}
     </>}
   </ConfirmDialog>
 }

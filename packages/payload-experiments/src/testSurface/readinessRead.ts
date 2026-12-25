@@ -3,6 +3,7 @@ import type { DocId } from '../types/contracts.js'
 import { API_MESSAGES } from './copy/common.js'
 import { PLACEMENT_FAILURE_COPY, READINESS_COPY, placementFailureCopy } from './copy/readiness.js'
 import { TEST_PAGE } from './copy/testPage.js'
+import { METRICS_COPY } from './copy/metrics.js'
 import { editorCopy } from '../puck/editor/copy.js'
 import { pickerCopy } from '../puck/copy.js'
 import { isPreflightResult } from './readPreflight.js'
@@ -46,6 +47,11 @@ export function readyToStart(test: { preflight: PreflightResult | null; prefligh
 export function hasBrowserWritablePrimary(preflight: PreflightResult | null, primary: DocId | null | undefined) {
   const reported = preflight?.browserWritablePrimaryId
   return reported != null && primary != null && String(reported) === String(primary)
+}
+
+/** The caveat for a browser-written main goal: the click wording for click goals, the general one otherwise (as on the goal section). */
+export function browserWritablePrimaryCopy(preflight: PreflightResult | null): string {
+  return preflight?.browserWritablePrimaryClick ? METRICS_COPY.clickPrimary : METRICS_COPY.browserWritablePrimary
 }
 
 /** Pending changes only the ability to fire Start, never the settled display. */

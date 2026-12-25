@@ -342,8 +342,10 @@ test.each(['secondary', 'guardrail'])('metric adapter excludes attached goals an
   render(<Banner {...p} />)
   fireEvent.click(button('Add a goal'))
   expect(screen.getByRole('dialog', { name: 'Add a goal' })).toBeTruthy()
-  expect(screen.getByText('Add a goal to track alongside the main goal.')).toBeTruthy()
+  // The title says it; no line restates it, and no instruction sits under the empty select.
+  expect(screen.queryByText('Add a goal to track alongside the main goal.')).toBeNull()
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'Goal' }) as HTMLButtonElement).disabled).toBe(false))
+  expect(screen.queryByText('Choose a goal to add it to this test.')).toBeNull()
   openSelect(screen.getByRole('combobox', { name: 'Goal' }))
   await screen.findByRole('option', { name: 'New outcome' })
   expect(screen.queryByRole('option', { name: 'Main' })).toBeNull()
@@ -726,4 +728,15 @@ test('a failed build after a Start timeout leaves recovery available until a bui
   fireEvent.click(dialogButton('Build the audience'))
   await waitFor(() => expect(dialogButton('Start').disabled).toBe(false))
   expect(p.test.refreshPreflight).toHaveBeenCalledTimes(3)
+})
+
+test.each([
+  [true, METRICS_COPY.clickPrimary],
+  [false, METRICS_COPY.browserWritablePrimary],
+] as const)('the Start dialog gives a browser-written main goal one plain sentence, with the click wording for a click goal (%s)', (click, sentence) => {
+  render(<Banner {...props({}, { preflight: { ...preflight(), browserWritablePrimaryId: 1, ...(click ? { browserWritablePrimaryClick: true as const } : {}) } })} />)
+  fireEvent.click(button('Start'))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText(sentence).tagName).toBe('P')
+  expect(dialog.queryByRole('list')).toBeNull()
 })
