@@ -7,6 +7,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### stats
+
+#### Changed
+
+- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
+
+## [0.5.7] - 2026-12-25
+
 ### plugin
 
 #### Fixed
@@ -73,12 +81,6 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Round summaries from the results endpoint include `direction: 'decrease'` on less-is-better goals.
 
 Migration impact: none.
-
-### stats
-
-#### Changed
-
-- The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
 ## [0.5.6] - 2026-12-23
 
