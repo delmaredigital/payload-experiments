@@ -315,7 +315,8 @@ test.each(['draft', 'running', 'stopped', 'decided', 'archived'] as const)('%s s
   // One primary: Configure steps back while the sidebar offers Start or Decide.
   const configurePrimary = fields().getByRole('button', { name: C.configure }).classList.contains('xp-ui-button--primary')
   expect(configurePrimary).toBe(!screen.getByTestId('sidebar').querySelector('.xp-slot-lifecycle .xp-ui-button--primary'))
-  expect(configurePrimary).toBe(status === 'decided' || status === 'archived')
+  // A stopped test's next step is Decide, which lives in the drawer, so Start a new round is secondary and Configure leads.
+  expect(configurePrimary).toBe(status === 'stopped' || status === 'decided' || status === 'archived')
 })
 
 test('compact cards use the name as their heading and keep matching actions together', async () => {
