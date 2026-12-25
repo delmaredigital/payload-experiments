@@ -14,13 +14,16 @@ import { ACTIONS_COPY as C, actionTitle, decideCopy } from '../copy/actions.js'
 import { READINESS_COPY } from '../copy/readiness.js'
 import { actionGroupLabel, isDestructiveAction, type ActionGroup } from './actions.model.js'
 import { decideState } from './decide.model.js'
+import type { RefreshMode } from '../../results/verdictWording.js'
 import { ConfirmDialog } from '../../ui/Dialog.js'
 import { notifyTestDocument } from '../surface/watchTestDocument.js'
 
-export function DecideDialog({ id, name, phase, arms, results, checks = [], unavailable, pending, onClose, apiRoute, onSuccess, onRefusal }: { apiRoute: string; name?: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; pending?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms?: readonly ActionGroup[]; results?: ResultsResponse; checks?: PreflightResult['checks']; onClose: () => void }) {
+export function DecideDialog({ id, name, phase, arms, results, checks = [], unavailable, pending, onClose, apiRoute, onSuccess, onRefusal, refresh: refreshMode }: { refresh?: RefreshMode; apiRoute: string; name?: string; phase?: number; onRefusal?: () => void; unavailable?: boolean; pending?: boolean; onSuccess?: (doc?: Record<string, unknown>) => void; id: DocId; arms?: readonly ActionGroup[]; results?: ResultsResponse; checks?: PreflightResult['checks']; onClose: () => void }) {
   const api = useApi(apiRoute)
   const [snapshot, setSnapshot] = useState<ResultsResponse['snapshot']>(results?.snapshot ?? null)
   const [roundArms, setRoundArms] = useState<readonly ActionGroup[]>()
+  const roundOf = (data?: ResultsResponse | null) => data?.phases?.find(round => round.phase === phase && round.phaseKind === 'test')
+  const [roundEnded, setRoundEnded] = useState(roundOf(results)?.endedAt != null)
   const frozenArms = roundArms ?? arms
   const [chosen, setChosenArm] = useState<string | null>()
   const chosenArm = chosen === undefined ? snapshot?.verdict.recommendedArm ?? null : chosen
@@ -34,7 +37,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
   const [loadFailed, setLoadFailed] = useState(false)
   const accessRefused = !!error && [401, 403, 404].includes(error.status)
   const statusRefused = accessRefused || error?.code === 'round-changed' || error?.code === 'invalid-status'
-  const state = decideState({ snapshot, arms: frozenArms ?? [], chosenArm, note, typed })
+  const state = decideState({ snapshot, arms: frozenArms ?? [], chosenArm, note, typed, ended: roundEnded, refresh: refreshMode })
   useEffect(() => {
     if (results) return
     let current = true
@@ -43,7 +46,8 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
       if (result.ok) {
         const next = result.data?.snapshot ?? null
         setSnapshot(next)
-        setRoundArms(result.data?.phases?.find(round => round.phase === phase && round.phaseKind === 'test')?.arms)
+        setRoundArms(roundOf(result.data)?.arms)
+        setRoundEnded(roundOf(result.data)?.endedAt != null)
       } else { setError(result); setLoadFailed(true) }
       setLoading(false)
     })
@@ -59,7 +63,8 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
     setLoading(false)
     if (result.ok) {
       setSnapshot(result.data?.snapshot ?? null)
-      setRoundArms(result.data?.phases?.find(round => round.phase === phase && round.phaseKind === 'test')?.arms)
+      setRoundArms(roundOf(result.data)?.arms)
+      setRoundEnded(roundOf(result.data)?.endedAt != null)
       setLoadFailed(false)
     }
     else { setSnapshot(null); setError(result); setLoadFailed(true) }

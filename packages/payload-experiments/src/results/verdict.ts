@@ -104,7 +104,8 @@ export function computeVerdict(input: VerdictInput): Snapshot['verdict'] {
     comparisons: input.primary.comparisons,
     winnerArm: input.phaseKind === 'rollout' ? input.winnerArm : null,
     failingGuardrail: input.guardrails.find(item => item.status === 'failing')?.name,
-    ended: input.status === 'stopped',
+    // Decided (and archived) rounds are over too; a paused round is not.
+    ended: (['stopped', 'decided', 'archived'] as readonly string[]).includes(input.status),
   }
   // The sentences below are the original §8.5 wording; wordVerdict stores the plain
   // wording the results page shows, falling back to these when a fact is missing.
