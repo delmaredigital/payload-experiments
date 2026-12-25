@@ -13,6 +13,14 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The README links to the documentation site, and npm's homepage link points there. Migration impact: none.
 
+### plugin
+
+#### Fixed
+
+- On phones, the test setup page no longer scrolls sideways.
+
+Migration impact: none.
+
 ## [0.5.6] - 2026-12-23
 
 ### plugin

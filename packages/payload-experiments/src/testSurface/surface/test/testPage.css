@@ -72,7 +72,7 @@
 :where(.xp-test-surface) .xp-test-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--xp-space-8); }
 :where(.xp-test-surface) .xp-test-content { display: grid; gap: var(--xp-space-8); min-width: 0; max-width: 760px; }
 :where(.xp-test-surface) .xp-test-rail { position: sticky; top: var(--xp-space-6); min-width: 0; }
-:where(.xp-test-surface) .xp-test-rail-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--xp-space-1); }
+:where(.xp-test-surface) .xp-test-rail-list { position: relative; list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--xp-space-1); }
 :where(.xp-test-surface) .xp-test-rail-item { display: flex; align-items: center; gap: var(--xp-space-2); padding: var(--xp-space-2); border-radius: var(--xp-radius-control); color: var(--xp-text-2); text-decoration: none; font: var(--xp-text-small); }
 :where(.xp-test-surface) .xp-test-rail-item:hover, :where(.xp-test-surface) .xp-test-rail-item.is-active { background: var(--xp-surface-2); color: var(--xp-text); }
 :where(.xp-test-surface) .xp-test-rail-item.is-active { font-weight: 600; }

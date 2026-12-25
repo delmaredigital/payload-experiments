@@ -157,3 +157,9 @@ test('bare-select scan catches both original collisions and ignores shared class
   expect(bareSelectRules(':where(.xp-test-surface) .xp-round-meta select { width: auto; }')).toEqual([':where(.xp-test-surface) .xp-round-meta select'])
   expect(bareSelectRules('.xp-new-test .xp-ui-select-wrap, .xp-ui-select { max-width: 100%; }')).toEqual([])
 })
+
+test('the scrolling setup rail contains its absolute screen reader labels', () => {
+  const page = readFileSync(new URL('../../src/testSurface/surface/test/testPage.css', import.meta.url), 'utf8')
+  expect(page).toMatch(/\.xp-test-rail-list\s*\{[^}]*position:\s*relative/)
+  expect(page).toMatch(/\.xp-test-rail-list\s*\{[^}]*overflow-x:\s*auto/)
+})
