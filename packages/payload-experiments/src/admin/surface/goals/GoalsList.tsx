@@ -18,7 +18,6 @@ import { METRIC_KIND_LABELS } from '../../../testSurface/copy/metrics.js'
 import { goalUsage } from './goals.model.js'
 import type { Goal, GoalUsageTest } from './goals.model.js'
 import { goalPages } from './data.js'
-import { DeleteGoalDialog } from './DeleteGoalDialog.js'
 import './goals.css'
 
 export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; returnToTest?: string }) {
@@ -28,7 +27,6 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
-  const [deleting, setDeleting] = useState<Goal>()
   const returnQuery = returnToTest ? `?${new URLSearchParams({ return: returnToTest })}` : ''
   const url = (path: `/${string}`) => formatAdminURL({ adminRoute: surface.adminRoute, path })
   useEffect(() => {
@@ -55,7 +53,7 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
     </>}>
     <div className="xp-goals">
       {error ? <Banner tone="error" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{C.retry}</Button>}>{error}</Banner>
-        : !data ? <ListSkeleton label={C.loading} action={surface.canManage || returnToTest ? 'menu' : 'none'} /> : !data.goals.length ? <EmptyState action={newGoal}>{C.empty}</EmptyState>
+        : !data ? <ListSkeleton label={C.loading} action={returnToTest ? 'menu' : 'none'} /> : !data.goals.length ? <EmptyState action={newGoal}>{C.empty}</EmptyState>
           : !goals.length ? <div className="xp-tests-no-matches"><p>{goalsNoMatches(search)}</p>
             <Button variant="quiet" size="sm" onClick={() => setSearch('')}>{C.clearSearch}</Button></div>
             : <div className="xp-tests-list">{goals.map(goal => {
@@ -64,26 +62,17 @@ export function GoalsList({ surface, returnToTest }: { surface: SurfaceProps; re
               const label = kind && Object.hasOwn(METRIC_KIND_LABELS, kind) ? METRIC_KIND_LABELS[kind] : undefined
               const href = url(`/experiments/goals/${encodeURIComponent(String(goal.id))}${returnQuery}`)
               const returnHref = returnToTest ? url(`/experiments/${encodeURIComponent(returnToTest)}?${new URLSearchParams({ goal: String(goal.id) })}`) : undefined
-              const actions = [
-                ...(returnHref ? [{ id: 'use', label: C.useGoal, tone: 'primary' as const }] : []),
-                ...(surface.canManage && !count ? [{ id: 'delete', label: C.remove, tone: 'danger' as const }] : []),
-              ]
+              // Rows are alike: a "…" menu on every row while choosing a goal for a test, none otherwise (delete from the goal's own page).
+              const actions = returnHref ? [{ id: 'use', label: C.useGoal, tone: 'primary' as const }] : []
               return <article className="xp-tests-row" key={`${typeof goal.id}:${goal.id}`}>
                 <div className="xp-tests-row-main">
                   <div className="xp-tests-row-name"><a className="xp-tests-row-link" href={href}>{goal.name}</a>{label ? <span className="xp-tests-kind">{label[0]!.toUpperCase() + label.slice(1)}</span> : null}</div>
-                  <div className="xp-tests-row-line"><span>{goal.direction === 'decrease' ? C.decrease : C.increase}</span><span aria-hidden="true">·</span><span>{count ? goalUsedBy(count) : C.unused}</span></div>
+                  {/* "More is better" is the usual case, so only "Less is better" is said. */}
+                  <div className="xp-tests-row-line">{goal.direction === 'decrease' ? <><span>{C.decrease}</span><span aria-hidden="true">·</span></> : null}<span>{count ? goalUsedBy(count) : C.unused}</span></div>
                 </div>
-                {actions.length ? <RowMenu label={`Actions for ${goal.name}`} actions={actions} onSelect={action => {
-                  if (action.id === 'use' && returnHref) router.push(returnHref)
-                  else if (action.id === 'delete') setDeleting(goal)
-                }} /> : null}
+                {actions.length ? <RowMenu label={`Actions for ${goal.name}`} actions={actions} onSelect={() => { if (returnHref) router.push(returnHref) }} /> : null}
               </article>
             })}</div>}
     </div>
-    {deleting ? <DeleteGoalDialog goal={deleting} apiRoute={surface.apiRoute} onClose={() => setDeleting(undefined)}
-      onDeleted={() => {
-        setData(current => current && { ...current, goals: current.goals.filter(goal => goal.id !== deleting.id) })
-        setDeleting(undefined)
-      }} /> : null}
   </SurfaceShell>
 }

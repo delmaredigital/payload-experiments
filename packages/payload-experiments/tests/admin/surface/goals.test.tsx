@@ -69,10 +69,14 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(fireEvent.click(link)).toBe(true)
   expect(within(row).getByText('Once per person')).toBeTruthy()
-  expect(within(row).getByText('More is better')).toBeTruthy()
+  // "More is better" is the usual case and goes unsaid; only "Less is better" shows.
+  expect(within(row).queryByText('More is better')).toBeNull()
+  expect(row.querySelector('.xp-tests-row-line')!.textContent).toBe('Used by 2 tests')
   expect(within(row).getByText('Used by 2 tests')).toBeTruthy()
   const unused = screen.getByRole('link', { name: 'Give' }).closest('article')!
   expect(within(unused).getByText('Less is better')).toBeTruthy()
+  // While choosing for a test, every row has the same menu.
+  expect(unused.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(within(unused).getByText('Amount')).toBeTruthy()
   expect(within(unused).getByText('Not used yet')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'New goal' }).getAttribute('href')).toBe('/control/experiments/goals/new?return=test%2F1')
@@ -367,7 +371,7 @@ test('surface dispatches goals and form routes with sources and the shared shell
 })
 
 
-test('kind chips cover count and omit missing or unknown kinds; rows link names and offer the existing delete action', async () => {
+test('kind chips cover count and omit missing or unknown kinds; rows link names and none has a menu (delete is on the goal page)', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('xp-metrics') ? [
     { ...goal, id: 1, source: 'visits' }, { ...goal, id: 2, name: 'Missing', source: 'gone' },
     { ...goal, id: 3, name: 'Unknown', source: 'unknown' },
@@ -378,11 +382,7 @@ test('kind chips cover count and omit missing or unknown kinds; rows link names 
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
   expect(within(row).getByText('Every time').classList.contains('xp-tests-kind')).toBe(true)
   expect(within(row).queryByRole('link', { name: 'Open' })).toBeNull()
-  fireEvent.click(within(row).getByRole('button', { name: 'Actions for Register' }))
-  fireEvent.click(within(row).getByRole('menuitem', { name: 'Delete goal' }))
-  expect(screen.getByRole('dialog', { name: 'Delete “Register”?' })).toBeTruthy()
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).toBeNull())
+  expect(document.querySelector('.xp-tests-row-menu')).toBeNull()
   for (const name of ['Missing', 'Unknown']) expect(screen.getByRole('link', { name }).closest('article')!.querySelector('.xp-tests-kind')).toBeNull()
   expect(within(shellHeader()).getByRole('searchbox')).toBeTruthy()
 })
@@ -416,13 +416,13 @@ test('list shows loading, error Banner and Retry, then recovers', async () => {
   const { container } = render(<GoalsList surface={surface} />)
   expect(screen.getByRole('status').textContent).toBe('Loading goals…')
   expect(screen.getByRole('status').className).toBe('xp-ui-sr-only')
-  // Rows in the list's own shape: a name bar, a detail bar and the row's "…" button.
+  // Rows in the list's own shape: a name bar and a detail bar; outside the choose-a-goal flow rows have no "…" button.
   const rows = container.querySelectorAll('[data-skeleton] .xp-tests-list > .xp-tests-row')
   expect(rows).toHaveLength(3)
   for (const row of rows) {
     expect(row.querySelector('.xp-tests-row-name > .xp-ui-skeleton-bar--body')).not.toBeNull()
     expect(row.querySelector('.xp-tests-row-line > .xp-ui-skeleton-bar--line')).not.toBeNull()
-    expect((row.querySelector(':scope > .xp-ui-skeleton-bar--button') as HTMLElement).style.width).toBe('36px')
+    expect(row.querySelector(':scope > .xp-ui-skeleton-bar--button')).toBeNull()
   }
   expect(container.querySelector('.xp-tests-group-head')).toBeNull()
   expect((await screen.findByRole('alert')).classList.contains('xp-ui-banner--error')).toBe(true)
@@ -790,4 +790,10 @@ test('the goals list hands Tests › Goals to the admin header instead of a seco
   await screen.findByText('No goals yet. A goal is what a test tries to improve.')
   expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' }, { label: 'Goals' }])
   expect(shellHeader().querySelector('.xp-tests-shell-top')).toBeNull()
+})
+
+test('on phones a goal row keeps its menu beside the name instead of wrapping it to its own line', () => {
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../src/admin/surface/goals/goals.css', import.meta.url)), 'utf8')
+  const phone = css.slice(css.indexOf('@media (max-width: 720px)'))
+  expect(phone).toMatch(/\.xp-goals \.xp-tests-row \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/)
 })

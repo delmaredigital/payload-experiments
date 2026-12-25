@@ -4,7 +4,7 @@ export const GOALS_COPY = {
   slugRule: CLICK_GOAL_COPY.slugRule, duplicateSlug: CLICK_GOAL_COPY.duplicateSlug,
   title: 'Goals', goal: 'Goal', newGoal: 'New goal', name: 'Name', source: 'Measured by', directionColumn: 'Better when',
   nameRequired: 'Enter a name for this goal.',
-  direction: 'Which is better?', more: 'More', less: 'Less', increase: 'More is better', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
+  direction: 'Which is better?', more: 'More', less: 'Less', decrease: 'Less is better', usedBy: 'Used by', status: 'Status',
   showLess: 'Show less',
   inUse: 'In use', unused: 'Not used yet', empty: 'No goals yet. A goal is what a test tries to improve.',
   loading: 'Loading goals…', loadError: "Couldn't load goals. Try again.", retry: 'Try again',
