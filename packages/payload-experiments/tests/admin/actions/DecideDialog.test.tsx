@@ -252,7 +252,7 @@ test('with no clear winner the dialog cautions once, before and after a version 
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ phases: [round], snapshot: T9 })))
   render(<DecideDialog apiRoute="/api" id={1} phase={1} arms={arms} onClose={vi.fn()} />)
   const caution = 'No clear winner yet. Shorter form is ahead, but this could be chance.'
-  expect(await screen.findByText(caution)).toBeTruthy()
+  expect((await screen.findByText(caution)).closest('.xp-ui-banner--warning')).toBeTruthy()
   changeField(screen.getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   expect(screen.getAllByText(caution)).toHaveLength(1)
   expect(screen.queryByText("The results don't recommend a version yet.")).toBeNull()

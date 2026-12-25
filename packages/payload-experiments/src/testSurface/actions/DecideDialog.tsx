@@ -106,7 +106,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
       onClick={() => { if (loadFailed) { setError(null); void refresh() } else void submit() }}>{C.retry}</Button> : null}>
     {loading ? <p role="status">{C.loading}</p> : null}
     {noEvidence ? <Banner tone="warning">{C.noEvidence}</Banner> : null}
-    {!loading && !loadFailed && state.caution ? <p>{state.caution}</p> : null}
+    {!loading && !loadFailed && state.caution ? <Banner tone="warning">{state.caution}</Banner> : null}
     <Select id="xp-winner" name="xp-winner" label={C.winningVersion} value={chosenArm ?? ''}
       disabled={busy || loading} required onChange={event => {
         setChosenArm(event.target.value || null)

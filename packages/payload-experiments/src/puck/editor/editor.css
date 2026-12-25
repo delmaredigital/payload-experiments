@@ -321,11 +321,12 @@
 .xp-ui-breadcrumb { color: var(--xp-text-2); font: var(--xp-text-small); }
 .xp-ui-breadcrumb { min-width: 0; }
 /* One line on every screen: a middle crumb (the test name on Results) gives way first with an ellipsis,
-   then the current page; the first crumb never shrinks. */
+   the first crumb and the current page never shrink. */
 .xp-ui-breadcrumb ol { display: flex; flex-wrap: nowrap; gap: 8px; list-style: none; margin: 0; padding: 0; min-width: 0; }
 .xp-ui-breadcrumb li { display: flex; gap: 8px; min-width: 0; flex: 0 1 auto; white-space: nowrap; }
 .xp-ui-breadcrumb li:first-child { flex-shrink: 0; }
 .xp-ui-breadcrumb li:not(:first-child):not(:last-child) { flex-shrink: 100; }
+.xp-ui-breadcrumb li:last-child:not(:first-child) { flex-shrink: 0; }
 .xp-ui-breadcrumb li > span[aria-hidden] { flex-shrink: 0; }
 .xp-ui-breadcrumb li > a, .xp-ui-breadcrumb li > [aria-current] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .xp-ui-breadcrumb a { color: var(--xp-text-2); text-decoration: underline; text-underline-offset: 2px; border-radius: var(--xp-radius-chip); }

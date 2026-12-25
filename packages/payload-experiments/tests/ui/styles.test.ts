@@ -188,6 +188,7 @@ test('the breadcrumb stays on one line: a middle crumb truncates first, the firs
   expect(rule('.xp-ui-breadcrumb li')).toContain('white-space: nowrap')
   expect(rule('.xp-ui-breadcrumb li:first-child')).toContain('flex-shrink: 0')
   expect(rule('.xp-ui-breadcrumb li:not(:first-child):not(:last-child)')).toContain('flex-shrink: 100')
+  expect(rule('.xp-ui-breadcrumb li:last-child:not(:first-child)')).toContain('flex-shrink: 0')
   expect(rule('.xp-ui-breadcrumb li > a')).toContain('text-overflow: ellipsis')
   expect(rule('.xp-ui-breadcrumb li > [aria-current]')).toContain('text-overflow: ellipsis')
   // "Back to admin" keeps its full width beside the crumbs.
