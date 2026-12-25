@@ -289,7 +289,7 @@ test('guarded decisions require a note and typed confirmation', async () => {
   render(<ResultsBody id={1} surface={surface} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Decide' }))
   const dialog = screen.getByRole('dialog')
-  await waitFor(() => expect(within(dialog).queryByRole('status')).toBeNull())
+  await waitFor(() => expect(within(dialog).queryByText(/Loading/)).toBeNull())
   changeField(within(dialog).getByRole('combobox', { name: 'Winning version' }), { target: { value: 'variantA' } })
   const submit = within(dialog).getByRole('button', { name: 'Decide' }) as HTMLButtonElement
   expect(submit.disabled).toBe(true)
