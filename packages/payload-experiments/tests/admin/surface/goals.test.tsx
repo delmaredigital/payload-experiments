@@ -239,7 +239,7 @@ test('existing goal loads behind one skeleton with a title bar, then keeps a gen
   expect(container.querySelector('[data-skeleton]')).toBeNull()
   expect(screen.queryByText('New goal')).toBeNull()
 })
-test('a used goal locks its short name and disables Delete with its usage count', async () => {
+test('a used goal locks its short name and leaves out Delete with one line saying why', async () => {
   const fetch = await loadForm([{ id: 1, name: 'First', metrics: { secondary: [7], primary: 7 } }, { id: 2, name: 'Second', metrics: { guardrails: [7] } }])
   expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
   expect(screen.getByLabelText('Short name').getAttribute('aria-describedby')).toBeTruthy()
@@ -247,11 +247,9 @@ test('a used goal locks its short name and disables Delete with its usage count'
   // The server refuses a source change on a used goal (CORE-29), so the form never offers one.
   expect((screen.getByRole('combobox', { name: 'Measured by' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText('What this goal measures stays the same once a test uses it.')).toBeTruthy()
-  expect((screen.getByRole('button', { name: 'Delete goal' }) as HTMLButtonElement).disabled).toBe(true)
-  expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 2 tests. Remove it from those tests first.')
+  expect(screen.queryByRole('button', { name: 'Delete goal' })).toBeNull()
+  expect(document.getElementById('xp-goal-used')!.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
   expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
-  expect(screen.getByRole('button', { name: 'Delete goal' }).getAttribute('aria-describedby')).toBe('xp-goal-used')
-  fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(screen.getByRole('navigation').textContent).toBe('Tests›Goals›Register')
 })
@@ -260,7 +258,7 @@ test('usage on later pages also locks the short name', async () => {
     ? { docs: [{ id: 2, name: 'Unused', metrics: {} }], hasNextPage: true } : { docs: [{ id: 1, name: 'Later page', metrics: { primary: 7 } }] })))
   render(<GoalForm surface={surface} id="7" />)
   expect((await screen.findByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
-  expect(document.getElementById('xp-goal-used')!.textContent).toBe('Used by 1 test. Remove it from those tests first.')
+  expect(document.getElementById('xp-goal-used')!.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
 })
 test('renaming an unused goal leaves its stored short name alone', async () => {
   const fetch = await loadForm()
@@ -621,8 +619,8 @@ test('a goal lists the tests that use it with routes, role labels and status', a
   // The usage card says it once; the header does not repeat it.
   expect(within(shellHeader()).queryByText(/In use by/)).toBeNull()
   const help = document.getElementById('xp-goal-used')!
-  expect(help.textContent).toBe('Used by 4 tests. Remove it from those tests first.')
-  expect(within(help).getByRole('link', { name: 'those tests' }).getAttribute('href')).toBe('#xp-goal-usage')
+  expect(help.textContent).toBe('To delete this goal, first remove it from the tests that use it.')
+  expect(within(help).getByRole('link', { name: 'the tests that use it' }).getAttribute('href')).toBe('#xp-goal-usage')
   expect(within(help).getAllByRole('link')).toHaveLength(1)
 })
 test('more than five using tests can be expanded and collapsed', async () => {

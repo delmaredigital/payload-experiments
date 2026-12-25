@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
-import { GOALS_COPY as C, goalDeleteLockedStart, goalShowAll, largestValues } from '../../copy/goals.js'
+import { GOALS_COPY as C, goalShowAll, largestValues } from '../../copy/goals.js'
 import { metricSourceOptions, sourceFor } from '../../../testSurface/metricSource.model.js'
 import { validateCappingType, validateCappingValue } from '../../../collections/metricValidation.js'
 import { CLICK_KEY } from '../../../goals/key.js'
@@ -272,12 +272,13 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
                 </div>
               </details>
             </fieldset>
-            <div className="xp-ui-button-group">
-              {existing ? <Button variant="danger" disabled={saving === 'saving' || usedBy > 0 || !surface.canManage} aria-describedby={usedBy ? 'xp-goal-used' : undefined}
-                onClick={event => { event.currentTarget.focus(); setConfirmDelete(true) }}>{C.remove}</Button>
-                : <Button variant="primary" type="submit" disabled={saving === 'saving' || !surface.canManage} busy={saving === 'saving'}>{saving === 'saving' ? C.saving : C.createGoal}</Button>}
-            </div>
-            {id !== undefined && usedBy ? <p className="xp-ui-help" id="xp-goal-used">{goalDeleteLockedStart(usedBy)}<a href="#xp-goal-usage">{C.thoseTests}</a>{C.deleteLockedEnd}</p> : null}
+            {/* A goal in use can't be deleted: the button is left out and one quiet line says why. */}
+            {existing && usedBy ? <p className="xp-ui-help" id="xp-goal-used">{C.deleteLockedStart}<a href="#xp-goal-usage">{C.thoseTests}</a>{C.deleteLockedEnd}</p>
+              : <div className="xp-ui-button-group">
+                {existing ? <Button variant="danger" disabled={saving === 'saving' || !surface.canManage}
+                  onClick={event => { event.currentTarget.focus(); setConfirmDelete(true) }}>{C.remove}</Button>
+                  : <Button variant="primary" type="submit" disabled={saving === 'saving' || !surface.canManage} busy={saving === 'saving'}>{saving === 'saving' ? C.saving : C.createGoal}</Button>}
+              </div>}
           </Card>
           {existing && surface.canManage ? <div className="xp-goal-save">
             <SaveStatus save={{ saving, hasUnsaved, stale: false, errors: {} }} />

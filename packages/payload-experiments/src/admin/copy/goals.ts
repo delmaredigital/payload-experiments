@@ -21,12 +21,11 @@ export const GOALS_COPY = {
   backToTest: 'Back to the test', useGoal: 'Use this goal', search: 'Search goals', clearSearch: 'Clear search',
   roles: { primary: 'Main goal', secondary: 'Also tracked', guardrails: 'Must not get worse' },
   fields: 'Goal details', deleteTitle: 'Delete this goal?', deleteBody: 'This cannot be undone.', confirmDelete: 'Delete',
-  thoseTests: 'those tests', deleteLockedEnd: ' first.',
+  deleteLockedStart: 'To delete this goal, first remove it from ', thoseTests: 'the tests that use it', deleteLockedEnd: '.',
 } as const
 
 export function goalUsedBy(count: number) { return `Used by ${count} ${count === 1 ? 'test' : 'tests'}` }
 
-export function goalDeleteLockedStart(count: number) { return `${goalUsedBy(count)}. Remove it from ` }
 export function goalsNoMatches(search: string) { return `No goals match “${search}”.` }
 
 export function goalShowAll(count: number) { return `Show all ${count}` }
