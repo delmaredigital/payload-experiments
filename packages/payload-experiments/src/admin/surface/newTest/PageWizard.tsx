@@ -4,14 +4,13 @@ import { useRouter } from 'next/navigation.js'
 import { formatAdminURL } from 'payload/shared'
 import type { DocId } from '../../../types/contracts.js'
 import type { SurfaceProps } from '../../../testSurface/surface/contracts.js'
-import { canStartTest, hasBrowserWritablePrimary, readyToStart } from '../../../testSurface/readinessRead.js'
+import { canStartTest, readyToStart } from '../../../testSurface/readinessRead.js'
 import { useTestDocument } from '../../../testSurface/surface/useTestDocument.js'
 import { CopyRoute } from '../../../testSurface/surface/pagePicker/CopyRoute.js'
 import { PageCombobox } from '../../../testSurface/surface/pagePicker/PageCombobox.js'
 import { testPageCollection, controlFirst } from '../../../testSurface/surface/pagePicker/pagePicker.model.js'
 import { NEW_TEST_COPY as C } from '../../copy/newTest.js'
 import { READINESS_COPY } from '../../../testSurface/copy/readiness.js'
-import { METRICS_COPY } from '../../../testSurface/copy/metrics.js'
 import { TEST_PAGE } from '../../../testSurface/copy/testPage.js'
 import { SURFACE_COPY } from '../../../testSurface/copy/surface.js'
 import { pageStepCopy } from '../../../testSurface/copy/pages.js'
@@ -23,7 +22,6 @@ import { actionWaitMessage, SaveStatus } from '../../../testSurface/surface/read
 import { availableActions, type ExperimentAction } from '../../../testSurface/actions/actions.model.js'
 import { LifecycleDialog } from '../../../testSurface/actions/LifecycleAction.js'
 import { Button } from '../../../ui/Button.js'
-import { Banner } from '../../../ui/Feedback.js'
 import { Select } from '../../../ui/Select.js'
 import '../../../testSurface/surface/test/testPage.css'
 import './newTest.css'
@@ -81,8 +79,6 @@ export function PageWizard({ id, surface }: { id: DocId; surface: SurfaceProps }
           </div>
         </li> : null
       })}</ul>
-      {!test.statusReadPending && hasBrowserWritablePrimary(test.preflight, doc.metrics?.primary)
-        ? <Banner tone="warning">{METRICS_COPY.browserWritablePrimary}</Banner> : null}
       {ready ? <p>{READINESS_COPY.ready}</p> : null}
       {confirmation ? <LifecycleDialog test={test} surface={surface} action={confirmation} onClose={() => setConfirmation(null)} onSuccess={leave} /> : null}
     </div> : arm?.kind === 'control' ? <><p className="xp-new-test-help">{C.originalHelp}</p>{picker}</> : collection && arm ? <CopyRoute key={`${collection.slug}/${arm?.key}`} collection={collection} arm={arm} test={test} surface={surface} onBusy={setCopying}>{picker}</CopyRoute> : null}
