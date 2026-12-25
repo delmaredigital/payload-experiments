@@ -8,7 +8,7 @@ export const GOALS_COPY = {
   showLess: 'Show less',
   inUse: 'In use', unused: 'Not used yet', empty: 'No goals yet. A goal is what a test tries to improve.',
   loading: 'Loading goals…', loadError: "Couldn't load goals. Try again.", retry: 'Try again',
-  slug: 'Short name',
+  slug: 'Short name', slugLocked: "Can't be changed after the goal is saved.",
   sourceLocked: 'What this goal measures stays the same once a test uses it.',
   chooseSource: 'Choose an outcome', window: 'Count results for (days)', windowError: 'Enter a whole number of days, at least 1.',
   minimum: 'Minimum completions before deciding', minimumError: 'Enter a number of at least 1.',

@@ -62,6 +62,8 @@ test('renders ordered groups, status, verdict, actions, and collapsed archive; s
   expect(screen.queryByText('Check the data')).toBeNull()
   expect(container.querySelectorAll('article .xp-ui-status')).toHaveLength(1)
   expect(container.querySelector('.xp-ui-status')?.textContent).toBe('Running')
+  // No tooltip that only repeats the chip (and sits under the row link, out of the pointer's reach).
+  expect(container.querySelector('article .xp-ui-status')?.closest('[title]')).toBeNull()
   expect(container.querySelector('details .xp-tests-row-line')).toBeNull()
   const archived = container.querySelector('details')!
   expect(archived.open).toBe(false)
@@ -505,4 +507,19 @@ test('the name link covers the whole row while the row button and menu stay abov
   expect(rule('.xp-tests-row')).toContain('position: relative')
   expect(rule('.xp-tests-row-link::after')).toMatch(/position: absolute; inset: 0/)
   expect(rule('.xp-tests-row .xp-tests-row-action, .xp-tests-row .xp-tests-row-menu-trigger')).toMatch(/position: relative; z-index: 1/)
+})
+
+test('a row menu opens inside the screen on phones and keyboard focus rings the whole row', () => {
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../src/admin/surface/surface.css', import.meta.url)), 'utf8')
+  const rule = (selector: string) => css.split('\n').find(line => line.trim().startsWith(`${selector} {`)) ?? ''
+  // Tests: the panel anchors to the row's button group (which starts at the row's edge on phones), not to the 36 px trigger.
+  expect(rule('.xp-tests-row-actions')).toContain('position: relative')
+  expect(rule('.xp-tests-row-actions .xp-tests-row-menu')).toContain('position: static')
+  // Goals: the menu sits alone in its grid cell, which spans the row on phones.
+  expect(rule('.xp-tests-row-menu')).toContain('position: relative')
+  expect(rule('.xp-tests-row-menu-items')).toContain('width: min(16rem, calc(100vw - 2rem))')
+  const phone = css.slice(css.indexOf('@media (max-width: 720px)'), css.indexOf('\n}\n', css.indexOf('@media (max-width: 720px)')))
+  expect(phone).toContain('.xp-tests-row-menu-items { inset-inline: 0 auto; }')
+  expect(rule('.xp-tests-row-link:focus-visible')).toContain('outline: none')
+  expect(rule('.xp-tests-row-link:focus-visible::after')).toContain('outline: 2px solid var(--xp-focus)')
 })

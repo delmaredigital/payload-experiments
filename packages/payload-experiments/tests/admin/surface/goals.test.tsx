@@ -109,10 +109,13 @@ test('the single goal form has a plain card without section progress', async () 
 test('new goal derives an editable short name and posts only collection fields, converting percent to fraction', async () => {
   const fetch = vi.fn(async () => response({ doc: { ...goal, id: 'goal-uuid' } }))
   vi.stubGlobal('fetch', fetch)
-  render(<GoalForm surface={surface} returnToTest="test/1" />)
-  await screen.findByLabelText('Name')
+  const { container } = render(<GoalForm surface={surface} returnToTest="test/1" />)
+  // Nothing to load: the form is there on the first render, with no skeleton frame.
+  expect(container.querySelector('[data-skeleton]')).toBeNull()
+  expect(screen.getByLabelText('Name')).toBeTruthy()
   fill()
   expect(screen.getByLabelText('Short name').closest('details')!.open).toBe(false)
+  expect(screen.queryByText("Can't be changed after the goal is saved.")).toBeNull()
   const direction = screen.getByRole('combobox', { name: 'Which is better?' })
   openSelect(direction)
   expect(screen.getByRole('option', { name: 'More' })).toBeTruthy()
@@ -239,6 +242,8 @@ test('existing goal loads behind one skeleton with a title bar, then keeps a gen
 test('a used goal locks its short name and disables Delete with its usage count', async () => {
   const fetch = await loadForm([{ id: 1, name: 'First', metrics: { secondary: [7], primary: 7 } }, { id: 2, name: 'Second', metrics: { guardrails: [7] } }])
   expect((screen.getByLabelText('Short name') as HTMLInputElement).readOnly).toBe(true)
+  expect(screen.getByLabelText('Short name').getAttribute('aria-describedby')).toBeTruthy()
+  expect(screen.getByText("Can't be changed after the goal is saved.")).toBeTruthy()
   // The server refuses a source change on a used goal (CORE-29), so the form never offers one.
   expect((screen.getByRole('combobox', { name: 'Measured by' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText('What this goal measures stays the same once a test uses it.')).toBeTruthy()
@@ -397,6 +402,14 @@ test.each([2, 9])('header search filters %s goals by name and can clear no match
   expect(screen.getByText('No goals match “newsletter”.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
   expect(screen.getByRole('link', { name: 'Goal 0' })).toBeTruthy()
+})
+
+test('the list skeleton leaves out the row menu for readers who cannot manage goals', () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  const { container } = render(<GoalsList surface={{ ...surface, canManage: false }} />)
+  const rows = container.querySelectorAll('[data-skeleton] .xp-tests-list > .xp-tests-row')
+  expect(rows).toHaveLength(3)
+  for (const row of rows) expect(row.querySelector(':scope > .xp-ui-skeleton-bar--button')).toBeNull()
 })
 
 test('list shows loading, error Banner and Retry, then recovers', async () => {

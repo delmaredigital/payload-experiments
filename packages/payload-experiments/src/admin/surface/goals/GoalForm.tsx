@@ -65,7 +65,8 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const [usageTests, setUsageTests] = useState<GoalUsageTest[]>([])
   const [showAllUsage, setShowAllUsage] = useState(false)
   const [usedBy, setUsedBy] = useState(0)
-  const [ready, setReady] = useState(false)
+  // A new goal has nothing to load: its form renders at once, with no skeleton frame first.
+  const [ready, setReady] = useState(id === undefined)
   const [loadError, setLoadError] = useState('')
   // A saved goal's name is unknown until it loads; no stand-in "Goal" title or crumb meanwhile.
   const nameLoading = id !== undefined && !goal && !loadError
@@ -86,7 +87,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   const listUrl = surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined)
   useEffect(() => {
     const controller = new AbortController()
-    setReady(false); setLoadError('')
+    setReady(id === undefined); setLoadError('')
     void (async () => {
       try {
         if (id !== undefined) {
@@ -243,7 +244,7 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
                 onChange={event => set('minSampleSize', event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} />
               <details className="xp-goal-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>{C.advanced}</summary>
                 <div className="xp-goal-advanced-fields">
-                  <TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={existing}
+                  <TextInput id="xp-goal-slug" label={C.slug} required value={draft.slug} readOnly={existing} help={existing ? C.slugLocked : undefined}
                     error={fieldErrors.slug} onChange={event => {
                       if (existing) return
                       setSlugEdited(true)
