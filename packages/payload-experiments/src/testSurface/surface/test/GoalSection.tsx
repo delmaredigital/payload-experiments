@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { surfaceUrls } from '../../surfaceUrls.js'
 import type { SectionProps } from '../contracts.js'
 import { TEST_PAGE as C } from '../../copy/testPage.js'
-import { METRICS_COPY, METRIC_KIND_LABELS } from '../../copy/metrics.js'
+import { METRICS_COPY } from '../../copy/metrics.js'
 import { isClickSource, validClickSource } from '../../../goals/key.js'
 import type { ClickKeysResult } from '../../../types/endpoints.js'
 import { createApi } from '../../api.js'
@@ -75,14 +75,9 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
     }
   }, [embedded, loaded, metrics, reason, doc.metrics, test])
   const unknownGoal = loaded ? C.missingGoal : C.goalUnavailable
-  const options = metrics.map(metric => {
-    const kind = sourceFor(metric.source, surface.metricSources)?.kind
-    return { value: String(metric.id), label: `${metric.name} · ${kind ? METRIC_KIND_LABELS[kind] : metric.source}` }
-  })
-  const onPage = new Map(metrics.flatMap(metric => {
-    const found = isClickSource(metric.source) ? clickKeys.find(row => row.key === metric.source.slice(6)) : undefined
-    return found ? [[String(metric.id), `${metric.name} · ${found.label}`] as const] : []
-  }))
+  // A goal reads as its name on every screen of the test, editable or locked; the "On this page" group says where a click goal is.
+  const options = metrics.map(metric => ({ value: String(metric.id), label: metric.name }))
+  const onPage = new Set(metrics.flatMap(metric => isClickSource(metric.source) && clickKeys.some(row => row.key === metric.source.slice(6)) ? [String(metric.id)] : []))
   const chosen = [doc.metrics?.primary, ...(doc.metrics?.guardrails ?? []), ...(doc.metrics?.secondary ?? [])].filter(id => id != null).map(String)
   const visible = [...options]
   for (const id of chosen) if (!visible.some(option => option.value === id)) visible.push({ value: id, label: unknownGoal })
@@ -97,7 +92,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
   const roleId = useId()
   const goalGroups = onPage.size ? [
     { options: [{ value: '', label: C.chooseGoal }] },
-    { label: C.clickPageGroup, options: visible.filter(option => onPage.has(option.value)).map(option => ({ ...option, label: onPage.get(option.value)! })) },
+    { label: C.clickPageGroup, options: visible.filter(option => onPage.has(option.value)) },
     { options: visible.filter(option => !onPage.has(option.value)) },
   ] : undefined
   const originalId = (value: string) => metrics.find(metric => String(metric.id) === value)?.id
@@ -139,7 +134,7 @@ export function GoalSection({ test, surface, embedded = false }: SectionProps & 
       <div className="xp-other-goal-list">{otherGoals.map((option, index) => {
         const role = doc.metrics?.guardrails?.some(id => String(id) === option.value) ? 'guardrails'
           : doc.metrics?.secondary?.some(id => String(id) === option.value) ? 'secondary' : ''
-        const label = onPage.get(option.value) ?? option.label
+        const label = option.label
         if (reason) return <ReadOnly key={option.value} label={label} value={role === 'guardrails' ? C.mustNotWorsen : C.watch} />
         return <Select key={option.value} id={`${roleId}-${index}`} label={label} value={role}
           onChange={event => setRole(option.value, event.target.value)}>

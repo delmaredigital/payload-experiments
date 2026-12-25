@@ -68,7 +68,7 @@ test('list pages through goals and tests and renders compact rows, kinds, direct
   expect(link.matches('a.xp-tests-row-link')).toBe(true)
   expect(row.querySelector(':scope > .xp-tests-row-menu .xp-tests-row-menu-trigger')).toBeTruthy()
   expect(fireEvent.click(link)).toBe(true)
-  expect(within(row).getByText('Yes/no')).toBeTruthy()
+  expect(within(row).getByText('Once per person')).toBeTruthy()
   expect(within(row).getByText('More is better')).toBeTruthy()
   expect(within(row).getByText('Used by 2 tests')).toBeTruthy()
   const unused = screen.getByRole('link', { name: 'Give' }).closest('article')!
@@ -353,7 +353,7 @@ test('surface dispatches goals and form routes with sources and the shared shell
   const crumbs = expectShell(['Tests', 'Goals', 'New goal'])
   expect(within(crumbs).getByRole('link', { name: 'Goals' }).getAttribute('href')).toBe('/control/collections/xp-metrics?return=abc')
   openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
-  expect(screen.getByRole('option', { name: 'Registrations · yes/no' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'Registrations · once per person' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Create goal' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()
   view.rerender(<TestsSurface {...surface} route="goal" id="7" />)
@@ -378,7 +378,7 @@ test('kind chips cover count and omit missing or unknown kinds; rows link names 
     { id: 'unknown', label: 'Unknown', kind: 'future' as 'count', keyedBy: 'visitor' as const, clientWritable: true }]
   render(<GoalsList surface={{ ...surface, metricSources: sources }} />)
   const row = (await screen.findByRole('link', { name: 'Register' })).closest('article')!
-  expect(within(row).getByText('Count').classList.contains('xp-tests-kind')).toBe(true)
+  expect(within(row).getByText('Every time').classList.contains('xp-tests-kind')).toBe(true)
   expect(within(row).queryByRole('link', { name: 'Open' })).toBeNull()
   fireEvent.click(within(row).getByRole('button', { name: 'Actions for Register' }))
   fireEvent.click(within(row).getByRole('menuitem', { name: 'Delete goal' }))
@@ -511,7 +511,7 @@ test('click goals post their derived source and fixed analysis settings, with Sh
   expect(screen.getByLabelText('Short name').closest('details')).toBeTruthy()
   expect(screen.queryByLabelText('Which is better?')).toBeNull()
   expect(screen.queryByText('Limit very large values')).toBeNull()
-  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · yes/no')
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('A click on the page · once per person')
   fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
   const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
@@ -592,7 +592,7 @@ test('a saved click source selects the shared click option and list uses its kin
   vi.stubGlobal('fetch', vi.fn(async (url: string) => response({ docs: url.includes('/xp-experiments?') ? [] : [{ ...goal, source: 'click:hero-cta' }] })))
   render(<GoalsList surface={clickSurface} />)
   await screen.findByRole('link', { name: 'Register' })
-  expect(screen.getByText('Yes/no')).toBeTruthy()
+  expect(screen.getByText('Once per person')).toBeTruthy()
   expect(screen.queryByText('click:hero-cta')).toBeNull()
 })
 
@@ -663,12 +663,12 @@ test('new and existing goals share registered source labels, including server-on
   const view = render(<GoalForm surface={props} />)
   await screen.findByLabelText('Name')
   openSelect(screen.getByRole('combobox', { name: 'Measured by' }))
-  for (const label of ['Donation completed · yes/no', 'Newsletter signup · yes/no', 'Total gifts · amount', 'Registrations completed · count']) {
+  for (const label of ['Donation completed · once per person', 'Newsletter signup · once per person', 'Total gifts · amount', 'Registrations completed · every time']) {
     expect(screen.getByRole('option', { name: label })).toBeTruthy()
   }
   view.unmount()
   await loadForm([], { ...goal, source: 'events:donation_completed' }, props)
-  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('Donation completed · yes/no')
+  expect(screen.getByRole('combobox', { name: 'Measured by' }).textContent).toBe('Donation completed · once per person')
 })
 
 test('an existing goal saves on blur and serializes edits, showing Saving and then Saved without navigation', async () => {

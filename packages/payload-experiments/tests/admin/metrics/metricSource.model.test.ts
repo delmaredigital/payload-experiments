@@ -11,8 +11,8 @@ const sources: SerializedMetricSource[] = [
 test('server order is kept and source labels include kind badges', () => {
   expect(metricSourceOptions(sources)).toEqual([
     { value: 'gifts', label: 'Gifts · amount', badge: 'amount' },
-    { value: 'events:signup', label: 'Sign ups · yes/no', badge: 'yes/no' },
-    { value: 'views', label: 'Views · count', badge: 'count' },
+    { value: 'events:signup', label: 'Sign ups · once per person', badge: 'once per person' },
+    { value: 'views', label: 'Views · every time', badge: 'every time' },
   ])
 })
 test('only revenue has a hint, with no unit warning for event or code sources', () => {

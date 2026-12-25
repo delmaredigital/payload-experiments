@@ -122,7 +122,7 @@ test('page load states are clear and the ready view has stacked anchored section
   const what = view.container.querySelector('#section-what')!
   expect(within(what as HTMLElement).getByLabelText('Test name')).toBe(view.container.querySelector('.xp-test-content input'))
   expect(view.container.querySelector('.xp-test-header')).toBeNull()
-  await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
 })
 test('version fields use the saved control label and preserve an edit across a rename', () => {
   const p = props()
@@ -312,10 +312,10 @@ test('goals load via the host API and preserve the current metrics group on sele
   const p = props({ metrics: { primary: 1, guardrails: [], secondary: [] } })
   p.test.preflight!.baseline = { metricId: 1, value: .032, days: 28 }
   const view = render(<GoalSection {...p} />)
-  await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
   expect(fetch).toHaveBeenCalledWith('/cms-api/xp-metrics?depth=0&limit=100&page=1', expect.objectContaining({ credentials: 'include' }))
   expect(screen.getByText('Registered: Over the last 28 days: 3.2%')).toBeTruthy()
-  expect(screen.getByText('Other goals (optional)').closest('details')?.querySelector('label')?.textContent).toBe('Completed · yes/no')
+  expect(screen.getByText('Other goals (optional)').closest('details')?.querySelector('label')?.textContent).toBe('Completed')
   p.test.doc = { ...p.test.doc!, metrics: { primary: 1, guardrails: [], secondary: [2] } }
   view.rerender(<GoalSection {...p} />)
   changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: '' } })
@@ -334,7 +334,7 @@ test.each([1, 'uuid-goal'])('goal choices preserve original ids (%s), and resele
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ docs: [{ id, name: 'Selected goal', source: 'signup' }] }) })))
   const p = props({ metrics: { primary: null, guardrails: [], secondary: [] } })
   const view = render(<GoalSection {...p} />)
-  await waitFor(() => expect(screen.getAllByText('Selected goal · yes/no').length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getAllByText('Selected goal').length).toBeGreaterThan(0))
   changeField(screen.getByRole('combobox', { name: 'Main goal' }), { target: { value: String(id) } })
   expect(p.test.stage).toHaveBeenLastCalledWith({ metrics: { primary: id, guardrails: [], secondary: [] } })
   p.test.doc!.metrics!.primary = id
@@ -526,7 +526,7 @@ test('name validation errors appear with the first field inside What you are tes
   expect(within(what).getByRole('alert').textContent).toBe('Give this test a name.')
   expect(within(what).getByLabelText('Test name')).toBe(what.querySelector('input'))
   expect(screen.getAllByLabelText('Test name')).toHaveLength(1)
-  await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
 })
 
 
@@ -639,7 +639,7 @@ test('a deleted primary goal displays Choose a goal with a matching old baseline
   const p = props({ metrics: { primary: 99 } })
   p.test.preflight!.baseline = { metricId: 99, value: .03, days: 28 }
   render(<GoalSection {...p} />)
-  await waitFor(() => expect(screen.getAllByText('Registered · yes/no').length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getAllByText('Registered').length).toBeGreaterThan(0))
   expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Choose a goal')
   expect(p.test.stage).not.toHaveBeenCalled()
 })
@@ -664,7 +664,7 @@ test('holdout explanation appears only when there is a holdout arm', () => {
 test.each([2, 8])('there is no goal search with %s goals', async count => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ docs: Array.from({ length: count }, (_, i) => ({ id: i + 1, name: `Goal ${i + 1}`, source: 'signup' })) }) })))
   render(<GoalSection {...props()} />)
-  await screen.findByRole('combobox', { name: 'Goal 1 · yes/no' })
+  await screen.findByRole('combobox', { name: 'Goal 1' })
   expect(screen.queryByRole('searchbox')).toBeNull()
   expect(screen.queryByRole('textbox', { name: 'Search goals' })).toBeNull()
 })
@@ -713,14 +713,14 @@ function clickProps(primary?: number) {
     { id: 'click:', label: 'A click on the page', kind: 'binomial', keyedBy: 'visitor', clientWritable: true }] }
   return p
 }
-test('click goals found on the page lead every role picker, with block labels and the linked-document note', async () => {
+test('click goals found on the page lead every role picker under the page group, labeled by goal name alone', async () => {
   clickGoalsFetch()
   render(<GoalSection {...clickProps()} />)
-  await screen.findByRole('combobox', { name: 'Hero interest · Hero' })
+  await screen.findByRole('combobox', { name: 'Hero interest' })
   const select = screen.getByRole('combobox', { name: 'Main goal' })
   const menu = openSelect(select)
-  expect(menu.getByRole('group', { name: "On this test's page" }).textContent).toContain('Hero interest · Hero')
-  expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a goal', 'Hero interest · Hero', 'Registration · yes/no', 'Other clicks · yes/no'])
+  expect(menu.getByRole('group', { name: "On this test's page" }).textContent).toContain('Hero interest')
+  expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a goal', 'Hero interest', 'Registration', 'Other clicks'])
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
@@ -729,7 +729,7 @@ test('click goals found on the page lead every role picker, with block labels an
 test.each([403, 500])('a failed click-key read (%s) silently keeps the flat goal list', async status => {
   clickGoalsFetch(status)
   render(<GoalSection {...clickProps(3)} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Hero interest · yes/no'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Hero interest'))
   openSelect(screen.getByRole('combobox', { name: 'Main goal' }))
   expect(screen.queryByRole('group', { name: "On this test's page" })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
@@ -752,7 +752,7 @@ test('click-key reads refetch once on a visible tab return and are manager only'
 test('no click goals means no linked-document note and no click-primary help', async () => {
   metricsFetch()
   render(<GoalSection {...props({ metrics: { primary: 1 } })} />)
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registered · yes/no'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Main goal' }).textContent).toBe('Registered'))
   expect(screen.queryByText(/Goals inside linked documents/)).toBeNull()
   expect(screen.queryByText('Clicks can include bots. For big decisions, use a goal your server records.')).toBeNull()
 })
@@ -794,16 +794,16 @@ test('an older click-key response arriving last cannot replace the latest page g
     ? new Promise<Response>(resolve => { pending.push(resolve) })
     : Promise.resolve(new Response(JSON.stringify({ docs: [clickMetric] })))))
   render(<GoalSection {...clickProps()} />)
-  await screen.findByRole('combobox', { name: 'Hero interest · yes/no' })
+  await screen.findByRole('combobox', { name: 'Hero interest' })
   expect(pending).toHaveLength(1)
   fireEvent.focus(window)
   expect(pending).toHaveLength(2)
   await act(async () => { pending[1]!(new Response(JSON.stringify({ keys: [{ key: 'hero-cta', arms: ['control'], label: 'Latest Hero' }] }))) })
-  const group = () => openSelect(screen.getByRole('combobox', { name: 'Main goal' })).getByRole('group', { name: "On this test's page" }).querySelector('[role="option"]')!
-  expect(group().textContent).toBe('Hero interest · Latest Hero')
-  await act(async () => { pending[0]!(new Response(JSON.stringify({ keys: [{ key: 'hero-cta', arms: ['control'], label: 'Old Hero' }] }))) })
-  expect(group().textContent).toBe('Hero interest · Latest Hero')
-  expect(screen.queryByText('Hero interest · Old Hero')).toBeNull()
+  const group = () => openSelect(screen.getByRole('combobox', { name: 'Main goal' })).queryByRole('group', { name: "On this test's page" })?.querySelector('[role="option"]')
+  expect(group()?.textContent).toBe('Hero interest')
+  // The older read found no click goal on the page; it must not empty the latest grouping.
+  await act(async () => { pending[0]!(new Response(JSON.stringify({ keys: [] }))) })
+  expect(group()?.textContent).toBe('Hero interest')
 })
 
 test.each([false, true])('versions mount keeps share edits; canvas summary cannot rename, add or remove versions (%s)', contentOnCanvas => {
