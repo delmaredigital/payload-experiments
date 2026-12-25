@@ -370,6 +370,12 @@
 .xp-ui-drawer > .xp-ui-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--xp-space-4); padding: var(--xp-space-4) var(--xp-space-5); border-bottom: 1px solid var(--xp-border); flex-shrink: 0; background: var(--xp-surface); }
 .xp-ui-drawer > .xp-ui-dialog-header h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font: var(--xp-text-title); }
 .xp-ui-drawer-body { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; background: var(--xp-bg); }
+/* A dialog opened from drawer content confirms here, below the form it pauses, instead of as a second modal. */
+.xp-ui-drawer-footer { flex-shrink: 1; min-height: 0; max-height: 80%; overflow: auto; overscroll-behavior: contain; background: var(--xp-surface); }
+.xp-ui-drawer-confirm { padding: var(--xp-space-5); border-top: 1px solid var(--xp-border); }
+.xp-ui-drawer-confirm:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: -2px; }
+.xp-ui-drawer-confirm > [id]:has(+ :is(.xp-ui-field, .xp-ui-banner)), .xp-ui-drawer-confirm > .xp-ui-banner:has(+ .xp-ui-field) { margin-block-end: var(--xp-space-4); }
+.xp-ui-drawer-confirm > .xp-ui-field + .xp-ui-field { margin-block-start: var(--xp-space-2); }
 
 .xp-ui-section--blocked { border-color: var(--xp-error-border); }
 .xp-ui-section--blocked .xp-ui-section-number, .xp-ui-section--blocked .xp-ui-section-complete { color: var(--xp-error); border-color: var(--xp-error-border); }

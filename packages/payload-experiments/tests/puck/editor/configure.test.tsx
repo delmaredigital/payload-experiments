@@ -75,6 +75,25 @@ async function open(from: 'chrome' | 'sidebar' = 'chrome') {
   return { trigger, drawer }
 }
 
+function confirmationPanel(drawer: HTMLElement) {
+  expect(screen.getAllByRole('dialog', { hidden: true })).toEqual([drawer])
+  expect(drawer.querySelector('.xp-ui-drawer-body')?.hasAttribute('inert')).toBe(true)
+  return within(drawer.querySelector<HTMLElement>('.xp-ui-drawer-footer')!).getByRole('region', { name: /.+/ })
+}
+
+test.each(['Pause', 'Stop', 'Add a goal'])('%s confirms in the drawer and Escape returns to the action', async name => {
+  setup('running')
+  const { drawer } = await open()
+  const action = await within(drawer).findByRole('button', { name })
+  fireEvent.click(action)
+  const panel = confirmationPanel(drawer)
+  expect(panel.contains(document.activeElement)).toBe(true)
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.getByRole('dialog')).toBe(drawer)
+  expect(drawer.querySelector('[inert]')).toBeNull()
+  expect(document.activeElement).toBe(action)
+})
+
 test.each(['sidebar'] as const)('opens from %s, provides the shared setup, and opens navigation in a new tab', async from => {
   setup()
   const { drawer } = await open(from)
@@ -135,11 +154,10 @@ test('Start and Stop update all bound blocks without changing the page or reload
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/start'))).toBe(false)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(document.querySelectorAll('.xp-slot-chrome .xp-ui-status--running')).toHaveLength(2))
   fireEvent.click(await within(drawer).findByRole('button', { name: 'Stop' }))
-  const dialogs = screen.getAllByRole('dialog')
-  const confirmation = dialogs.find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(document.querySelectorAll('.xp-slot-chrome .xp-ui-status--stopped')).toHaveLength(2))
   expect(read().appState.data).toEqual(before)
@@ -165,7 +183,7 @@ test('a start refusal displays the same server sentence without a custom page-sa
   const start = await within(drawer).findByRole('button', { name: 'Start' })
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  const confirmation = within(within(drawer).getByRole('dialog'))
+  const confirmation = within(confirmationPanel(drawer))
   fireEvent.click(confirmation.getByRole('button', { name: 'Start' }))
   expect(await confirmation.findByText(startRefusal)).toBeTruthy()
   expect(document.querySelector('.xp-slot-chrome .xp-ui-status--draft')).toBeTruthy()
@@ -192,7 +210,7 @@ test('Decide uses the shared confirmation and refreshes block status without a h
   setup('running')
   const { drawer } = await open()
   fireEvent.click(await within(drawer).findByRole('button', { name: 'Decide' }))
-  const confirmation = screen.getAllByRole('dialog').find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   const decide = within(confirmation).getByRole('button', { name: 'Decide' })
   expect(decide.classList.contains('xp-ui-button--danger')).toBe(true)
   await waitFor(() => expect((decide as HTMLButtonElement).disabled).toBe(false))
@@ -212,7 +230,7 @@ test('a successful Start still updates chrome after the drawer closes during the
   const start = await within(drawer).findByRole('button', { name: 'Start' })
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(finish).toBeTypeOf('function'))
   fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -238,7 +256,7 @@ test('a delayed old editor read cannot overwrite Start from the panel', async ()
   await waitFor(() => expect(finish).toBeTypeOf('function'))
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(start)
-  fireEvent.click(within(within(drawer).getByRole('dialog')).getByRole('button', { name: 'Start' }))
+  fireEvent.click(within(confirmationPanel(drawer)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy())
   await act(async () => finish(response(stale)))
   expect(document.querySelector('.xp-slot-chrome .xp-ui-status--running')).toBeTruthy()
@@ -367,7 +385,7 @@ test('a name save preserves loaded results, while a phase or status transition r
   await waitFor(() => expect(document.querySelector('.xp-slot-title')?.textContent).toBe('Renamed'))
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/results'))).toHaveLength(before)
   fireEvent.click(within(drawer).getByRole('button', { name: 'Stop' }))
-  const confirmation = screen.getAllByRole('dialog').find(dialog => dialog !== drawer)!
+  const confirmation = confirmationPanel(drawer)
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.includes('/results')).length).toBeGreaterThan(before))
 })
