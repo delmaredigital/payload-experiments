@@ -99,7 +99,8 @@ test.each(['sidebar'] as const)('opens from %s, provides the shared setup, and o
   setup()
   const { drawer } = await open(from)
   await within(drawer).findByLabelText('Test name')
-  expect(within(drawer).getByText('Edit version content on the canvas.')).toBeTruthy()
+  // The note carries its own gap above the column headers (Puck resets paragraph margins).
+  expect(within(drawer).getByText('Edit version content on the canvas.').classList.contains('xp-versions-note')).toBe(true)
   for (const label of ["What you're testing", "Versions", "What counts as a win", "Who takes part (optional)", "How long"]) {
     // The same named sections/rail used by the admin mount.
     expect(drawer.textContent).toContain(label)

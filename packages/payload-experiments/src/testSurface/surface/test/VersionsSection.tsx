@@ -46,7 +46,7 @@ export function VersionsSection({ test, surface, parts, contentOnCanvas = false 
   }
   return <Section surface={surface} test={test} sectionId="versions">
     {doc.kind === 'page' && testPageCollection(surface.pageCollections, doc, test.preflight?.pagePlacements)?.contentChecks === false ? <p>{PAGE_COPY.contentChecksOff}</p> : null}
-    {contentOnCanvas ? <p>{C.editVersionsOnCanvas}</p> : null}
+    {contentOnCanvas ? <p className="xp-versions-note">{C.editVersionsOnCanvas}</p> : null}
     <Caveats caveats={readinessCaveats(test, surface.adminRoute).filter(caveat => caveat.section === 'versions')} />
     <div className={`xp-version-rows${setting ? ' xp-version-rows--setting' : ''}`}>
       <div className="xp-version-grid-head" aria-hidden="true"><span>{C.label}</span>{setting ? <span>{C.valueColumn}</span> : <><span>{C.weight}</span><span /><span /></>}</div>

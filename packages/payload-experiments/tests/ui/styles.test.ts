@@ -195,3 +195,12 @@ test('the breadcrumb stays on one line: a middle crumb truncates first, the firs
   expect(surface).toMatch(/\.xp-tests-shell-top > \.xp-ui-button \{[^}]*flex-shrink: 0/)
   expect(surface).toMatch(/\.xp-tests-shell-top \.xp-ui-breadcrumb \{[^}]*min-width: 0/)
 })
+
+test('the Puck drawer lays out versions with the admin page columns, and the canvas note keeps its gap', () => {
+  const chrome = readFileSync(new URL('../../src/puck/editor/editor.chrome.css', import.meta.url), 'utf8')
+  // No drawer-only two-column grid that pushed "Share (%)" to the far edge.
+  expect(chrome).not.toMatch(/\.xp-configure-panel \.xp-version-(rows|grid-head|content|remove)/)
+  const page = readFileSync(new URL('../../src/testSurface/surface/test/testPage.css', import.meta.url), 'utf8')
+  expect(page).toMatch(/\.xp-versions-note \{ margin-block: 0 var\(--xp-space-4\); \}/)
+  expect(page).toMatch(/\.xp-version-rows \{ display: grid; grid-template-columns: minmax\(0, 1\.3fr\) var\(--xp-version-share-width\)/)
+})

@@ -177,9 +177,7 @@
 .xp-configure-panel .xp-readiness__separator { display: none; }
 .xp-configure-panel .xp-targeting-row { grid-template-columns: minmax(0, 1fr); }
 .xp-configure-panel .xp-targeting-row > * { min-width: 0; }
-.xp-configure-panel .xp-version-rows { grid-template-columns: minmax(0, 1fr) var(--xp-version-share-width-mobile); }
-.xp-configure-panel .xp-version-content, .xp-configure-panel .xp-version-remove { grid-column: 1 / -1; }
-.xp-configure-panel .xp-version-grid-head > :nth-child(n+3) { display: none; }
+/* Versions use the admin page's columns: the drawer is 720px wide, and below that the page's own phone layout applies. */
 
 .xp-slot-editor .xp-ui-tabbar { flex: 1 1 auto; min-width: 0; }
 
