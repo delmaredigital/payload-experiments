@@ -48,9 +48,10 @@ function list(labels: string[]): string {
 
 /** "Goal 12% higher (likely between 3% and 21%)" from a stored change and interval.
  * Returns null when any number is missing, or when the change rounds to zero (no direction to state).
- * `settled` is false when the likely range reaches or crosses zero: the direction is then not clear,
- * and the sentence must not state one as fact. */
-function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { goal: string; change: string; direction: string; unclear: string; settled: boolean; range: string } | null {
+ * `settled` says the stored, unrounded range lies wholly on the change's side of zero (as the
+ * analysis judged significance); rounding for display never decides it. When it is false the
+ * direction is not clear, and a rollout sentence must not state one as fact. */
+function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { goal: string; change: string; direction: string; settled: boolean; range: string } | null {
   if (!goal || !finite(lift) || !Array.isArray(ci) || ci.length !== 2 || !finite(ci[0]) || !finite(ci[1])) return null
   const change = whole(lift)
   if (change === 0) return null
@@ -59,10 +60,9 @@ function changeWords(goal: string | undefined, lift: unknown, ci: unknown): { go
   const sameSide = low !== 0 && high !== 0 && Math.sign(low) === Math.sign(change) && Math.sign(high) === Math.sign(change)
   const [near, far] = [Math.abs(low), Math.abs(high)].sort((a, b) => a - b)
   return {
-    goal, settled: sameSide,
+    goal, settled: (ci[0] > 0 && lift > 0) || (ci[1] < 0 && lift < 0),
     change: W.change(goal, `${Math.abs(change)}%`, change > 0),
     direction: W.direction(`${Math.abs(change)}%`, change > 0),
-    unclear: W.unclearChange(goal, `${Math.abs(change)}%`, change > 0),
     // Crossing zero keeps the stored signed form; dropping the signs would hide a possible decline.
     range: sameSide ? W.range(`${near}%`, `${far}%`) : W.range(signed(low), signed(high)),
   }
@@ -123,7 +123,8 @@ function sentence(verdict: Verdict, facts: VerdictWordingFacts): { finding: stri
       }
       if (facts.method !== 'sequential') return null
       const words = changeWords(text(facts.goal), comparison.lift, comparison.ci)
-      return words ? { finding: W.winning(best, words.settled ? words.change : words.unclear, words.range), action: null, detail: '' } : null
+      // A winner is significant by its verdict, so its sentence always states the direction.
+      return words ? { finding: W.winning(best, words.change, words.range), action: null, detail: '' } : null
     }
     case 'mixed': {
       const up = named(better)

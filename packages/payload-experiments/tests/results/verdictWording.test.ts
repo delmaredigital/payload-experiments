@@ -213,17 +213,22 @@ describe('direction words follow the stored sign', () => {
     expect(verdict.headline).toBe('Since shipping Short form: Time to finish 5% lower than for people still seeing Original (likely between 1% and 9%).')
     expectSameNumbers('Since shipping Short form: -5% vs the holdout (CI -9% to -1%).', verdict.headline)
   })
-  test('a range that reaches zero is not settled either', () => {
-    const verdict = wordVerdict({ ...stored('R3').verdict }, facts({ arm: 'variantA', lift: 0.05, ci: [0.001, 0.1], significant: 'none' }, 'rollout'))
+  test('a rollout range above zero before rounding states the direction, with its numbers unchanged', () => {
+    const verdict = wordVerdict({ ...stored('R3').verdict }, facts({ arm: 'variantA', lift: 0.05, ci: [0.001, 0.1], significant: 'better' }, 'rollout'))
+    expect(verdict.headline).toBe('Since shipping Short form: Time to finish 5% higher than for people still seeing Original (likely between +0% and +10%).')
+    expectSameNumbers('Since shipping Short form: +5% vs the holdout (CI +0% to +10%).', verdict.headline)
+  })
+  test('a rollout range that crosses zero before rounding is not settled, even when it rounds to zero', () => {
+    const verdict = wordVerdict({ ...stored('R3').verdict }, facts({ arm: 'variantA', lift: 0.05, ci: [-0.004, 0.1], significant: 'none' }, 'rollout'))
     expect(verdict.headline).toBe('Since shipping Short form: no clear change in Time to finish yet compared with people still seeing Original (5% higher so far, likely between +0% and +10%).')
   })
-  test('a stored winner whose range crosses zero says the direction is not yet clear, with the same numbers', () => {
+  test('a stored winner whose lower bound rounds to zero still reads as winning, with the same numbers', () => {
     const snapshot = stored('T7')
-    snapshot.metrics.find(metric => metric.role === 'primary')!.comparisons[0]!.ciAdjusted = [-0.01, 0.23]
+    Object.assign(snapshot.metrics.find(metric => metric.role === 'primary')!.comparisons[0]!, { lift: 0.12, ciAdjusted: [0.003, 0.23] })
     const next = shown(snapshot, context('T7'))
-    expect(next.headline).toBe('Shorter form is winning: Registrations 12% higher so far, not yet clear (likely between -1% and +23%).')
-    expectSameNumbers('Shorter form is statistically better: +12% (CI -1% to +23%).', next.headline)
-    expect(next.code).toBe('winner')
+    expect(next.headline).toBe('Shorter form is winning: Registrations 12% higher (likely between +0% and +23%).')
+    expectSameNumbers('Shorter form is statistically better: +12% (CI +0% to +23%).', next.headline)
+    expect({ code: next.code, recommendedArm: next.recommendedArm }).toEqual({ code: 'winner', recommendedArm: snapshot.verdict.recommendedArm })
   })
   test('more than 99% keeps the stored cap', () => {
     const snapshot = stored('T7-bayesian')

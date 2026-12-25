@@ -93,8 +93,6 @@ export const VERDICT_COPY = {
   change: (goal: string, percent: string, higher: boolean) => `${goal} ${VERDICT_DIRECTION(percent, higher)}`,
   direction: (percent: string, higher: boolean) => VERDICT_DIRECTION(percent, higher),
   range: (low: string, high: string) => `${low} and ${high}`,
-  /** A change whose likely range still includes no change: the direction is not settled. */
-  unclearChange: (goal: string, percent: string, higher: boolean) => `${goal} ${VERDICT_DIRECTION(percent, higher)} so far, not yet clear`,
   mixed: (better: string, worse: string) => `Mixed results: ${better} did better, ${worse} did worse.`,
   mixedAction: 'Look at each version before deciding.',
   noDifference: 'No clear difference found with this much data.',
