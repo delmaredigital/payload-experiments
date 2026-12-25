@@ -71,7 +71,9 @@ export function GoalForm({ surface, id, returnToTest }: { surface: SurfaceProps;
   // A saved goal's name is unknown until it loads; no stand-in "Goal" title or crumb meanwhile.
   const nameLoading = id !== undefined && !goal && !loadError
   const title = goal?.name ?? (id === undefined ? C.newGoal : C.goal)
-  useXpStepNav([{ label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, ...nameLoading ? [] : [{ label: title }]])
+  // The same trail as the loading frame's crumbs and the Goals list: Tests › Goals › name.
+  useXpStepNav([{ label: SURFACE_COPY.title, url: surfaceUrls.home(surface.adminRoute) },
+    { label: SURFACE_COPY.goals, url: surfaceUrls.goals(surface.adminRoute, returnToTest ? { return: returnToTest } : undefined) }, ...nameLoading ? [] : [{ label: title }]])
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [seenFieldErrors, setSeenFieldErrors] = useState(fieldErrors)

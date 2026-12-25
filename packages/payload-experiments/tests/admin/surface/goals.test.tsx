@@ -797,3 +797,19 @@ test('on phones a goal row keeps its menu beside the name instead of wrapping it
   const phone = css.slice(css.indexOf('@media (max-width: 720px)'))
   expect(phone).toMatch(/\.xp-goals \.xp-tests-row \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/)
 })
+
+test('a goal page keeps one trail from its loading frame to the loaded page: Tests › Goals › name', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    await gate
+    return response(url.includes('/xp-metrics/') ? goal : { docs: [], hasNextPage: false })
+  }))
+  const { container } = render(<AdminTestsSurface {...surface} route="goal" id="7" />)
+  expect(within(container.querySelector<HTMLElement>('header.xp-tests-shell-header')!).getByRole('navigation').textContent).toBe('Tests›Goals›')
+  await act(async () => { finish() })
+  await screen.findByDisplayValue('Register')
+  expect(within(shellHeader()).getByRole('navigation').textContent).toBe('Tests›Goals›Register')
+  expect(setStepNav).toHaveBeenLastCalledWith([{ label: 'Tests', url: '/control/collections/xp-experiments' },
+    { label: 'Goals', url: '/control/collections/xp-metrics' }, { label: 'Register' }])
+})
