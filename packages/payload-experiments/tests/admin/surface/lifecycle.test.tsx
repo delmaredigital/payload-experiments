@@ -91,9 +91,9 @@ test.each(states)('$state exposes the lifecycle on setup, results and the row me
       expect(notices.map(notice => notice.closest('[id^="section-"]')?.id)).toEqual(
         editable ? [] : goalNotice ? [undefined, 'section-win'] : [undefined],
       )
-      const pageNote = { running: 'Settings are locked while the test is running. Stop the test to change them.',
-        paused: 'Settings are locked while the test is paused. Stop the test to change them.',
-        scheduled: 'Cancel the schedule to change these settings.', decided: 'Settings are locked after the decision.',
+      const pageNote = { running: 'Versions, audience and length are locked while the test is running. Stop the test to change them.',
+        paused: 'Versions, audience and length are locked while the test is paused. Stop the test to change them.',
+        scheduled: 'Cancel the schedule to change these settings.', decided: 'Only the name and the reason for testing can change after the decision.',
         archived: LOCKED_MESSAGES.archived }[row.state as string]
       if (!editable) expect(notices.map(notice => notice.textContent)).toEqual([pageNote, ...(goalNotice ? [LOCKED_MESSAGES.runningMetrics] : [])])
     }

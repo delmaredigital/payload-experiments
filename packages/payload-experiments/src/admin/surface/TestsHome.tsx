@@ -206,7 +206,7 @@ function TestGroups({ tests, summaries, goalNames, pauseAttributions, adminRoute
       return <article className="xp-tests-row" key={test.id} data-test-row={String(test.id)}>
         <div className="xp-tests-row-main">
           <div className="xp-tests-row-name"><a className="xp-tests-row-link" href={card.href}>{test.name}</a><span className="xp-tests-kind">{card.kind}</span>
-            {group.key === 'attention' ? <span title={card.pill.tooltip}><StatusChip status={card.status} /></span> : null}
+            {group.key === 'attention' ? <StatusChip status={card.status} /> : null}
           </div>
           {card.line ? <div className="xp-tests-row-line">
             {group.key === 'attention' && card.health ? <span className={`xp-tests-health xp-tests-health--${card.health}`} aria-hidden="true" /> : null}

@@ -10,6 +10,9 @@
 .xp-tests-shell-main { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--xp-space-6); padding-top: var(--xp-space-3); padding-bottom: var(--xp-space-6); }
 .xp-tests-shell-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .xp-tests-shell-title h1 { margin: 0; font: var(--xp-text-display); letter-spacing: -0.01em; }
+/* Setup page: the kind and routine statuses read as plain text, as on the lists; Paused and Needs attention keep their badge. */
+.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, .xp-test-setup-shell .xp-tests-shell-title .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention) { height: auto; padding: 0; border: 0; background: transparent; color: var(--xp-text-2); font: 400 14px/20px var(--xp-font); }
+.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind + .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)::before { content: '·' / ''; margin-inline-end: 4px; }
 .xp-tests-shell-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--xp-space-2); min-width: 0; }
 .xp-tests-main { padding-block: var(--xp-space-8) 48px; }
 .xp-tests-search { position: relative; width: 260px; max-width: 100%; }
@@ -27,12 +30,17 @@
 .xp-tests-row-link::after { content: ''; position: absolute; inset: 0; }
 .xp-tests-row .xp-tests-row-action, .xp-tests-row .xp-tests-row-menu-trigger { position: relative; z-index: 1; }
 .xp-tests-row-menu { position: relative; }
+/* On Tests the menu opens from the row's button group, which starts at the row's edge on phones, so its panel stays on screen. */
+.xp-tests-row-actions .xp-tests-row-menu { position: static; }
 .xp-tests-row + .xp-tests-row { border-top: 1px solid var(--xp-border); }
 .xp-tests-row-main { min-width: 0; overflow-wrap: anywhere; }
 .xp-tests-row-name { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .xp-tests-row-name > a { color: var(--xp-text); font: 500 15px/22px var(--xp-font); text-decoration: none; border-radius: var(--xp-radius-chip); }
 .xp-tests-row-name > a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.xp-tests-row-name > a:focus-visible, .xp-tests-group > summary:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
+.xp-tests-group > summary:focus-visible { outline: 2px solid var(--xp-focus); outline-offset: 2px; }
+/* Keyboard focus rings the whole clickable row, not only the name. */
+.xp-tests-row-link:focus-visible { outline: none; }
+.xp-tests-row-link:focus-visible::after { outline: 2px solid var(--xp-focus); outline-offset: -2px; border-radius: var(--xp-radius-control); }
 .xp-tests-kind { display: inline-flex; align-items: center; height: 22px; padding-inline: var(--xp-space-2); border: 1px solid var(--xp-border); border-radius: var(--xp-radius-chip); color: var(--xp-text-2); font: 500 12px/18px var(--xp-font); white-space: nowrap; }
 .xp-tests-row .xp-tests-kind { height: auto; padding: 0; border: 0; color: var(--xp-text-2); font: 400 13px/18px var(--xp-font); }
 .xp-tests-row-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xp-space-1) 14px; margin-top: var(--xp-space-1); color: var(--xp-text-2); font: 400 14px/20px var(--xp-font); }

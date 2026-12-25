@@ -3,6 +3,8 @@ import '../../../_helpers/popover.js'
 import { changeField, openSelect } from '../../../_helpers/select.js'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL as NodeURL } from 'node:url'
 import type { SectionProps, SurfaceProps, TestDocApi } from '../../../../src/testSurface/surface/contracts.js'
 import type { TestDocument } from '../../../../src/testSurface/surface/testDocument.model.js'
 import { defaultArms } from '../../../../src/testSurface/arms/arms.model.js'
@@ -68,6 +70,18 @@ test.each(['running', 'decided', 'archived'] as const)('returned goals do not ed
   window.history.replaceState(null, '', '/')
 })
 
+test('the setup header shows the kind and routine statuses as plain text, and keeps a badge only for Paused and Needs attention', () => {
+  metricsFetch()
+  hook.mockReturnValue(props({ status: 'running' }).test)
+  const view = render(<TestPage id={1} surface={surface} />)
+  const title = view.container.querySelector('.xp-test-setup-shell .xp-tests-shell-title')!
+  expect(title.querySelector('.xp-tests-kind')?.textContent).toBe('Page block')
+  expect(title.querySelector('.xp-ui-status--running')).not.toBeNull()
+  const css = readFileSync(fileURLToPath(new NodeURL('../../../../src/admin/surface/surface.css', import.meta.url)), 'utf8')
+  const plain = css.split('\n').find(line => line.startsWith('.xp-test-setup-shell .xp-tests-shell-title .xp-tests-kind, ')) ?? ''
+  expect(plain).toContain('.xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention)')
+  expect(plain).toMatch(/border: 0; background: transparent; color: var\(--xp-text-2\)/)
+})
 test('page load states are clear and the ready view has stacked anchored sections', async () => {
   metricsFetch()
   const p = props()

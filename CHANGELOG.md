@@ -13,6 +13,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A scheduled test's main button is Open until the test starts, instead of View results, which led to an empty results page.
 - On phones, the test setup page no longer scrolls sideways.
+- On phones, a row's … menu on the Tests list opens inside the screen instead of running past its right edge.
 - In Puck, selecting a running or scheduled Test block no longer moves the page under the pointer. The block's notice stays in the page in both states, so a warning about editing mid-test is shown even while you edit a block inside a version.
 - A test that was just stopped no longer says "Collecting data." on its results page. It reads "Stopped before enough data was collected." and keeps the counts of people and conversions it reached.
 
@@ -20,19 +21,20 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The page picker shows Published as plain text. Only Draft and Changed pages get a badge, since those are the ones to check.
 - Creating a test skips "What do you want to test?" when your site offers only one kind of test, and the next step no longer repeats the kind above its heading. Back returns to the kind choice, or to Tests when there is only one kind.
-- New goals fill in their short name from the name you type. The short name now sits under Advanced for every kind of goal and stays fixed once the goal is saved; its rules are unchanged.
+- New goals fill in their short name from the name you type. The short name now sits under Advanced for every kind of goal and stays fixed once the goal is saved, which a help line under it now says; its rules are unchanged.
 - The goal form asks "Which is better?" with More or Less, instead of "Better when it goes".
 - A goal's page lists the tests that use it with their status as plain text, and the header no longer repeats how many tests use it.
-- Click anywhere on a test or goal row to open it. The row's button and its … menu still work on their own.
+- Click anywhere on a test or goal row to open it. The row's button and its … menu still work on their own, and keyboard focus outlines the whole row.
 - The Tests list says each status once, in the group heading. Status badges and colored dots appear only under Needs attention, the test type is plain gray text, and a row no longer repeats its group's name.
 - The Tests and Goals lists no longer show a second breadcrumb row and Back to admin under the admin header. On the Goals list, the admin header now reads Tests › Goals.
 - Warnings in the setup page's bottom bar no longer have a colored stripe on the left, and routine labels such as "Content ready" are plain gray text; only missing content keeps a colored label.
-- A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, and the Start dialog still warns.
+- A click goal shows one short warning under Main goal: "Clicks can include bots. For big decisions, use a goal your server records." The setup page's bottom bar no longer repeats it, nor does the Review step when you create a page test; the Start dialog still warns.
 - A stopped test has one main button, Decide, with Start a new round beside it as a secondary button. A paused test's main button is Resume.
-- The setup page says less: a section's status shows only in the section list (a blocked section still gets "!"), the share of people taking part is shown once, the time zone hint appears once, How long has one help line, and a locked test explains why once at the top instead of in every section.
+- The setup page says less: a section's status shows only in the section list (a blocked section still gets "!"), the share of people taking part is shown once, the time zone hint appears once, How long has one help line, and a locked test explains why once at the top instead of in every section. That note names what is locked (for a running test: "Versions, audience and length are locked while the test is running. Stop the test to change them."), since the name and the reason for testing can still be edited.
 - In Puck's sidebar, Configure test is a secondary button whenever Start, Resume or Decide is offered, so each state has one main action.
 - In Puck's sidebar, click anywhere on a version's card to show that version; the open version has a shaded background instead of a thin bar at its edge.
 - In Puck's Test block and sidebar, routine statuses such as Running or Draft show as plain text; only Paused and Needs attention keep a colored badge.
+- The test setup page's header shows the test type and routine statuses as plain gray text too, as the lists do; only Paused and Needs attention keep a badge.
 - In Puck's Configure test drawer, Start, Stop, Pause, Add a goal, Decide and the other test actions now ask for confirmation at the bottom of the drawer instead of opening a second window on top of it. Escape or Cancel returns you to the drawer.
 - Results speak plain English. The headline now reads like "Shorter headline is winning: Clicks on Start free trial 60% higher (likely between 5% and 114%)." instead of "statistically better: +60% (CI +5% to +114%)". Results saved before this update are shown in the new wording too, built from their saved numbers: the verdict, the recommended version and every number stay exactly as they were. A saved result that lacks a number the new sentence needs keeps its old sentence.
 - In the results tables, "Lift" is now "Change" and "Confidence interval" is now "Likely range"; the chart is "Likely range over time". The "yes/no" and "amount" tags beside each goal are gone.
@@ -41,7 +43,7 @@ and both packages adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Data quality shows a badge only for Watch or Problem; when everything is fine it says "OK" in plain text. A must-not-get-worse goal that is fine no longer has an "OK" badge either. The analysis method (sequential or Bayesian) is explained in Data quality instead of beside the Round picker.
 - Click and browser-reported goals are mentioned once on the results page, in Data quality: "Clicks can include bots. For big decisions, use a goal your server records." The warning banner in the results header (shown twice on a stopped test) and the extra "A click shows interest…" paragraph are gone.
 - On phones, the results tables put the change right after the version name, so it can be read without scrolling sideways.
-- While a screen loads, it shows gray placeholder bars in the shape of what is coming (rows on Tests and Goals, the section list and cards on a test, the verdict card and a table on results) instead of a "Loading…" line, so the content takes their place without moving. Results load in one step instead of showing the header first, and the title and breadcrumb show a bar rather than "Test" or "Goal" until the name loads. Screen readers still hear "Loading tests…" and the like, and the bars hold still if your system asks for reduced motion.
+- While a screen loads, it shows gray placeholder bars in the shape of what is coming (rows on Tests and Goals, the section list and cards on a test, the verdict card and a table on results) instead of a "Loading…" line, so the content takes their place without moving. Results load in one step instead of showing the header first, and the title and breadcrumb show a bar rather than "Test" or "Goal" until the name loads. A new goal's form appears at once, and the Goals list's placeholder rows leave out the … button for people who can't manage goals. Screen readers still hear "Loading tests…" and the like, and the bars hold still if your system asks for reduced motion.
 - Refreshing results keeps the current numbers in place; "Refreshing…" is no longer a line that pushes the page down (screen readers still hear it).
 
 Migration impact: none.

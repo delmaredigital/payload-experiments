@@ -6,7 +6,6 @@ import { roundProgress } from '../../testSurface/format/roundProgress.js'
 import { scheduleStatus } from '../../testSurface/format/scheduleStatus.js'
 import type { TestDocument } from '../../testSurface/surface/testDocument.model.js'
 import { armLabel, displayStatus } from '../../testSurface/labels.js'
-import { statusPill } from '../status.model.js'
 import { decidedLine, runningLine, SURFACE_COPY } from '../../testSurface/copy/surface.js'
 import { asymmetricGoalsCopy, nextCopy, READINESS_COPY } from '../../testSurface/copy/readiness.js'
 import { READINESS } from '../../testSurface/surface/readiness/readiness.model.js'
@@ -91,9 +90,8 @@ export function homeCard(test: HomeTest, summary: Summary, adminRoute: string, {
   // The group heading already names the status; keep only what it does not say.
   if (test.status === 'archived' || line === SCHEDULE_COPY.paused('')) line = ''
   else if (schedule.status === 'paused' && line.startsWith(PAUSED_PREFIX)) line = line.slice(PAUSED_PREFIX.length)
-  const pill = statusPill(test, now)
   return {
-    kind: SURFACE_COPY.kinds[test.kind], pill: { ...pill, tooltip: schedule.status === 'paused' ? line : pill.tooltip }, status: schedule.status, line,
+    kind: SURFACE_COPY.kinds[test.kind], status: schedule.status, line,
     scheduleLine: schedule.status === 'running' ? schedule.line : undefined,
     health: healthDot(test, summary), href,
     action: results ? SURFACE_COPY.results : test.status !== 'draft' || summary?.ready === true ? SURFACE_COPY.open : SURFACE_COPY.continue,
