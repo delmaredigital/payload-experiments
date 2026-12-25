@@ -700,3 +700,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .xp-slot-lock-notice { transition: outline-color 180ms; }
 }
+
+/* Routine statuses read as plain text; Paused and Needs attention keep their badge. */
+.xp-slot-header .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention),
+.xp-slot-test-heading .xp-ui-status:not(.xp-ui-status--paused, .xp-ui-status--needs-attention) {
+  background: transparent;
+  color: var(--xp-text-2);
+  border: 0;
+  padding: 0;
+}

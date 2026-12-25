@@ -234,3 +234,14 @@ test('version buttons cover the card and have a focus ring; feedback spans the r
   expect([...rules.keys()].some(selector => selector.includes('.xp-slot-lock-notice:has'))).toBe(false)
   expect(properties(rules.get('.xp-slot-lock-notice[data-attention="true"]')!)).toMatchObject({ background: 'var(--xp-error-bg)', color: 'var(--xp-error)' })
 })
+
+test('routine statuses in the Test block read as text; Paused and Needs attention keep their badge', () => {
+  const rules = generatedRules()
+  const plain = [...rules.keys()].filter(selector => /^\.xp-slot-(header|test-heading) \.xp-ui-status:not/.test(selector))
+  expect(plain).toHaveLength(2)
+  for (const selector of plain) {
+    expect(selector).toContain('.xp-ui-status--paused')
+    expect(selector).toContain('.xp-ui-status--needs-attention')
+    expect(properties(rules.get(selector)!)).toMatchObject({ background: 'transparent', border: '0', padding: '0' })
+  }
+})
