@@ -30,6 +30,20 @@ test('returns phase summaries and null snapshot before first run, passes req and
   expect(payload.calls.every(call => call.args.overrideAccess === false && call.args.req === req)).toBe(true)
 })
 
+test('a round goal says its direction only when less is better', async () => {
+  vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
+  vi.mocked(newestSnapshotIds).mockResolvedValue([])
+  const frozen = phase(1)
+  const payload = fakePayload({ collections: { 'xp-phases': [{ ...frozen, metricDefinitions: [
+    { ...frozen.metricDefinitions[0], metricId: 'up', direction: 'increase' },
+    { ...frozen.metricDefinitions[0], metricId: 'down', role: 'secondary', direction: 'decrease' },
+  ] }] } })
+  const response = await handleResults(fakeReq({ payload, routeParams: { id: 'exp' }, url: 'http://localhost/results' }), { options })
+  const metrics = (await response.json()).phases[0].metrics as Array<Record<string, unknown>>
+  expect(metrics.find(metric => metric.metricId === 'up')).not.toHaveProperty('direction')
+  expect(metrics.find(metric => metric.metricId === 'down')?.direction).toBe('decrease')
+})
+
 test('clickGoal comes only from each frozen source, even when live goals have changed source', async () => {
   vi.mocked(resultsMetadata).mockResolvedValue({ name: 'Signup form', kind: 'flag', status: 'running', snapshotId: null, winnerArm: null })
   vi.mocked(newestSnapshotIds).mockResolvedValue([])

@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button.js'
 import { Select, Textarea, TextInput } from '../../ui/Inputs.js'
 import type { DocId } from '../../types/contracts.js'
 import { unsupportedContentCopy } from '../copy/readiness.js'
-import type { ResultsResponse, PreflightResult } from '../../types/endpoints.js'
+import type { ResultsResponse, PreflightResult, PhaseSummary } from '../../types/endpoints.js'
 import type { ApiResult } from '../api.js'
 import { useApi } from '../useApi.js'
 import { reloadPage } from '../reload.js'
@@ -23,6 +23,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
   const [snapshot, setSnapshot] = useState<ResultsResponse['snapshot']>(results?.snapshot ?? null)
   const [roundArms, setRoundArms] = useState<readonly ActionGroup[]>()
   const roundOf = (data?: ResultsResponse | null) => data?.phases?.find(round => round.phase === phase && round.phaseKind === 'test')
+  const [roundMetrics, setRoundMetrics] = useState<PhaseSummary['metrics'] | undefined>(roundOf(results)?.metrics)
   const [roundEnded, setRoundEnded] = useState(roundOf(results)?.endedAt != null)
   const frozenArms = roundArms ?? arms
   const [chosen, setChosenArm] = useState<string | null>()
@@ -37,7 +38,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
   const [loadFailed, setLoadFailed] = useState(false)
   const accessRefused = !!error && [401, 403, 404].includes(error.status)
   const statusRefused = accessRefused || error?.code === 'round-changed' || error?.code === 'invalid-status'
-  const state = decideState({ snapshot, arms: frozenArms ?? [], chosenArm, note, typed, ended: roundEnded, refresh: refreshMode })
+  const state = decideState({ snapshot, arms: frozenArms ?? [], chosenArm, note, typed, ended: roundEnded, refresh: refreshMode, metrics: roundMetrics })
   useEffect(() => {
     if (results) return
     let current = true
@@ -47,6 +48,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
         const next = result.data?.snapshot ?? null
         setSnapshot(next)
         setRoundArms(roundOf(result.data)?.arms)
+        setRoundMetrics(roundOf(result.data)?.metrics)
         setRoundEnded(roundOf(result.data)?.endedAt != null)
       } else { setError(result); setLoadFailed(true) }
       setLoading(false)
@@ -64,6 +66,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
     if (result.ok) {
       setSnapshot(result.data?.snapshot ?? null)
       setRoundArms(roundOf(result.data)?.arms)
+      setRoundMetrics(roundOf(result.data)?.metrics)
       setRoundEnded(roundOf(result.data)?.endedAt != null)
       setLoadFailed(false)
     }
@@ -103,6 +106,7 @@ export function DecideDialog({ id, name, phase, arms, results, checks = [], unav
       onClick={() => { if (loadFailed) { setError(null); void refresh() } else void submit() }}>{C.retry}</Button> : null}>
     {loading ? <p role="status">{C.loading}</p> : null}
     {noEvidence ? <Banner tone="warning">{C.noEvidence}</Banner> : null}
+    {!loading && !loadFailed && state.caution ? <p>{state.caution}</p> : null}
     <Select id="xp-winner" name="xp-winner" label={C.winningVersion} value={chosenArm ?? ''}
       disabled={busy || loading} required onChange={event => {
         setChosenArm(event.target.value || null)

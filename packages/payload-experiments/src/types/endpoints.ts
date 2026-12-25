@@ -89,7 +89,9 @@ export interface PhaseSummary extends RoundTiming {
   plannedDurationDays?: number
   cohortSummaries?: string[]
   arms: Array<{ key: string; label: string; kind: ArmKind }>
-  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history' }>
+  metrics: Array<{ metricId: DocId; name: string; kind: MetricSource['kind']; role: 'primary' | 'secondary' | 'guardrail'; clickGoal?: true; browserWritable?: true; resolvedCap?: number | null; historyUnits?: number; capNotice?: 'no-history'
+    /** Only a goal where less is better says so; more is better is the usual case. */
+    direction?: 'decrease' }>
 }
 export type ResultsResponse = {
   /** Filled by the results endpoint from CORE-48: what a results reader may see about the test. */
